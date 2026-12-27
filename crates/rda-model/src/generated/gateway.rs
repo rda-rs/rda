@@ -9176,7 +9176,7 @@ pub struct ThreadCreate {
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u32>,
     /// The thread's channel flags;
     /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
     /// top of its forum or media channel.
@@ -9227,7 +9227,7 @@ pub struct ThreadCreate {
     pub kind: crate::channel::ChannelType,
     /// The most users allowed in voice at once; Discord's thread schema lists
     /// it, but it describes voice channels, so threads normally leave it out.
-    pub user_limit: Option<i64>,
+    pub user_limit: Option<u32>,
     /// The camera video quality; Discord's thread schema lists it, but it
     /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
@@ -9379,7 +9379,7 @@ impl ThreadCreate {
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::flags::ChannelFlags> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_4: Option<
@@ -9403,7 +9403,7 @@ impl ThreadCreate {
                 let mut field_16: Option<crate::channel::ThreadMetadata> = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::channel::ChannelType> = None;
-                let mut field_19: Option<i64> = None;
+                let mut field_19: Option<u32> = None;
                 let mut field_20: Option<crate::channel::VideoQualityMode> = None;
                 let mut field_21: Option<bool> = None;
                 let mut extra = crate::de::Extra::default();

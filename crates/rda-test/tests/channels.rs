@@ -7,7 +7,6 @@ use std::time::Duration;
 use rda::ext::{ChannelIdExt as _, GuildIdExt as _, MessageExt as _, MessageRef};
 use rda::model::permissions::Permissions;
 use rda_base::time::Wall;
-use rda_http::api::CreateOrUpdateThreadTagRequest;
 use rda_http::builders::poll::Poll;
 use rda_http::builders::upload::Upload;
 use rda_http::builders::{Embed, Reply};
@@ -735,11 +734,8 @@ async fn a_bulk_delete_takes_a_reason() {
 
     ChannelId::new(10)
         .unwrap()
-        .bulk_delete_with_reason(
-            &http,
-            [snowflake(1), snowflake(2), snowflake(24 * 20)],
-            "Spam",
-        )
+        .bulk_delete(&http, [snowflake(1), snowflake(2), snowflake(24 * 20)])
+        .reason("Spam")
         .await
         .unwrap();
     let calls = discord.calls();
@@ -747,6 +743,71 @@ async fn a_bulk_delete_takes_a_reason() {
     for call in calls {
         assert_eq!(call.headers["x-audit-log-reason"], "Spam");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn deleting_and_pinning_a_message_take_a_reason() {
+    const PIN: &str = "/channels/{channel_id}/messages/pins/{message_id}";
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Delete, ONE, MockResponse::no_content());
+    discord.respond_always(Method::Put, PIN, MockResponse::no_content());
+    discord.respond_always(Method::Delete, PIN, MockResponse::no_content());
+    let http = client(&discord);
+    let message = MessageRef::new(ChannelId::new(10).unwrap(), snowflake(1));
+
+    message.pin(&http).reason("a").await.unwrap();
+    message.unpin(&http).reason("b").await.unwrap();
+    message.delete(&http).reason("c").await.unwrap();
+    message.delete(&http).await.unwrap();
+    let calls = discord.calls();
+    let reasons = calls
+        .iter()
+        .map(|call| Some(call.headers.get("x-audit-log-reason")?.to_str().unwrap()));
+    assert_eq!(
+        reasons.collect::<Vec<_>>(),
+        [Some("a"), Some("b"), Some("c"), None]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_keeps_the_tags_it_is_given_back() {
+    use rda::ext::ForumTagDraft;
+    use rda_model::id::EmojiId;
+
+    let tags = json!([
+        {"id": "31", "name": "Done", "moderated": true, "emoji_id": null, "emoji_name": "✅"},
+        {"id": "32", "name": "Bug", "moderated": false, "emoji_id": "77", "emoji_name": null},
+    ]);
+    let tags: Vec<rda_model::channel::ForumTag> = serde_json::from_value(tags).unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Patch,
+        CHANNEL,
+        MockResponse::json(200, text_channel_json()),
+    );
+    let http = client(&discord);
+
+    let kept = [
+        ForumTagDraft::from(&tags[0]).name("Solved"),
+        ForumTagDraft::from(&tags[1]).no_emoji(),
+        ForumTagDraft::new("Idea").emoji(EmojiId::new(78).unwrap()),
+    ];
+    let channel = ChannelId::new(10).unwrap();
+    channel.edit(&http).available_tags(kept).await.unwrap();
+    channel.edit(&http).available_tags(&tags).await.unwrap();
+    let calls = discord.calls_to(Method::Patch, CHANNEL);
+    assert_eq!(
+        body(&calls[0])["available_tags"],
+        json!([
+            {"id": "31", "name": "Solved", "moderated": true, "emoji_name": "✅"},
+            {"id": "32", "name": "Bug", "moderated": false},
+            {"name": "Idea", "moderated": false, "emoji_id": "78"},
+        ])
+    );
+    assert_eq!(
+        body(&calls[1])["available_tags"][1],
+        json!({"id": "32", "name": "Bug", "moderated": false, "emoji_id": "77"})
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -791,8 +852,8 @@ async fn a_forum_is_created_with_its_settings() {
         .create_channel(&http, "support")
         .forum()
         .available_tags([
-            CreateOrUpdateThreadTagRequest::new("Question"),
-            CreateOrUpdateThreadTagRequest::new("Solved").moderated(true),
+            rda::ext::ForumTagDraft::new("Question"),
+            rda::ext::ForumTagDraft::new("Solved").moderated(true),
         ])
         .require_tag(true)
         .default_reaction("👍")

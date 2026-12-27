@@ -53,8 +53,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     BanUserFromGuildRequest, BulkBanUsersRequest, CreatePrivateChannelRequest,
-    GuildPatchRequestPartial, MessageCreateRequest, MessageEditRequestPartial,
-    MessageReferenceRequest,
+    MessageCreateRequest, MessageEditRequestPartial, MessageReferenceRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
@@ -63,9 +62,8 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEven
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{
-    Emoji, GuildBan, GuildFeature, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker,
-    GuildTemplate, GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound, VanityUrl,
-    WidgetSettings,
+    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker, GuildTemplate,
+    GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound, VanityUrl, WidgetSettings,
 };
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, JoinRequestId, MessageId,
@@ -101,6 +99,7 @@ mod channel_actions;
 mod channels;
 mod clone_channel;
 pub(crate) mod emojis;
+mod forum_tags;
 mod guild_edit;
 mod guild_info;
 mod image;
@@ -111,6 +110,7 @@ mod join_requests;
 mod lobbies;
 mod member_edit;
 mod members;
+mod message_actions;
 mod message_ref;
 mod message_search;
 mod occurrences;
@@ -141,6 +141,7 @@ pub use channels::{
 };
 pub use clone_channel::{CloneChannel, SyncOverwrites};
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
+pub use forum_tags::ForumTagDraft;
 pub use guild_edit::EditGuild;
 pub use guild_info::{DeleteIntegration, EditWidget};
 pub use incidents::EditIncidentActions;
@@ -150,6 +151,7 @@ pub use join_requests::{FetchJoinRequests, RejectJoinRequest};
 pub use lobbies::{LobbyIdExt, SaveLobby, create_lobby};
 pub use member_edit::{AddRoles, ChangeRoles, EditMember, RemoveRoles};
 pub use members::{Prune, PruneDryRun, SearchMembers};
+pub use message_actions::{BulkDelete, DeleteMessage, MoveMembers, PinMessage, SwitchInvites};
 pub use message_ref::{AsMessage, MessageRef, PollState, Reference};
 pub use message_search::{FoundMessages, SearchMessages};
 pub use occurrences::{EditOccurrence, Occurrence};
@@ -788,18 +790,6 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// When Discord rejects a request (batches before it stay deleted), or
     /// a `MissingPermissions` user error from the preflight. A message that
     /// somebody deleted already is no error.
-    fn bulk_delete(
-        self,
-        via: &impl AsHttp,
-        messages: impl IntoIterator<Item = MessageId>,
-    ) -> BoxFuture<'static, Result>;
-
-    /// Deletes `messages` like [`bulk_delete`](Self::bulk_delete), with a
-    /// reason for the guild's audit log, up to 512 characters.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`bulk_delete`](Self::bulk_delete).
     ///
     /// # Examples
     ///
@@ -807,20 +797,14 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// # async fn run(ctx: rda::interaction::ctx::Ctx, spam: Vec<rda::model::id::MessageId>) -> rda::Result {
     /// use rda::prelude::*;
     ///
-    /// ctx.channel_id().bulk_delete_with_reason(&ctx, spam, "Spam wave").await?;
+    /// ctx.channel_id().bulk_delete(&ctx, spam).reason("Spam wave").await?;
     /// # Ok(()) }
     /// ```
-    fn bulk_delete_with_reason(
+    fn bulk_delete(
         self,
         via: &impl AsHttp,
         messages: impl IntoIterator<Item = MessageId>,
-        reason: impl Into<String>,
-    ) -> BoxFuture<'static, Result>
-    where
-        Self: Sized + Into<ChannelId>,
-    {
-        delete_messages(self.into(), via, messages, Some(reason.into()))
-    }
+    ) -> BulkDelete;
 
     /// The message the thread was started from: in a forum or media channel
     /// the post's first message, else the message in the parent channel.
@@ -1676,38 +1660,6 @@ const BULK_DELETE_MAX: usize = rda_model::limits::BULK_DELETE_MESSAGES;
 const BULK_DELETE_MAX_AGE_MILLIS: i64 = 14 * 24 * 60 * 60 * 1000;
 const BULK_DELETE_AGE_MARGIN_MILLIS: i64 = 60 * 1000;
 
-/// [`ChannelIdExt::bulk_delete`], with or without a reason.
-fn delete_messages(
-    channel: ChannelId,
-    via: &impl AsHttp,
-    messages: impl IntoIterator<Item = MessageId>,
-    reason: Option<String>,
-) -> BoxFuture<'static, Result> {
-    let (http, gate) = (via.as_http().clone(), Gate::of(via));
-    let mut seen = std::collections::HashSet::new();
-    let messages: Vec<MessageId> = messages.into_iter().filter(|id| seen.insert(*id)).collect();
-    Box::pin(async move {
-        let reason = reason.as_deref();
-        // A single message may be the bot's own, which needs no
-        // permission; a bulk delete always needs Manage Messages.
-        if messages.len() > 1 {
-            let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
-            gate.channel(channel, required)?;
-        }
-        // A bulk delete refuses messages older than two weeks; those
-        // are deleted one at a time instead.
-        let cutoff = bulk_delete_cutoff(&http);
-        let (recent, old): (Vec<MessageId>, Vec<MessageId>) = messages
-            .into_iter()
-            .partition(|id| id.created_at().as_unix_millis() > cutoff);
-        for message in old {
-            channels::delete_one(&http, channel, message, reason).await?;
-        }
-        channels::delete_recent(&http, channel, &recent, reason).await?;
-        Ok(())
-    })
-}
-
 impl ChannelIdExt for ChannelId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
         SendMessage {
@@ -1725,8 +1677,11 @@ impl ChannelIdExt for ChannelId {
         self,
         via: &impl AsHttp,
         messages: impl IntoIterator<Item = MessageId>,
-    ) -> BoxFuture<'static, Result> {
-        delete_messages(self, via, messages, None)
+    ) -> BulkDelete {
+        let mut seen = std::collections::HashSet::new();
+        let messages = messages.into_iter().filter(|id| seen.insert(*id));
+        let messages = messages.collect();
+        BulkDelete::new(via.as_http().clone(), Gate::of(via), self, messages)
     }
 
     fn pinned_messages(self, via: &impl AsHttp) -> rda_http::paginate::Pins {
@@ -2229,20 +2184,17 @@ pub trait MessageExt: AsMessage {
     /// # Errors
     ///
     /// When Discord rejects it, for example without that permission.
-    fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
-
-    /// Deletes the message with a `reason` for the server's audit log, up to
-    /// 512 characters. Discord logs only the deletion of other users'
-    /// messages.
     ///
-    /// # Errors
+    /// # Examples
     ///
-    /// As for [`delete`](Self::delete).
-    fn delete_with_reason(
-        &self,
-        via: &impl AsHttp,
-        reason: impl Into<String>,
-    ) -> BoxFuture<'static, Result>;
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, message: rda::model::message::Message) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// message.delete(&ctx).reason("Spam").await?;
+    /// # Ok(()) }
+    /// ```
+    fn delete(&self, via: &impl AsHttp) -> DeleteMessage;
 
     /// Deletes the message after the time `after`, in the background: the
     /// call returns at once. Meant for short notes that clean themselves up.
@@ -2437,7 +2389,7 @@ pub trait MessageExt: AsMessage {
     ///
     /// When Discord rejects it: missing the permission, or the channel
     /// already has the most pins Discord allows.
-    fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+    fn pin(&self, via: &impl AsHttp) -> PinMessage;
 
     /// Unpins the message.
     ///
@@ -2445,7 +2397,7 @@ pub trait MessageExt: AsMessage {
     ///
     /// When Discord rejects it, for example without the Pin Messages
     /// permission.
-    fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
+    fn unpin(&self, via: &impl AsHttp) -> PinMessage;
 
     /// Publishes a message in an announcement channel to the channels that
     /// follow it. Returns the published message.
@@ -2677,28 +2629,8 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         )
     }
 
-    fn delete(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let message = self.message_ref();
-        let delete = delete_message(via.as_http().clone(), message.channel_id, message.id);
-        delete_checked(Gate::of(via), message, delete)
-    }
-
-    fn delete_with_reason(
-        &self,
-        via: &impl AsHttp,
-        reason: impl Into<String>,
-    ) -> BoxFuture<'static, Result> {
-        let message = self.message_ref();
-        let (http, reason) = (via.as_http().clone(), reason.into());
-        let (channel, id) = (message.channel_id, message.id);
-        let delete = Box::pin(async move {
-            Ok(http
-                .api()
-                .delete_message(channel, id)
-                .reason(&reason)
-                .await?)
-        });
-        delete_checked(Gate::of(via), message, delete)
+    fn delete(&self, via: &impl AsHttp) -> DeleteMessage {
+        DeleteMessage::new(via.as_http().clone(), Gate::of(via), self.message_ref())
     }
 
     fn react(
@@ -2765,28 +2697,22 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         })
     }
 
-    fn pin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (http, message) = (via.as_http().clone(), self.message_ref());
-        let gate = Gate::of(via);
-        Box::pin(async move {
-            gate.channel(message.channel_id, PIN)?;
-            Ok(http
-                .api()
-                .create_pin(message.channel_id, message.id)
-                .await?)
-        })
+    fn pin(&self, via: &impl AsHttp) -> PinMessage {
+        PinMessage::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.message_ref(),
+            true,
+        )
     }
 
-    fn unpin(&self, via: &impl AsHttp) -> BoxFuture<'static, Result> {
-        let (http, message) = (via.as_http().clone(), self.message_ref());
-        let gate = Gate::of(via);
-        Box::pin(async move {
-            gate.channel(message.channel_id, PIN)?;
-            Ok(http
-                .api()
-                .delete_pin(message.channel_id, message.id)
-                .await?)
-        })
+    fn unpin(&self, via: &impl AsHttp) -> PinMessage {
+        PinMessage::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.message_ref(),
+            false,
+        )
     }
 
     fn crosspost(&self, via: &impl AsHttp) -> BoxFuture<'static, Result<Message>> {
@@ -2952,28 +2878,6 @@ pub(crate) fn edit_message(
             .files(&files)
             .await?)
     })
-}
-
-/// Runs `delete` of `message` when the bot may delete it, as far as known.
-fn delete_checked(
-    gate: Gate,
-    message: MessageRef,
-    delete: BoxFuture<'static, Result>,
-) -> BoxFuture<'static, Result> {
-    Box::pin(async move {
-        if let Some(author) = message.author_id {
-            gate.others_message(message.channel_id, author, Permissions::MANAGE_MESSAGES)?;
-        }
-        delete.await
-    })
-}
-
-pub(crate) fn delete_message(
-    http: Http,
-    channel: ChannelId,
-    message: MessageId,
-) -> BoxFuture<'static, Result> {
-    Box::pin(async move { Ok(http.api().delete_message(channel, message).await?) })
 }
 
 pub(crate) fn react(
@@ -3435,36 +3339,18 @@ pub trait GuildIdExt: crate::sealed::Sealed {
         via: &impl AsHttp,
         users: impl IntoIterator<Item = UserId>,
         channel: ChannelId,
-    ) -> BoxFuture<'static, Result<Vec<UserId>>>
+    ) -> MoveMembers
     where
         Self: Sized + Into<GuildId>,
     {
-        let guild: GuildId = self.into();
-        let moves: Vec<_> = users
-            .into_iter()
-            .map(|user| (user, guild.move_member(via, user, channel)))
-            .collect();
-        Box::pin(async move {
-            let mut moved = Vec::with_capacity(moves.len());
-            for (user, request) in moves {
-                match request.await {
-                    Ok(_) => moved.push(user),
-                    // Only these are about the user; a 404 of the channel or
-                    // the guild fails for everybody.
-                    Err(error)
-                        if matches!(
-                            error.discord_code(),
-                            Some(
-                                codes::TARGET_NOT_IN_VOICE
-                                    | codes::UNKNOWN_MEMBER
-                                    | codes::UNKNOWN_USER
-                            )
-                        ) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            Ok(moved)
-        })
+        let users = users.into_iter().collect();
+        MoveMembers::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            users,
+            channel,
+        )
     }
 
     /// Fetches the guild from Discord, past the cache: for a value that must
@@ -3537,41 +3423,38 @@ pub trait GuildIdExt: crate::sealed::Sealed {
         })
     }
 
-    /// Turns the guild's invites off (`true`), so that nobody can join with
-    /// one, or on again. Needs the Manage Guild permission. Unlike
-    /// [`EditIncidentActions::pause_invites`], it has no end.
+    /// Turns the guild's invites off, so that nobody can join with one, until
+    /// [`enable_invites`](Self::enable_invites). Needs the Manage Guild
+    /// permission. [`EditIncidentActions::pause_invites`] does so for a while
+    /// only.
     ///
-    /// Reads the guild first, as Discord takes its features only as a whole
-    /// list. Returns whether anything changed.
+    /// Await it; it returns whether anything changed. Reads the guild first, as
+    /// Discord takes its features only as a whole list.
     ///
-    /// # Errors
+    /// # Examples
     ///
-    /// When either request fails, for example without the permission.
-    // discord: developers/resources/guild.mdx, "Mutable Guild Features"
-    // (`INVITES_DISABLED`: MANAGE_GUILD).
-    fn set_invites_disabled(
-        self,
-        via: &impl AsHttp,
-        disabled: bool,
-    ) -> BoxFuture<'static, Result<bool>>
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// ctx.guild_id()?.disable_invites(&ctx).reason("Raid").await?;
+    /// # Ok(()) }
+    /// ```
+    fn disable_invites(self, via: &impl AsHttp) -> SwitchInvites
     where
         Self: Sized + Into<GuildId>,
     {
-        let http = via.as_http().clone();
-        let guild = self.into();
-        Box::pin(async move {
-            let mut features = http.api().get_guild(guild).await?.features;
-            if features.contains(&GuildFeature::InvitesDisabled) == disabled {
-                return Ok(false);
-            }
-            features.retain(|feature| *feature != GuildFeature::InvitesDisabled);
-            if disabled {
-                features.push(GuildFeature::InvitesDisabled);
-            }
-            let body = GuildPatchRequestPartial::new().features(features);
-            http.api().update_guild(guild, body).await?;
-            Ok(true)
-        })
+        SwitchInvites::new(via.as_http().clone(), self.into(), false)
+    }
+
+    /// Turns the guild's invites on again after
+    /// [`disable_invites`](Self::disable_invites). Needs the Manage Guild
+    /// permission. Await it; it returns whether anything changed.
+    fn enable_invites(self, via: &impl AsHttp) -> SwitchInvites
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        SwitchInvites::new(via.as_http().clone(), self.into(), true)
     }
 
     /// Fetches the guild's owner as a member, with two requests: the guild

@@ -7,8 +7,7 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
-    UpdateGuildChannelRequestPartial,
+    ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, UpdateGuildChannelRequestPartial,
 };
 use rda_http::client::Http;
 use rda_model::channel::Channel;
@@ -19,6 +18,7 @@ use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
+use super::ForumTagDraft;
 use super::Gate;
 use super::channels::{check_name, default_reaction};
 use crate::error::{Error, Result};
@@ -145,16 +145,7 @@ fn copy_of(channel: &GuildChannel, name: String) -> CreateGuildChannelRequest {
         }
     }
     if let Some(tags) = &channel.available_tags {
-        body = body.available_tags(tags.iter().map(|tag| {
-            let mut request =
-                CreateOrUpdateThreadTagRequest::new(tag.name.clone()).moderated(tag.moderated);
-            if let Some(id) = tag.emoji_id {
-                request = request.emoji_id(id);
-            } else if let Some(name) = &tag.emoji_name {
-                request = request.emoji_name(name.clone());
-            }
-            request
-        }));
+        body = body.available_tags(tags.iter().map(|tag| ForumTagDraft::from(tag).for_new()));
     }
     body
 }

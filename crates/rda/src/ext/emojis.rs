@@ -15,7 +15,7 @@ use rda_model::guild::Emoji;
 use rda_model::id::{ApplicationId, EmojiId, GuildId, RoleId};
 use rda_model::limits;
 
-use super::image::data_uri;
+use super::image::image_data;
 use crate::error::{Error, Result};
 
 // discord: discord-api-spec openapi.json, `POST /guilds/{guild_id}/emojis`
@@ -117,7 +117,7 @@ impl IntoFuture for CreateEmoji {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             check_name(&self.name)?;
-            let image = data_uri(&self.image, IMAGE_MAX, "emoji image")?;
+            let image = image_data(&self.image, IMAGE_MAX, "emoji image")?;
             let mut body = CreateGuildEmojiRequest::new(image, self.name);
             if !self.roles.is_empty() {
                 body = body.roles(unique_roles(self.roles));
@@ -305,7 +305,7 @@ pub(crate) async fn create_application_emoji(
     image: Vec<u8>,
 ) -> Result<Emoji> {
     check_name(&name)?;
-    let image = data_uri(&image, IMAGE_MAX, "emoji image")?;
+    let image = image_data(&image, IMAGE_MAX, "emoji image")?;
     let body = CreateApplicationEmojiRequest::new(image, name);
     Ok(http
         .api()

@@ -3334,7 +3334,7 @@ pub struct GuildChannel {
     /// The tags that can be applied to posts in a forum or media channel.
     pub available_tags: Option<Vec<crate::channel::ForumTag>>,
     /// The bitrate of a voice or stage channel, in bits per second.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u32>,
     /// The inactivity time after which new threads in the channel archive
     /// themselves, copied to each thread when it is created.
     pub default_auto_archive_duration: Option<crate::channel::ThreadAutoArchiveDuration>,
@@ -3397,7 +3397,7 @@ pub struct GuildChannel {
     /// The kind of channel: text, voice, category, announcement, stage, forum, media, ...
     pub kind: crate::channel::ChannelType,
     /// The most users allowed in a voice or stage channel at once; `0` means no limit.
-    pub user_limit: Option<i64>,
+    pub user_limit: Option<u32>,
     /// The camera video quality of a voice or stage channel; Discord uses
     /// automatic quality when it is absent.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
@@ -3564,7 +3564,7 @@ impl GuildChannel {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::channel::ForumTag>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
                 let mut field_3: Option<crate::channel::ForumLayout> = None;
                 let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
@@ -3594,7 +3594,7 @@ impl GuildChannel {
                 let mut field_20: Option<crate::str::Str> = None;
                 let mut field_21: Option<crate::str::Str> = None;
                 let mut field_22: Option<crate::channel::ChannelType> = None;
-                let mut field_23: Option<i64> = None;
+                let mut field_23: Option<u32> = None;
                 let mut field_24: Option<crate::channel::VideoQualityMode> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -6494,7 +6494,7 @@ pub struct GuildTemplateChannel {
     /// The tags of a forum or media channel; `None` for other channels.
     pub available_tags: Option<Vec<crate::guild::GuildTemplateChannelTags>>,
     /// The bitrate of a voice channel, in bits per second.
-    pub bitrate: i64,
+    pub bitrate: u32,
     /// The inactivity time after which new threads archive themselves; `None` when not set.
     pub default_auto_archive_duration: Option<crate::channel::ThreadAutoArchiveDuration>,
     /// How the posts of a forum channel are shown by default; `None` when not set.
@@ -6534,7 +6534,7 @@ pub struct GuildTemplateChannel {
     /// The kind of channel.
     pub kind: crate::channel::ChannelType,
     /// The most users allowed in a voice channel at once; `0` means no limit.
-    pub user_limit: i64,
+    pub user_limit: u32,
     /// Keys Discord sent that this version of RDA has no field for, in
     /// arrival order. Filled only with the `retain-unknown` feature of
     /// `rda-model` and when at least one such key arrived; `None`
@@ -6677,7 +6677,7 @@ impl GuildTemplateChannel {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::guild::GuildTemplateChannelTags>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
                 let mut field_3: Option<crate::channel::ForumLayout> = None;
                 let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
@@ -6695,7 +6695,7 @@ impl GuildTemplateChannel {
                 let mut field_16: Option<crate::color::Color> = None;
                 let mut field_17: Option<crate::str::Str> = None;
                 let mut field_18: Option<crate::channel::ChannelType> = None;
-                let mut field_19: Option<i64> = None;
+                let mut field_19: Option<u32> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
                     .next_key_seed(crate::de::Key(field, &mut extra))?

@@ -1338,7 +1338,7 @@ pub struct CreatedThread {
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u32>,
     /// The thread's channel flags;
     /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
     /// top of its forum or media channel.
@@ -1389,7 +1389,7 @@ pub struct CreatedThread {
     pub kind: crate::channel::ChannelType,
     /// The most users allowed in voice at once; Discord's thread schema lists
     /// it, but it describes voice channels, so threads normally leave it out.
-    pub user_limit: Option<i64>,
+    pub user_limit: Option<u32>,
     /// The camera video quality; Discord's thread schema lists it, but it
     /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
@@ -1534,7 +1534,7 @@ impl CreatedThread {
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::flags::ChannelFlags> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_4: Option<
@@ -1558,7 +1558,7 @@ impl CreatedThread {
                 let mut field_16: Option<crate::channel::ThreadMetadata> = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::channel::ChannelType> = None;
-                let mut field_19: Option<i64> = None;
+                let mut field_19: Option<u32> = None;
                 let mut field_20: Option<crate::channel::VideoQualityMode> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -2600,7 +2600,7 @@ pub struct Thread {
     pub applied_tags: Option<Vec<crate::id::Id<crate::id::marker::TagMarker>>>,
     /// The voice bitrate in bits per second; Discord's thread schema lists it,
     /// but it describes voice channels, so threads normally leave it out.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u32>,
     /// The thread's channel flags;
     /// [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
     /// top of its forum or media channel.
@@ -2651,7 +2651,7 @@ pub struct Thread {
     pub kind: crate::channel::ChannelType,
     /// The most users allowed in voice at once; Discord's thread schema lists
     /// it, but it describes voice channels, so threads normally leave it out.
-    pub user_limit: Option<i64>,
+    pub user_limit: Option<u32>,
     /// The camera video quality; Discord's thread schema lists it, but it
     /// describes voice channels, so threads normally leave it out.
     pub video_quality_mode: Option<crate::channel::VideoQualityMode>,
@@ -2796,7 +2796,7 @@ impl Thread {
                 let mut field_0: Option<
                     Vec<crate::id::Id<crate::id::marker::TagMarker>>,
                 > = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::flags::ChannelFlags> = None;
                 let mut field_3: Option<crate::id::Id<crate::id::marker::GuildMarker>> = None;
                 let mut field_4: Option<
@@ -2820,7 +2820,7 @@ impl Thread {
                 let mut field_16: Option<crate::channel::ThreadMetadata> = None;
                 let mut field_17: Option<i64> = None;
                 let mut field_18: Option<crate::channel::ChannelType> = None;
-                let mut field_19: Option<i64> = None;
+                let mut field_19: Option<u32> = None;
                 let mut field_20: Option<crate::channel::VideoQualityMode> = None;
                 let mut extra = crate::de::Extra::default();
                 while let Some(key) = map
@@ -3746,7 +3746,7 @@ impl Channel {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Vec<crate::channel::ForumTag>> = None;
-                let mut field_1: Option<i64> = None;
+                let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::channel::ThreadAutoArchiveDuration> = None;
                 let mut field_3: Option<crate::channel::ForumLayout> = None;
                 let mut field_4: Option<crate::channel::DefaultReactionEmoji> = None;
@@ -3776,7 +3776,7 @@ impl Channel {
                 let mut field_20: Option<crate::str::Str> = None;
                 let mut field_21: Option<crate::str::Str> = None;
                 let mut field_22: Option<crate::channel::ChannelType> = None;
-                let mut field_23: Option<i64> = None;
+                let mut field_23: Option<u32> = None;
                 let mut field_24: Option<crate::channel::VideoQualityMode> = None;
                 let mut field_25: Option<Vec<crate::user::User>> = None;
                 let mut field_26: Option<

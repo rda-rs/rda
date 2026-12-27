@@ -13,7 +13,7 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::webhook::{GuildIncomingWebhook, Webhook};
 
-use super::image::data_uri;
+use super::image::image_data;
 use super::{AsHttp, Gate};
 use crate::error::{Error, Result};
 
@@ -109,7 +109,7 @@ impl IntoFuture for CreateWebhook {
         Box::pin(async move {
             check_name(&self.name)?;
             let avatar = match &self.avatar {
-                Some(image) => Some(data_uri(image, AVATAR_MAX, "webhook avatar")?),
+                Some(image) => Some(image_data(image, AVATAR_MAX, "webhook avatar")?),
                 None => None,
             };
             // discord: developers/resources/webhook.mdx, "Create Webhook"
@@ -274,7 +274,7 @@ impl IntoFuture for EditWebhook {
                 body = body.name(name);
             }
             if let Some(image) = &self.avatar {
-                body = body.avatar(data_uri(image, AVATAR_MAX, "webhook avatar")?);
+                body = body.avatar(image_data(image, AVATAR_MAX, "webhook avatar")?);
             }
             let mut request = self.http.api().update_webhook(self.webhook, body);
             if let Some(reason) = &self.reason {

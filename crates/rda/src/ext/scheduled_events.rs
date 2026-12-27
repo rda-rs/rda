@@ -23,7 +23,7 @@ use rda_model::str::Str;
 use rda_model::timestamp::Timestamp;
 
 use super::Gate;
-use super::image::data_uri;
+use super::image::image_data;
 use crate::error::{Error, Result};
 
 // discord: developers/resources/guild-scheduled-event.mdx, "Guild
@@ -416,7 +416,7 @@ impl CreateScheduledEvent {
             check_recurrence(rule)?;
         }
         let image = match &self.image {
-            Some(image) => Some(data_uri(image, usize::MAX, "event cover image")?),
+            Some(image) => Some(image_data(image, usize::MAX, "event cover image")?),
             None => None,
         };
         let privacy = GuildScheduledEventPrivacyLevel::GuildOnly;
@@ -733,7 +733,7 @@ impl EditScheduledEvent {
         if let Some(image) = &self.image {
             put(
                 "image",
-                text(&data_uri(image, usize::MAX, "event cover image")?),
+                text(image_data(image, usize::MAX, "event cover image")?.as_data_uri()),
             );
         }
         match &self.recurrence {

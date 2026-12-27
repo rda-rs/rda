@@ -11,6 +11,7 @@
 pub mod accessibility;
 mod collapsible;
 pub mod component;
+mod data;
 pub mod embed;
 mod mentions;
 pub mod modal;
@@ -22,6 +23,8 @@ pub mod voice;
 
 use std::fmt;
 
+pub(crate) use self::data::image_type;
+pub use self::data::{ImageData, SoundData};
 pub use self::mentions::AllowedMentions;
 
 pub use self::embed::Embed;

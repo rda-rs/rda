@@ -10,7 +10,7 @@ use rda_model::application::PrivateApplication;
 use rda_model::str::Str;
 
 use super::AsHttp;
-use super::image::{NO_LIMIT, data_uri};
+use super::image::{NO_LIMIT, image_data};
 use crate::error::{Error, Result};
 
 // discord: developers/resources/application.mdx, "Edit Current
@@ -157,10 +157,10 @@ impl IntoFuture for EditApplication {
                 body = body.tags(tags.into_iter().map(Str::from));
             }
             if let Some(image) = self.icon {
-                body = body.icon(data_uri(&image, NO_LIMIT, "application icon")?);
+                body = body.icon(image_data(&image, NO_LIMIT, "application icon")?);
             }
             if let Some(image) = self.cover_image {
-                body = body.cover_image(data_uri(&image, NO_LIMIT, "cover image")?);
+                body = body.cover_image(image_data(&image, NO_LIMIT, "cover image")?);
             }
             Ok(self.http.api().update_my_application(body).await?)
         })

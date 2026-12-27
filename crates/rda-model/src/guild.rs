@@ -111,7 +111,7 @@ macro_rules! guild_methods {
             /// [`max_emojis`](crate::user::PremiumGuildTier::max_emojis).
             // discord: developers/resources/channel.mdx, "Modify Channel" (bitrate:
             // VIP_REGIONS allows 384000).
-            pub fn max_bitrate(&self) -> usize {
+            pub fn max_bitrate(&self) -> u32 {
                 if self.has(GuildFeature::VipRegions) {
                     return crate::user::PremiumGuildTier::Tier3.max_bitrate();
                 }

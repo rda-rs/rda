@@ -17,7 +17,7 @@ use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::image::sound_data_uri;
+use super::image::sound_data;
 use super::{AsHttp, Gate};
 use crate::error::{Error, Result};
 
@@ -137,7 +137,7 @@ impl IntoFuture for CreateSoundboardSound {
             if let Some(volume) = self.volume {
                 check_volume(volume)?;
             }
-            let sound = sound_data_uri(&self.sound, SOUND_MAX, "soundboard sound")?;
+            let sound = sound_data(&self.sound, SOUND_MAX, "soundboard sound")?;
             // discord: developers/resources/soundboard.mdx, "Create Guild
             // Soundboard Sound" (CREATE_GUILD_EXPRESSIONS).
             self.gate

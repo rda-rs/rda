@@ -371,9 +371,9 @@ impl ApplicationCommandAttachmentOption {
     /// extension is checked.
     pub fn file_types(
         mut self,
-        file_types: impl IntoIterator<Item = rda_model::str::Str>,
+        file_types: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.file_types = Some(file_types.into_iter().collect());
+        self.file_types = Some(file_types.into_iter().map(Into::into).collect());
         self
     }
     /// The option name in other languages, keyed by Discord locale.
@@ -3096,7 +3096,7 @@ impl serde_core::Serialize for ApplicationRoleConnectionsMetadataItemRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ApplicationUpdateFormPartial {
-    cover_image: rda_model::patch::Patch<rda_model::str::Str>,
+    cover_image: rda_model::patch::Patch<crate::builders::ImageData>,
     custom_install_url: rda_model::patch::Patch<rda_model::str::Str>,
     description: rda_model::patch::Patch<rda_model::str::Str>,
     event_webhooks_status: rda_model::patch::Patch<
@@ -3110,7 +3110,7 @@ pub struct ApplicationUpdateFormPartial {
         rda_model::application::ApplicationExplicitContentFilterType,
     >,
     flags: rda_model::patch::Patch<rda_model::flags::ApplicationFlags>,
-    icon: rda_model::patch::Patch<rda_model::str::Str>,
+    icon: rda_model::patch::Patch<crate::builders::ImageData>,
     install_params: rda_model::patch::Patch<crate::api::ApplicationOAuth2InstallParams>,
     integration_types_config: rda_model::patch::Patch<
         std::collections::BTreeMap<
@@ -3151,9 +3151,9 @@ impl ApplicationUpdateFormPartial {
             kind: rda_model::patch::Patch::Absent,
         }
     }
-    /// The default cover image of rich presence invites, as a data URI.
-    pub fn cover_image(mut self, cover_image: impl Into<rda_model::str::Str>) -> Self {
-        self.cover_image = rda_model::patch::Patch::Set(cover_image.into());
+    /// The default cover image of rich presence invites.
+    pub fn cover_image(mut self, cover_image: crate::builders::ImageData) -> Self {
+        self.cover_image = rda_model::patch::Patch::Set(cover_image);
         self
     }
     /// Sends `cover_image` as `null`, which clears it.
@@ -3266,9 +3266,9 @@ impl ApplicationUpdateFormPartial {
         self.flags = rda_model::patch::Patch::Null;
         self
     }
-    /// The application's icon as a data URI.
-    pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
-        self.icon = rda_model::patch::Patch::Set(icon.into());
+    /// The application's icon.
+    pub fn icon(mut self, icon: crate::builders::ImageData) -> Self {
+        self.icon = rda_model::patch::Patch::Set(icon);
         self
     }
     /// Sends `icon` as `null`, which clears it.
@@ -3360,8 +3360,13 @@ impl ApplicationUpdateFormPartial {
         self
     }
     /// Up to 5 tags describing what the app does, each up to 20 characters.
-    pub fn tags(mut self, tags: impl IntoIterator<Item = rda_model::str::Str>) -> Self {
-        self.tags = rda_model::patch::Patch::Set(tags.into_iter().collect());
+    pub fn tags(
+        mut self,
+        tags: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
+    ) -> Self {
+        self.tags = rda_model::patch::Patch::Set(
+            tags.into_iter().map(Into::into).collect(),
+        );
         self
     }
     /// Sends `tags` as `null`, which clears it.
@@ -3788,8 +3793,8 @@ impl serde_core::Serialize for BlockMessageActionMetadata {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BotAccountPatchRequest {
-    avatar: rda_model::patch::Patch<rda_model::str::Str>,
-    banner: rda_model::patch::Patch<rda_model::str::Str>,
+    avatar: rda_model::patch::Patch<crate::builders::ImageData>,
+    banner: rda_model::patch::Patch<crate::builders::ImageData>,
     username: Option<rda_model::str::Str>,
 }
 impl BotAccountPatchRequest {
@@ -3802,9 +3807,9 @@ impl BotAccountPatchRequest {
             username: None,
         }
     }
-    /// The bot's new avatar as a data URI.
-    pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
-        self.avatar = rda_model::patch::Patch::Set(avatar.into());
+    /// The bot's new avatar.
+    pub fn avatar(mut self, avatar: crate::builders::ImageData) -> Self {
+        self.avatar = rda_model::patch::Patch::Set(avatar);
         self
     }
     /// Sends `avatar` as `null`, which clears it.
@@ -3813,9 +3818,9 @@ impl BotAccountPatchRequest {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// The bot's new profile banner as a data URI.
-    pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
-        self.banner = rda_model::patch::Patch::Set(banner.into());
+    /// The bot's new profile banner.
+    pub fn banner(mut self, banner: crate::builders::ImageData) -> Self {
+        self.banner = rda_model::patch::Patch::Set(banner);
         self
     }
     /// Sends `banner` as `null`, which clears it.
@@ -5435,7 +5440,7 @@ impl serde_core::Serialize for ContainerComponentForMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateApplicationEmojiRequest {
-    image: rda_model::str::Str,
+    image: crate::builders::ImageData,
     name: rda_model::str::Str,
 }
 impl CreateApplicationEmojiRequest {
@@ -5443,19 +5448,16 @@ impl CreateApplicationEmojiRequest {
     ///
     /// # Arguments
     ///
-    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
     ///   256 KiB; a GIF makes an animated emoji.
     /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
     ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        image: impl Into<rda_model::str::Str>,
+        image: crate::builders::ImageData,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
-        Self {
-            image: image.into(),
-            name: name.into(),
-        }
+        Self { image, name: name.into() }
     }
 }
 impl serde_core::Serialize for CreateApplicationEmojiRequest {
@@ -5635,7 +5637,7 @@ impl serde_core::Serialize for CreateGroupDmInviteRequest {
 #[must_use]
 pub struct CreateGuildChannelRequest {
     available_tags: Option<Vec<crate::api::CreateOrUpdateThreadTagRequest>>,
-    bitrate: Option<i64>,
+    bitrate: Option<u32>,
     default_auto_archive_duration: Option<rda_model::channel::ThreadAutoArchiveDuration>,
     default_forum_layout: Option<rda_model::channel::ForumLayout>,
     default_reaction_emoji: Option<crate::api::UpdateDefaultReactionEmojiRequest>,
@@ -5651,7 +5653,7 @@ pub struct CreateGuildChannelRequest {
     rtc_region: Option<rda_model::str::Str>,
     topic: Option<rda_model::str::Str>,
     kind: Option<rda_model::channel::ChannelType>,
-    user_limit: Option<i64>,
+    user_limit: Option<u32>,
     video_quality_mode: Option<rda_model::channel::VideoQualityMode>,
     flags: Option<rda_model::flags::ChannelFlags>,
 }
@@ -5700,7 +5702,7 @@ impl CreateGuildChannelRequest {
     /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
     /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
     /// feature; stage channels allow up to 64000.
-    pub fn bitrate(mut self, bitrate: i64) -> Self {
+    pub fn bitrate(mut self, bitrate: u32) -> Self {
         self.bitrate = Some(bitrate);
         self
     }
@@ -5823,7 +5825,7 @@ impl CreateGuildChannelRequest {
     }
     /// How many users may be connected to a voice or stage channel at once; 0
     /// means no limit. Voice channels allow at most 99, stage channels 10000.
-    pub fn user_limit(mut self, user_limit: i64) -> Self {
+    pub fn user_limit(mut self, user_limit: u32) -> Self {
         self.user_limit = Some(user_limit);
         self
     }
@@ -5915,7 +5917,7 @@ impl serde_core::Serialize for CreateGuildChannelRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateGuildEmojiRequest {
-    image: rda_model::str::Str,
+    image: crate::builders::ImageData,
     name: rda_model::str::Str,
     roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
 }
@@ -5924,17 +5926,17 @@ impl CreateGuildEmojiRequest {
     ///
     /// # Arguments
     ///
-    /// - `image`: The emoji image as a data URI, 128x128 pixels. The file may be at most
+    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
     ///   256 KiB; a GIF makes an animated emoji.
     /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
     ///   in `:name:`.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        image: impl Into<rda_model::str::Str>,
+        image: crate::builders::ImageData,
         name: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
-            image: image.into(),
+            image,
             name: name.into(),
             roles: None,
         }
@@ -6517,9 +6519,9 @@ impl CreatePrivateChannelRequest {
     /// group DMs.
     pub fn access_tokens(
         mut self,
-        access_tokens: impl IntoIterator<Item = rda_model::str::Str>,
+        access_tokens: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.access_tokens = Some(access_tokens.into_iter().collect());
+        self.access_tokens = Some(access_tokens.into_iter().map(Into::into).collect());
         self
     }
     /// For a group DM: nicknames for the members, keyed by user ID.
@@ -6575,7 +6577,7 @@ pub struct CreateRoleRequest {
     color: Option<rda_model::color::Color>,
     colors: Option<crate::api::RoleColors>,
     hoist: Option<bool>,
-    icon: Option<rda_model::str::Str>,
+    icon: Option<crate::builders::ImageData>,
     mentionable: Option<bool>,
     name: Option<rda_model::str::Str>,
     permissions: Option<rda_model::permissions::Permissions>,
@@ -6618,10 +6620,10 @@ impl CreateRoleRequest {
         self.hoist = Some(hoist);
         self
     }
-    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// The role icon. Needs the `ROLE_ICONS` guild feature; see
     /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
-    pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
-        self.icon = Some(icon.into());
+    pub fn icon(mut self, icon: crate::builders::ImageData) -> Self {
+        self.icon = Some(icon);
         self
     }
     /// Whether anyone may mention the role with `@role`. Off by default.
@@ -6930,7 +6932,7 @@ impl serde_core::Serialize for CreateTextThreadWithoutMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateWebhookRequest {
-    avatar: Option<rda_model::str::Str>,
+    avatar: Option<crate::builders::ImageData>,
     name: rda_model::str::Str,
 }
 impl CreateWebhookRequest {
@@ -6948,9 +6950,9 @@ impl CreateWebhookRequest {
             name: name.into(),
         }
     }
-    /// The webhook's default avatar as a data URI.
-    pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
-        self.avatar = Some(avatar.into());
+    /// The webhook's default avatar.
+    pub fn avatar(mut self, avatar: crate::builders::ImageData) -> Self {
+        self.avatar = Some(avatar);
         self
     }
 }
@@ -7041,9 +7043,9 @@ impl DefaultKeywordListTriggerMetadata {
     /// characters each; `*` works as in keyword filters.
     pub fn allow_list(
         mut self,
-        allow_list: impl IntoIterator<Item = rda_model::str::Str>,
+        allow_list: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.allow_list = Some(allow_list.into_iter().collect());
+        self.allow_list = Some(allow_list.into_iter().map(Into::into).collect());
         self
     }
     /// Discord's predefined word lists to check: profanity, sexual content
@@ -7587,7 +7589,7 @@ pub struct ExternalScheduledEventCreateRequest {
     description: Option<rda_model::str::Str>,
     entity_metadata: crate::api::EntityMetadataExternal,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
-    image: Option<rda_model::str::Str>,
+    image: Option<crate::builders::ImageData>,
     name: rda_model::str::Str,
     privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
     recurrence_rule: Option<crate::api::RecurrenceRule>,
@@ -7640,9 +7642,9 @@ impl ExternalScheduledEventCreateRequest {
         self.description = Some(description.into());
         self
     }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = Some(image);
         self
     }
     /// How often the event repeats. Unset means it happens once.
@@ -7705,7 +7707,7 @@ pub struct ExternalScheduledEventPatchRequestPartial {
     entity_type: rda_model::patch::Patch<
         rda_model::scheduled_event::GuildScheduledEventEntityType,
     >,
-    image: rda_model::patch::Patch<rda_model::str::Str>,
+    image: rda_model::patch::Patch<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
     recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
@@ -7783,9 +7785,9 @@ impl ExternalScheduledEventPatchRequestPartial {
         self.entity_type = rda_model::patch::Patch::Null;
         self
     }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = rda_model::patch::Patch::Set(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = rda_model::patch::Patch::Set(image);
         self
     }
     /// Sends `image` as `null`, which clears it.
@@ -8010,9 +8012,9 @@ impl FileUploadComponentForModalRequest {
     /// checked.
     pub fn file_types(
         mut self,
-        file_types: impl IntoIterator<Item = rda_model::str::Str>,
+        file_types: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.file_types = Some(file_types.into_iter().collect());
+        self.file_types = Some(file_types.into_iter().map(Into::into).collect());
         self
     }
     /// A 32-bit number that identifies the component in interaction payloads.
@@ -9209,18 +9211,18 @@ pub struct GuildPatchRequestPartial {
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
     afk_timeout: rda_model::patch::Patch<rda_model::guild::AfkTimeout>,
-    banner: rda_model::patch::Patch<rda_model::str::Str>,
+    banner: rda_model::patch::Patch<crate::builders::ImageData>,
     default_message_notifications: rda_model::patch::Patch<
         rda_model::user::UserNotificationSettings,
     >,
     description: rda_model::patch::Patch<rda_model::str::Str>,
-    discovery_splash: rda_model::patch::Patch<rda_model::str::Str>,
+    discovery_splash: rda_model::patch::Patch<crate::builders::ImageData>,
     explicit_content_filter: rda_model::patch::Patch<
         rda_model::guild::GuildExplicitContentFilterType,
     >,
     features: rda_model::patch::Patch<Vec<rda_model::guild::GuildFeature>>,
-    home_header: rda_model::patch::Patch<rda_model::str::Str>,
-    icon: rda_model::patch::Patch<rda_model::str::Str>,
+    home_header: rda_model::patch::Patch<crate::builders::ImageData>,
+    icon: rda_model::patch::Patch<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
     preferred_locale: rda_model::patch::Patch<rda_model::user::Locale>,
     premium_progress_bar_enabled: rda_model::patch::Patch<bool>,
@@ -9234,7 +9236,7 @@ pub struct GuildPatchRequestPartial {
     safety_alerts_channel_id: rda_model::patch::Patch<
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
-    splash: rda_model::patch::Patch<rda_model::str::Str>,
+    splash: rda_model::patch::Patch<crate::builders::ImageData>,
     system_channel_flags: rda_model::patch::Patch<rda_model::flags::SystemChannelFlags>,
     system_channel_id: rda_model::patch::Patch<
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
@@ -9300,8 +9302,8 @@ impl GuildPatchRequestPartial {
     /// The guild banner as a 16:9 PNG or JPEG data URI. Needs the `BANNER`
     /// feature; an animated GIF banner also needs `ANIMATED_BANNER`. Clearing it
     /// removes the banner.
-    pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
-        self.banner = rda_model::patch::Patch::Set(banner.into());
+    pub fn banner(mut self, banner: crate::builders::ImageData) -> Self {
+        self.banner = rda_model::patch::Patch::Set(banner);
         self
     }
     /// Sends `banner` as `null`, which clears it.
@@ -9343,9 +9345,9 @@ impl GuildPatchRequestPartial {
     /// data URI. Needs the `DISCOVERABLE` feature; clearing it removes the image.
     pub fn discovery_splash(
         mut self,
-        discovery_splash: impl Into<rda_model::str::Str>,
+        discovery_splash: crate::builders::ImageData,
     ) -> Self {
-        self.discovery_splash = rda_model::patch::Patch::Set(discovery_splash.into());
+        self.discovery_splash = rda_model::patch::Patch::Set(discovery_splash);
         self
     }
     /// Sends `discovery_splash` as `null`, which clears it.
@@ -9392,8 +9394,8 @@ impl GuildPatchRequestPartial {
     }
     /// The header image of the guild's home page. Discord's API reference does
     /// not describe this field; it is listed only in the request schema.
-    pub fn home_header(mut self, home_header: impl Into<rda_model::str::Str>) -> Self {
-        self.home_header = rda_model::patch::Patch::Set(home_header.into());
+    pub fn home_header(mut self, home_header: crate::builders::ImageData) -> Self {
+        self.home_header = rda_model::patch::Patch::Set(home_header);
         self
     }
     /// Sends `home_header` as `null`, which clears it.
@@ -9402,11 +9404,11 @@ impl GuildPatchRequestPartial {
         self.home_header = rda_model::patch::Patch::Null;
         self
     }
-    /// The guild icon as a data URI, 1024x1024 pixels, PNG, JPEG or GIF. An
+    /// The guild icon, 1024x1024 pixels, PNG, JPEG or GIF. An
     /// animated GIF only animates when the guild has the `ANIMATED_ICON` feature.
     /// Clearing it removes the icon.
-    pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
-        self.icon = rda_model::patch::Patch::Set(icon.into());
+    pub fn icon(mut self, icon: crate::builders::ImageData) -> Self {
+        self.icon = rda_model::patch::Patch::Set(icon);
         self
     }
     /// Sends `icon` as `null`, which clears it.
@@ -9515,8 +9517,8 @@ impl GuildPatchRequestPartial {
     }
     /// The invite splash image as a 16:9 PNG or JPEG data URI. Only guilds with
     /// the `INVITE_SPLASH` feature can set it; clearing it removes the splash.
-    pub fn splash(mut self, splash: impl Into<rda_model::str::Str>) -> Self {
-        self.splash = rda_model::patch::Patch::Set(splash.into());
+    pub fn splash(mut self, splash: crate::builders::ImageData) -> Self {
+        self.splash = rda_model::patch::Patch::Set(splash);
         self
     }
     /// Sends `splash` as `null`, which clears it.
@@ -10659,9 +10661,9 @@ impl KeywordTriggerMetadata {
     /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
-        allow_list: impl IntoIterator<Item = rda_model::str::Str>,
+        allow_list: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.allow_list = Some(allow_list.into_iter().collect());
+        self.allow_list = Some(allow_list.into_iter().map(Into::into).collect());
         self
     }
     /// Words or phrases to look for, at most 1000 of up to 60 characters each,
@@ -10671,18 +10673,18 @@ impl KeywordTriggerMetadata {
     /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
-        keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
+        keyword_filter: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.keyword_filter = Some(keyword_filter.into_iter().collect());
+        self.keyword_filter = Some(keyword_filter.into_iter().map(Into::into).collect());
         self
     }
     /// Regular expressions to match, at most 10 of up to 260 characters each.
     /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
-        regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
+        regex_patterns: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.regex_patterns = Some(regex_patterns.into_iter().collect());
+        self.regex_patterns = Some(regex_patterns.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -15647,7 +15649,7 @@ pub struct SoundboardCreateRequest {
     emoji_id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
     emoji_name: Option<rda_model::str::Str>,
     name: rda_model::str::Str,
-    sound: rda_model::str::Str,
+    sound: crate::builders::SoundData,
     volume: Option<f64>,
 }
 impl SoundboardCreateRequest {
@@ -15656,18 +15658,18 @@ impl SoundboardCreateRequest {
     /// # Arguments
     ///
     /// - `name`: The sound's name, 2 to 32 characters.
-    /// - `sound`: The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+    /// - `sound`: The MP3 or Ogg audio. Sounds may be at most 512 KB
     ///   large and 5.2 seconds long.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         name: impl Into<rda_model::str::Str>,
-        sound: impl Into<rda_model::str::Str>,
+        sound: crate::builders::SoundData,
     ) -> Self {
         Self {
             emoji_id: None,
             emoji_name: None,
             name: name.into(),
-            sound: sound.into(),
+            sound,
             volume: None,
         }
     }
@@ -15854,9 +15856,8 @@ impl serde_core::Serialize for SoundboardSoundSendRequest {
 pub struct StageScheduledEventCreateRequest {
     channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     description: Option<rda_model::str::Str>,
-    entity_metadata: Option<rda_model::raw::RawValue>,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
-    image: Option<rda_model::str::Str>,
+    image: Option<crate::builders::ImageData>,
     name: rda_model::str::Str,
     privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
     recurrence_rule: Option<crate::api::RecurrenceRule>,
@@ -15883,7 +15884,6 @@ impl StageScheduledEventCreateRequest {
         Self {
             channel_id: None,
             description: None,
-            entity_metadata: None,
             entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance,
             image: None,
             name: name.into(),
@@ -15908,16 +15908,9 @@ impl StageScheduledEventCreateRequest {
         self.description = Some(description.into());
         self
     }
-    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
-    /// and voice events and discards it on edits of events that are not
-    /// external.
-    pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = Some(entity_metadata);
-        self
-    }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = Some(image);
         self
     }
     /// How often the event repeats. Unset means it happens once.
@@ -15950,9 +15943,6 @@ impl serde_core::Serialize for StageScheduledEventCreateRequest {
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
-        if let Some(value) = &self.entity_metadata {
-            state.serialize_entry("entity_metadata", value)?;
-        }
         state.serialize_entry("entity_type", &self.entity_type)?;
         if let Some(value) = &self.image {
             state.serialize_entry("image", value)?;
@@ -15977,11 +15967,10 @@ pub struct StageScheduledEventPatchRequestPartial {
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
     description: rda_model::patch::Patch<rda_model::str::Str>,
-    entity_metadata: rda_model::patch::Patch<rda_model::raw::RawValue>,
     entity_type: rda_model::patch::Patch<
         rda_model::scheduled_event::GuildScheduledEventEntityType,
     >,
-    image: rda_model::patch::Patch<rda_model::str::Str>,
+    image: rda_model::patch::Patch<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
     recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
@@ -15998,7 +15987,6 @@ impl StageScheduledEventPatchRequestPartial {
         Self {
             channel_id: rda_model::patch::Patch::Absent,
             description: rda_model::patch::Patch::Absent,
-            entity_metadata: rda_model::patch::Patch::Absent,
             entity_type: rda_model::patch::Patch::Absent,
             image: rda_model::patch::Patch::Absent,
             name: None,
@@ -16034,19 +16022,6 @@ impl StageScheduledEventPatchRequestPartial {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
-    /// and voice events and discards it on edits of events that are not
-    /// external.
-    pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = rda_model::patch::Patch::Set(entity_metadata);
-        self
-    }
-    /// Sends `entity_metadata` as `null`, which clears it.
-    /// See [`entity_metadata`](Self::entity_metadata) for what the field holds.
-    pub fn clear_entity_metadata(mut self) -> Self {
-        self.entity_metadata = rda_model::patch::Patch::Null;
-        self
-    }
     /// Set to move the event into a channel of this kind; then
     /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
@@ -16062,9 +16037,9 @@ impl StageScheduledEventPatchRequestPartial {
         self.entity_type = rda_model::patch::Patch::Null;
         self
     }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = rda_model::patch::Patch::Set(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = rda_model::patch::Patch::Set(image);
         self
     }
     /// Sends `image` as `null`, which clears it.
@@ -16157,9 +16132,6 @@ impl serde_core::Serialize for StageScheduledEventPatchRequestPartial {
         }
         if !self.description.is_absent() {
             state.serialize_entry("description", &self.description)?;
-        }
-        if !self.entity_metadata.is_absent() {
-            state.serialize_entry("entity_metadata", &self.entity_metadata)?;
         }
         if !self.entity_type.is_absent() {
             state.serialize_entry("entity_type", &self.entity_type)?;
@@ -17032,7 +17004,7 @@ impl serde_core::Serialize for UpdateDmRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateGroupDmRequestPartial {
-    icon: Option<rda_model::str::Str>,
+    icon: Option<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
 }
 impl UpdateGroupDmRequestPartial {
@@ -17041,9 +17013,9 @@ impl UpdateGroupDmRequestPartial {
     pub fn new() -> Self {
         Self { icon: None, name: None }
     }
-    /// The group DM's icon as a data URI.
-    pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
-        self.icon = Some(icon.into());
+    /// The group DM's icon.
+    pub fn icon(mut self, icon: crate::builders::ImageData) -> Self {
+        self.icon = Some(icon);
         self
     }
     /// The group DM's name, up to 100 characters.
@@ -17078,7 +17050,7 @@ impl serde_core::Serialize for UpdateGroupDmRequestPartial {
 #[must_use]
 pub struct UpdateGuildChannelRequestPartial {
     available_tags: rda_model::patch::Patch<Vec<crate::api::UpdateThreadTagRequest>>,
-    bitrate: rda_model::patch::Patch<i64>,
+    bitrate: rda_model::patch::Patch<u32>,
     default_auto_archive_duration: rda_model::patch::Patch<
         rda_model::channel::ThreadAutoArchiveDuration,
     >,
@@ -17105,7 +17077,7 @@ pub struct UpdateGuildChannelRequestPartial {
     rtc_region: rda_model::patch::Patch<rda_model::str::Str>,
     topic: rda_model::patch::Patch<rda_model::str::Str>,
     kind: rda_model::patch::Patch<rda_model::channel::ChannelType>,
-    user_limit: rda_model::patch::Patch<i64>,
+    user_limit: rda_model::patch::Patch<u32>,
     video_quality_mode: rda_model::patch::Patch<rda_model::channel::VideoQualityMode>,
 }
 impl UpdateGuildChannelRequestPartial {
@@ -17157,7 +17129,7 @@ impl UpdateGuildChannelRequestPartial {
     /// least 8000. Voice channels allow up to 96000, 128000 at boost level 1,
     /// 256000 at level 2, and 384000 at level 3 or with the `VIP_REGIONS`
     /// feature; stage channels allow up to 64000.
-    pub fn bitrate(mut self, bitrate: i64) -> Self {
+    pub fn bitrate(mut self, bitrate: u32) -> Self {
         self.bitrate = rda_model::patch::Patch::Set(bitrate);
         self
     }
@@ -17396,7 +17368,7 @@ impl UpdateGuildChannelRequestPartial {
     }
     /// How many users may be connected to a voice or stage channel at once; 0
     /// means no limit. Voice channels allow at most 99, stage channels 10000.
-    pub fn user_limit(mut self, user_limit: i64) -> Self {
+    pub fn user_limit(mut self, user_limit: u32) -> Self {
         self.user_limit = rda_model::patch::Patch::Set(user_limit);
         self
     }
@@ -18063,8 +18035,8 @@ impl serde_core::Serialize for UpdateMessageInteractionCallbackRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateMyGuildMemberRequest {
-    avatar: rda_model::patch::Patch<rda_model::str::Str>,
-    banner: rda_model::patch::Patch<rda_model::str::Str>,
+    avatar: rda_model::patch::Patch<crate::builders::ImageData>,
+    banner: rda_model::patch::Patch<crate::builders::ImageData>,
     bio: rda_model::patch::Patch<rda_model::str::Str>,
     nick: rda_model::patch::Patch<rda_model::str::Str>,
 }
@@ -18079,10 +18051,10 @@ impl UpdateMyGuildMemberRequest {
             nick: rda_model::patch::Patch::Absent,
         }
     }
-    /// A guild-only avatar for the bot, as a data URI. Clearing it goes back to
+    /// A guild-only avatar for the bot. Clearing it goes back to
     /// the bot's global avatar.
-    pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
-        self.avatar = rda_model::patch::Patch::Set(avatar.into());
+    pub fn avatar(mut self, avatar: crate::builders::ImageData) -> Self {
+        self.avatar = rda_model::patch::Patch::Set(avatar);
         self
     }
     /// Sends `avatar` as `null`, which clears it.
@@ -18091,10 +18063,10 @@ impl UpdateMyGuildMemberRequest {
         self.avatar = rda_model::patch::Patch::Null;
         self
     }
-    /// A guild-only profile banner for the bot, as a data URI. Clearing it goes
+    /// A guild-only profile banner for the bot. Clearing it goes
     /// back to the global banner.
-    pub fn banner(mut self, banner: impl Into<rda_model::str::Str>) -> Self {
-        self.banner = rda_model::patch::Patch::Set(banner.into());
+    pub fn banner(mut self, banner: crate::builders::ImageData) -> Self {
+        self.banner = rda_model::patch::Patch::Set(banner);
         self
     }
     /// Sends `banner` as `null`, which clears it.
@@ -18294,7 +18266,7 @@ pub struct UpdateRoleRequestPartial {
     color: rda_model::patch::Patch<rda_model::color::Color>,
     colors: rda_model::patch::Patch<crate::api::RoleColors>,
     hoist: rda_model::patch::Patch<bool>,
-    icon: rda_model::patch::Patch<rda_model::str::Str>,
+    icon: rda_model::patch::Patch<crate::builders::ImageData>,
     mentionable: rda_model::patch::Patch<bool>,
     name: rda_model::patch::Patch<rda_model::str::Str>,
     permissions: rda_model::patch::Patch<rda_model::permissions::Permissions>,
@@ -18355,10 +18327,10 @@ impl UpdateRoleRequestPartial {
         self.hoist = rda_model::patch::Patch::Null;
         self
     }
-    /// The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+    /// The role icon. Needs the `ROLE_ICONS` guild feature; see
     /// [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead.
-    pub fn icon(mut self, icon: impl Into<rda_model::str::Str>) -> Self {
-        self.icon = rda_model::patch::Patch::Set(icon.into());
+    pub fn icon(mut self, icon: crate::builders::ImageData) -> Self {
+        self.icon = rda_model::patch::Patch::Set(icon);
         self
     }
     /// Sends `icon` as `null`, which clears it.
@@ -18636,14 +18608,14 @@ pub struct UpdateThreadRequestPartial {
     auto_archive_duration: rda_model::patch::Patch<
         rda_model::channel::ThreadAutoArchiveDuration,
     >,
-    bitrate: rda_model::patch::Patch<i64>,
+    bitrate: rda_model::patch::Patch<u32>,
     flags: rda_model::patch::Patch<rda_model::flags::ChannelFlags>,
     invitable: rda_model::patch::Patch<bool>,
     locked: rda_model::patch::Patch<bool>,
     name: rda_model::patch::Patch<rda_model::str::Str>,
     rate_limit_per_user: rda_model::patch::Patch<i64>,
     rtc_region: rda_model::patch::Patch<rda_model::str::Str>,
-    user_limit: rda_model::patch::Patch<i64>,
+    user_limit: rda_model::patch::Patch<u32>,
     video_quality_mode: rda_model::patch::Patch<rda_model::channel::VideoQualityMode>,
 }
 impl UpdateThreadRequestPartial {
@@ -18713,7 +18685,7 @@ impl UpdateThreadRequestPartial {
     }
     /// An audio bitrate in bits per second, at least 8000. The request schema
     /// lists it for threads too; Discord's thread documentation does not.
-    pub fn bitrate(mut self, bitrate: i64) -> Self {
+    pub fn bitrate(mut self, bitrate: u32) -> Self {
         self.bitrate = rda_model::patch::Patch::Set(bitrate);
         self
     }
@@ -18796,7 +18768,7 @@ impl UpdateThreadRequestPartial {
     }
     /// A user limit, 0 to 99. The request schema lists it for threads too;
     /// Discord's thread documentation does not.
-    pub fn user_limit(mut self, user_limit: i64) -> Self {
+    pub fn user_limit(mut self, user_limit: u32) -> Self {
         self.user_limit = rda_model::patch::Patch::Set(user_limit);
         self
     }
@@ -19071,7 +19043,7 @@ impl serde_core::Serialize for UpdateVoiceStateRequestPartial {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateWebhookByTokenRequest {
-    avatar: rda_model::patch::Patch<rda_model::str::Str>,
+    avatar: rda_model::patch::Patch<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
 }
 impl UpdateWebhookByTokenRequest {
@@ -19083,10 +19055,10 @@ impl UpdateWebhookByTokenRequest {
             name: None,
         }
     }
-    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// The webhook's default avatar; clearing it removes the
     /// custom avatar.
-    pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
-        self.avatar = rda_model::patch::Patch::Set(avatar.into());
+    pub fn avatar(mut self, avatar: crate::builders::ImageData) -> Self {
+        self.avatar = rda_model::patch::Patch::Set(avatar);
         self
     }
     /// Sends `avatar` as `null`, which clears it.
@@ -19128,7 +19100,7 @@ impl serde_core::Serialize for UpdateWebhookByTokenRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateWebhookRequest {
-    avatar: rda_model::patch::Patch<rda_model::str::Str>,
+    avatar: rda_model::patch::Patch<crate::builders::ImageData>,
     channel_id: rda_model::patch::Patch<
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
@@ -19144,10 +19116,10 @@ impl UpdateWebhookRequest {
             name: None,
         }
     }
-    /// The webhook's default avatar as a data URI; clearing it removes the
+    /// The webhook's default avatar; clearing it removes the
     /// custom avatar.
-    pub fn avatar(mut self, avatar: impl Into<rda_model::str::Str>) -> Self {
-        self.avatar = rda_model::patch::Patch::Set(avatar.into());
+    pub fn avatar(mut self, avatar: crate::builders::ImageData) -> Self {
+        self.avatar = rda_model::patch::Patch::Set(avatar);
         self
     }
     /// Sends `avatar` as `null`, which clears it.
@@ -19297,9 +19269,9 @@ impl UserProfileMetadata {
     /// characters each; `*` works as in the keyword filter.
     pub fn allow_list(
         mut self,
-        allow_list: impl IntoIterator<Item = rda_model::str::Str>,
+        allow_list: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.allow_list = Some(allow_list.into_iter().collect());
+        self.allow_list = Some(allow_list.into_iter().map(Into::into).collect());
         self
     }
     /// Words or phrases to look for, at most 1000 of up to 60 characters each,
@@ -19309,18 +19281,18 @@ impl UserProfileMetadata {
     /// whole words or phrases.
     pub fn keyword_filter(
         mut self,
-        keyword_filter: impl IntoIterator<Item = rda_model::str::Str>,
+        keyword_filter: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.keyword_filter = Some(keyword_filter.into_iter().collect());
+        self.keyword_filter = Some(keyword_filter.into_iter().map(Into::into).collect());
         self
     }
     /// Regular expressions to match, at most 10 of up to 260 characters each.
     /// Discord evaluates them with Rust regex syntax.
     pub fn regex_patterns(
         mut self,
-        regex_patterns: impl IntoIterator<Item = rda_model::str::Str>,
+        regex_patterns: impl IntoIterator<Item = impl Into<rda_model::str::Str>>,
     ) -> Self {
-        self.regex_patterns = Some(regex_patterns.into_iter().collect());
+        self.regex_patterns = Some(regex_patterns.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -19867,9 +19839,8 @@ impl serde_core::Serialize for UserSelectDefaultValue {
 pub struct VoiceScheduledEventCreateRequest {
     channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     description: Option<rda_model::str::Str>,
-    entity_metadata: Option<rda_model::raw::RawValue>,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
-    image: Option<rda_model::str::Str>,
+    image: Option<crate::builders::ImageData>,
     name: rda_model::str::Str,
     privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
     recurrence_rule: Option<crate::api::RecurrenceRule>,
@@ -19896,7 +19867,6 @@ impl VoiceScheduledEventCreateRequest {
         Self {
             channel_id: None,
             description: None,
-            entity_metadata: None,
             entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::Voice,
             image: None,
             name: name.into(),
@@ -19921,16 +19891,9 @@ impl VoiceScheduledEventCreateRequest {
         self.description = Some(description.into());
         self
     }
-    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
-    /// and voice events and discards it on edits of events that are not
-    /// external.
-    pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = Some(entity_metadata);
-        self
-    }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = Some(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = Some(image);
         self
     }
     /// How often the event repeats. Unset means it happens once.
@@ -19963,9 +19926,6 @@ impl serde_core::Serialize for VoiceScheduledEventCreateRequest {
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
-        if let Some(value) = &self.entity_metadata {
-            state.serialize_entry("entity_metadata", value)?;
-        }
         state.serialize_entry("entity_type", &self.entity_type)?;
         if let Some(value) = &self.image {
             state.serialize_entry("image", value)?;
@@ -19990,11 +19950,10 @@ pub struct VoiceScheduledEventPatchRequestPartial {
         rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     >,
     description: rda_model::patch::Patch<rda_model::str::Str>,
-    entity_metadata: rda_model::patch::Patch<rda_model::raw::RawValue>,
     entity_type: rda_model::patch::Patch<
         rda_model::scheduled_event::GuildScheduledEventEntityType,
     >,
-    image: rda_model::patch::Patch<rda_model::str::Str>,
+    image: rda_model::patch::Patch<crate::builders::ImageData>,
     name: Option<rda_model::str::Str>,
     privacy_level: Option<rda_model::scheduled_event::GuildScheduledEventPrivacyLevel>,
     recurrence_rule: rda_model::patch::Patch<crate::api::RecurrenceRule>,
@@ -20011,7 +19970,6 @@ impl VoiceScheduledEventPatchRequestPartial {
         Self {
             channel_id: rda_model::patch::Patch::Absent,
             description: rda_model::patch::Patch::Absent,
-            entity_metadata: rda_model::patch::Patch::Absent,
             entity_type: rda_model::patch::Patch::Absent,
             image: rda_model::patch::Patch::Absent,
             name: None,
@@ -20047,19 +20005,6 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.description = rda_model::patch::Patch::Null;
         self
     }
-    /// Entity metadata, passed on as raw JSON. Discord expects none for stage
-    /// and voice events and discards it on edits of events that are not
-    /// external.
-    pub fn entity_metadata(mut self, entity_metadata: rda_model::raw::RawValue) -> Self {
-        self.entity_metadata = rda_model::patch::Patch::Set(entity_metadata);
-        self
-    }
-    /// Sends `entity_metadata` as `null`, which clears it.
-    /// See [`entity_metadata`](Self::entity_metadata) for what the field holds.
-    pub fn clear_entity_metadata(mut self) -> Self {
-        self.entity_metadata = rda_model::patch::Patch::Null;
-        self
-    }
     /// Set to move the event into a channel of this kind; then
     /// [`channel_id`](Self::channel_id) must name a matching channel.
     pub fn entity_type(
@@ -20075,9 +20020,9 @@ impl VoiceScheduledEventPatchRequestPartial {
         self.entity_type = rda_model::patch::Patch::Null;
         self
     }
-    /// The cover image as a data URI.
-    pub fn image(mut self, image: impl Into<rda_model::str::Str>) -> Self {
-        self.image = rda_model::patch::Patch::Set(image.into());
+    /// The cover image.
+    pub fn image(mut self, image: crate::builders::ImageData) -> Self {
+        self.image = rda_model::patch::Patch::Set(image);
         self
     }
     /// Sends `image` as `null`, which clears it.
@@ -20170,9 +20115,6 @@ impl serde_core::Serialize for VoiceScheduledEventPatchRequestPartial {
         }
         if !self.description.is_absent() {
             state.serialize_entry("description", &self.description)?;
-        }
-        if !self.entity_metadata.is_absent() {
-            state.serialize_entry("entity_metadata", &self.entity_metadata)?;
         }
         if !self.entity_type.is_absent() {
             state.serialize_entry("entity_type", &self.entity_type)?;

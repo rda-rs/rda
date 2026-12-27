@@ -12,10 +12,9 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::api::{
     BaseCreateMessageCreateRequest, BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest,
-    CreateForumThreadRequest, CreateGuildChannelRequest, CreateOrUpdateThreadTagRequest,
-    CreateTextThreadWithMessageRequest, CreateTextThreadWithoutMessageRequest, RichEmbed,
-    UpdateDefaultReactionEmojiRequest, UpdateGuildChannelRequestPartial,
-    UpdateThreadRequestPartial, UpdateThreadTagRequest,
+    CreateForumThreadRequest, CreateGuildChannelRequest, CreateTextThreadWithMessageRequest,
+    CreateTextThreadWithoutMessageRequest, RichEmbed, UpdateDefaultReactionEmojiRequest,
+    UpdateGuildChannelRequestPartial, UpdateThreadRequestPartial,
 };
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
@@ -33,7 +32,7 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
 
-use super::{BULK_DELETE_MAX, Gate, bulk_delete_cutoff, whole_seconds};
+use super::{BULK_DELETE_MAX, ForumTagDraft, Gate, bulk_delete_cutoff, whole_seconds};
 use crate::error::{Error, Result};
 use crate::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
 
@@ -1290,14 +1289,14 @@ impl CreateChannel {
 
     /// The most members a voice or stage channel holds; 0 for no limit.
     pub fn user_limit(mut self, limit: u32) -> Self {
-        self.body = self.body.user_limit(limit.into());
+        self.body = self.body.user_limit(limit);
         self
     }
 
     /// The bitrate of a voice or stage channel, in bits per second (at
     /// least 8000; the maximum depends on the server's boost level).
     pub fn bitrate(mut self, bitrate: u32) -> Self {
-        self.body = self.body.bitrate(bitrate.into());
+        self.body = self.body.bitrate(bitrate);
         self
     }
 
@@ -1323,7 +1322,7 @@ impl CreateChannel {
     ///
     /// ```no_run
     /// # async fn run(ctx: rda::interaction::ctx::Ctx, guild: rda::model::id::GuildId) -> rda::Result {
-    /// use rda::http::api::CreateOrUpdateThreadTagRequest as Tag;
+    /// use rda::ext::ForumTagDraft as Tag;
     /// use rda::prelude::*;
     ///
     /// guild
@@ -1331,7 +1330,7 @@ impl CreateChannel {
     ///     .forum()
     ///     .available_tags([
     ///         Tag::new("Question"),
-    ///         Tag::new("Solved").emoji_name("✅").moderated(true),
+    ///         Tag::new("Solved").emoji("✅").moderated(true),
     ///     ])
     ///     .require_tag(true)
     ///     .await?;
@@ -1339,8 +1338,9 @@ impl CreateChannel {
     /// ```
     pub fn available_tags(
         mut self,
-        tags: impl IntoIterator<Item = CreateOrUpdateThreadTagRequest>,
+        tags: impl IntoIterator<Item = impl Into<ForumTagDraft>>,
     ) -> Self {
+        let tags = tags.into_iter().map(|tag| tag.into().for_new());
         self.body = self.body.available_tags(tags);
         self
     }
@@ -1664,14 +1664,14 @@ impl EditChannel {
     // discord: developers/resources/channel.mdx, "Modify Channel", "JSON
     // Params (Guild channel)", for this and the setters below.
     pub fn bitrate(mut self, bits_per_second: u32) -> Self {
-        self.body = self.body.bitrate(bits_per_second.into());
+        self.body = self.body.bitrate(bits_per_second);
         self
     }
 
     /// How many users fit in a voice channel (up to 99) or a stage channel
     /// (up to 10,000); 0 for no limit.
     pub fn user_limit(mut self, users: u32) -> Self {
-        self.body = self.body.user_limit(users.into());
+        self.body = self.body.user_limit(users);
         self
     }
 
@@ -1695,11 +1695,26 @@ impl EditChannel {
     }
 
     /// Replaces the tags of a forum or media channel with `tags`, at most
-    /// 20. Give an existing tag its ID (`tag.id`), or its posts lose it.
+    /// 20. A tag of the channel that is left out is removed from its posts,
+    /// so pass the ones to keep too: a `&ForumTag` stands for itself.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, forum: rda::model::guild::GuildChannel) -> rda::Result {
+    /// use rda::ext::ForumTagDraft;
+    /// use rda::prelude::*;
+    ///
+    /// let kept = forum.available_tags.iter().flatten().map(ForumTagDraft::from);
+    /// let new = ForumTagDraft::new("Solved").emoji("✅").moderated(true);
+    /// forum.id.edit(&ctx).available_tags(kept.chain([new])).await?;
+    /// # Ok(()) }
+    /// ```
     pub fn available_tags(
         mut self,
-        tags: impl IntoIterator<Item = UpdateThreadTagRequest>,
+        tags: impl IntoIterator<Item = impl Into<ForumTagDraft>>,
     ) -> Self {
+        let tags = tags.into_iter().map(|tag| tag.into().for_edit());
         self.body = self.body.available_tags(tags);
         self
     }

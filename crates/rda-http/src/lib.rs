@@ -106,4 +106,9 @@ pub mod __private {
     pub fn sha256(message: &[u8]) -> [u8; 32] {
         crate::oauth::sha256(message)
     }
+
+    /// The content type of an image file, from its first bytes.
+    pub fn image_type(file: &[u8]) -> Option<&'static str> {
+        crate::builders::image_type(file)
+    }
 }

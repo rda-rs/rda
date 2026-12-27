@@ -652,7 +652,11 @@ fn check_entries(
         .request_required
         .keys()
         .map(|key| ("request_required", key));
-    let typed = typed.chain(required);
+    let ignored = overrides
+        .request_ignored
+        .keys()
+        .map(|key| ("request_ignored", key));
+    let typed = typed.chain(required).chain(ignored);
     for (list, entry) in docs.chain(flags).chain(wire).chain(typed).chain(custom) {
         if !is_field(entry) {
             return Err(format!(

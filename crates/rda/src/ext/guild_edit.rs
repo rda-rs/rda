@@ -15,7 +15,7 @@ use rda_model::permissions::Permissions;
 use rda_model::user::{Locale, UserNotificationSettings};
 
 use super::Gate;
-use super::image::{NO_LIMIT, data_uri};
+use super::image::{NO_LIMIT, image_data};
 use crate::error::{Error, Result};
 
 /// A change to a guild's settings, from
@@ -318,16 +318,16 @@ impl IntoFuture for EditGuild {
                 body = body.name(name);
             }
             if let Some(image) = self.icon {
-                body = body.icon(data_uri(&image, NO_LIMIT, "server icon")?);
+                body = body.icon(image_data(&image, NO_LIMIT, "server icon")?);
             }
             if let Some(image) = self.banner {
-                body = body.banner(data_uri(&image, NO_LIMIT, "server banner")?);
+                body = body.banner(image_data(&image, NO_LIMIT, "server banner")?);
             }
             if let Some(image) = self.splash {
-                body = body.splash(data_uri(&image, NO_LIMIT, "invite background")?);
+                body = body.splash(image_data(&image, NO_LIMIT, "invite background")?);
             }
             if let Some(image) = self.discovery_splash {
-                body = body.discovery_splash(data_uri(&image, NO_LIMIT, "discovery image")?);
+                body = body.discovery_splash(image_data(&image, NO_LIMIT, "discovery image")?);
             }
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
             let mut request = self.http.api().update_guild(self.guild, body);

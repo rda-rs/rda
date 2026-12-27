@@ -142,7 +142,7 @@ impl Locale {
 // developers/reference.mdx, "Uploading Files" (20 MiB by default).
 impl PremiumGuildTier {
     /// The value for this level out of those of level 0 to 3.
-    const fn pick(self, levels: [usize; 4]) -> usize {
+    const fn pick<T: Copy>(self, levels: [T; 4]) -> T {
         match self {
             Self::None => levels[0],
             Self::Tier1 => levels[1],
@@ -166,7 +166,7 @@ impl PremiumGuildTier {
     /// channel has at most 64 000 at every level.
     /// [`Guild::max_bitrate`](crate::guild::Guild::max_bitrate) also looks at
     /// the server's features.
-    pub const fn max_bitrate(self) -> usize {
+    pub const fn max_bitrate(self) -> u32 {
         self.pick([96_000, 128_000, 256_000, 384_000])
     }
 

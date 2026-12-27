@@ -777,6 +777,20 @@ nonce = "message::Nonce"
 # discord: discord-api-docs developers/resources/application-identity-profile.mdx
 # (one of the ways to sign in, or `NONE`).
 "ApplicationIdentityResponse.provider_type" = "application::ApplicationIdentityProviderAuthType"
+# discord: discord-api-docs developers/reference.mdx, "Image Data"; developers/
+# resources/soundboard.mdx, "Create Guild Soundboard Sound" (`sound`). Images
+# named like a CDN hash (`icon`, `avatar`) have the type without an entry.
+"ApplicationUpdateFormPartial.cover_image" = "crate::builders::ImageData"
+"ApplicationUpdateFormPartial.icon" = "crate::builders::ImageData"
+"create_application_emoji.image" = "crate::builders::ImageData"
+"create_guild_emoji.image" = "crate::builders::ImageData"
+"ExternalScheduledEventCreateRequest.image" = "crate::builders::ImageData"
+"ExternalScheduledEventPatchRequestPartial.image" = "crate::builders::ImageData"
+"StageScheduledEventCreateRequest.image" = "crate::builders::ImageData"
+"StageScheduledEventPatchRequestPartial.image" = "crate::builders::ImageData"
+"VoiceScheduledEventCreateRequest.image" = "crate::builders::ImageData"
+"VoiceScheduledEventPatchRequestPartial.image" = "crate::builders::ImageData"
+"SoundboardCreateRequest.sound" = "crate::builders::SoundData"
 
 # Fields and responses that stay raw JSON on purpose, with the reason. A
 # field without a type that is not listed here fails generation, so a schema
@@ -789,10 +803,6 @@ nonce = "message::Nonce"
 "MLSpamUpsertRequest.trigger_metadata" = "an object without fields"
 "MLSpamUpsertRequestPartial.trigger_metadata" = "an object without fields"
 "QuarantineUserAction.metadata" = "an object without fields"
-"StageScheduledEventCreateRequest.entity_metadata" = "an object without fields"
-"StageScheduledEventPatchRequestPartial.entity_metadata" = "an object without fields"
-"VoiceScheduledEventCreateRequest.entity_metadata" = "an object without fields"
-"VoiceScheduledEventPatchRequestPartial.entity_metadata" = "an object without fields"
 execute_slack_compatible_webhook = "answers with the text `ok`"
 get_guild_widget_png = "an image"
 get_invite_target_users = "a CSV file"
@@ -825,6 +835,16 @@ guild_role_member_counts = "Role"
 [request_required]
 "BotAccountPatchRequest.username" = false
 "set_channel_permission_overwrite.type" = true
+
+# Request fields that Discord takes and ignores, so that no setter offers them.
+# discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
+# "Field Requirements By Entity Type" (`entity_metadata` is null for stage and
+# voice events).
+[request_ignored]
+"StageScheduledEventCreateRequest.entity_metadata" = "stage events have none"
+"StageScheduledEventPatchRequestPartial.entity_metadata" = "stage events have none"
+"VoiceScheduledEventCreateRequest.entity_metadata" = "voice events have none"
+"VoiceScheduledEventPatchRequestPartial.entity_metadata" = "voice events have none"
 
 # Endpoints whose schema lists an answer without a body (204) next to one with
 # a body: `expected` for one where both happen, which returns an `Option`, and
@@ -961,6 +981,10 @@ update_guild_member = "never"
 "PollAnswerResponse.answer_id" = "u32"
 "PollResultsEntryResponse.id" = "u32"
 "RateLimited.opcode" = "u32"
+# discord: discord-api-docs developers/resources/channel.mdx, "Modify Channel"
+# (`bitrate`: 8000 to 384000, `user_limit`: 0 to 10000).
+"{ThreadCreate,CreatedThreadResponse,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.bitrate" = "u32"
+"{ThreadCreate,CreatedThreadResponse,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.user_limit" = "u32"
 
 # What the keys of an object used as a map are, by field name or
 # `Schema.field`: an ID marker such as `User`, `Locale`, or `module::Type` for

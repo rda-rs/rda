@@ -514,6 +514,12 @@ fn emit_one(
     let mut debug_fields = Vec::new();
     let mut has_secret = false;
     for (json, schema) in &def.properties {
+        if overrides
+            .request_ignored
+            .contains_key(&format!("{}.{json}", def.source))
+        {
+            continue;
+        }
         let schema = deref_aliases(schema, spec, 0);
         let ctx = Context {
             locations: &requests.locations,
@@ -830,8 +836,8 @@ pub fn inline_properties(operation: &crate::openapi::Operation) -> Option<&[(Str
     }
 }
 
-/// Adjusts a resolved type for a request: images are uploaded as data URIs
-/// (strings), not hashes, permission sets are sent as strings even where
+/// Adjusts a resolved type for a request: images are uploaded as files
+/// (`ImageData`), not hashes, permission sets are sent as strings even where
 /// the spec says integer (discord-api-spec#11), and fields with a
 /// hand-written model type (`[custom_type]`, such as the nonce, or
 /// `[flags_type]`, such as message flags) use it.
@@ -845,7 +851,7 @@ fn request_type(
         let list = path.strip_prefix('[').and_then(|p| p.strip_suffix(']'));
         let (module, name) = list
             .unwrap_or(path)
-            .split_once("::")
+            .rsplit_once("::")
             .ok_or_else(|| format!("[custom_type] {json}: write the type as `module::Type`"))?;
         let ty = RustType::Named {
             module: module.to_owned(),
@@ -881,7 +887,10 @@ fn request_type(
         Some(crate::overrides::FieldType::Permissions)
     );
     Ok(match ty {
-        RustType::ImageHash => RustType::Str,
+        RustType::ImageHash => RustType::Named {
+            module: "crate::builders".to_owned(),
+            name: "ImageData".to_owned(),
+        },
         RustType::Presence => RustType::Raw,
         RustType::Int if permissions => RustType::Permissions,
         // The schema lets lists and maps hold `null`, which means nothing.
@@ -945,6 +954,10 @@ fn argument(
                 quote! { #field.into_iter().map(Into::into).collect() },
             )
         }
+        RustType::Vec(inner) if **inner == RustType::Str => (
+            quote! { impl IntoIterator<Item = impl Into<rda_model::str::Str>> },
+            quote! { #field.into_iter().map(Into::into).collect() },
+        ),
         RustType::Vec(inner) => {
             let inner = http_tokens(inner);
             (

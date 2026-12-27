@@ -114,6 +114,10 @@ pub struct Overrides {
     /// (`true`), or the other way round.
     #[serde(default)]
     pub request_required: BTreeMap<String, bool>,
+    /// Request fields that Discord takes and ignores, with the reason: the
+    /// body has no setter for them.
+    #[serde(default)]
+    pub request_ignored: BTreeMap<String, String>,
     /// Whether an endpoint really answers without a body (204), by
     /// operation ID, where its schema lists that next to an answer.
     #[serde(default)]

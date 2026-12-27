@@ -13,7 +13,6 @@ use rda_model::guild::GuildSticker;
 use rda_model::id::{GuildId, StickerId};
 use rda_model::limits;
 
-use super::image::content_type;
 use crate::error::{Error, Result};
 
 // discord: developers/resources/sticker.mdx, "Create Guild Sticker": name
@@ -109,7 +108,7 @@ impl CreateSticker {
                 self.file.len().div_ceil(1024)
             )));
         }
-        match content_type(&self.file) {
+        match rda_http::__private::image_type(&self.file) {
             Some("image/png") => Ok("sticker.png"),
             Some("image/gif") => Ok("sticker.gif"),
             _ if self.file.trim_ascii_start().starts_with(b"{") => Ok("sticker.json"),

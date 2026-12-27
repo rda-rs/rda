@@ -82,8 +82,11 @@ async fn those_who_are_in_no_voice_channel_are_left_out_of_a_move() {
 
     let to = ChannelId::new(70).unwrap();
     let users = [user(5), user(6), user(8), user(7)];
-    let moved = guild().move_members(&http, users, to).await.unwrap();
-    assert_eq!(moved, [user(5), user(7)]);
+    let moved = guild().move_members(&http, users, to).reason("Stage");
+    assert_eq!(moved.await.unwrap(), [user(5), user(7)]);
+    for call in discord.calls_to(Method::Patch, MEMBER) {
+        assert_eq!(call.headers["x-audit-log-reason"], "Stage");
+    }
     assert_eq!(body(&discord, MEMBER, 0), json!({"channel_id": "70"}));
 
     // The channel is gone: nobody can be moved, which is no empty success.
@@ -126,9 +129,12 @@ async fn turning_invites_off_keeps_the_other_features() {
     discord.respond_always(Method::Patch, GUILD, answer);
     let http = client(&discord);
 
-    assert!(guild().set_invites_disabled(&http, true).await.unwrap());
+    let disabled = guild().disable_invites(&http).reason("Raid").await;
+    assert!(disabled.unwrap());
+    let change = &discord.calls_to(Method::Patch, GUILD)[0];
+    assert_eq!(change.headers["x-audit-log-reason"], "Raid");
     let features = json!(["COMMUNITY", "NEWS", "INVITES_DISABLED"]);
     assert_eq!(body(&discord, GUILD, 0), json!({"features": features}));
-    assert!(!guild().set_invites_disabled(&http, false).await.unwrap());
+    assert!(!guild().enable_invites(&http).await.unwrap());
     assert_eq!(discord.calls_to(Method::Patch, GUILD).len(), 1);
 }

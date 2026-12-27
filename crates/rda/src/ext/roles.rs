@@ -15,7 +15,7 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::RoleAction;
 
 use super::Gate;
-use super::image::{NO_LIMIT, data_uri};
+use super::image::{NO_LIMIT, image_data};
 use crate::error::{Error, Result};
 
 // discord: discord-api-spec openapi.json, `CreateRoleRequest` and
@@ -208,7 +208,7 @@ impl IntoFuture for CreateRole {
                 body = body.colors(colors);
             }
             if let Some(icon) = icon {
-                body = body.icon(data_uri(&icon, NO_LIMIT, "role icon")?);
+                body = body.icon(image_data(&icon, NO_LIMIT, "role icon")?);
             }
             if let Some(hoist) = hoist {
                 body = body.hoist(hoist);
@@ -418,7 +418,7 @@ impl IntoFuture for EditRole {
                 body = body.colors(colors);
             }
             if let Some(icon) = icon {
-                body = body.icon(data_uri(&icon, NO_LIMIT, "role icon")?);
+                body = body.icon(image_data(&icon, NO_LIMIT, "role icon")?);
             }
             if let Some(hoist) = hoist {
                 body = body.hoist(hoist);

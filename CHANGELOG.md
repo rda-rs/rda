@@ -262,8 +262,20 @@ need none of it.
   `CircuitClass::ALL` and `JobPriority::ALL`, are slices, so that a new value
   does not change their type: loop with `for &kind in EventKind::ALL`.
   `bytes_by_resource()` of the cache and `Sweeper::defaults()` give a `Vec`.
+- Deleting and pinning a message and `bulk_delete` return a builder that takes a
+  `reason(..)`. Nothing changes for `.await`; write `.into_future()` where a
+  future is needed.
+- `available_tags(..)` of a new or edited channel takes `ForumTagDraft`s, or the
+  `ForumTag`s of a channel, in place of two request types.
 - `VoiceStateUpdate::moved()` gives a `VoiceMove` with `from` and `to` instead of
   two IDs in a tuple.
+- Bitrates and user limits of channels are `u32`, in what is received, in
+  requests and in `max_bitrate()`. They were `i64` and `usize`.
+- Request types: an image is an `ImageData` and a sound a `SoundData`
+  (`rda::http::builders`), made from the bytes of the file, instead of text in
+  the form Discord wants. The builders of `rda::ext` take the bytes as before.
+  The `entity_metadata` of stage and voice events, which Discord ignores, is
+  gone.
 - `rda-postgres`: `PostgresLedger` takes and returns an `EntitlementId` and an
   `ApplicationId` instead of two numbers that could be swapped.
 - `rda-gateway`: the notices with fields in `Lifecycle` need `..` in a `match`.
@@ -405,7 +417,7 @@ need none of it.
 - `GuildCache::member_count` gives the number of members without a request.
 - `GuildWithCounts` has the methods of `Guild`, such as `icon_url`.
 - `App::now` and `Timestamp::from_system_time`.
-- `MessageExt::delete_with_reason` and `Channel::guild_id`.
+- `Channel::guild_id`.
 - `ExecutorStats::left_at_shutdown` counts the events that still waited when
   the bot stopped; the log says it too.
 - `ClientBuilder::event_handler_timeout`,
@@ -649,7 +661,8 @@ need none of it.
   (`CommandInfo::guilds` names their servers).
 - `purge` deletes chosen messages: `only` takes a filter, `before`, `after`
   and `scan` say where to look, and `messages` returns what was deleted.
-- `bulk_delete_with_reason` for the audit log.
+- `.reason(..)` for the audit log on `delete`, `pin` and `unpin` of a message,
+  and on `bulk_delete` and `move_members`.
 - `MessageExt::create_thread` is `start_thread` with `auto_archive`,
   `slowmode` and `reason`. `ChannelIdExt::starter_message` finds the message a
   thread began with.
@@ -850,7 +863,7 @@ need none of it.
   messages.
 - Servers: `change_roles` swaps roles in one request, `move_members` moves many
   people, `fetch` and `fetch_member` ask Discord instead of the cache, and
-  `set_invites_disabled` turns invites off without an end.
+  `disable_invites` turns invites off until `enable_invites`.
 - Channels: `Purge::newer_than` and `Purge::preview`, `EditThread::add_tag`,
   `remove_tag` and `pinned`, and `GuildChannel::tag_named`.
 - Texts: `format::join_fitting` makes a list that ends in "and 5 more" when it

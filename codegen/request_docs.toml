@@ -80,7 +80,7 @@ How long a member may stay idle in voice before being moved to the AFK
 channel. Only 1, 5, 15, 30 or 60 minutes are allowed, which is why the
 type is an enum rather than a number of seconds."""
 "GuildPatchRequestPartial.icon" = """
-The guild icon as a data URI, 1024x1024 pixels, PNG, JPEG or GIF. An
+The guild icon, 1024x1024 pixels, PNG, JPEG or GIF. An
 animated GIF only animates when the guild has the `ANIMATED_ICON` feature.
 Clearing it removes the icon."""
 "GuildPatchRequestPartial.splash" = """
@@ -206,10 +206,10 @@ can be changed. Needs `MANAGE_GUILD`, `MANAGE_ROLES`, or all of
 The bot's own nickname in the guild, up to 32 characters. Needs the
 `CHANGE_NICKNAME` permission; clearing it goes back to the username."""
 "update_my_guild_member.avatar" = """
-A guild-only avatar for the bot, as a data URI. Clearing it goes back to
+A guild-only avatar for the bot. Clearing it goes back to
 the bot's global avatar."""
 "update_my_guild_member.banner" = """
-A guild-only profile banner for the bot, as a data URI. Clearing it goes
+A guild-only profile banner for the bot. Clearing it goes
 back to the global banner."""
 "update_my_guild_member.bio" = """
 A guild-only "about me" text for the bot, up to 300 characters. Clearing
@@ -266,7 +266,7 @@ tertiary colors are set. A new role has no color when it is unset."""
 Whether members with the role are listed in their own group in the member
 list. Off by default."""
 "{CreateRoleRequest,UpdateRoleRequestPartial}.icon" = """
-The role icon as a data URI. Needs the `ROLE_ICONS` guild feature; see
+The role icon. Needs the `ROLE_ICONS` guild feature; see
 [`unicode_emoji`](Self::unicode_emoji) for a standard emoji instead."""
 "{CreateRoleRequest,UpdateRoleRequestPartial}.unicode_emoji" = """
 A standard Unicode emoji shown as the role icon, up to 100 characters.
@@ -378,7 +378,7 @@ in `:name:`."""
 "{update_guild_emoji,update_application_emoji}.name" = """
 The emoji's new name, 2 to 32 characters."""
 "{create_guild_emoji,create_application_emoji}.image" = """
-The emoji image as a data URI, 128x128 pixels. The file may be at most
+The emoji image, 128x128 pixels. The file may be at most
 256 KiB; a GIF makes an animated emoji."""
 "create_guild_emoji.roles" = """
 The roles allowed to use the emoji. Everyone may use it when the list is
@@ -616,7 +616,7 @@ describe renaming a one-to-one DM; the field is in the request schema."""
 "UpdateGroupDMRequestPartial.name" = """
 The group DM's name, up to 100 characters."""
 "UpdateGroupDMRequestPartial.icon" = """
-The group DM's icon as a data URI."""
+The group DM's icon."""
 "add_group_dm_user.access_token" = """
 An OAuth2 access token of the user to add, granted to this app with the
 `gdm.join` scope."""
@@ -1027,9 +1027,9 @@ The webhook's default name, 1 to 80 characters. It may not contain
 `clyde` or `discord` (in any case) and must follow Discord's nickname
 rules."""
 "create_webhook.avatar" = """
-The webhook's default avatar as a data URI."""
+The webhook's default avatar."""
 "{update_webhook,update_webhook_by_token}.avatar" = """
-The webhook's default avatar as a data URI; clearing it removes the
+The webhook's default avatar; clearing it removes the
 custom avatar."""
 "update_webhook.channel_id" = """
 The channel to move the webhook to. Only possible with the bot token
@@ -1872,15 +1872,11 @@ as `null`."""
 The stage or voice channel the event takes place in."""
 "{ExternalScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial}.entity_metadata" = """
 Where the event takes place."""
-"{StageScheduledEventCreateRequest,StageScheduledEventPatchRequestPartial,VoiceScheduledEventCreateRequest,VoiceScheduledEventPatchRequestPartial}.entity_metadata" = """
-Entity metadata, passed on as raw JSON. Discord expects none for stage
-and voice events and discards it on edits of events that are not
-external."""
 "EntityMetadataExternal.location" = """
 Where the event takes place, 1 to 100 characters: an address, a link or
 any other description."""
 "{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.image" = """
-The cover image as a data URI."""
+The cover image."""
 "{ExternalScheduledEventCreateRequest,StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest,ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.recurrence_rule" = """
 How often the event repeats. Unset means it happens once."""
 "{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.status" = """
@@ -1944,7 +1940,7 @@ which also need the `USE_EXTERNAL_SOUNDS` permission."""
 "{SoundboardCreateRequest,SoundboardPatchRequestPartial}.name" = """
 The sound's name, 2 to 32 characters."""
 "SoundboardCreateRequest.sound" = """
-The MP3 or Ogg audio as a base64 data URI. Sounds may be at most 512 KB
+The MP3 or Ogg audio. Sounds may be at most 512 KB
 large and 5.2 seconds long."""
 "SoundboardCreateRequest.volume" = """
 The playback volume from 0 to 1; 1 when unset."""
@@ -1968,9 +1964,9 @@ The Unicode character of a standard emoji shown with the sound."""
 "ApplicationUpdateFormPartial.description" = """
 The application's description, shown on its profile."""
 "ApplicationUpdateFormPartial.icon" = """
-The application's icon as a data URI."""
+The application's icon."""
 "ApplicationUpdateFormPartial.cover_image" = """
-The default cover image of rich presence invites, as a data URI."""
+The default cover image of rich presence invites."""
 "ApplicationUpdateFormPartial.custom_install_url" = """
 The custom authorization URL used to add the app, if the app uses one;
 up to 2048 characters."""
@@ -2043,9 +2039,9 @@ ISO 8601 date, or `1`/`0` for booleans."""
 The bot's new username, 2 to 32 characters. Changing it may give the
 account a new random discriminator."""
 "BotAccountPatchRequest.avatar" = """
-The bot's new avatar as a data URI."""
+The bot's new avatar."""
 "BotAccountPatchRequest.banner" = """
-The bot's new profile banner as a data URI."""
+The bot's new profile banner."""
 "CreateEntitlementRequestData.sku_id" = """
 The SKU the test entitlement grants."""
 "CreateEntitlementRequestData.owner_id" = """

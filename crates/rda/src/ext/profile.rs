@@ -13,7 +13,7 @@ use rda_model::id::GuildId;
 use rda_model::permissions::Permissions;
 use rda_model::user::UserPii;
 
-use super::image::{NO_LIMIT, data_uri};
+use super::image::{NO_LIMIT, image_data};
 use super::{AsHttp, Gate};
 use crate::error::{Error, Result};
 
@@ -143,12 +143,12 @@ impl IntoFuture for EditProfile {
                 body = body.username(username);
             }
             body = match self.avatar {
-                Some(Some(image)) => body.avatar(data_uri(&image, NO_LIMIT, "avatar")?),
+                Some(Some(image)) => body.avatar(image_data(&image, NO_LIMIT, "avatar")?),
                 Some(None) => body.clear_avatar(),
                 None => body,
             };
             body = match self.banner {
-                Some(Some(image)) => body.banner(data_uri(&image, NO_LIMIT, "banner")?),
+                Some(Some(image)) => body.banner(image_data(&image, NO_LIMIT, "banner")?),
                 Some(None) => body.clear_banner(),
                 None => body,
             };
@@ -307,13 +307,13 @@ impl IntoFuture for EditGuildProfile {
             }
             if let Some(image) = self.avatar {
                 body = match image {
-                    Some(image) => body.avatar(data_uri(&image, NO_LIMIT, "avatar")?),
+                    Some(image) => body.avatar(image_data(&image, NO_LIMIT, "avatar")?),
                     None => body.clear_avatar(),
                 };
             }
             if let Some(image) = self.banner {
                 body = match image {
-                    Some(image) => body.banner(data_uri(&image, NO_LIMIT, "banner")?),
+                    Some(image) => body.banner(image_data(&image, NO_LIMIT, "banner")?),
                     None => body.clear_banner(),
                 };
             }
