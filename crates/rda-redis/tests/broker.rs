@@ -190,6 +190,61 @@ macro_rules! suite {
     )*};
 }
 
+/// Two admins who replay the same event at once publish it once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_event_is_replayed_once() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("replay-once");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let broker = RedisBroker::new(store).partitions(1);
+    let client = redis::Client::open(url.as_str()).unwrap();
+    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    broker
+        .publish(&[conformance::envelope(1, 5)])
+        .await
+        .unwrap();
+    // Sets the event aside, as a consumer does.
+    let events = format!("{prefix}{{broker:0}}:events");
+    let set_aside = "local entry = redis.call('XRANGE', KEYS[1], '-', '+')[1] \
+                     redis.call('XADD', KEYS[2], '*', unpack(entry[2])) \
+                     redis.call('XDEL', KEYS[1], entry[1])";
+    redis::cmd("EVAL")
+        .arg(set_aside)
+        .arg(2)
+        .arg(&events)
+        .arg(format!("{prefix}{{broker:0}}:quarantine"))
+        .query_async::<()>(&mut connection)
+        .await
+        .unwrap();
+
+    let listed = broker.quarantined(usize::MAX).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    let id = &listed[0].id;
+    let replays = tokio::join!(
+        broker.replay(0, id),
+        broker.replay(0, id),
+        broker.replay(0, id),
+        broker.replay(0, id),
+    );
+    let replays = [replays.0, replays.1, replays.2, replays.3];
+    let done = replays
+        .into_iter()
+        .filter(|replay| *replay.as_ref().unwrap());
+    assert_eq!(done.count(), 1);
+    let published: u64 = redis::cmd("XLEN")
+        .arg(&events)
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(published, 1);
+    assert!(broker.quarantined(10).await.unwrap().is_empty());
+    common::delete_prefix(&url, &prefix).await;
+}
+
 suite!(
     sharing,
     crash_redelivery,

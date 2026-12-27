@@ -1,8 +1,10 @@
 //! Looking after the events a [`RedisBroker`] set aside.
 
+use std::sync::LazyLock;
+
 use rda_gateway::source::{QuarantinedEvent, codec};
 use rda_store::StoreError;
-use redis::Value;
+use redis::{Script, Value};
 
 use super::consumer::{StreamEntry, entries};
 use super::{EntryId, FIELD, RedisBroker, TRACEPARENT};
@@ -10,6 +12,23 @@ use crate::unavailable;
 
 /// Partitions looked at in one round trip.
 const AT_ONCE: usize = 64;
+
+/// `KEYS[1]` the quarantine and `[2]` the stream of a partition; `ARGV[1]`
+/// the entry's ID, `[2]` about how many entries the stream keeps, and then
+/// the fields of the new entry. Moves the entry back to the stream while
+/// the quarantine still holds it; returns 1 when it did.
+static REPLAY: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+if #redis.call('XRANGE', KEYS[1], ARGV[1], ARGV[1]) == 0 then
+  return 0
+end
+redis.call('XADD', KEYS[2], 'MAXLEN', '~', ARGV[2], '*', unpack(ARGV, 3))
+redis.call('XDEL', KEYS[1], ARGV[1])
+return 1
+",
+    )
+});
 
 impl RedisBroker {
     /// The events in quarantine, at most `limit` of them, ordered by
@@ -24,6 +43,8 @@ impl RedisBroker {
     ///
     /// [`StoreError`] (`Unavailable`) when Redis cannot be reached.
     pub async fn quarantined(&self, limit: usize) -> Result<Vec<QuarantinedEvent>, StoreError> {
+        // Redis reads the count as a signed number.
+        let limit = limit.min(i64::MAX as usize);
         let mut found = Vec::new();
         for start in (0..self.partitions).step_by(AT_ONCE) {
             let left = limit - found.len();
@@ -71,28 +92,20 @@ impl RedisBroker {
         let Some(entry) = self.set_aside_at(partition, id).await? else {
             return Ok(false);
         };
-        let mut pipe = redis::pipe();
-        pipe.atomic();
-        pipe.cmd("XADD")
-            .arg(self.stream(partition))
-            .arg("MAXLEN")
-            .arg("~")
+        let mut call = REPLAY.key(self.quarantine(partition));
+        call.key(self.stream(partition))
+            .arg(id)
             .arg(self.max_len)
-            .arg("*")
             .arg(FIELD)
             .arg(entry.data.unwrap_or_default());
         if let Some(traceparent) = entry.traceparent {
-            pipe.arg(TRACEPARENT).arg(traceparent);
+            call.arg(TRACEPARENT).arg(traceparent);
         }
-        pipe.ignore();
-        pipe.cmd("XDEL")
-            .arg(self.quarantine(partition))
-            .arg(id)
-            .ignore();
-        pipe.query_async::<()>(&mut self.store.connection())
+        let moved: u64 = call
+            .invoke_async(&mut self.store.connection())
             .await
             .map_err(unavailable)?;
-        Ok(true)
+        Ok(moved > 0)
     }
 
     /// Removes the quarantined event `id` of `partition` for good, without

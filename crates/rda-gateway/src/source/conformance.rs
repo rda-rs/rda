@@ -449,7 +449,7 @@ pub async fn quarantine(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     drop(after);
 
     // It can be looked at and, with its cause fixed, handled after all.
-    let listed = broker.list_quarantined(10).await;
+    let listed = broker.list_quarantined(usize::MAX).await;
     assert_eq!(listed.len(), 1);
     let (partition, id) = (listed[0].partition, &listed[0].id);
     assert_eq!(listed[0].event.as_ref().map(|event| event.seq), Ok(1));

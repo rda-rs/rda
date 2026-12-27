@@ -18,8 +18,10 @@ use crate::source::{QuarantinedEvent, codec};
 const AT_ONCE: u32 = 32;
 /// Records read in one go.
 const BATCH: usize = 64;
-/// How long to wait for a record of a log that cannot tell whether it holds
-/// one.
+/// How long to wait for the first record of a log that cannot tell whether
+/// it holds one: opening it can take a few round trips.
+const FIRST_WAIT: Duration = Duration::from_secs(3);
+/// How long to wait for the records after those.
 const WAIT: Duration = Duration::from_secs(1);
 
 impl LogBroker {
@@ -29,7 +31,9 @@ impl LogBroker {
     /// ones at some point.
     ///
     /// Looks at every partition, which can take a few seconds with many
-    /// partitions: for a tool or an admin command, not for every event.
+    /// partitions: for a tool or an admin command, not for every event. A
+    /// log that sends nothing for three seconds counts as empty, as Kafka
+    /// and NATS do not say that a partition holds nothing.
     ///
     /// # Errors
     ///
@@ -117,11 +121,13 @@ impl LogBroker {
         let from = Some(settled.next);
         let mut reader = self.log.open(Topic::Quarantine, partition, from).await?;
         let mut found = Vec::new();
+        let mut wait = FIRST_WAIT;
         while found.len() < limit {
             let read = tokio::select! {
                 read = reader.next(BATCH) => read?,
-                () = self.clock.sleep(WAIT) => break,
+                () = self.clock.sleep(wait) => break,
             };
+            wait = WAIT;
             let last = read.last().map(|entry| entry.offset);
             found.extend(
                 read.into_iter()
@@ -157,7 +163,7 @@ impl LogBroker {
         let mut reader = self.log.open(Topic::Quarantine, partition, from).await?;
         let read = tokio::select! {
             read = reader.next(1) => read?,
-            () = self.clock.sleep(WAIT) => Vec::new(),
+            () = self.clock.sleep(FIRST_WAIT) => Vec::new(),
         };
         Ok(read.into_iter().find(|entry| entry.offset == offset))
     }
