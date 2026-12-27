@@ -63,6 +63,32 @@ impl RateLimitHeaders {
             global: header("x-ratelimit-global").is_some_and(|value| value.trim() == "true"),
         })
     }
+
+    /// [`parse`](Self::parse) for the headers of a response. Every response
+    /// is asked for all of them, so they are found in one pass instead of
+    /// one lookup by name each.
+    pub(crate) fn of(headers: &http::HeaderMap) -> Option<Self> {
+        const NAMES: [&str; 6] = [
+            "x-ratelimit-bucket",
+            "x-ratelimit-limit",
+            "x-ratelimit-remaining",
+            "x-ratelimit-reset-after",
+            "x-ratelimit-scope",
+            "x-ratelimit-global",
+        ];
+        let place = |name: &str| NAMES.iter().position(|known| *known == name);
+        let mut found = [None; NAMES.len()];
+        for (name, value) in headers {
+            let name = name.as_str();
+            // The first of several counts, as in a lookup.
+            if name.starts_with("x-ratelimit-")
+                && let Some(place) = place(name)
+            {
+                found[place].get_or_insert(value);
+            }
+        }
+        Self::parse(|name| found[place(name)?]?.to_str().ok())
+    }
 }
 
 fn scope(value: Option<&str>) -> Scope {
@@ -251,6 +277,44 @@ mod tests {
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| *value)
         }
+    }
+
+    #[test]
+    fn the_headers_of_a_response_read_like_single_lookups() {
+        let lines = [
+            ("date", "Sun, 27 Dec 2026 08:00:00 GMT"),
+            ("X-RateLimit-Bucket", "abcd1234"),
+            ("X-RateLimit-Limit", "5"),
+            ("X-RateLimit-Limit", "50"),
+            ("X-RateLimit-Remaining", "0"),
+            ("X-RateLimit-Reset", "1800000000.250"),
+            ("X-RateLimit-Reset-After", "0.2501"),
+            ("X-RateLimit-Global", "true"),
+            ("X-RateLimit-Scope", "shared"),
+        ];
+        let map = |leave_out: &str| {
+            let mut map = http::HeaderMap::new();
+            for (name, value) in lines {
+                if name != leave_out {
+                    let name: http::HeaderName = name.parse().unwrap();
+                    map.append(name, value.parse().unwrap());
+                }
+            }
+            map
+        };
+        let lookups = |map: &http::HeaderMap| {
+            RateLimitHeaders::parse(|name| map.get(name).and_then(|value| value.to_str().ok()))
+        };
+        let all = RateLimitHeaders::of(&map("")).unwrap();
+        assert_eq!((all.limit, all.scope, all.global), (5, Scope::Shared, true));
+        for (name, _) in lines {
+            let map = map(name);
+            assert_eq!(RateLimitHeaders::of(&map), lookups(&map), "without {name}");
+        }
+        let mut unreadable = map("");
+        let value = http::HeaderValue::from_bytes(b"\xff").unwrap();
+        unreadable.insert("x-ratelimit-remaining", value);
+        assert_eq!(RateLimitHeaders::of(&unreadable), None);
     }
 
     const BUCKET: &[(&str, &str)] = &[

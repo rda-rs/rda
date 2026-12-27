@@ -31,18 +31,18 @@ pub(crate) fn parse(value: &str) -> Option<Wall> {
     let _weekday = parts.next().filter(|day| day.ends_with(','))?;
     let day = parts.next().filter(|day| day.len() == 2)?;
     let month = match parts.next()? {
-        "Jan" => 1,
-        "Feb" => 2,
-        "Mar" => 3,
-        "Apr" => 4,
-        "May" => 5,
-        "Jun" => 6,
-        "Jul" => 7,
-        "Aug" => 8,
-        "Sep" => 9,
-        "Oct" => 10,
-        "Nov" => 11,
-        "Dec" => 12,
+        "Jan" => b"01",
+        "Feb" => b"02",
+        "Mar" => b"03",
+        "Apr" => b"04",
+        "May" => b"05",
+        "Jun" => b"06",
+        "Jul" => b"07",
+        "Aug" => b"08",
+        "Sep" => b"09",
+        "Oct" => b"10",
+        "Nov" => b"11",
+        "Dec" => b"12",
         _ => return None,
     };
     let year = parts.next().filter(|year| year.len() == 4)?;
@@ -50,9 +50,15 @@ pub(crate) fn parse(value: &str) -> Option<Wall> {
     if parts.next() != Some("GMT") || parts.next().is_some() {
         return None;
     }
-    // The RFC 3339 parser checks the digits and the ranges.
-    let text = format!("{year}-{month:02}-{day}T{time}Z");
-    Timestamp::parse(&text).ok().map(Timestamp::to_wall)
+    // Every response has the header, so its parts are put in place without
+    // formatting. The RFC 3339 parser checks the digits and the ranges.
+    let mut text = *b"yyyy-mm-ddThh:mm:ssZ";
+    text[..4].copy_from_slice(year.as_bytes());
+    text[5..7].copy_from_slice(month);
+    text[8..10].copy_from_slice(day.as_bytes());
+    text[11..19].copy_from_slice(time.as_bytes());
+    let text = std::str::from_utf8(&text).ok()?;
+    Timestamp::parse(text).ok().map(Timestamp::to_wall)
 }
 
 #[cfg(test)]

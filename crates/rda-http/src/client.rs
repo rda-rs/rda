@@ -1854,7 +1854,7 @@ impl Http {
                     .get(name)
                     .and_then(|value| value.to_str().ok())
             };
-            let headers = RateLimitHeaders::parse(lookup);
+            let headers = RateLimitHeaders::of(&parts.headers);
             // A proxy may answer with its own clock: only Discord's counts.
             if !inner.proxied(route)
                 && let Some(date) = lookup("date").and_then(date::parse)
@@ -2640,7 +2640,7 @@ impl Inner {
     ) -> Result<http::Request<Bytes>, HttpError> {
         let proxy = self.proxy.as_ref().filter(|_| self.proxied(route));
         let base = proxy.map_or(self.base_url.as_str(), |proxy| proxy.url.as_str());
-        let url = format!("{base}{}{query}", route.path());
+        let url = [base, route.path(), query].concat();
         let mut request = http::Request::builder()
             .method(route.method().as_str())
             .uri(url)

@@ -108,7 +108,9 @@ pub(crate) fn parse_json<T: rda_model::json::FromJson>(
 /// Joins path pieces into a request path, used by generated endpoint methods
 /// (generated code avoids macros so it stays stable under rustfmt).
 pub(crate) fn join(pieces: &[&dyn fmt::Display]) -> String {
-    let mut path = String::new();
+    // Room for an ID or a short literal each, so that usual paths allocate
+    // once.
+    let mut path = String::with_capacity(pieces.len() * 24);
     for piece in pieces {
         let _ = write!(path, "{piece}");
     }
