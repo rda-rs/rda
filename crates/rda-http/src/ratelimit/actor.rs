@@ -284,6 +284,14 @@ struct Actor {
     shares: Shares,
 }
 
+/// Tells everyone who waits, and everyone who asks later, that no permit
+/// comes any more: also when the task was aborted or crashed.
+impl Drop for Actor {
+    fn drop(&mut self) {
+        drop(self.mailbox.close());
+    }
+}
+
 impl Actor {
     async fn run(mut self) {
         let mut sleep = self.clock.sleep_until(Mono::from_nanos(u64::MAX));
@@ -300,7 +308,6 @@ impl Actor {
             .await;
             if message.is_none() && self.mailbox.is_finished() {
                 // No handle or permit is left: stop, failing whoever still waits.
-                self.mailbox.close();
                 return;
             }
             let now = self.clock.mono();

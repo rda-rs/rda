@@ -385,3 +385,22 @@ async fn an_abandoned_first_waiter_does_not_hide_the_one_behind_it() {
         })
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn requests_fail_once_the_task_is_gone() {
+    let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (limiter, task) = RateLimiter::spawn(&runtime, clock, 50);
+    // The first request teaches the bucket, so the second one waits.
+    let _first = limiter
+        .acquire(&route(), Priority::Realtime, secs(60))
+        .await
+        .unwrap();
+    let waiting = ask(&limiter, route(), secs(60));
+    settle().await;
+    assert!(!waiting.is_finished());
+    task.abort();
+    assert_eq!(waiting.await.unwrap(), Err(AcquireError::Unavailable));
+    let later = ask(&limiter, channel_route(2), secs(60));
+    assert_eq!(later.await.unwrap(), Err(AcquireError::Unavailable));
+}
