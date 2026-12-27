@@ -34,8 +34,9 @@
 //! long as it likes. Threads and members are maps behind short locks that
 //! are never held across a call into your code. Each guild has **one writer**, the processing task of
 //! its shard, which applies events in the order Discord sent them; nothing
-//! else writes. A structure write copies the guild's roles and channels,
-//! which is cheap because those change rarely.
+//! else writes. A structure write copies what it changes, for example
+//! all roles for an event about one of them, which is cheap because those
+//! change rarely.
 //!
 //! # Examples
 //!
@@ -75,6 +76,7 @@ mod policy;
 mod preflight;
 mod resource;
 mod role_choice;
+mod shared;
 #[cfg(feature = "snapshot")]
 pub mod snapshot;
 mod subscription;

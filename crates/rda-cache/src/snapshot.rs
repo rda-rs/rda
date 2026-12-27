@@ -737,7 +737,7 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
         (guild, kept, member_count) = without_extras(reader.bytes()?);
         structure.guild = Some(Arc::new(format::from_json::<Guild>(&guild)?));
     }
-    structure.roles = json_map(reader, |role: &GuildRole| Some(role.id))?;
+    structure.roles = json_map(reader, |role: &GuildRole| Some(role.id))?.into();
     let count = reader.len()?;
     for _ in 0..count {
         let channel = match reader.u8()? {
@@ -751,8 +751,8 @@ fn decode_guild(reader: &mut Reader<'_>) -> Result<DecodedGuild, SnapshotError> 
         };
         structure.channels.insert(channel.id(), channel);
     }
-    structure.emojis = json_map(reader, |emoji: &Emoji| Some(emoji.id))?;
-    structure.stickers = json_map(reader, |sticker: &GuildSticker| Some(sticker.id))?;
+    structure.emojis = json_map(reader, |emoji: &Emoji| Some(emoji.id))?.into();
+    structure.stickers = json_map(reader, |sticker: &GuildSticker| Some(sticker.id))?.into();
     structure.stage_instances = json_map(reader, |stage: &StageInstance| Some(stage.id))?;
     structure.scheduled_events =
         json_map(reader, |event| scheduled_event_ids(event).map(|(_, id)| id))?;

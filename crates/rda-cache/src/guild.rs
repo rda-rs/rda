@@ -27,6 +27,7 @@ use rda_model::voice::VoiceState;
 use crate::command::Tombstones;
 use crate::event::EventPosition;
 use crate::member::{CachedMember, CachedThreadMember};
+use crate::shared::SharedMap;
 
 /// How complete and current a cached guild is.
 ///
@@ -245,10 +246,10 @@ pub struct GuildStructure {
     /// The guild's ID.
     pub id: GuildId,
     pub(crate) guild: Option<Arc<Guild>>,
-    pub(crate) roles: HashMap<RoleId, Arc<GuildRole>>,
-    pub(crate) channels: HashMap<ChannelId, CachedChannel>,
-    pub(crate) emojis: HashMap<EmojiId, Arc<Emoji>>,
-    pub(crate) stickers: HashMap<StickerId, Arc<GuildSticker>>,
+    pub(crate) roles: SharedMap<RoleId, Arc<GuildRole>>,
+    pub(crate) channels: SharedMap<ChannelId, CachedChannel>,
+    pub(crate) emojis: SharedMap<EmojiId, Arc<Emoji>>,
+    pub(crate) stickers: SharedMap<StickerId, Arc<GuildSticker>>,
     pub(crate) stage_instances: HashMap<StageInstanceId, Arc<StageInstance>>,
     pub(crate) scheduled_events: HashMap<ScheduledEventId, Arc<AnyScheduledEvent>>,
     pub(crate) soundboard_sounds: HashMap<SoundboardSoundId, Arc<SoundboardSound>>,
@@ -262,10 +263,10 @@ impl GuildStructure {
         Self {
             id,
             guild: None,
-            roles: HashMap::new(),
-            channels: HashMap::new(),
-            emojis: HashMap::new(),
-            stickers: HashMap::new(),
+            roles: SharedMap::default(),
+            channels: SharedMap::default(),
+            emojis: SharedMap::default(),
+            stickers: SharedMap::default(),
             stage_instances: HashMap::new(),
             scheduled_events: HashMap::new(),
             soundboard_sounds: HashMap::new(),
