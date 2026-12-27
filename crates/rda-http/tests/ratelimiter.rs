@@ -404,3 +404,62 @@ async fn requests_fail_once_the_task_is_gone() {
     let later = ask(&limiter, channel_route(2), secs(60));
     assert_eq!(later.await.unwrap(), Err(AcquireError::Unavailable));
 }
+
+/// The limiter may read a response only when the next request asks: the
+/// window still counts from when the response came.
+#[tokio::test(start_paused = true)]
+async fn a_window_counts_from_its_response_however_late_the_next_request_is() {
+    let (limiter, clock, _tracker) = start();
+    let route = route();
+    limiter
+        .acquire(&route, Priority::Realtime, secs(1))
+        .await
+        .unwrap()
+        .complete(Some(headers(0, "2")), None);
+    clock.advance(ms(1500)).await;
+    let error = limiter
+        .acquire(&route, Priority::Realtime, ms(400))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        AcquireError::RateLimited {
+            retry_after: ms(500)
+        }
+    );
+    clock.advance(ms(500)).await;
+    limiter
+        .acquire(&route, Priority::Realtime, Duration::ZERO)
+        .await
+        .expect("the window is over")
+        .complete(None, None);
+}
+
+/// Many responses while nobody asks for a permit: every one counts.
+#[tokio::test(start_paused = true)]
+async fn responses_without_a_next_request_are_all_counted() {
+    let (limiter, _clock, _tracker) = start();
+    let mut permits = Vec::new();
+    for id in 1..=49 {
+        let permit = limiter
+            .acquire(&channel_route(id), Priority::Realtime, Duration::ZERO)
+            .await
+            .unwrap();
+        permits.push(permit);
+    }
+    for permit in permits {
+        permit.complete(Some(headers(0, "5")), None);
+    }
+    for id in 1..=49 {
+        let error = limiter
+            .acquire(&channel_route(id), Priority::Realtime, Duration::ZERO)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            AcquireError::RateLimited {
+                retry_after: secs(5)
+            }
+        );
+    }
+}

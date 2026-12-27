@@ -66,9 +66,10 @@ pub(super) struct Grant {
 }
 
 impl Grant {
-    /// Takes the grant over: the caller will send the request.
-    fn accept(mut self) {
-        self.mailbox = None;
+    /// Takes the grant over: the caller will send the request, and report
+    /// its response to the mailbox.
+    fn accept(mut self) -> Option<Mailbox<Message>> {
+        self.mailbox.take()
     }
 }
 
@@ -76,7 +77,7 @@ impl Drop for Grant {
     fn drop(&mut self) {
         if let Some(mailbox) = self.mailbox.take() {
             // A closed mailbox means the limiter is gone; nothing to give back.
-            let _ = mailbox.push(Message::Refund {
+            let _ = mailbox.push_later(Message::Refund {
                 key: self.key,
                 kind: self.kind,
             });
@@ -97,6 +98,9 @@ enum Message {
         kind: RouteKind,
         headers: Option<RateLimitHeaders>,
         too_many: Option<TooMany>,
+        /// When the response was reported. The limiter may read the message
+        /// much later, and the window's end counts from the response.
+        at: Mono,
     },
     /// A grant was never delivered: give its slots back.
     Refund { key: RouteKey, kind: RouteKind },
@@ -116,6 +120,7 @@ enum Message {
 #[derive(Clone)]
 pub struct RateLimiter {
     mailbox: Mailbox<Message>,
+    clock: Arc<dyn Clock>,
 }
 
 impl RateLimiter {
@@ -129,14 +134,14 @@ impl RateLimiter {
         let mailbox = Mailbox::new();
         let task = Actor {
             mailbox: mailbox.clone(),
-            clock,
+            clock: Arc::clone(&clock),
             limiter: Limiter::new(global_per_second),
             waiting: Waiting::default(),
             next_seq: 0,
             shares: Shares::default(),
         };
         let handle = runtime.spawn(Box::pin(task.run()));
-        (Self { mailbox }, handle)
+        (Self { mailbox, clock }, handle)
     }
 
     /// Waits for a permit to send a request on `route`.
@@ -169,14 +174,14 @@ impl RateLimiter {
             return Err(AcquireError::Unavailable);
         }
         match response.await {
-            Some(Reply::Granted(grant)) => {
-                grant.accept();
-                Ok(Permit {
-                    key: Some(route.key()),
+            Some(Reply::Granted(grant)) => Ok(Permit {
+                route: route.key(),
+                report: Some(Report {
                     kind: route.kind(),
-                    mailbox: self.mailbox.clone(),
-                })
-            }
+                    mailbox: grant.accept().unwrap_or_else(|| self.mailbox.clone()),
+                    clock: Arc::clone(&self.clock),
+                }),
+            }),
             Some(Reply::Rejected(retry_after)) => Err(AcquireError::RateLimited { retry_after }),
             None => Err(AcquireError::Unavailable),
         }
@@ -197,22 +202,36 @@ impl fmt::Debug for RateLimiter {
 /// because the request may have reached Discord.
 #[must_use = "a permit is for sending a request and reporting its response"]
 pub struct Permit {
-    key: Option<RouteKey>,
+    route: RouteKey,
+    /// How to tell the limiter about the response; `None` once it was told.
+    report: Option<Report>,
+}
+
+struct Report {
     kind: RouteKind,
     mailbox: Mailbox<Message>,
+    clock: Arc<dyn Clock>,
 }
 
 impl Permit {
     /// Reports the response: its rate limit headers and, for a 429, its
     /// classification.
     pub fn complete(mut self, headers: Option<RateLimitHeaders>, too_many: Option<TooMany>) {
-        if let Some(key) = self.key.take() {
-            // A closed mailbox means the limiter is gone; nothing to tell.
-            let _ = self.mailbox.push(Message::Complete {
-                key,
-                kind: self.kind,
+        self.tell(headers, too_many);
+    }
+
+    fn tell(&mut self, headers: Option<RateLimitHeaders>, too_many: Option<TooMany>) {
+        if let Some(report) = self.report.take() {
+            // While nobody waits for a permit, the response matters only to
+            // the next request that asks for one, so the limiter reads both
+            // together. A closed mailbox means the limiter is gone; nothing
+            // to tell.
+            let _ = report.mailbox.push_later(Message::Complete {
+                key: self.route,
+                kind: report.kind,
                 headers,
                 too_many,
+                at: report.clock.mono(),
             });
         }
     }
@@ -220,21 +239,14 @@ impl Permit {
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            let _ = self.mailbox.push(Message::Complete {
-                key,
-                kind: self.kind,
-                headers: None,
-                too_many: None,
-            });
-        }
+        self.tell(None, None);
     }
 }
 
 impl fmt::Debug for Permit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Permit")
-            .field("route", &self.key.map(|key| key.template))
+            .field("route", &self.route.template)
             .finish()
     }
 }
@@ -297,7 +309,10 @@ impl Actor {
         let mut sleep = self.clock.sleep_until(Mono::from_nanos(u64::MAX));
         loop {
             let message = poll_fn(|cx| {
-                if let Poll::Ready(message) = self.mailbox.poll_recv(cx) {
+                // Responses change nothing for the limiter by themselves
+                // while nobody waits.
+                let eager = !self.waiting.is_empty();
+                if let Poll::Ready(message) = self.mailbox.poll_recv(cx, eager) {
                     return Poll::Ready(Some(message));
                 }
                 if self.mailbox.is_finished() {
@@ -311,6 +326,7 @@ impl Actor {
                 return;
             }
             let now = self.clock.mono();
+            let mut fired = false;
             match message {
                 Some(Message::Acquire {
                     key,
@@ -343,22 +359,30 @@ impl Actor {
                     kind,
                     headers,
                     too_many,
+                    at,
                 }) => {
                     self.limiter
-                        .update(key, kind, headers.as_ref(), too_many, now);
+                        .update(key, kind, headers.as_ref(), too_many, at);
                     self.bucket_changed(key, now);
                 }
                 Some(Message::Refund { key, kind }) => {
                     self.limiter.refund(key, kind);
                     self.bucket_changed(key, now);
                 }
-                None => {}
+                None => fired = true,
             }
-            while let Some(key) = self.waiting.due(now) {
-                self.place(key, now);
+            if !self.waiting.is_empty() {
+                while let Some(key) = self.waiting.due(now) {
+                    self.place(key, now);
+                }
+                self.pump(now);
             }
-            self.pump(now);
-            sleep.reset(self.next_wake(now));
+            // Usually nobody waits and the timer stays where it is; setting
+            // it costs more than all of the above.
+            let wake = self.next_wake(now);
+            if fired || sleep.deadline() != wake {
+                sleep.reset(wake);
+            }
         }
     }
 
@@ -484,7 +508,7 @@ impl Actor {
         match reply.send(Reply::Granted(grant)) {
             Ok(()) => true,
             Err(Reply::Granted(grant)) => {
-                grant.accept();
+                drop(grant.accept());
                 self.limiter.refund(key, kind);
                 false
             }

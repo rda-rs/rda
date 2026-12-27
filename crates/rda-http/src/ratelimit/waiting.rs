@@ -87,6 +87,11 @@ pub(super) struct Waiting {
 }
 
 impl Waiting {
+    /// Whether nobody waits.
+    pub(super) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
     /// Whether a new request on `key` has no other to let go first at `now`:
     /// none on its own route, and on the others none that could go.
     pub(super) fn has_nobody_before(&self, key: RouteKey, now: Mono) -> bool {
