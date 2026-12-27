@@ -323,12 +323,14 @@ async fn application_emojis_are_listed_created_renamed_and_deleted() {
         APP_EMOJI,
         MockResponse::json(200, EMOJI_JSON),
     );
+    discord.respond(Method::Get, APP_EMOJI, MockResponse::json(200, EMOJI_JSON));
     discord.respond(Method::Delete, APP_EMOJI, MockResponse::no_content());
     let http = client(&discord);
     let app = ApplicationId::new(3).unwrap();
     let emoji = EmojiId::new(7).unwrap();
 
     let listed = app.fetch_emojis(&http).await.unwrap();
+    assert_eq!(app.fetch_emoji(&http, emoji).await.unwrap(), listed[0]);
     app.create_emoji(&http, "check", PNG.to_vec())
         .await
         .unwrap();

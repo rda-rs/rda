@@ -400,6 +400,17 @@ impl ComponentCtx {
             .unwrap_or_default()
     }
 
+    /// The clicked component's `id`: the number it has among the components
+    /// of its message, the one the bot gave it (`Button::id` and its like)
+    /// or the one Discord counted. With it a click can be matched to a
+    /// component of [`message`](Self::message) without a custom ID of its
+    /// own. `None` if Discord did not send it.
+    // discord: developers/components/reference.mdx, "Anatomy of a
+    // Component" ("Component Id").
+    pub fn component_id(&self) -> Option<u32> {
+        self.data()?.id
+    }
+
     /// The typed data of the click: the custom ID, the component type,
     /// the values chosen in a select menu and the users, roles and
     /// channels they name. `None` only when Discord sent data RDA could

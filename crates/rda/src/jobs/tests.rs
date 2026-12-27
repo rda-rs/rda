@@ -946,6 +946,21 @@ async fn a_job_is_cancelled_by_its_key() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_job_is_cancelled_by_its_payload() {
+    let s = setup(Act::Succeed, fast().unique_args(true));
+    for payload in ["a", "b"] {
+        let job = s.jobs.enqueue_as::<Probe>(payload.into());
+        job.after(secs(10)).await.unwrap();
+    }
+    let cancel = async |payload: &str| {
+        let payload = payload.to_owned();
+        s.jobs.cancel_unique_args::<Probe>(&payload).await.unwrap()
+    };
+    assert!(cancel("a").await && !cancel("a").await && !cancel("c").await);
+    assert_eq!(s.queued().await.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_lapsed_claim_is_picked_up_again() {
     let s = setup(Act::Succeed, fast());
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();

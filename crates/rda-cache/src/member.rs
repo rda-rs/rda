@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
+use rda_model::cdn::CdnUrl;
 use rda_model::flags::MemberFlags;
+use rda_model::format::{Mention, Mentionable};
 use rda_model::gateway::{GuildMemberAdd, GuildMemberUpdate};
 use rda_model::guild::GuildMember;
-use rda_model::id::{ChannelId, RoleId, UserId};
+use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::image_hash::ImageHash;
 use rda_model::permissions::MemberView;
 use rda_model::str::Str;
@@ -82,12 +84,37 @@ impl rda_model::guild::MemberData for CachedMember {
             None => std::borrow::Cow::Owned(self.user().display_name().to_owned()),
         }
     }
+
+    fn avatar(&self) -> Option<&ImageHash> {
+        self.avatar.as_ref()
+    }
+
+    fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
+        match &self.avatar {
+            Some(hash) => CdnUrl::guild_member_avatar(guild, self.user_id, hash),
+            None => self.user().display_avatar_url(),
+        }
+    }
+
+    fn premium_since(&self) -> Option<Timestamp> {
+        self.premium_since
+    }
+
+    fn is_pending(&self) -> bool {
+        self.pending
+    }
+}
+
+impl Mentionable for CachedMember {
+    fn to_mention(&self) -> Mention {
+        self.mention()
+    }
 }
 
 impl CachedMember {
     /// The member's mention, `<@id>`, by [`user_id`](Self::user_id).
     /// Discord shows it with the member's server nickname.
-    pub fn mention(&self) -> rda_model::format::Mention {
+    pub fn mention(&self) -> Mention {
         self.user_id.mention()
     }
 

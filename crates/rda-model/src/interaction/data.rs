@@ -482,6 +482,10 @@ impl CommandDataOption {
 pub struct ComponentData {
     /// The component's custom ID.
     pub custom_id: String,
+    /// The component's `id`: the number it has among the components of its
+    /// message. The one the bot gave it (such as `Button::id`), or the one
+    /// Discord counted; `None` if Discord did not send it.
+    pub id: Option<u32>,
     /// The component's type; `None` if Discord sent none that could be read.
     pub component_type: Option<MessageComponentType>,
     /// The values chosen in a select menu: option values for a string
@@ -496,7 +500,9 @@ pub struct ComponentData {
 impl ComponentData {
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Message Component Data Structure": `custom_id`, `component_type`,
-    // `values` (always present for select menus) and `resolved`.
+    // `values` (always present for select menus) and `resolved`;
+    // developers/components/reference.mdx, "Button Interaction Response
+    // Structure" and its like: also `id`, a 32-bit integer.
     fn read(data: &RawValue, report: &mut DecodeReport) -> Option<Self> {
         let fields = Fields::of(data, "ComponentData")?;
         let mut reader = Reader::default();
@@ -507,6 +513,9 @@ impl ComponentData {
         }
         let mut data = Self {
             custom_id: r.string(custom_id).unwrap_or_default(),
+            id: r
+                .int(fields.take("id"))
+                .and_then(|id| u32::try_from(id).ok()),
             component_type: r
                 .int(fields.take("component_type"))
                 .map(|kind| enum_value!(r, MessageComponentType, kind)),
@@ -985,9 +994,10 @@ mod tests {
     fn reads_button_and_select_data() {
         let button = parse(
             InteractionType::MessageComponent,
-            r#"{"custom_id": "click_one", "component_type": 2}"#,
+            r#"{"custom_id": "click_one", "component_type": 2, "id": 7}"#,
         );
         let button = button.as_component().unwrap();
+        assert_eq!(button.id, Some(7));
         assert_eq!(button.custom_id, "click_one");
         assert_eq!(button.component_type, Some(MessageComponentType::Button));
         assert!(button.values.is_empty());

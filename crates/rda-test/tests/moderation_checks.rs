@@ -8,10 +8,11 @@ use rda::cache::Cache;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::resolved::Member;
 use rda::prelude::{
-    ChannelIdExt as _, GuildIdExt as _, InteractionContext, ModerationAction, ModerationExt as _,
-    RoleId,
+    ChannelId, ChannelIdExt as _, GuildIdExt as _, InteractionContext, ModerationAction,
+    ModerationExt as _, RoleId,
 };
 use rda_http::route::Method;
+use rda_model::channel::ChannelType;
 use rda_model::gateway::{DispatchEvent, EventKind};
 use rda_model::permissions::Permissions;
 use rda_test::bot::{TestBot, TestOutcome};
@@ -357,4 +358,64 @@ async fn a_chosen_role_is_checked_without_a_cache() {
     assert!(new.contains("not below my highest role"), "{new}");
     let gone = choose(51).await;
     assert!(gone.contains("no longer exists"), "{gone}");
+}
+
+/// Chooses a channel for messages (0), bans (1), or nothing (2)
+#[rda::command(guild_only, name = "place")]
+async fn choose_place(ctx: Ctx, channel: ChannelId, needs: i64) -> rda::Result {
+    let needed = [
+        Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS,
+        Permissions::BAN_MEMBERS,
+        Permissions::empty(),
+    ][usize::try_from(needs).unwrap()];
+    rda::helpers::channels::check_channel_choice(&ctx, channel, needed).await?;
+    ctx.reply("Chosen.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chosen_channel_is_checked_for_the_bot_and_the_member() {
+    const CHANNEL: u64 = 41_771_983_423_143_937;
+    const ELSEWHERE: &str = "/channels/{channel_id}";
+    let bot = TestBot::new(|router| router.state(cache()).register(choose_place));
+    let choose = async |channel: u64, needs: i64, roles: &[u64], locale: &str| {
+        let used = bot.slash("place").guild(GUILD).user(MODERATOR);
+        let used = used.member_roles(roles).locale(locale);
+        let used = used.channel_option("channel", channel, ChannelType::GuildText);
+        content(&used.option("needs", needs).send().await)
+    };
+    assert_eq!(choose(CHANNEL, 2, &[], "en-US").await, "Chosen.");
+    assert_eq!(choose(CHANNEL, 1, &[MOD], "en-US").await, "Chosen.");
+    assert_eq!(
+        choose(CHANNEL, 0, &[MOD], "en-US").await,
+        format!("❌ I am missing permissions in <#{CHANNEL}>: Send Messages, Embed Links.")
+    );
+    assert_eq!(
+        choose(CHANNEL, 1, &[], "en-US").await,
+        format!("❌ You are missing permissions in <#{CHANNEL}> yourself: Ban Members.")
+    );
+    assert_eq!(
+        choose(CHANNEL, 1, &[], "de").await,
+        format!("❌ In <#{CHANNEL}> fehlen dir selbst Berechtigungen: Ban Members.")
+    );
+    assert!(bot.discord().calls_to(Method::Get, ELSEWHERE).is_empty());
+
+    // One the cache does not have: Discord says why.
+    for (status, code, answer) in [
+        (
+            404,
+            10003,
+            "❌ This channel is not in this server.".to_owned(),
+        ),
+        (
+            403,
+            50001,
+            "❌ I am missing permissions in <#5>: View Channel.".to_owned(),
+        ),
+    ] {
+        let refusal = json!({"code": code, "message": "no"}).to_string();
+        let refusal = MockResponse::json(status, refusal);
+        bot.discord().respond(Method::Get, ELSEWHERE, refusal);
+        assert_eq!(choose(5, 2, &[], "en-US").await, answer);
+    }
 }

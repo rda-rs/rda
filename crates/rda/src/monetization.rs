@@ -292,6 +292,17 @@ pub trait ApplicationIdExt: crate::sealed::Sealed {
     // and "List Application Emojis".
     fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>>;
 
+    /// Fetches one of the application's own emojis.
+    ///
+    /// Low-level equivalent: [`Api::get_application_emoji`](rda_http::client::Api::get_application_emoji).
+    ///
+    /// # Errors
+    ///
+    /// When Discord refuses the request, such as for an emoji the
+    /// application does not have (`404`).
+    // discord: developers/resources/emoji.mdx, "Get Application Emoji".
+    fn fetch_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> BoxFuture<'static, Result<Emoji>>;
+
     /// Uploads `image`, the bytes of a PNG, JPEG, GIF, WebP or AVIF file
     /// of at most 256 KiB (128x128 pixels shows best; a GIF makes an
     /// animated emoji), as an application emoji named `name` (2 to 32
@@ -392,6 +403,11 @@ impl ApplicationIdExt for ApplicationId {
     fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>> {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().list_application_emojis(self).await?.items) })
+    }
+
+    fn fetch_emoji(self, via: &impl AsHttp, emoji: EmojiId) -> BoxFuture<'static, Result<Emoji>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_application_emoji(self, emoji).await?) })
     }
 
     fn create_emoji(

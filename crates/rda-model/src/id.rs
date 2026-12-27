@@ -177,6 +177,10 @@ impl<Marker> Id<Marker> {
     /// Returns `None` for times at or before the Discord epoch (where the ID would
     /// be zero) and for times too far in the future to fit in 42 bits.
     ///
+    /// `time` is a [`Wall`] time or a
+    /// [`Timestamp`], such as a context's
+    /// `now()`.
+    ///
     /// # Examples
     ///
     /// ```
@@ -187,7 +191,8 @@ impl<Marker> Id<Marker> {
     /// let id = MessageId::from_created_at(time).unwrap();
     /// assert_eq!(id.created_at(), time);
     /// ```
-    pub fn from_created_at(time: Wall) -> Option<Self> {
+    pub fn from_created_at(time: impl Into<Wall>) -> Option<Self> {
+        let time = time.into();
         // discord: developers/reference.mdx, "(timestamp_ms - DISCORD_EPOCH) << 22"
         let since_epoch =
             u64::try_from(time.as_unix_millis().checked_sub(DISCORD_EPOCH_MILLIS)?).ok()?;
@@ -208,6 +213,9 @@ impl<Marker> Id<Marker> {
     /// in the future to fit in 42 bits. At exactly the Discord epoch the result
     /// is the ID made of only the low bits (`4194303`).
     ///
+    /// `time` is a [`Wall`] time or a
+    /// [`Timestamp`].
+    ///
     /// # Examples
     ///
     /// ```
@@ -220,7 +228,8 @@ impl<Marker> Id<Marker> {
     /// assert_eq!(last.created_at(), time);
     /// assert_eq!(last.get() - first.get(), (1 << 22) - 1);
     /// ```
-    pub fn max_from_created_at(time: Wall) -> Option<Self> {
+    pub fn max_from_created_at(time: impl Into<Wall>) -> Option<Self> {
+        let time = time.into();
         let since_epoch =
             u64::try_from(time.as_unix_millis().checked_sub(DISCORD_EPOCH_MILLIS)?).ok()?;
         if since_epoch >> (64 - TIMESTAMP_SHIFT) != 0 {

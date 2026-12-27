@@ -254,6 +254,40 @@ impl MemberData for AnyMember {
             Self::Fetched(member) => member.display_name(),
         }
     }
+
+    fn avatar(&self) -> Option<&rda_model::image_hash::ImageHash> {
+        match self {
+            Self::Cached(member) => member.avatar.as_ref(),
+            Self::Fetched(member) => member.avatar.as_ref(),
+        }
+    }
+
+    fn display_avatar_url(&self, guild: GuildId) -> rda_model::cdn::CdnUrl {
+        match self {
+            Self::Cached(member) => member.display_avatar_url(guild),
+            Self::Fetched(member) => member.display_avatar_url(guild),
+        }
+    }
+
+    fn premium_since(&self) -> Option<rda_model::timestamp::Timestamp> {
+        match self {
+            Self::Cached(member) => member.premium_since,
+            Self::Fetched(member) => member.premium_since,
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        match self {
+            Self::Cached(member) => member.pending,
+            Self::Fetched(member) => member.pending,
+        }
+    }
+}
+
+impl rda_model::format::Mentionable for AnyMember {
+    fn to_mention(&self) -> rda_model::format::Mention {
+        self.id().mention()
+    }
 }
 
 impl Resolver {
@@ -797,9 +831,19 @@ impl Resolver {
         channel: ChannelId,
     ) -> Result<Permissions> {
         let member = self.member(guild, user).await?;
+        self.permissions_of(guild, &member, channel).await
+    }
+
+    /// [`permissions_in`](Self::permissions_in) of a member who is at hand.
+    pub(crate) async fn permissions_of(
+        &self,
+        guild: GuildId,
+        member: &impl MemberData,
+        channel: ChannelId,
+    ) -> Result<Permissions> {
         let now = self.http.clock().wall();
-        let view = MemberView::new(user, MemberData::roles(&member))
-            .timed_out_until(MemberData::communication_disabled_until(&member));
+        let view = MemberView::new(member.id(), member.roles())
+            .timed_out_until(member.communication_disabled_until());
         if let Some(found) = self.cached_permissions(guild, channel, now, view).await {
             return Ok(found);
         }
@@ -941,8 +985,13 @@ impl Resolver {
         }
     }
 
+    /// The guild that channel or thread `channel` is in.
+    pub(crate) async fn guild_of_channel(&self, channel: ChannelId) -> Result<GuildId> {
+        Ok(self.place(channel).await?.guild_id())
+    }
+
     /// The bot's own user ID: from the cache, else asked of Discord once.
-    async fn bot_id(&self) -> Result<UserId> {
+    pub(crate) async fn bot_id(&self) -> Result<UserId> {
         let cached = self
             .cache
             .as_ref()

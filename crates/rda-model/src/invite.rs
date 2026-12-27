@@ -32,6 +32,21 @@ impl Invite {
         }
     }
 
+    /// The link of the invite, `https://discord.gg/<code>`, for a message or
+    /// a page; `None` when there is no [`code`](Self::code).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::invite::Invite;
+    ///
+    /// let invite: Invite = serde_json::from_str(r#"{"type": 2, "code": "abc"}"#).unwrap();
+    /// assert_eq!(invite.url().as_deref(), Some("https://discord.gg/abc"));
+    /// ```
+    pub fn url(&self) -> Option<String> {
+        self.code().map(crate::format::invite_link)
+    }
+
     /// What the invite leads to: a guild, a group DM or a friendship.
     pub fn kind(&self) -> InviteType {
         match self {
@@ -79,6 +94,13 @@ impl Invite {
             Self::Guild(invite) => invite.expires_at,
             Self::Unknown { raw, .. } => raw.get("expires_at")?.to_typed().ok(),
         }
+    }
+}
+
+impl GuildInvite {
+    /// The link of the invite, `https://discord.gg/<code>`.
+    pub fn url(&self) -> String {
+        crate::format::invite_link(&self.code)
     }
 }
 

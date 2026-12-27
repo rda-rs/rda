@@ -30,6 +30,8 @@
     doc = "[lasting typing indicator]: crate#feature-flags"
 )]
 
+#[cfg(all(feature = "cache", feature = "framework"))]
+pub mod channels;
 #[cfg(feature = "cache")]
 pub(crate) mod clean;
 #[cfg(feature = "framework")]

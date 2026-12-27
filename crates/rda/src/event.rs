@@ -1473,8 +1473,9 @@ impl GuildMemberUpdate {
     /// `None` when there is no old member, and for a timeout that was only
     /// changed (extended or shortened).
     ///
-    /// Pass the current wall time, for example
-    /// `ctx.http().clock().wall()`, so tests can control it.
+    /// Pass the current time from the client's clock, usually `ctx.now()` (a
+    /// [`Wall`](rda_base::time::Wall) time works too), so tests can control
+    /// it.
     ///
     /// # Examples
     ///
@@ -1483,7 +1484,7 @@ impl GuildMemberUpdate {
     ///
     /// # fn build(builder: ClientBuilder) -> ClientBuilder {
     /// builder.on(async |update: GuildMemberUpdate, ctx: EventCtx| {
-    ///     if let Some(until) = update.timeout_started(ctx.http().clock().wall()) {
+    ///     if let Some(until) = update.timeout_started(ctx.now()) {
     ///         println!("{} is timed out until {until}", update.user.id);
     ///     }
     ///     Ok(())
@@ -1492,8 +1493,9 @@ impl GuildMemberUpdate {
     /// ```
     pub fn timeout_started(
         &self,
-        now: rda_base::time::Wall,
+        now: impl Into<rda_base::time::Wall>,
     ) -> Option<rda_model::timestamp::Timestamp> {
+        let now = now.into();
         let old = self.old.as_ref()?;
         let until = self.new.communication_disabled_until;
         (!timed_out(old.communication_disabled_until, now) && timed_out(until, now))

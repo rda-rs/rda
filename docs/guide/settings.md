@@ -188,7 +188,8 @@ For servers that removed the bot while it was offline, `GuildLeft` comes at the
 next start. That needs a store that is not in memory only.
 
 `configs.export(&store, guild).await?.to_json()` makes a backup, and
-`configs.import(..)` saves one, in any server.
+`configs.import(..)` saves one, in any server; `remove::<Welcome>()` leaves
+settings out.
 
 ## Turning plugins on and off per server
 

@@ -276,6 +276,28 @@ impl rda_model::guild::MemberData for Member {
     fn display_name(&self) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Borrowed(Member::display_name(self))
     }
+
+    fn avatar(&self) -> Option<&rda_model::image_hash::ImageHash> {
+        self.member.avatar.as_ref()
+    }
+
+    fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
+        Member::display_avatar_url(self, guild)
+    }
+
+    fn premium_since(&self) -> Option<rda_model::timestamp::Timestamp> {
+        self.member.premium_since
+    }
+
+    fn is_pending(&self) -> bool {
+        self.member.pending.unwrap_or_default()
+    }
+}
+
+impl rda_model::format::Mentionable for Member {
+    fn to_mention(&self) -> rda_model::format::Mention {
+        self.mention()
+    }
 }
 
 impl Member {
@@ -951,8 +973,8 @@ pub trait FileTypes: sealed::FileTypesImpl {}
 pub(crate) mod sealed {
     /// Checks an option's file against a `types` list.
     #[diagnostic::on_unimplemented(
-        message = "`types` only works on `Attachment` and `Option<Attachment>` options, not `{Self}`",
-        label = "not an attachment option"
+        message = "file types are for `Attachment`, `Option<Attachment>` and `Vec<Attachment>`, not `{Self}`",
+        label = "not a file"
     )]
     pub trait FileTypesImpl {
         /// Runs `check_file_types` on the file, if there is one.
@@ -969,6 +991,15 @@ impl FileTypes for Attachment {}
 impl sealed::FileTypesImpl for Attachment {
     fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
         check_file_types(name, self, types)
+    }
+}
+
+impl FileTypes for Vec<Attachment> {}
+
+impl sealed::FileTypesImpl for Vec<Attachment> {
+    fn check_file_types(&self, name: &str, types: &[&str]) -> crate::Result<()> {
+        self.iter()
+            .try_for_each(|file| check_file_types(name, file, types))
     }
 }
 

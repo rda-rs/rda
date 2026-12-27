@@ -272,6 +272,15 @@ async fn settings_are_found_under_a_former_name_and_in_a_former_form() {
     assert!(error.to_string().contains("`logging` settings"), "{error}");
 }
 
+#[test]
+fn saved_settings_are_taken_out_also_under_a_former_name() {
+    let json = br#"{"log":{"channel":5},"other":{},"logs":{"channel":6}}"#;
+    let mut saved = rda::config::SavedConfigs::from_json(json).unwrap();
+    assert!(saved.remove::<Logging>());
+    assert!(!saved.remove::<Logging>());
+    assert_eq!(saved.names().collect::<Vec<_>>(), ["other"]);
+}
+
 async fn greet(store: &Store, guild: GuildId, text: &str) {
     let mut greeting = GuildConfig::<Greeting>::load(store, guild).await.unwrap();
     greeting

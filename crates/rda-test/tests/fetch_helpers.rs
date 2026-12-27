@@ -5,13 +5,15 @@
 use std::sync::Arc;
 
 use rda::cache::{Cache, CachePolicy, MemberPolicy};
-use rda::ext::{MessageExt as _, MessageRef, UserIdExt as _, fetch_invite};
+use rda::ext::{
+    ChannelIdExt as _, GuildIdExt as _, MessageExt as _, MessageRef, UserIdExt as _, fetch_invite,
+};
 use rda::resolve::Resolver;
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::gateway::{DispatchEvent, EventKind};
-use rda_model::id::{ChannelId, MessageId, ScheduledEventId, UserId};
+use rda_model::id::{ChannelId, GuildId, MessageId, RoleId, ScheduledEventId, UserId};
 use rda_model::invite::Invite;
 use rda_model::json::FromJson as _;
 use rda_model::message::Message;
@@ -191,6 +193,7 @@ async fn invites_are_fetched_by_code_or_link() {
         panic!("a guild invite");
     };
     assert_eq!(invite.approximate_member_count, Some(42));
+    assert_eq!(invite.url(), "https://discord.gg/abc");
     fetch_invite(&http, "abc").await.unwrap();
     let paths: Vec<String> = discord
         .calls()
@@ -208,4 +211,30 @@ async fn invites_are_fetched_by_code_or_link() {
         .unwrap_err();
     assert!(empty.is_user());
     assert_eq!(discord.calls().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn channels_and_roles_come_from_discord() {
+    let discord = MockDiscord::new();
+    let (text, roles) = (
+        include_str!("../../rda-model/tests/fixtures/channel_text.json"),
+        include_str!("../../rda-model/tests/fixtures/roles.json"),
+    );
+    let get = |route, body: String| {
+        discord.respond(Method::Get, route, MockResponse::json(200, body));
+    };
+    get("/channels/{channel_id}", text.to_owned());
+    get("/guilds/{guild_id}/channels", format!("[{text}]"));
+    get("/guilds/{guild_id}/roles", roles.to_owned());
+    let first = serde_json::from_str::<serde_json::Value>(roles).unwrap()[0].to_string();
+    get("/guilds/{guild_id}/roles/{role_id}", first);
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+
+    let channel = ChannelId::new(10).unwrap().fetch(&http).await.unwrap();
+    let channels = guild.fetch_channels(&http).await.unwrap();
+    assert_eq!(channel.id(), Some(channels[0].id));
+    let roles = guild.fetch_roles(&http).await.unwrap();
+    let role = guild.fetch_role(&http, RoleId::new(7).unwrap()).await;
+    assert_eq!(role.unwrap(), roles[0]);
 }

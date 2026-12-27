@@ -303,6 +303,40 @@ impl SavedConfigs {
         Ok(())
     }
 
+    /// Takes the settings of type `T` out, also those under a
+    /// [former name](ConfigSection::FORMER_NAMES) of the type, and returns
+    /// whether there were any. [`GuildConfigs::import`] resets settings that
+    /// are missing to their defaults, so this is how to leave out what a
+    /// copy for another server must not have, such as the IDs of channels.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::config::{ConfigSection, SavedConfigs};
+    ///
+    /// #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    /// struct Welcome {
+    ///     channel: Option<u64>,
+    /// }
+    ///
+    /// impl ConfigSection for Welcome {
+    ///     const NAME: &'static str = "welcome";
+    /// }
+    ///
+    /// # fn main() -> rda::Result {
+    /// let mut saved = SavedConfigs::default();
+    /// saved.set(&Welcome { channel: Some(5) })?;
+    /// assert!(saved.remove::<Welcome>());
+    /// assert!(saved.is_empty());
+    /// # Ok(()) }
+    /// ```
+    pub fn remove<T: ConfigSection>(&mut self) -> bool {
+        let before = self.sections.len();
+        self.sections
+            .retain(|(name, _)| **name != *T::NAME && !T::FORMER_NAMES.contains(&&**name));
+        self.sections.len() < before
+    }
+
     /// It as JSON, for a file or a database.
     pub fn to_json(&self) -> String {
         let object = RawValue::Object(self.sections.clone());

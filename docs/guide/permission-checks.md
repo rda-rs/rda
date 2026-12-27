@@ -59,6 +59,11 @@ async fn welcome_role(ctx: Ctx, role: RoleId) -> Result {
 `ctx.resolve().role_block_for_bot(..)` and `role_block_for(..)` give the reason
 as a value instead; `cache` has both without `.await`.
 
+**A channel that someone chose.** The same goes for the channel of a log or a
+welcome message: `check_channel_choice(&ctx, channel, needed).await?` from
+`rda::helpers::channels` refuses one where the bot or the member lacks a
+permission in `needed`, such as `Permissions::SEND_MESSAGES`.
+
 **Copying a message to another channel.** A starboard, a log or a quote must
 not show what its readers could not see where it was written:
 

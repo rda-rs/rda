@@ -32,8 +32,9 @@ pub use self::escape::{escape_markdown, escape_mentions};
 pub use self::find::{FindCustomEmojis, FindMentions};
 pub use self::text::{duration, fill, join_fitting, placeholders, safe, truncate};
 
+use crate::id::marker::GenericMarker;
 use crate::id::{
-    ChannelId, CommandId, EmojiId, GuildId, MessageId, RoleId, ScheduledEventId, UserId,
+    ChannelId, CommandId, EmojiId, GuildId, Id, MessageId, RoleId, ScheduledEventId, UserId,
 };
 use crate::timestamp::Timestamp;
 
@@ -171,6 +172,14 @@ pub fn command_mention(name: &str, id: CommandId) -> String {
     format!("</{name}:{id}>")
 }
 
+/// A mention of a game's profile: `<@$game>`. `game` is the ID of the game;
+/// one of another type, such as an `ApplicationId`, becomes it with
+/// [`cast`](Id::cast).
+// discord: developers/reference.mdx, "Message Formatting": "Game profile".
+pub fn game_mention(game: Id<GenericMarker>) -> String {
+    format!("<@${game}>")
+}
+
 /// A custom emoji in message text: `<:name:id>`, or `<a:name:id>` when
 /// `animated`.
 pub fn custom_emoji(name: &str, id: EmojiId, animated: bool) -> String {
@@ -185,6 +194,12 @@ pub fn message_link(guild: Option<GuildId>, channel: ChannelId, message: Message
         Some(guild) => format!("https://discord.com/channels/{guild}/{channel}/{message}"),
         None => format!("https://discord.com/channels/@me/{channel}/{message}"),
     }
+}
+
+/// The link of the invite `code`: `https://discord.gg/code`. An invite
+/// itself has `Invite::url`.
+pub fn invite_link(code: &str) -> String {
+    format!("https://discord.gg/{code}")
 }
 
 /// A link that opens the channel in Discord; `guild` is `None` for a DM.
@@ -868,6 +883,7 @@ mod tests {
             custom_emoji("wave", EmojiId::new(5).unwrap(), true),
             "<a:wave:5>"
         );
+        assert_eq!(game_mention(Id::new(6).unwrap()), "<@$6>");
     }
 
     #[test]

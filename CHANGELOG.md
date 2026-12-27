@@ -890,6 +890,27 @@ need none of it.
 - `rda-proxy quarantine` lists the events that the workers could not finish,
   hands them out again or discards them. `RedisSource` and `LogSource` set how
   often an event is tried and how long copies are recognized.
+- `#[derive(Modal)]`: `types = ["image", ".pdf"]` says which files a field
+  takes, and `min` and `max` how many values a `Vec` field does.
+  `builders::Modal::raw` adds a component that RDA does not know.
+- `helpers::channels::check_channel_choice` refuses a channel where the bot, or
+  the person who chose it, lacks a permission the bot will need there.
+- `ComponentCtx::component_id()` and `ComponentData::id`: the number of the
+  clicked component in its message.
+- `ChannelIdExt::fetch`, and `fetch_channels`, `fetch_roles` and `fetch_role` of
+  a `GuildId`, ask Discord past the cache. An `ApplicationId` has `fetch_emoji`.
+- `MemberData` has `avatar`, `display_avatar_url`, `premium_since` and
+  `is_pending`. `MessageBuilder::mention` takes every kind of member.
+- `url()` of `Invite`, `GuildInvite` and `InviteCreate`; `format::invite_link`
+  and `format::game_mention`.
+- `GuildChannel::role_overwrite` and `member_overwrite`.
+- `Jobs::cancel_unique_args` cancels a job that is unique by its payload, and
+  `SavedConfigs::remove` leaves settings out of a copy.
+- `GameMessage::recipients`: the users of a game's direct message.
+- `Id::from_created_at`, `max_from_created_at` and `timeout_started` also take
+  a `Timestamp`, such as `ctx.now()`.
+- `dm_permission` of a command and `region` of a guild are marked as
+  deprecated, as Discord says.
 - `rda-test`: `react`, `unreact`, `member_join`, `member_leave` and `say_with`
   of a `TestClient`.
 

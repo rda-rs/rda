@@ -43,6 +43,9 @@
 //! | `rda-role-above-bot` | `$role` | @Mod is not below my highest role. Move my role above it in the server settings. |
 //! | `rda-role-above-user` | `$role` | @Mod is not below your highest role. |
 //! | `rda-role-grants-more` | `$role`, `$permissions` | @Mod has permissions you do not have yourself: Ban Members. |
+//! | `rda-channel-unknown` | | This channel is not in this server. |
+//! | `rda-channel-bot-lacks` | `$channel` (a mention), `$permissions` | I am missing permissions in #news: Send Messages. |
+//! | `rda-channel-user-lacks` | `$channel`, `$permissions` | You are missing permissions in #news yourself: Send Messages. |
 //! | `rda-permissions-unknown` | | The server is not loaded yet; try again in a moment. |
 //! | `rda-view-expired` | | This menu expired. |
 //! | `rda-command-reserved` | `$command` | \``ban`\` is a command of the bot; choose another name. |
@@ -198,6 +201,13 @@ pub const ROLE_ABOVE_BOT: &str = "rda-role-above-bot";
 pub const ROLE_ABOVE_USER: &str = "rda-role-above-user";
 /// The key of the text for a chosen role with permissions the user lacks.
 pub const ROLE_GRANTS_MORE: &str = "rda-role-grants-more";
+/// The key of the text for a chosen channel that is not in the server.
+pub const CHANNEL_UNKNOWN: &str = "rda-channel-unknown";
+/// The key of the text for a chosen channel where the bot lacks a permission.
+pub const CHANNEL_BOT_LACKS: &str = "rda-channel-bot-lacks";
+/// The key of the text for a chosen channel where the member who chose it
+/// lacks a permission.
+pub const CHANNEL_USER_LACKS: &str = "rda-channel-user-lacks";
 /// The key of the text for a permission or role hierarchy question the
 /// cache cannot answer yet (the guild, the bot's membership or a role is
 /// not loaded), shown for `ErrorKind::PermissionsUnknown`.
@@ -734,6 +744,17 @@ fn german(text: &Text) -> Option<String> {
         ROLE_GRANTS_MORE => format!(
             "{} hat Berechtigungen, die du selbst nicht hast: {}.",
             words(text, "role"),
+            words(text, "permissions")
+        ),
+        CHANNEL_UNKNOWN => "Dieser Kanal ist nicht auf diesem Server.".to_owned(),
+        CHANNEL_BOT_LACKS => format!(
+            "In {} fehlen mir Berechtigungen: {}.",
+            words(text, "channel"),
+            words(text, "permissions")
+        ),
+        CHANNEL_USER_LACKS => format!(
+            "In {} fehlen dir selbst Berechtigungen: {}.",
+            words(text, "channel"),
             words(text, "permissions")
         ),
         PERMISSIONS_UNKNOWN => {

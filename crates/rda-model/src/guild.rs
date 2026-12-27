@@ -13,10 +13,12 @@ use std::borrow::{Borrow, Cow};
 use rda_base::time::Wall;
 
 use crate::cdn::CdnUrl;
-use crate::channel::ChannelPermissionOverwrite;
+use crate::channel::{ChannelPermissionOverwrite, PermissionOverwriteType};
 use crate::color::Color;
 use crate::format::{Mention, Mentionable};
-use crate::id::{GuildId, IntegrationId, RoleId, UserId};
+use crate::id::marker::GenericMarker;
+use crate::id::{GuildId, Id, IntegrationId, RoleId, UserId};
+use crate::image_hash::ImageHash;
 use crate::timestamp::Timestamp;
 use crate::user::User;
 
@@ -543,6 +545,46 @@ impl GuildRole {
 }
 
 impl GuildChannel {
+    /// The channel's permission overwrite for `role`, if it has one: what the
+    /// channel allows and denies the role apart from the server's own
+    /// settings. For `@everyone` pass
+    /// [`GuildId::everyone_role`](crate::id::GuildId::everyone_role).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::GuildChannel;
+    /// use rda_model::id::GuildId;
+    /// use rda_model::permissions::Permissions;
+    ///
+    /// /// Whether the channel itself is locked for everyone.
+    /// fn is_locked(channel: &GuildChannel, guild: GuildId) -> bool {
+    ///     channel
+    ///         .role_overwrite(guild.everyone_role())
+    ///         .is_some_and(|found| found.deny.contains(Permissions::SEND_MESSAGES))
+    /// }
+    /// # let _ = is_locked;
+    /// ```
+    pub fn role_overwrite(&self, role: RoleId) -> Option<&ChannelPermissionOverwrite> {
+        self.overwrite(role.cast(), PermissionOverwriteType::Role)
+    }
+
+    /// The channel's permission overwrite for the member `user`, if it has
+    /// one. The overwrites of the member's roles count too; what the member
+    /// may do in the end is what the cache's `permissions_in` answers.
+    pub fn member_overwrite(&self, user: UserId) -> Option<&ChannelPermissionOverwrite> {
+        self.overwrite(user.cast(), PermissionOverwriteType::Member)
+    }
+
+    fn overwrite(
+        &self,
+        id: Id<GenericMarker>,
+        kind: PermissionOverwriteType,
+    ) -> Option<&ChannelPermissionOverwrite> {
+        let mut all = self.permission_overwrites.iter().flatten();
+        all.find(|one| one.id == id && one.kind == kind)
+    }
+
     /// Whether the channel has the same permission overwrites as `other`:
     /// for its category, whether it is "in sync" with it, as the client
     /// says. Their order does not matter, and an overwrite that allows and
@@ -603,8 +645,8 @@ impl GuildChannel {
 pub type Role = GuildRole;
 
 /// What every full member type has in common: the member's user ID,
-/// roles, nickname, join time and timeout, read the same way whatever the
-/// member came from.
+/// roles, nickname, avatar, join time, boost and timeout, read the same way
+/// whatever the member came from.
 ///
 /// Discord and RDA hand members over in several shapes: [`GuildMember`]
 /// from REST and events, the gateway's `GuildMemberAdd` and
@@ -669,6 +711,25 @@ pub trait MemberData {
     /// user (the cache's members).
     fn display_name(&self) -> Cow<'_, str>;
 
+    /// The hash of the avatar the member set for this guild; `None` when they
+    /// show the one of their account. For a picture to show, use
+    /// [`display_avatar_url`](Self::display_avatar_url).
+    fn avatar(&self) -> Option<&ImageHash>;
+
+    /// The URL of the avatar Discord displays for the member in the guild
+    /// `guild`: their guild avatar, else their user avatar, else their
+    /// default avatar. The guild ID is a parameter because a member does not
+    /// carry it.
+    fn display_avatar_url(&self, guild: GuildId) -> CdnUrl;
+
+    /// Since when the member boosts the guild; `None` when they do not.
+    fn premium_since(&self) -> Option<Timestamp>;
+
+    /// Whether the member has yet to pass the guild's membership screening
+    /// (its rules); until then they cannot write. `false` also where Discord
+    /// left it out, as it may in an update of a member.
+    fn is_pending(&self) -> bool;
+
     /// Whether the member has role `role`. Always `false` for the
     /// `@everyone` role ([`GuildId::everyone_role`]), which Discord never
     /// lists although every member has it.
@@ -687,9 +748,8 @@ pub trait MemberData {
     }
 }
 
-/// Implements [`MemberData`] for a type with `user`, `roles`, `nick`,
-/// `joined_at` and `communication_disabled_until` fields; the gateway
-/// module uses it for its member payloads.
+/// Implements [`MemberData`] for a type with the fields of a member and its
+/// `user`; the gateway module uses it for its member payloads.
 macro_rules! member_data {
     ($($type:ty),*) => {$(
         impl $crate::guild::MemberData for $type {
@@ -715,6 +775,28 @@ macro_rules! member_data {
 
             fn display_name(&self) -> ::std::borrow::Cow<'_, str> {
                 ::std::borrow::Cow::Borrowed(self.nick.as_deref().unwrap_or(self.user.display_name()))
+            }
+
+            fn avatar(&self) -> Option<&$crate::image_hash::ImageHash> {
+                self.avatar.as_ref()
+            }
+
+            fn display_avatar_url(&self, guild: $crate::id::GuildId) -> $crate::cdn::CdnUrl {
+                match &self.avatar {
+                    Some(hash) => {
+                        $crate::cdn::CdnUrl::guild_member_avatar(guild, self.user.id, hash)
+                    }
+                    None => self.user.display_avatar_url(),
+                }
+            }
+
+            fn premium_since(&self) -> Option<$crate::timestamp::Timestamp> {
+                self.premium_since
+            }
+
+            fn is_pending(&self) -> bool {
+                // A `bool` in some of them, an `Option<bool>` in others.
+                Option::<bool>::from(self.pending).unwrap_or_default()
             }
         }
     )*};

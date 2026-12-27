@@ -127,6 +127,38 @@ impl crate::guild::MemberData for AuthorMember<'_> {
     fn display_name(&self) -> std::borrow::Cow<'_, str> {
         self.nick().unwrap_or(self.user.display_name()).into()
     }
+
+    fn avatar(&self) -> Option<&crate::image_hash::ImageHash> {
+        self.member.avatar.as_ref()
+    }
+
+    fn display_avatar_url(&self, guild: GuildId) -> crate::cdn::CdnUrl {
+        match &self.member.avatar {
+            Some(hash) => crate::cdn::CdnUrl::guild_member_avatar(guild, self.user.id, hash),
+            None => self.user.display_avatar_url(),
+        }
+    }
+
+    fn premium_since(&self) -> Option<crate::timestamp::Timestamp> {
+        self.member.premium_since
+    }
+
+    fn is_pending(&self) -> bool {
+        self.member.pending
+    }
+}
+
+impl crate::format::Mentionable for AuthorMember<'_> {
+    fn to_mention(&self) -> crate::format::Mention {
+        self.user.id.mention()
+    }
+}
+
+impl InviteCreate {
+    /// The link of the new invite, `https://discord.gg/<code>`.
+    pub fn url(&self) -> String {
+        crate::format::invite_link(&self.code)
+    }
 }
 
 /// The payload of both message events, a new message and an edited one, so a

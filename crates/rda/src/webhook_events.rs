@@ -415,6 +415,9 @@ pub struct GameMessage {
     pub kind: Option<MessageType>,
     /// The user a direct message was sent to, if Discord names them.
     pub recipient_id: Option<UserId>,
+    /// The users of the direct message channel, as Discord sends them with
+    /// the message; empty for a lobby message and when it sends none.
+    pub recipients: Vec<User>,
     /// When the message was sent, if Discord says so (direct messages); not
     /// when the event happened, which is the event's own time.
     pub sent_at: Option<Timestamp>,
@@ -434,6 +437,19 @@ impl GameMessage {
         ) -> Result<T> {
             event.shaped(Some(key), event.field(key).into_typed())
         }
+        // discord: developers/events/webhook-events.mdx, "Message Object" and
+        // "SDK DM Message Object": `channel` is a "Channel object with
+        // recipient information".
+        fn recipients(event: &WebhookEvent) -> Vec<User> {
+            let channel = event.data.as_ref().and_then(|data| data.get("channel"));
+            match channel.and_then(|channel| channel.get("recipients")) {
+                Some(RawValue::Array(users)) => users
+                    .iter()
+                    .filter_map(|user| user.clone().into_typed().ok())
+                    .collect(),
+                _ => Vec::new(),
+            }
+        }
         fn message_time(event: &WebhookEvent, key: &str) -> Option<Timestamp> {
             event.data.as_ref()?.get(key)?.as_str().and_then(event_time)
         }
@@ -450,6 +466,7 @@ impl GameMessage {
             metadata: event.field("metadata").into_typed().ok().flatten(),
             kind: event.field("type").into_typed().ok(),
             recipient_id: event.field("recipient_id").into_typed().ok(),
+            recipients: recipients(event),
             sent_at: message_time(event, "timestamp"),
             edited_at: message_time(event, "edited_timestamp"),
         })
@@ -1192,6 +1209,8 @@ mod tests {
             "timestamp":"2025-08-05T20:38:43.660000+00:00",
             "edited_timestamp":"2025-08-05T20:39:19.557970+00:00",
             "channel_id":"7","recipient_id":"7",
+            "channel":{"id":"7","type":1,"recipients":[
+                {"id":"9","username":"mason","discriminator":"0"}]},
             "author":{"id":"8","username":"Nelly","discriminator":"0"}}}}"#,
         );
         let edited = GameDirectMessageUpdate::from_webhook_event(&edited)
@@ -1201,6 +1220,7 @@ mod tests {
         assert_eq!(edited.message.lobby_id, None);
         assert_eq!(edited.message.kind, None);
         assert_eq!(edited.message.recipient_id.map(UserId::get), Some(7));
+        assert_eq!(edited.message.recipients[0].username, "mason");
         let time = |time: Option<Timestamp>| time.map(|time| time.to_string());
         assert_eq!(
             time(edited.message.sent_at).as_deref(),

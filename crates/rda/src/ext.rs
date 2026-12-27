@@ -62,8 +62,9 @@ use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEven
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, DmChannel, StageInstance, Thread, Threads};
 use rda_model::guild::{
-    Emoji, GuildBan, GuildJoinRequest, GuildMember, GuildPreview, GuildSticker, GuildTemplate,
-    GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound, VanityUrl, WidgetSettings,
+    Emoji, GuildBan, GuildChannel, GuildJoinRequest, GuildMember, GuildPreview, GuildRole,
+    GuildSticker, GuildTemplate, GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound,
+    VanityUrl, WidgetSettings,
 };
 use rda_model::id::{
     AutoModerationRuleId, ChannelId, EmojiId, GuildId, IntegrationId, JoinRequestId, MessageId,
@@ -769,6 +770,40 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// its `max_wait`, at most 30 seconds) before failing with
     /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
+
+    /// Fetches the channel or thread from Discord, past the cache: for a
+    /// value that must be current, or a DM, which no cache keeps.
+    ///
+    /// Where a slightly old answer will do, `Resolver::channel` (feature
+    /// `cache`) asks the cache first.
+    ///
+    /// Low-level equivalent: [`Api::get_channel`](rda_http::client::Api::get_channel).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request: `404` (error code 10003) for a
+    /// channel that does not exist, `403` for one the bot does not see.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::model::channel::Channel;
+    /// use rda::prelude::*;
+    ///
+    /// if let Channel::Guild(channel) = ctx.channel_id().fetch(&ctx).await? {
+    ///     ctx.reply(channel.topic.as_deref().unwrap_or("No topic.")).await?;
+    /// }
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/channel.mdx, "Get Channel".
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Channel>>
+    where
+        Self: Sized + Into<ChannelId>,
+    {
+        let (http, channel) = (via.as_http().clone(), self.into());
+        Box::pin(async move { Ok(http.api().get_channel(channel).await?) })
+    }
 
     /// Deletes `messages` from the channel, with as few requests as
     /// possible: repeated IDs are dropped, a single message is deleted on
@@ -3369,6 +3404,84 @@ pub trait GuildIdExt: crate::sealed::Sealed {
         let http = via.as_http().clone();
         let guild = self.into();
         Box::pin(async move { Ok(http.api().get_guild(guild).with_counts(true).await?) })
+    }
+
+    /// Fetches the guild's channels from Discord, past the cache, in no
+    /// particular order. Threads are not among them; see
+    /// [`active_threads`](Self::active_threads).
+    ///
+    /// With the feature `cache`, the guild's cached structure has the
+    /// channels without a request, also sorted as the client shows them.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_channels`](rda_http::client::Api::list_guild_channels).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not in
+    /// the guild.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let channels = ctx.guild_id()?.fetch_channels(&ctx).await?;
+    /// let voice = channels.iter().filter(|channel| channel.kind.is_voice_based());
+    /// ctx.reply(format!("{} voice channels", voice.count())).await?;
+    /// # Ok(()) }
+    /// ```
+    // discord: developers/resources/guild.mdx, "Get Guild Channels" ("Does
+    // not include threads").
+    fn fetch_channels(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<GuildChannel>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let (http, guild) = (via.as_http().clone(), self.into());
+        Box::pin(async move {
+            let found = http.api().list_guild_channels(guild).await?;
+            let channels = found.into_iter().filter_map(|channel| match channel {
+                Channel::Guild(channel) => Some(channel),
+                _ => None,
+            });
+            Ok(channels.collect())
+        })
+    }
+
+    /// Fetches the guild's roles from Discord, past the cache, `@everyone`
+    /// among them. Their order is not the one the client shows; that is by
+    /// `position`.
+    ///
+    /// Low-level equivalent: [`Api::list_guild_roles`](rda_http::client::Api::list_guild_roles).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request, for example when the bot is not in
+    /// the guild.
+    // discord: developers/resources/guild.mdx, "Get Guild Roles".
+    fn fetch_roles(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<GuildRole>>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let (http, guild) = (via.as_http().clone(), self.into());
+        Box::pin(async move { Ok(http.api().list_guild_roles(guild).await?) })
+    }
+
+    /// Fetches one role from Discord, past the cache.
+    ///
+    /// Low-level equivalent: [`Api::get_guild_role`](rda_http::client::Api::get_guild_role).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request: `404` (error code 10011) for a role
+    /// the guild does not have.
+    // discord: developers/resources/guild.mdx, "Get Guild Role".
+    fn fetch_role(self, via: &impl AsHttp, role: RoleId) -> BoxFuture<'static, Result<GuildRole>>
+    where
+        Self: Sized + Into<GuildId>,
+    {
+        let (http, guild) = (via.as_http().clone(), self.into());
+        Box::pin(async move { Ok(http.api().get_guild_role(guild, role).await?) })
     }
 
     /// Fetches member `user` from Discord, past the cache: whether they are

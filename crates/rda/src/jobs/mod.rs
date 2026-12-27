@@ -1650,6 +1650,9 @@ impl Jobs {
     /// ctx.reply(if found { "Cancelled." } else { "You have no reminder." }).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// For a job that is unique by its payload, use
+    /// [`cancel_unique_args`](Self::cancel_unique_args).
     pub async fn cancel_unique<J: JobHandler>(&self, key: &str) -> Result<bool> {
         let key = unique_key(J::NAME, key);
         let queues = self.shared.store.queues();
@@ -1671,6 +1674,41 @@ impl Jobs {
             counters::bump(&self.shared.counters.cancelled, 1);
         }
         Ok(found)
+    }
+
+    /// Removes the job of the type `J` that was enqueued with a payload equal
+    /// to `payload` and returns whether there was one. Only for a job that is
+    /// unique by its payload, `#[job(unique = args)]`
+    /// ([`JobOptions::unique_args`]); one with a
+    /// [key of its own](Schedule::unique) is cancelled with
+    /// [`cancel_unique`](Self::cancel_unique). What happens to a run already
+    /// in progress is said at [`cancel`](Self::cancel).
+    ///
+    /// # Errors
+    ///
+    /// The store's error, or when the payload cannot be written as JSON.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::jobs::{Job, JobCtx, Jobs};
+    /// use rda::model::id::UserId;
+    /// use rda::prelude::*;
+    ///
+    /// #[rda::job(unique = args)]
+    /// async fn end_trial(ctx: JobCtx, user: Job<UserId>) -> Result {
+    ///     Ok(())
+    /// }
+    ///
+    /// async fn bought(jobs: Jobs, user: UserId) -> Result {
+    ///     jobs.cancel_unique_args::<end_trial>(&user).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = bought;
+    /// ```
+    pub async fn cancel_unique_args<J: JobHandler>(&self, payload: &J::Payload) -> Result<bool> {
+        let key = args_key(&rda_model::json::to_vec(payload)?);
+        self.cancel_unique::<J>(&key).await
     }
 
     /// Adds `job` to the store queue `queue` in place of the one with its
@@ -1886,6 +1924,11 @@ const MAX_UNIQUE_KEY: usize = 512;
 /// one takes its place just then.
 const CANCEL_ATTEMPTS: usize = 5;
 
+/// The key of a job that is unique by its payload, given as JSON.
+fn args_key(payload: &[u8]) -> String {
+    String::from_utf8_lossy(payload).into_owned()
+}
+
 /// The key that makes a job of the type `name` unique by `key` in the
 /// store, where the jobs of every type share the keys.
 ///
@@ -2095,11 +2138,9 @@ impl<J: JobHandler> Schedule<'_, J> {
             )));
         }
         let priority = self.priority.unwrap_or(options.priority);
-        let unique = self.unique.or_else(|| {
-            options
-                .unique_args
-                .then(|| String::from_utf8_lossy(&payload).into_owned())
-        });
+        let unique = self
+            .unique
+            .or_else(|| options.unique_args.then(|| args_key(&payload)));
         // The runs link their traces back to the enqueue span.
         let partition = self.partition.or(self.guild.map(GuildId::get));
         let mut job = NewJob::new(envelope::encode(J::NAME, J::VERSION, partition, &payload))
