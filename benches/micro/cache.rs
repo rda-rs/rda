@@ -1,8 +1,9 @@
 //! `micro-cache`: instruction counts of the cache's hot operations under
 //! Valgrind's Callgrind (with gungraun): member insert, update and
-//! delete, the shared user entries' reference counting, the copy-on-write
-//! rebuild of a guild's structure, snapshots, permission computation and
-//! the lookups handlers make (by ID, by name, role hierarchy).
+//! delete, the shared user entries' reference counting, storing messages,
+//! the copy-on-write rebuild of a guild's structure, snapshots, permission
+//! computation and the lookups handlers make (by ID, by name, role
+//! hierarchy).
 //!
 //! Linux only (Valgrind); elsewhere this builds to a stub. Run it through
 //! the gate, `cargo xtask bench-gate` (see `benches/README.md`).
@@ -19,7 +20,9 @@ mod linux {
     use gungraun::{library_benchmark, library_benchmark_group};
     use rda_base::time::Wall;
     use rda_cache::snapshot::CacheSnapshot;
-    use rda_cache::{Cache, CacheEvent, CachePolicy, CachedChannel, CachedMember, MemberPolicy};
+    use rda_cache::{
+        Cache, CacheEvent, CachePolicy, CachedChannel, CachedMember, MemberPolicy, MessagePolicy,
+    };
     use rda_model::gateway::{DispatchEvent, EventKind};
     use rda_model::id::{ChannelId, GuildId, UserId};
     use rda_model::permissions::ChannelPermissions;
@@ -113,6 +116,48 @@ mod linux {
         (cache, event, applied)
     }
 
+    /// How many messages the message cache keeps of a channel.
+    const WINDOW: u64 = 100;
+
+    /// A cache with the message cache on whose window for the channel is
+    /// full, and as many new messages, each of which pushes out the oldest.
+    fn messages_into_full_window() -> (Cache, Vec<DispatchEvent>) {
+        const FIRST_ID: u64 = 1_150_000_000_200_000_000;
+        let cache = Cache::with_policy(
+            CachePolicy::default()
+                .members(MemberPolicy::all())
+                .messages(MessagePolicy::lru(WINDOW as usize)),
+        );
+        cache.apply(&parse(
+            EventKind::GuildCreate,
+            fixtures::guild_create(GUILD_ID, GuildSize::MEDIUM),
+        ));
+        let message = |index: u64| {
+            let author = FIRST_MEMBER_ID + index % 100;
+            parse(
+                EventKind::MessageCreate,
+                fixtures::typical_message(FIRST_ID + index, CHANNEL_ID, author),
+            )
+        };
+        for index in 0..WINDOW {
+            cache.apply(&message(index));
+        }
+        (cache, (WINDOW..2 * WINDOW).map(message).collect())
+    }
+
+    // 100 messages stored in a channel whose window is full. The place of a
+    // message in the store's tables depends on the hasher's seed, which
+    // changes the count of a single one by some percent from build to build.
+    #[library_benchmark]
+    #[bench::window_100(args = (), setup = messages_into_full_window)]
+    fn messages(input: (Cache, Vec<DispatchEvent>)) -> (Cache, Vec<DispatchEvent>) {
+        let (cache, events) = input;
+        for event in &events {
+            black_box(cache.apply(black_box(event)));
+        }
+        (cache, events)
+    }
+
     fn role_update() -> (Cache, DispatchEvent) {
         with_event(parse(
             EventKind::GuildRoleUpdate,
@@ -168,6 +213,9 @@ mod linux {
         let member = cache.member(guild, user).expect("a cached member");
         assert_eq!(member.roles.len(), 10);
         let channel = ChannelId::new(CHANNEL_ID + 3).expect("not zero");
+        // A thread's first read of a structure sets up its bookkeeping
+        // once; the benchmarks count the reads after it.
+        black_box(cache.guild(guild).expect("a cached guild").structure());
         (cache, member, channel)
     }
 
@@ -268,7 +316,7 @@ mod linux {
 
     library_benchmark_group!(
         name = cache;
-        benchmarks = member, user_refcount, structure_rebuild, snapshot_cut, snapshot_encode,
+        benchmarks = member, user_refcount, messages, structure_rebuild, snapshot_cut, snapshot_encode,
             permissions, member_lookup, channel_lookup, member_named, member_outranks,
             mutual_guilds
     );

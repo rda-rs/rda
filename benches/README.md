@@ -56,9 +56,10 @@ so CI uses them as a regression gate.
   `INTERACTION_CREATE` payload, which stays whole.
 - `micro-cache` (`micro/cache.rs`): member insert, update and delete
   (the delete also drops the member's user), adding and removing a member
-  whose user is shared with another guild (reference counting only), the
-  copy-on-write rebuild of a guild's structure on a role update, the
-  snapshot cut and its encoding, a member's permissions in a channel
+  whose user is shared with another guild (reference counting only), 100
+  messages stored in a channel whose window is full, the copy-on-write
+  rebuild of a guild's structure on a role update, the snapshot cut and
+  its encoding, a member's permissions in a channel
   (50 roles, 10 of them the member's, 20 overwrites), and the lookups
   handlers make: a member and a channel by ID, a member by name (matched
   by display name, the last of three passes over 100 members), the role
