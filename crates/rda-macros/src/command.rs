@@ -265,7 +265,7 @@ pub(crate) fn file_type_check(option: &OptionParam, krate: &Path) -> Option<Toke
 const FILE_TYPES_MAX: usize = 10;
 
 /// `["image", ".zip"]` as checked file types.
-fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<String>> {
+pub(crate) fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<String>> {
     let list: syn::ExprArray = input.parse()?;
     let mut types = Vec::new();
     for element in &list.elems {

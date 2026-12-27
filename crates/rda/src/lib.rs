@@ -918,9 +918,10 @@ pub use rda_macros::RoleConnectionMetadata;
 /// show none),
 /// `paragraph` (a multi-line box), `min_length`,
 /// `max_length` (up to 4000), `min` and `max` for a number or a
-/// `Duration` (`max = 28`, `min = mins(1)`), and `channel_types = [text]` for
-/// a `ChannelId` or `ResolvedChannel` (names as in
-/// [`#[command]`](macro@crate::command)). Other field types show inputs of
+/// `Duration` (`max = 28`, `min = mins(1)`) and for how many values a `Vec`
+/// takes (`min = 1` makes it required), `channel_types = [text]` for
+/// a `ChannelId` or `ResolvedChannel`, and `types = ["image", ".pdf"]` for an
+/// `Attachment` (all as in [`#[command]`](macro@crate::command)). Other field types show inputs of
 /// their own; see [`ModalField`](crate::interaction::modal::ModalField). At
 /// most 5 fields. `#[modal(crate = path)]`
 /// changes the `rda` path.
@@ -1957,6 +1958,16 @@ pub mod __private {
     /// See `rda::interaction::modal::with_channel_types`.
     pub fn with_channel_types(input: ModalInput, types: &[ChannelType]) -> ModalInput {
         crate::interaction::modal::with_channel_types(input, types)
+    }
+
+    /// See `rda::interaction::modal::with_file_types`.
+    pub fn with_file_types(input: ModalInput, types: &[&'static str]) -> ModalInput {
+        crate::interaction::modal::with_file_types(input, types)
+    }
+
+    /// See `rda::interaction::modal::with_count`.
+    pub fn with_count(input: ModalInput, min: Option<u8>, max: Option<u8>) -> ModalInput {
+        crate::interaction::modal::with_count(input, min, max)
     }
 
     /// See `rda::interaction::modal::choice_input`.

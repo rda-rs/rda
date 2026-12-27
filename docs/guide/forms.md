@@ -115,8 +115,8 @@ struct Report {
     user: UserId, // a menu to pick a user
     #[input(label = "How bad is it?")]
     severity: Severity, // radio buttons
-    #[input(label = "Screenshots")]
-    proof: Vec<Attachment>, // up to 10 files, or none
+    #[input(label = "Screenshots", types = ["image"], max = 3)]
+    proof: Vec<Attachment>, // up to 3 pictures, or none
     #[input(label = "Stay anonymous")]
     anonymous: bool, // a checkbox
     #[input(label = "How often?", min = 1, max = 100)]
@@ -136,9 +136,10 @@ async fn report(ctx: Ctx) -> Result {
 `Duration` (`1h30m`), `RoleId`, `ChannelId`, `Color`, lists of IDs and an
 `Option` of any of these work as well; `ModalField` lists them all. Numbers and
 durations take `min` and `max` (`max = hours(48)`). Discord checks neither, so
-a wrong value is answered with a message that names the field.
+a wrong value is answered with a message that names the field. On a `Vec` they
+say how many to choose; with `min = 1` the field must be filled in.
 
-To choose the limits yourself, build the form by hand with
+For more control, build the form by hand with
 `rda::builders::modal`. A label can hold a file picker
 (`FileUpload::new("shots").max(3).file_types(["image"])`), a radio
 group (`RadioGroup::new("severity", [ChoiceOption::new("Low", "low"), ..])`),

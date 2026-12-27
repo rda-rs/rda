@@ -8,7 +8,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Expr, Fields, LitStr, Path, Type};
 
-use crate::command::{Errors, Seen, innermost_segment, parse_channel_types};
+use crate::command::{Errors, Seen, innermost_segment, parse_channel_types, parse_file_types};
 use crate::limits::{
     LABEL, LABEL_DESCRIPTION, MODAL_COMPONENTS, MODAL_TITLE, TEXT_INPUT_PLACEHOLDER,
 };
@@ -25,11 +25,19 @@ struct Input {
     paragraph: bool,
     min_length: Option<Expr>,
     max_length: Option<Expr>,
-    /// `min` and `max`, for a number or a duration.
+    /// `min` and `max`: of a number or a duration, or of how many values a
+    /// `Vec` takes.
     min: Option<Expr>,
     max: Option<Expr>,
     /// `channel_types = [..]`, as the names of the `ChannelType` variants.
     channel_types: Vec<&'static str>,
+    /// `types = [..]` of a file.
+    file_types: Option<Vec<String>>,
+}
+
+/// Whether `ty` is a `Vec<..>`.
+fn is_list(ty: &Type) -> bool {
+    matches!(ty, Type::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "Vec"))
 }
 
 /// The last path segment of `ty`, looking through `Option<..>` and `Vec<..>`.
@@ -181,6 +189,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             min: None,
             max: None,
             channel_types: Vec::new(),
+            file_types: None,
         };
         let mut seen = Seen::default();
         for attr in field
@@ -203,7 +212,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                 }
                 if item.other.is_none() && ["min", "max"].contains(&key.as_str()) {
                     return Err(meta.error(format!(
-                        "`{key}` is for numbers and durations; a text has `{key}_length`"
+                        "`{key}` is for numbers, durations and lists; a text has `{key}_length`"
                     )));
                 }
                 if key == "placeholder" && item.other.as_ref().is_some_and(without_placeholder) {
@@ -232,10 +241,20 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                         }
                         item.channel_types = parse_channel_types(meta.value()?)?;
                     }
+                    "types" => {
+                        let field = item.other.as_ref().and_then(listed_segment);
+                        if field.as_deref() != Some("Attachment") {
+                            return Err(meta.error(
+                                "`types` is for files (`Attachment`, `Option<Attachment>` or \
+                                 `Vec<Attachment>`)",
+                            ));
+                        }
+                        item.file_types = Some(parse_file_types(meta.value()?)?);
+                    }
                     _ => {
                         return Err(meta.error(
                             "unknown `#[input]` key; expected label, description, placeholder, \
-                             paragraph, min_length, max_length, min, max or channel_types",
+                             paragraph, min_length, max_length, min, max, channel_types or types",
                         ));
                     }
                 }
@@ -284,6 +303,10 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     }
 
     let private = quote!(#krate::__private);
+    let bound = |bound: &Option<Expr>| match bound {
+        Some(bound) => quote!(::core::option::Option::Some(#bound)),
+        None => quote!(::core::option::Option::None),
+    };
     // `prefill`: whether the input starts with the field's value in `self`.
     let field_tokens = |item: &Input, prefill: bool| {
         let id = item.ident.to_string();
@@ -310,6 +333,13 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                 input = quote! {
                     #private::with_channel_types(#input, &[#(#private::ChannelType::#types),*])
                 };
+            }
+            if let Some(types) = &item.file_types {
+                input = quote!(#private::with_file_types(#input, &[#(#types),*]));
+            }
+            if is_list(ty) && (item.min.is_some() || item.max.is_some()) {
+                let (min, max) = (bound(&item.min), bound(&item.max));
+                input = quote!(#private::with_count(#input, #min, #max));
             }
             if let Some(placeholder) = &item.placeholder {
                 input = quote!(#private::with_placeholder(#input, #placeholder));
@@ -359,13 +389,17 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         if let Some(ty) = &item.other {
             let label = &item.label;
             let value = quote!(#private::labelled_field(submission, #id, #label)?);
-            if item.min.is_none() && item.max.is_none() {
+            if let Some(types) = &item.file_types {
+                return quote!(#field: {
+                    let files: #ty = #value;
+                    #private::FileTypesImpl::check_file_types(&files, #label, &[#(#types),*])?;
+                    files
+                });
+            }
+            // Discord itself counts the values of a list.
+            if is_list(ty) || (item.min.is_none() && item.max.is_none()) {
                 return quote!(#field: #value);
             }
-            let bound = |bound: &Option<Expr>| match bound {
-                Some(bound) => quote!(::core::option::Option::Some(#bound)),
-                None => quote!(::core::option::Option::None),
-            };
             let (min, max) = (bound(&item.min), bound(&item.max));
             let check = quote_spanned!(ty.span()=> #private::field_within::<#ty>);
             quote!(#field: {
@@ -416,6 +450,8 @@ mod tests {
                 d: bool,
                 #[input(label = "E", max = 5)]
                 e: String,
+                #[input(label = "F", types = ["image"])]
+                f: u8,
             }
         })
         .to_string();
@@ -424,9 +460,30 @@ mod tests {
             "`label` is given twice",
             "`paragraph` is for text fields",
             "a text has `max_length`",
+            "`types` is for files",
         ] {
             assert!(output.contains(message), "{output}");
         }
+    }
+
+    #[test]
+    fn lists_are_counted_and_files_are_checked() {
+        let output = expand(quote! {
+            #[modal(title = "Form")]
+            struct Form {
+                #[input(label = "A", types = ["image", ".PDF"], min = 1, max = 3)]
+                a: Vec<Attachment>,
+                #[input(label = "B", max = 5)]
+                b: u8,
+            }
+        })
+        .to_string();
+        assert!(output.contains("with_file_types"), "{output}");
+        assert!(output.contains("\".pdf\""), "{output}");
+        assert!(output.contains("check_file_types"), "{output}");
+        // The form of `form()` and of `prefilled()`.
+        assert_eq!(output.matches("with_count").count(), 2, "{output}");
+        assert_eq!(output.matches("field_within").count(), 1, "{output}");
     }
 
     #[test]

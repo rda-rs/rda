@@ -112,9 +112,30 @@ async fn rename(ctx: ComponentCtx) -> Result {
     ctx.show_modal(now.prefilled(renamed::id())).await
 }
 
+#[derive(rda::Modal)]
+#[modal(title = "Evidence")]
+struct Evidence {
+    #[input(label = "Screenshots", types = ["image", ".pdf"], min = 1, max = 2)]
+    files: Vec<Attachment>,
+    #[input(label = "Areas", max = 1)]
+    areas: Vec<Area>,
+    #[input(label = "Witnesses", min = 2)]
+    who: Vec<UserId>,
+}
+
+/// Takes the evidence
+#[command]
+async fn evidence(ctx: Ctx) -> Result {
+    let (answers, form) = ctx.modal::<Evidence>().await?;
+    let counts = (answers.files.len(), answers.areas.len(), answers.who.len());
+    form.reply(format!("{counts:?}")).await?;
+    Ok(())
+}
+
 fn bot() -> TestBot {
     TestBot::new(|router| {
         router
+            .register(evidence)
             .register(report)
             .register(team)
             .register_component(rename)
@@ -215,4 +236,42 @@ async fn a_field_must_exist() {
     let bot = bot();
     let opened = bot.click("rename", 900).send().await;
     let _ = bot.submit_form(&opened).field("Nickname", "x");
+}
+
+#[test]
+fn a_list_says_how_many_and_which_files() {
+    use rda::interaction::modal::Modal as _;
+    let form = Evidence::form(renamed::id());
+    let form = rda_http::api::ModalInteractionCallbackRequest::from(form);
+    let form = serde_json::to_value(form).unwrap();
+    let input = |index: usize| form["data"]["components"][index]["component"].clone();
+    let limits = |index| {
+        let input = input(index);
+        ["min_values", "max_values", "required"].map(|key| input[key].clone())
+    };
+    assert_eq!(input(0)["file_types"], json!(["image", ".pdf"]), "{form}");
+    assert_eq!(limits(0)[..2], [json!(1), json!(2)], "{form}");
+    assert_ne!(limits(0)[2], json!(false), "{form}");
+    assert_eq!(limits(1), [json!(0), json!(1), json!(false)], "{form}");
+    assert_eq!(limits(2)[..2], [json!(2), json!(25)], "{form}");
+    assert_ne!(limits(2)[2], json!(false), "{form}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_of_another_type_is_refused() {
+    let bot = bot();
+    for (name, kind, answer) in [
+        ("a.png", "image/png", "(1, 0, 2)"),
+        (
+            "a.zip",
+            "application/zip",
+            "`Screenshots` must be an image or a .pdf file.",
+        ),
+    ] {
+        let opened = bot.slash("evidence").answered().await;
+        let form = bot.submit_form(&opened).upload("Screenshots", name, kind);
+        let out = form.field("Witnesses", [7, 8]).answered().await;
+        let text = out.reply().unwrap().content().unwrap_or_default();
+        assert!(text.contains(answer), "{text}");
+    }
 }

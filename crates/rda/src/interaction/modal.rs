@@ -537,6 +537,39 @@ pub(crate) fn with_channel_types(input: ModalInput, types: &[ChannelType]) -> Mo
     }
 }
 
+/// `input` offering only files of `types`. For the generated code of
+/// `#[derive(Modal)]`, which allows it for file fields only.
+pub(crate) fn with_file_types(input: ModalInput, types: &[&'static str]) -> ModalInput {
+    match input {
+        ModalInput::FileUpload(input) => input.file_types(types.iter().copied()).into(),
+        input => input,
+    }
+}
+
+/// `input`, which takes several values, with bounds for how many. With a
+/// least number of one or more the field must be filled in. For the generated
+/// code of `#[derive(Modal)]`, which allows it for `Vec` fields only.
+pub(crate) fn with_count(input: ModalInput, min: Option<u8>, max: Option<u8>) -> ModalInput {
+    macro_rules! counted {
+        ($input:expr) => {{
+            let mut input = $input;
+            if let Some(min) = min {
+                input = input.min(min).optional_if(min == 0);
+            }
+            if let Some(max) = max {
+                input = input.max(max);
+            }
+            input.into()
+        }};
+    }
+    match input {
+        ModalInput::Select(input) => counted!(input),
+        ModalInput::FileUpload(input) => counted!(input),
+        ModalInput::CheckboxGroup(input) => counted!(input),
+        input => input,
+    }
+}
+
 impl ModalField for bool {
     fn input(custom_id: &str, current: Option<&Self>) -> ModalInput {
         Checkbox::new(custom_id.to_owned())

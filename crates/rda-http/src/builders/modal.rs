@@ -3,6 +3,7 @@
 use rda_model::color::Color;
 use rda_model::command::is_file_type;
 use rda_model::component::{MessageComponentType, TextInputStyleType};
+use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
@@ -55,6 +56,11 @@ pub enum ModalComponent {
     Label(Label),
     /// Markdown text.
     Text(TextDisplay),
+    /// Any top-level component, as raw JSON, for one that this version of RDA
+    /// does not know. RDA does not look inside it: it counts as one of the
+    /// five components, and nothing else about it is checked. What the user
+    /// entered is in the submission's raw data.
+    Raw(RawValue),
 }
 
 /// A labelled field of a [`Modal`].
@@ -150,6 +156,7 @@ impl ModalComponent {
         match self {
             Self::Text(text) => [Component::from(text.clone()).number(), None],
             Self::Label(label) => [label.id, label.input.number()],
+            Self::Raw(_) => [None, None],
         }
     }
 }
@@ -670,6 +677,13 @@ impl Modal {
         self
     }
 
+    /// Adds any top-level component as raw JSON; see
+    /// [`ModalComponent::Raw`].
+    pub fn raw(mut self, component: RawValue) -> Self {
+        self.components.push(ModalComponent::Raw(component));
+        self
+    }
+
     /// Checks the modal against Discord's limits.
     ///
     /// # Errors
@@ -734,6 +748,7 @@ impl Modal {
             }
             let label = match component {
                 ModalComponent::Label(label) => label,
+                ModalComponent::Raw(_) => continue,
                 ModalComponent::Text(text) => {
                     within(
                         "text characters (1 to 4000)",
@@ -970,6 +985,7 @@ impl serde_core::Serialize for ModalComponent {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Self::Text(text) => Component::from(text.clone()).serialize(serializer),
+            Self::Raw(raw) => raw.serialize(serializer),
             Self::Label(label) => {
                 let mut map = serializer.serialize_map(None)?;
                 map.serialize_entry("type", &MessageComponentType::Label)?;
@@ -1151,6 +1167,21 @@ mod tests {
             serde_json::to_value(ColorPicker::new("banner").optional()).unwrap(),
             serde_json::json!({"type": 28, "custom_id": "banner", "required": false})
         );
+    }
+
+    #[test]
+    fn a_raw_component_is_sent_as_it_is() {
+        let raw = serde_json::json!({"type": 99, "label": "New"});
+        let raw: RawValue = serde_json::from_value(raw).unwrap();
+        let form = Modal::new("m", "Form").raw(raw.clone());
+        assert!(form.validate().is_ok());
+        let sent = serde_json::to_value(ModalInteractionCallbackRequest::from(form)).unwrap();
+        assert_eq!(
+            sent["data"]["components"],
+            serde_json::json!([{"type": 99, "label": "New"}])
+        );
+        let many = (0..6).fold(Modal::new("m", "Form"), |form, _| form.raw(raw.clone()));
+        assert!(many.validate().is_err(), "it counts as a component");
     }
 
     #[test]
