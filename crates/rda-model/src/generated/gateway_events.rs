@@ -229,7 +229,7 @@ pub enum EventKind {
 }
 impl EventKind {
     /// Every known event, sorted by `t` (byte order).
-    pub const ALL: [Self; 79usize] = [
+    pub const ALL: &'static [Self] = &[
         Self::ApplicationCommandPermissionsUpdate,
         Self::AutoModerationActionExecution,
         Self::AutoModerationRuleCreate,

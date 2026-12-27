@@ -266,10 +266,10 @@ fn made(answers: impl FetchAnswers) -> Fetcher {
 async fn a_request_asks_whether_the_file_has_changed() {
     let fetcher = made(
         |request: &WebRequest| match request.header("If-None-Match") {
-            Some("\"v2\"") => WebResponse::new(304, "").header("etag", "\"v2\""),
+            Some("\"v2\"") => WebResponse::new(304, "").with_header("etag", "\"v2\""),
             _ => WebResponse::new(200, "the feed")
-                .header("etag", "\"v2\"")
-                .header("last-modified", "Thu, 01 Jan 2026 00:00:00 GMT"),
+                .with_header("etag", "\"v2\"")
+                .with_header("last-modified", "Thu, 01 Jan 2026 00:00:00 GMT"),
         },
     );
     let link = "https://example.com/feed";
@@ -294,7 +294,8 @@ async fn a_request_asks_whether_the_file_has_changed() {
 
 #[tokio::test]
 async fn an_error_status_is_an_answer_with_its_headers() {
-    let fetcher = made(|_: &WebRequest| WebResponse::new(503, "busy").header("Retry-After", "120"));
+    let fetcher =
+        made(|_: &WebRequest| WebResponse::new(503, "busy").with_header("Retry-After", "120"));
     let link = "https://example.com/feed";
     let answer = fetcher.request(link).send().await.unwrap();
     assert_eq!(answer.status(), 503);
@@ -335,13 +336,13 @@ async fn a_key_stays_with_its_host_and_the_policy_still_applies() {
     let fetcher = made(|request: &WebRequest| {
         let key = request.header("x-key").unwrap_or("none").to_owned();
         match request.url.as_str() {
-            "https://example.com/a" => WebResponse::new(302, "").header("Location", "/b"),
+            "https://example.com/a" => WebResponse::new(302, "").with_header("Location", "/b"),
             "https://example.com/b" => WebResponse::new(200, key),
             "https://example.com/out" => {
-                WebResponse::new(302, "").header("Location", "https://other.test/")
+                WebResponse::new(302, "").with_header("Location", "https://other.test/")
             }
             "https://example.com/in" => {
-                WebResponse::new(302, "").header("Location", "https://127.0.0.1/")
+                WebResponse::new(302, "").with_header("Location", "https://127.0.0.1/")
             }
             "https://example.com/large" => WebResponse::new(200, vec![0; 21]),
             _ => WebResponse::new(200, key),
@@ -366,7 +367,7 @@ async fn a_key_stays_with_its_host_and_the_policy_still_applies() {
 #[tokio::test]
 async fn the_debug_output_of_a_download_has_no_contents() {
     let fetcher = made(|_: &WebRequest| {
-        WebResponse::new(200, "private text").header("Set-Cookie", "session-value")
+        WebResponse::new(200, "private text").with_header("Set-Cookie", "session-value")
     });
     let request = fetcher
         .request("https://example.com/v1?key=query-value")
@@ -392,7 +393,7 @@ async fn the_debug_output_of_a_download_has_no_contents() {
 async fn a_moved_file_still_answers_whether_it_has_changed() {
     let fetcher = made(|request: &WebRequest| {
         if request.url.starts_with("https://example.com/") {
-            return WebResponse::new(302, "").header("Location", "https://other.test/feed");
+            return WebResponse::new(302, "").with_header("Location", "https://other.test/feed");
         }
         assert_eq!(request.header("accept"), Some("text/xml"));
         assert_eq!(request.header("authorization"), None);

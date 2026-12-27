@@ -116,7 +116,7 @@ let check = match found {
 };
 
 let text = format!("{} Done", custom_emoji(&check.name, check.id, check.animated));
-let button = Button::success("Done", "done").custom_emoji(check.id, "check", check.animated);
+let button = Button::success("Done", "done").emoji(&check);
 ```
 
 `guild.create_emoji(&ctx, "party", image)` adds an emoji to a server instead,

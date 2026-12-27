@@ -147,6 +147,7 @@ pub enum ChunkError {
     NotRunning,
     /// Asking for the whole member list of this guild is rate limited (by
     /// Discord, or locally to avoid that) until `retry_after` has passed.
+    #[non_exhaustive]
     RateLimited {
         /// How long to wait.
         retry_after: Duration,
@@ -155,6 +156,7 @@ pub enum ChunkError {
     AlreadyRunning,
     /// The answer stopped coming: no chunk for 10 seconds, or 120 seconds
     /// in all.
+    #[non_exhaustive]
     TimedOut {
         /// How many chunks had arrived.
         received: usize,

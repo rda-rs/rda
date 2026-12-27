@@ -132,6 +132,7 @@ pub enum PositionError {
     /// the channel that moves; moving it there needs a parent change.
     OtherGroup(ChannelId),
     /// [`Placement::Index`] is past the end of the list.
+    #[non_exhaustive]
     IndexOutOfRange {
         /// The index asked for.
         index: usize,
@@ -140,6 +141,7 @@ pub enum PositionError {
     },
     /// The move would change the position of a role that is not below the
     /// bot's highest role, which Discord refuses.
+    #[non_exhaustive]
     NotBelowBotRole {
         /// The role whose position would change.
         role: RoleId,

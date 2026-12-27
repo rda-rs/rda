@@ -639,14 +639,17 @@ impl<'a, T> Request<'a, T> {
     /// such as [`ExecuteWebhook::wait`](crate::api::ExecuteWebhook::wait).
     ///
     /// ```no_run
-    /// # use rda_http::{client::Http, error::HttpError};
-    /// # async fn run(http: Http, guild: rda_model::id::GuildId) -> Result<(), HttpError> {
-    /// let welcome = http
+    /// # use rda_http::{api::ExecuteWebhookRequest, client::Http, error::HttpError};
+    /// # use rda_model::id::WebhookId;
+    /// # async fn run(http: Http, id: WebhookId, token: &str, body: ExecuteWebhookRequest)
+    /// # -> Result<(), HttpError> {
+    /// let sent = http
     ///     .api()
-    ///     .get_guild_new_member_welcome(guild)
+    ///     .execute_webhook(id, token, body)
+    ///     .wait(false)
     ///     .optional()
     ///     .await?;
-    /// println!("set up: {}", welcome.is_some());
+    /// assert!(sent.is_none(), "Discord did not wait for the message");
     /// # Ok(()) }
     /// ```
     pub fn optional(self) -> Request<'a, Option<T>> {

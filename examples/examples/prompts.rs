@@ -78,7 +78,7 @@ async fn numbers(ctx: Ctx) -> Result {
         Ok(Embed::new().title("Numbers").description(lines.join("\n")))
     })
     .timeout(mins(2))
-    .only_invoker(false);
+    .for_everyone();
     ctx.paginate(paginator).await?;
     Ok(())
 }

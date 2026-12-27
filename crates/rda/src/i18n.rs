@@ -505,6 +505,7 @@ pub enum I18nError {
     /// ([`Locale::is_supported`]).
     UnknownLocale(Locale),
     /// A file or folder could not be read.
+    #[non_exhaustive]
     Io {
         /// The path.
         path: PathBuf,
@@ -512,6 +513,7 @@ pub enum I18nError {
         source: std::io::Error,
     },
     /// A Fluent source has a syntax error.
+    #[non_exhaustive]
     Syntax {
         /// The locale it was added to.
         locale: Locale,
@@ -519,6 +521,7 @@ pub enum I18nError {
         message: String,
     },
     /// A key is defined twice for one locale.
+    #[non_exhaustive]
     Duplicate {
         /// The locale.
         locale: Locale,

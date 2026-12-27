@@ -599,7 +599,7 @@ async fn only_the_invoker_turns_the_pages() {
 
 #[tokio::test(start_paused = true)]
 async fn anyone_may_turn_the_pages_when_allowed() {
-    let (setup, _) = paginate_setup(|| three_pages().only_invoker(false));
+    let (setup, _) = paginate_setup(|| three_pages().for_everyone());
     setup.run();
     settle().await;
     setup.click(11, OTHER, "rda:page:8:next");

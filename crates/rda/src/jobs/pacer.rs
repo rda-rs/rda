@@ -513,7 +513,7 @@ mod tests {
             discord.respond(
                 Method::Put,
                 ROLE_ROUTE,
-                MockResponse::rate_limited(secs(2), false)
+                MockResponse::rate_limited(secs(2))
                     .header("x-ratelimit-bucket", "b")
                     .header("x-ratelimit-limit", "100")
                     .header("x-ratelimit-remaining", "0")

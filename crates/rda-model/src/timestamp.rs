@@ -99,6 +99,28 @@ impl Timestamp {
         Self::from_unix_millis(wall.as_unix_millis())
     }
 
+    /// Converts a wall-clock time; one outside the years 0000 to 9999 becomes
+    /// [`MIN`](Self::MIN) or [`MAX`](Self::MAX), the nearest there is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_base::time::Wall;
+    /// use rda_model::timestamp::Timestamp;
+    ///
+    /// let start = Timestamp::saturating_from_wall(Wall::UNIX_EPOCH);
+    /// assert_eq!(start.as_unix_secs(), 0);
+    /// let never = Wall::from_unix_millis(i64::MAX);
+    /// assert_eq!(Timestamp::saturating_from_wall(never), Timestamp::MAX);
+    /// ```
+    pub const fn saturating_from_wall(wall: Wall) -> Self {
+        match Self::from_wall(wall) {
+            Some(timestamp) => timestamp,
+            None if wall.as_unix_millis() < 0 => Self::MIN,
+            None => Self::MAX,
+        }
+    }
+
     /// Converts a time of the operating system, such as when a file was
     /// changed, or `None` outside the years 0000 to 9999. Parts of a
     /// millisecond are dropped.

@@ -97,6 +97,7 @@ rda_base::__error_codes! {
         /// A REST request failed.
         Http => "http",
         /// A REST request would have waited too long for a rate limit.
+        #[non_exhaustive]
         RateLimited {
             /// When it could go.
             retry_after: Duration,
@@ -106,6 +107,7 @@ rda_base::__error_codes! {
         /// to fail and did not send it. A preflight error is a
         /// [user error](Error::is_user) whose message says what is missing
         /// (see [`Error::missing_permissions`]).
+        #[non_exhaustive]
         MissingPermissions {
             /// What is missing; empty when Discord refused (error 50013),
             /// which does not say.
@@ -125,6 +127,7 @@ rda_base::__error_codes! {
         /// loaded yet; try again in a moment.", translatable under
         /// `rda-permissions-unknown`, see [`texts`](crate::texts)). The
         /// reason is kept in the kind and in the log line.
+        #[non_exhaustive]
         PermissionsUnknown {
             /// What is missing.
             reason: rda_model::permissions::UnknownReason,
@@ -138,11 +141,13 @@ rda_base::__error_codes! {
         /// unless an error handler answers differently. Not to be confused
         /// with [`WaitTimedOut`](Self::WaitTimedOut), where the user did not
         /// answer in time.
+        #[non_exhaustive]
         HandlerTimeout {
             /// The time limit it ran past.
             limit: Duration,
         } => "handler-timeout",
         /// A modal was requested after the interaction was already answered.
+        #[non_exhaustive]
         ModalTooLate {
             /// How long after receipt.
             elapsed: Duration,
@@ -158,6 +163,7 @@ rda_base::__error_codes! {
         WaitTimedOut => "wait-timed-out",
         /// A command was used again before its cooldown ran out. A user
         /// error: the user is told how long to wait.
+        #[non_exhaustive]
         Cooldown {
             /// How long until it can be used.
             remaining: Duration,
@@ -165,6 +171,7 @@ rda_base::__error_codes! {
         /// The user (or their server) has no entitlement to a SKU a command
         /// requires (`requires_sku`). A user error: the answer carries a
         /// premium button for the SKU.
+        #[non_exhaustive]
         MissingSku {
             /// The SKU that is required.
             sku: rda_model::id::SkuId,

@@ -2,6 +2,8 @@
 
 use rda_base::time::Wall;
 
+use crate::timestamp::Timestamp;
+
 /// A signed CDN URL of an attachment, read from its `ex`, `is` and `hm` query
 /// parameters.
 ///
@@ -20,17 +22,17 @@ use rda_base::time::Wall;
 /// # Examples
 ///
 /// ```
-/// use rda_base::time::Wall;
 /// use rda_model::cdn::SignedUrl;
 ///
 /// let url = "https://cdn.discordapp.com/attachments/1012345678900020080/\
 ///            1234567891233211234/my_image.png?ex=65d903de&is=65c68ede&hm=2481f30d&";
 /// let signed = SignedUrl::parse(url).unwrap();
-/// assert_eq!(signed.expires_at(), Wall::from_unix_millis(0x65d9_03de * 1000));
-/// assert_eq!(signed.issued_at(), Some(Wall::from_unix_millis(0x65c6_8ede * 1000)));
+/// assert_eq!(signed.expires_at().as_unix_secs(), 0x65d9_03de);
+/// let issued = signed.issued_at().unwrap();
+/// assert_eq!(issued.as_unix_secs(), 0x65c6_8ede);
 /// assert_eq!(signed.signature(), Some("2481f30d"));
-/// assert!(signed.is_expired(Wall::from_unix_millis(0x65d9_03de * 1000)));
-/// assert!(!signed.is_expired(Wall::from_unix_millis(0x65c6_8ede * 1000)));
+/// assert!(signed.is_expired(signed.expires_at()));
+/// assert!(!signed.is_expired(issued));
 /// assert!(signed.unsigned_url().ends_with("my_image.png"));
 ///
 /// // Standard image URLs carry no signature.
@@ -40,8 +42,8 @@ use rda_base::time::Wall;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignedUrl<'a> {
     url: &'a str,
-    expires_at: Wall,
-    issued_at: Option<Wall>,
+    expires_at: Timestamp,
+    issued_at: Option<Timestamp>,
     signature: Option<&'a str>,
 }
 
@@ -98,12 +100,12 @@ impl<'a> SignedUrl<'a> {
     }
 
     /// When the URL stops working (the `ex` parameter).
-    pub const fn expires_at(&self) -> Wall {
+    pub const fn expires_at(&self) -> Timestamp {
         self.expires_at
     }
 
     /// When the URL was issued (the `is` parameter), if present and readable.
-    pub const fn issued_at(&self) -> Option<Wall> {
+    pub const fn issued_at(&self) -> Option<Timestamp> {
         self.issued_at
     }
 
@@ -114,17 +116,17 @@ impl<'a> SignedUrl<'a> {
 
     /// Whether the URL has expired at `now`. The expiry time itself already
     /// counts as expired.
-    pub fn is_expired(&self, now: Wall) -> bool {
-        now >= self.expires_at
+    pub fn is_expired(&self, now: impl Into<Wall>) -> bool {
+        now.into() >= self.expires_at.to_wall()
     }
 }
 
 /// Reads a hexadecimal Unix time in seconds, as Discord writes `ex` and `is`.
-fn parse_hex_time(value: &str) -> Option<Wall> {
+fn parse_hex_time(value: &str) -> Option<Timestamp> {
     // `from_str_radix` also accepts a leading sign, which Discord never sends.
     if value.is_empty() || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let secs = i64::from_str_radix(value, 16).ok()?;
-    Some(Wall::from_unix_millis(secs.checked_mul(1000)?))
+    Timestamp::from_unix_millis(secs.checked_mul(1000)?)
 }

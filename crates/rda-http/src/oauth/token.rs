@@ -10,6 +10,7 @@ use rda_model::id::GuildId;
 use rda_model::oauth::TokenResponse;
 use rda_model::raw::RawValue;
 use rda_model::secret::Secret;
+use rda_model::timestamp::Timestamp;
 use rda_model::webhook::Webhook;
 
 macro_rules! secret_type {
@@ -183,13 +184,13 @@ impl TokenGrant {
         access_token: AccessToken,
         refresh_token: Option<RefreshToken>,
         scopes: ScopeSet,
-        expires_at: Wall,
+        expires_at: impl Into<Wall>,
     ) -> Self {
         Self {
             access_token,
             refresh_token,
             scopes,
-            expires_at,
+            expires_at: expires_at.into(),
             webhook: None,
             guild_id: None,
         }
@@ -279,8 +280,8 @@ impl TokenGrant {
     }
 
     /// When the access token expires.
-    pub fn expires_at(&self) -> Wall {
-        self.expires_at
+    pub fn expires_at(&self) -> Timestamp {
+        Timestamp::saturating_from_wall(self.expires_at)
     }
 
     /// Whether the access token expires within `margin` of `now`. Refresh
@@ -420,7 +421,10 @@ mod tests {
         let grant = TokenGrant::from_response(response, Wall::from_unix_millis(1_000));
         assert_eq!(grant.access_token().expose_secret(), "access");
         assert_eq!(grant.refresh_token().unwrap().expose_secret(), "refresh");
-        assert_eq!(grant.expires_at(), Wall::from_unix_millis(604_801_000));
+        assert_eq!(
+            grant.expires_at().to_wall(),
+            Wall::from_unix_millis(604_801_000)
+        );
         assert_eq!(grant.guild_id().map(GuildId::get), Some(290926798626357250));
         let almost = Wall::from_unix_millis(604_700_000);
         assert!(!grant.expires_within(almost, Duration::from_secs(60)));

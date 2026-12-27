@@ -11,6 +11,7 @@ use rda_base::time::{Clock as _, Wall};
 use rda_model::application::OAuth2Scope;
 use rda_model::oauth::DeviceAuthorizationResponse;
 use rda_model::secret::Secret;
+use rda_model::timestamp::Timestamp;
 
 use super::client::{DEVICE, Form, TOKEN, TokenRequest};
 use super::{OAuth, ScopeSet, TokenError, TokenGrant};
@@ -77,8 +78,8 @@ impl DeviceCode {
 
     /// When the code stops working (after 5 minutes in Discord's example).
     /// Get a new one then.
-    pub fn expires_at(&self) -> Wall {
-        self.expires_at
+    pub fn expires_at(&self) -> Timestamp {
+        Timestamp::saturating_from_wall(self.expires_at)
     }
 
     /// How long to wait between two questions whether the user is done.

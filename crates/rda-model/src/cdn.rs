@@ -283,6 +283,7 @@ impl CdnAsset {
 pub enum CdnError {
     /// The CDN does not serve this asset in the requested format, or the format
     /// is GIF and the image has no animated version.
+    #[non_exhaustive]
     UnsupportedFormat {
         /// The asset the URL points to.
         asset: CdnAsset,
@@ -290,6 +291,7 @@ pub enum CdnError {
         format: ImageFormat,
     },
     /// The size is not a power of two between 16 and 4096.
+    #[non_exhaustive]
     InvalidSize {
         /// The rejected size.
         size: u16,

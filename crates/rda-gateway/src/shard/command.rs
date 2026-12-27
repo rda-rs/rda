@@ -555,11 +555,13 @@ pub enum MemberRequestError {
     /// [`MemberRequest::users`] was given no user IDs.
     NoUsers,
     /// More than [`MAX_REQUEST_USERS`] user IDs.
+    #[non_exhaustive]
     TooManyUsers {
         /// How many were given.
         count: usize,
     },
     /// A non-empty query needs a limit from 1 to [`MAX_QUERY_LIMIT`].
+    #[non_exhaustive]
     QueryLimit {
         /// The limit given.
         limit: u32,
@@ -570,6 +572,7 @@ pub enum MemberRequestError {
     /// Asking for presences needs the GUILD_PRESENCES intent.
     MissingPresencesIntent,
     /// The nonce is longer than [`MAX_NONCE_LEN`] bytes.
+    #[non_exhaustive]
     NonceTooLong {
         /// Its length in bytes.
         len: usize,

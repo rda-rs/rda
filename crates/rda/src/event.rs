@@ -363,6 +363,7 @@ impl EventImpl for ChannelHidden {
                 guild_id,
                 id,
                 last_known,
+                ..
             }) => Some(Self {
                 guild_id: *guild_id,
                 id: *id,
@@ -399,7 +400,7 @@ impl EventImpl for ChannelRevealed {
 
     fn from_payload(payload: &Payload) -> Option<Self> {
         match payload {
-            Payload::Cache(rda_cache::CacheEvent::ChannelRevealed { channel }) => Some(Self {
+            Payload::Cache(rda_cache::CacheEvent::ChannelRevealed { channel, .. }) => Some(Self {
                 channel: Arc::clone(channel),
             }),
             _ => None,
@@ -3476,8 +3477,8 @@ pub struct Collect<E> {
 
 impl<E> Collect<E> {
     /// Stops after `max` events.
-    pub fn max(mut self, max: usize) -> Self {
-        self.max = Some(max);
+    pub fn max(mut self, max: u32) -> Self {
+        self.max = Some(usize::try_from(max).unwrap_or(usize::MAX));
         self
     }
 

@@ -2060,7 +2060,7 @@ impl Http {
             CircuitClass::DiscordHost
         };
         let open = |class| self.circuit_state(class) == CircuitState::Open;
-        open(host) || CircuitClass::ROUTES.into_iter().all(open)
+        open(host) || CircuitClass::ROUTES.iter().copied().all(open)
     }
 }
 
@@ -2243,7 +2243,7 @@ impl Inner {
             return false;
         };
         let open = |class| breakers.get(class).state(now) != CircuitState::Closed;
-        open(host) || CircuitClass::ROUTES.into_iter().all(open)
+        open(host) || CircuitClass::ROUTES.iter().copied().all(open)
     }
 
     /// Sleeps until `until` or until a breaker closes, whichever is first.

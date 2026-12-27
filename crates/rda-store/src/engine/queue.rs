@@ -357,7 +357,7 @@ pub(crate) fn claim(
     // Within a level the index is in claim order, so the first `max`
     // usable entries of each level hold the `max` best overall.
     let mut candidates = Vec::new();
-    for priority in JobPriority::ALL {
+    for &priority in JobPriority::ALL {
         let start = due_prefix(queue, priority);
         let mut stop = start.clone();
         stop.extend_from_slice(&end);
@@ -800,7 +800,7 @@ pub(crate) fn purge_dead(txn: &mut dyn Txn, queue: &str, before: Wall) -> Result
 
 pub(crate) fn next_due(txn: &mut dyn Txn, queue: &str) -> Result<Option<Wall>, StoreError> {
     let mut next: Option<Wall> = None;
-    for priority in JobPriority::ALL {
+    for &priority in JobPriority::ALL {
         let start = due_prefix(queue, priority);
         let end = prefix_end(&start);
         let Some((key, _)) = txn

@@ -54,7 +54,7 @@ messages.
 
 Options go on the builders: `confirm(..).no(..).timeout(..).ephemeral()`,
 and `Paginator::new(pages)` with `timeout` (time without clicks),
-`only_invoker`, `start_at` and `ephemeral`. Both also take
+`for_everyone`, `start_at` and `ephemeral`. Both also take
 `ephemeral_if(condition)`. `Paginator::lazy(count, f)`
 makes each page only when it is shown. Both answer every click, turn
 away other users' clicks with "This menu isn't yours.", and disable or

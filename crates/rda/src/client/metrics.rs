@@ -446,7 +446,7 @@ fn collect_cache(registry: &Registry, cache: &rda_cache::Cache, evictions: &Mirr
             stats.guilds_in(state) as f64,
         );
     }
-    for resource in rda_cache::CacheResource::ALL {
+    for &resource in rda_cache::CacheResource::ALL {
         evictions.advance(
             registry,
             metrics::CACHE_EVICTIONS_TOTAL,
@@ -617,7 +617,7 @@ mod tests {
                 Some(guild)
             );
             // Both gauges use the same labels.
-            for resource in CacheResource::ALL {
+            for &resource in CacheResource::ALL {
                 let label = resource_label(resource);
                 assert!(
                     registry.value(metrics::CACHE_ENTITIES, &[label]).is_some(),

@@ -54,11 +54,13 @@ pub enum Sender {
 #[non_exhaustive]
 pub enum GatewayCommandError {
     /// The serialized command is larger than [`MAX_PAYLOAD`] bytes.
+    #[non_exhaustive]
     PayloadTooLarge {
         /// Its size in bytes.
         size: usize,
     },
     /// The sender's share of the window is used up until `retry_at`.
+    #[non_exhaustive]
     RateLimited {
         /// When a slot frees up.
         retry_at: Mono,
@@ -80,6 +82,7 @@ pub enum GatewayCommandError {
     Unavailable,
     /// The opcode belongs to the shard itself (heartbeat, IDENTIFY,
     /// RESUME): sending it from outside would break the session.
+    #[non_exhaustive]
     ReservedOpcode {
         /// The refused opcode.
         opcode: u8,

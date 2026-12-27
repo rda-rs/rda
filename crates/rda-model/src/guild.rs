@@ -227,6 +227,31 @@ impl GuildMember {
     }
 }
 
+/// The emoji as it is written in a message, for everything that takes an
+/// emoji as text, such as a button.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::guild::Emoji;
+/// use rda_model::str::Str;
+///
+/// fn label(emoji: &Emoji) -> Str {
+///     emoji.into()
+/// }
+/// # let emoji: Emoji = serde_json::from_value(serde_json::json!({
+/// #     "id": "5", "name": "wave", "animated": true, "managed": false,
+/// #     "require_colons": true, "roles": [],
+/// # })).unwrap();
+/// assert_eq!(label(&emoji), "<a:wave:5>");
+/// ```
+impl From<&Emoji> for crate::str::Str {
+    fn from(emoji: &Emoji) -> Self {
+        let prefix = if emoji.animated { "a" } else { "" };
+        format!("<{prefix}:{}:{}>", emoji.name, emoji.id).into()
+    }
+}
+
 impl Emoji {
     /// The URL of the custom emoji's image. Animated emojis are requested as
     /// animated WebP unless [`force_static`](CdnUrl::force_static) is called.

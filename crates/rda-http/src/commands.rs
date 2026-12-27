@@ -212,18 +212,21 @@ pub enum SyncError {
     /// A local command breaks Discord's limits.
     Invalid(CommandError),
     /// Two local commands of the same type share a name.
+    #[non_exhaustive]
     Duplicate {
         /// The name.
         name: String,
     },
     /// The local list is empty but commands are registered; nothing was
     /// changed. Remove commands deliberately, not through an empty list.
+    #[non_exhaustive]
     EmptyLocal {
         /// How many commands are registered.
         registered: usize,
     },
     /// The sync would remove many commands; nothing was changed. Use
     /// [`CommandSync::allow_mass_delete`] if this is intended.
+    #[non_exhaustive]
     MassDelete {
         /// How many commands are registered.
         registered: usize,

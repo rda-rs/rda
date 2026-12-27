@@ -353,6 +353,7 @@ pub enum OAuthError {
     /// written under a key the token store does not have (a lost or
     /// rotated key without [`KvTokenStore::previous_key`]) or was changed.
     /// The user has to authorize again.
+    #[non_exhaustive]
     Decrypt {
         /// The user.
         user: UserId,
@@ -363,12 +364,14 @@ pub enum OAuthError {
     /// refreshed (Discord refused the refresh token, or there is none);
     /// a dead token was deleted. Send the user through the authorization
     /// again.
+    #[non_exhaustive]
     Reauthorize {
         /// The user.
         user: UserId,
     },
     /// Another process held the user's refresh lease for the whole lease
     /// TTL without storing a fresh token. Try again later.
+    #[non_exhaustive]
     RefreshBusy {
         /// The user.
         user: UserId,

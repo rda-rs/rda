@@ -356,13 +356,13 @@ impl PostgresLedger {
     }
 
     /// The balance of `owner` in `currency`; 0 when nothing was ever
-    /// credited.
+    /// credited. `owner` is an ID, usually the user's.
     ///
     /// # Errors
     ///
     /// The errors of [`begin_credit`](Self::begin_credit).
-    pub async fn balance(&self, owner: u64, currency: &str) -> Result<i64, StoreError> {
-        let owner = id(owner)?;
+    pub async fn balance(&self, owner: impl Into<u64>, currency: &str) -> Result<i64, StoreError> {
+        let owner = id(owner.into())?;
         let row = self
             .store
             .query_opt(BALANCE, &[(&owner, Type::INT8), (&currency, Type::TEXT)])
@@ -381,11 +381,11 @@ impl PostgresLedger {
     /// an amount above `i64::MAX`.
     pub async fn spend(
         &self,
-        owner: u64,
+        owner: impl Into<u64>,
         currency: &str,
         amount: u64,
     ) -> Result<Option<i64>, StoreError> {
-        let (owner, amount) = (id(owner)?, self::amount(amount)?);
+        let (owner, amount) = (id(owner.into())?, self::amount(amount)?);
         let row = self
             .store
             .query_opt(
@@ -436,11 +436,11 @@ impl LedgerCredit {
     /// fails and nothing is credited.
     pub async fn add_balance(
         &mut self,
-        owner: u64,
+        owner: impl Into<u64>,
         currency: &str,
         amount: u64,
     ) -> Result<i64, StoreError> {
-        let (owner, amount) = (id(owner)?, self::amount(amount)?);
+        let (owner, amount) = (id(owner.into())?, self::amount(amount)?);
         let row = first(
             &self.client,
             &self.store,

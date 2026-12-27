@@ -9,7 +9,8 @@ fn sweepers(policy: CachePolicy) -> Vec<(Sweeper, std::time::Duration)> {
 #[test]
 fn resource_switches_the_same_fields_as_the_shorthands() {
     for resource in CacheResource::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|resource| resource.is_optional())
     {
         let on = CachePolicy::default().resource(resource, true);
@@ -61,7 +62,7 @@ fn resource_on_keeps_a_message_policy_already_set() {
 #[test]
 fn turning_on_an_always_kept_resource_does_nothing() {
     let policy = CachePolicy::default().resource(CacheResource::Channels, true);
-    assert_eq!(sweepers(policy), Sweeper::defaults().to_vec());
+    assert_eq!(sweepers(policy), Sweeper::defaults());
 }
 
 #[test]
@@ -147,7 +148,7 @@ fn a_lifetime_for_a_sweeper_without_ages_panics() {
 
 #[test]
 fn every_sweeper_maps_back_to_its_resource() {
-    for resource in CacheResource::ALL {
+    for &resource in CacheResource::ALL {
         if let Some(sweeper) = resource.sweeper() {
             let back = sweeper.resource();
             assert!(

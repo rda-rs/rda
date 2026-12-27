@@ -21,7 +21,7 @@ fn attachment_signed_url() {
     );
     let signed = attachment.signed_url().unwrap();
     assert_eq!(
-        signed.expires_at(),
+        signed.expires_at().to_wall(),
         Wall::from_unix_millis(0x65d9_03de * 1000)
     );
     assert!(signed.is_expired(Wall::from_unix_millis(0x65d9_03de * 1000)));

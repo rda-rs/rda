@@ -220,7 +220,7 @@ async fn an_unreadable_answer_is_reported_by_a_cluster_task() {
 #[tokio::test(start_paused = true)]
 async fn a_rate_limit_is_waited_out_without_an_attempt() {
     let s = setup();
-    let limited = MockResponse::rate_limited(mins(20), false);
+    let limited = MockResponse::rate_limited(mins(20));
     s.fail(Method::Post, MESSAGES, limited);
     s.enqueue(remind).await;
     s.start();

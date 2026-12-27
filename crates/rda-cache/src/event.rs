@@ -18,6 +18,7 @@ pub enum CacheEvent {
     /// threads (the bot gets no more events for them, so they would go
     /// stale), and reports the channel's permissions as unknown. Delivered
     /// instead of the `CHANNEL_UPDATE`, whose fields would all look changed.
+    #[non_exhaustive]
     ChannelHidden {
         /// The channel's guild.
         guild_id: GuildId,
@@ -30,6 +31,7 @@ pub enum CacheEvent {
     /// The bot can see a channel again, for example after a permission
     /// change. Delivered instead of the `CHANNEL_UPDATE`. If the parent
     /// category was hidden too, it gets its own `ChannelRevealed`.
+    #[non_exhaustive]
     ChannelRevealed {
         /// The channel's full data.
         channel: Arc<GuildChannel>,
@@ -37,6 +39,17 @@ pub enum CacheEvent {
 }
 
 impl CacheEvent {
+    /// A [`ChannelHidden`](Self::ChannelHidden) for the tests of other
+    /// crates.
+    #[doc(hidden)]
+    pub fn __channel_hidden(guild_id: GuildId, id: ChannelId) -> Self {
+        Self::ChannelHidden {
+            guild_id,
+            id,
+            last_known: None,
+        }
+    }
+
     /// The guild the event belongs to.
     pub fn guild_id(&self) -> GuildId {
         match self {

@@ -64,7 +64,7 @@ impl ConsumableLedger {
     ///     let outcome = ledger
     ///         .redeem_transactional(&ctx, &entitlement, async |entitlement, credit| {
     ///             if let Some(buyer) = entitlement.user_id {
-    ///                 credit.add_balance(buyer.get(), "coins", 100).await?;
+    ///                 credit.add_balance(buyer, "coins", 100).await?;
     ///             }
     ///             Ok(())
     ///         })

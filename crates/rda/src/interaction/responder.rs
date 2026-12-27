@@ -155,6 +155,7 @@ pub enum ResponseError {
     /// A modal can only be the first response, and something was already
     /// sent (possibly the automatic defer). Open the modal as the first
     /// thing the handler does.
+    #[non_exhaustive]
     ModalTooLate {
         /// How long after receipt the modal was requested.
         elapsed: Duration,

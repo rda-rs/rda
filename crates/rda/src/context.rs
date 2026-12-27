@@ -944,11 +944,7 @@ pub(crate) fn timestamp_now(clock: &dyn rda_base::time::Clock) -> Timestamp {
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
 pub(crate) fn timestamp(at: rda_base::time::Wall) -> Timestamp {
-    Timestamp::from_wall(at).unwrap_or(if at < Timestamp::MIN.to_wall() {
-        Timestamp::MIN
-    } else {
-        Timestamp::MAX
-    })
+    Timestamp::saturating_from_wall(at)
 }
 
 /// Adds the inherent `now` to a context type whose clock `$clock`

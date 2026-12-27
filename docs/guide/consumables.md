@@ -90,7 +90,7 @@ that holds the entitlement and has written its record:
 let outcome = ledger
     .redeem_transactional(&ctx, &entitlement, async |entitlement, credit| {
         if let Some(buyer) = entitlement.user_id {
-            credit.add_balance(buyer.get(), "coins", 100).await?;
+            credit.add_balance(buyer, "coins", 100).await?;
         }
         Ok(())
     })
@@ -98,8 +98,8 @@ let outcome = ledger
 
 // Later, in the shop command:
 let wallet = ledger.postgres().unwrap();
-let coins = wallet.balance(ctx.user_id().get(), "coins").await?;
-match wallet.spend(ctx.user_id().get(), "coins", 30).await? {
+let coins = wallet.balance(ctx.user_id(), "coins").await?;
+match wallet.spend(ctx.user_id(), "coins", 30).await? {
     Some(left) => { /* hand out the item */ }
     None => { /* not enough coins */ }
 }

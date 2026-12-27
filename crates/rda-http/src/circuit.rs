@@ -123,7 +123,7 @@ pub enum CircuitClass {
 
 impl CircuitClass {
     /// Every class, route groups first.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: &'static [Self] = &[
         Self::Messages,
         Self::Members,
         Self::GuildAdmin,
@@ -135,7 +135,7 @@ impl CircuitClass {
     ];
 
     /// The five route groups, without the hosts.
-    pub const ROUTES: [Self; 5] = [
+    pub const ROUTES: &'static [Self] = &[
         Self::Messages,
         Self::Members,
         Self::GuildAdmin,

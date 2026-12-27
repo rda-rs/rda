@@ -189,11 +189,13 @@ impl fmt::Debug for TokenKey {
 #[non_exhaustive]
 pub enum TokenKeyError {
     /// The environment variable is unset or empty.
+    #[non_exhaustive]
     Missing {
         /// The variable.
         variable: String,
     },
     /// The value is not base64 of exactly 32 bytes.
+    #[non_exhaustive]
     Invalid {
         /// Where the value came from: the variable, or "the given text".
         source: String,

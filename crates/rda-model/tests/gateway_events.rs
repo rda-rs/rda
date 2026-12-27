@@ -15,7 +15,7 @@ fn channel(id: u64) -> Key {
 #[test]
 fn event_names_round_trip() {
     assert_eq!(EventKind::ALL.len(), 79);
-    for kind in EventKind::ALL {
+    for &kind in EventKind::ALL {
         assert_eq!(EventKind::from_name(kind.name()), Some(kind));
     }
     assert_eq!(EventKind::from_name("SOMETHING_NEW"), None);

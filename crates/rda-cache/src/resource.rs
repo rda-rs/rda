@@ -103,7 +103,7 @@ pub enum CacheResource {
 
 impl CacheResource {
     /// Every resource, in declaration order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: &'static [Self] = &[
         Self::Guilds,
         Self::Channels,
         Self::Roles,

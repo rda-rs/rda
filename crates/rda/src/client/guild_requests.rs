@@ -34,6 +34,7 @@ pub enum GatewayRequestError {
     /// The client is not running, so there is no shard to ask.
     NotRunning,
     /// Discord refused the request because too many were sent.
+    #[non_exhaustive]
     RateLimited {
         /// How long to wait before the next one.
         retry_after: Duration,

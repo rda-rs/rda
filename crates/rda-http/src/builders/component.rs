@@ -975,8 +975,9 @@ impl Button {
     }
 
     /// Shows a Unicode emoji, such as `"👍"`, before the label.
-    /// A custom emoji works too, written as in a message (`<:name:id>`,
-    /// `<a:name:id>`) or as an
+    /// A custom emoji works too: one the bot looked up
+    /// ([`&Emoji`](rda_model::guild::Emoji)), written as in a message
+    /// (`<:name:id>`, `<a:name:id>`), or as an
     /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
     /// entered.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
@@ -1099,8 +1100,9 @@ impl SelectOption {
     }
 
     /// Shows a Unicode emoji, such as `"🍕"`, before the label.
-    /// A custom emoji works too, written as in a message (`<:name:id>`,
-    /// `<a:name:id>`) or as an
+    /// A custom emoji works too: one the bot looked up
+    /// ([`&Emoji`](rda_model::guild::Emoji)), written as in a message
+    /// (`<:name:id>`, `<a:name:id>`), or as an
     /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
     /// entered.
     pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {

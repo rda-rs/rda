@@ -135,7 +135,7 @@ mod errors {
 
     pub fn with_error_handler(builder: ClientBuilder) -> ClientBuilder {
         builder.on_error(async |ctx: ErrorCtx| {
-            if let ErrorKind::Cooldown { remaining } = ctx.error().kind() {
+            if let ErrorKind::Cooldown { remaining, .. } = ctx.error().kind() {
                 ctx.reply(format!("Slow down! Try again in {}s.", remaining.as_secs()))
                     .ephemeral()
                     .await?;

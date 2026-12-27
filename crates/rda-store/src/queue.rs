@@ -44,7 +44,7 @@ pub enum JobPriority {
 
 impl JobPriority {
     /// Every priority, the highest first.
-    pub const ALL: [Self; 4] = [Self::High, Self::Normal, Self::Low, Self::Bulk];
+    pub const ALL: &'static [Self] = &[Self::High, Self::Normal, Self::Low, Self::Bulk];
 
     /// How long a job must be overdue to move up one priority level:
     /// 10 minutes.

@@ -536,11 +536,10 @@ async fn cache_events_run_on_their_channels_lane() {
     };
     let (executor, _tracker) = executor(handler, ExecutorConfig::default());
     executor.try_dispatch(pins(10, 1)).unwrap();
-    let hidden = rda_cache::CacheEvent::ChannelHidden {
-        guild_id: GuildId::new(1).unwrap(),
-        id: rda_model::id::ChannelId::new(10).unwrap(),
-        last_known: None,
-    };
+    let hidden = rda_cache::CacheEvent::__channel_hidden(
+        GuildId::new(1).unwrap(),
+        rda_model::id::ChannelId::new(10).unwrap(),
+    );
     let mut envelope = Envelope::new(0, Mono::from_nanos(0), Payload::Cache(hidden));
     envelope.seq = Some(2);
     executor.try_dispatch(envelope).unwrap();

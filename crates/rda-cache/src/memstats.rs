@@ -160,8 +160,11 @@ impl CacheStats {
     /// }
     /// assert_eq!(stats.total_bytes(), 0);
     /// ```
-    pub fn bytes_by_resource(&self) -> [(CacheResource, u64); CacheResource::ALL.len()] {
-        CacheResource::ALL.map(|resource| (resource, self.bytes(resource)))
+    pub fn bytes_by_resource(&self) -> Vec<(CacheResource, u64)> {
+        CacheResource::ALL
+            .iter()
+            .map(|&resource| (resource, self.bytes(resource)))
+            .collect()
     }
 
     /// The estimated memory of the whole cache in bytes: the sum of
@@ -198,7 +201,7 @@ impl Cache {
     /// The estimated memory of each resource, in bytes: shorthand for
     /// [`stats`](Self::stats)`().`[`bytes_by_resource`](CacheStats::bytes_by_resource)`()`.
     /// It visits every guild; call it for metrics, not on a hot path.
-    pub fn bytes_by_resource(&self) -> [(CacheResource, u64); CacheResource::ALL.len()] {
+    pub fn bytes_by_resource(&self) -> Vec<(CacheResource, u64)> {
         self.stats().bytes_by_resource()
     }
 }
@@ -209,7 +212,7 @@ mod tests {
 
     #[test]
     fn estimates_are_plausible() {
-        for resource in CacheResource::ALL {
+        for &resource in CacheResource::ALL {
             let bytes = resource.entry_bytes();
             assert!(bytes > 0, "{resource}");
             assert!(bytes < 16 * 1024, "{resource}: {bytes}");

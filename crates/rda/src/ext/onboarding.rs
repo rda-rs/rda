@@ -21,6 +21,7 @@ use rda_model::id::{
 use rda_model::limits;
 use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
+use rda_model::str::Str;
 use rda_model::utils::args::CustomEmoji;
 
 use super::Gate;
@@ -130,10 +131,11 @@ impl PromptOptionDraft {
     }
 
     /// A standard emoji (such as `"🎮"`) shown with the option, or a custom
-    /// one written as in a message (`<:name:id>`, `<a:name:id>`). Overrides
-    /// an earlier [`custom_emoji`](Self::custom_emoji).
-    pub fn emoji(mut self, emoji: impl Into<String>) -> Self {
-        self.emoji = Some(ShownEmoji::written(emoji.into()));
+    /// one: an [`&Emoji`](crate::model::guild::Emoji), or written as in a
+    /// message (`<:name:id>`, `<a:name:id>`). Overrides an earlier
+    /// [`custom_emoji`](Self::custom_emoji).
+    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
+        self.emoji = Some(ShownEmoji::written(emoji.into().to_string()));
         self
     }
 

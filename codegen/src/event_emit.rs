@@ -136,7 +136,6 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
             }
         }
     }
-    let count = events.event.len();
 
     tokens.extend(quote! {
         /// A gateway dispatch event this version of RDA knows, by its `t` name.
@@ -151,7 +150,7 @@ pub fn emit(events: &Events, spec: &Spec, payloads: &Payloads<'_>) -> Result<Tok
 
         impl EventKind {
             /// Every known event, sorted by `t` (byte order).
-            pub const ALL: [Self; #count] = [ #( Self::#kind_docs, )* ];
+            pub const ALL: &'static [Self] = &[ #( Self::#kind_docs, )* ];
 
             /// The `t` name Discord uses, such as `MESSAGE_CREATE`.
             pub const fn name(self) -> &'static str {

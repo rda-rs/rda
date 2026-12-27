@@ -246,12 +246,14 @@ pub enum RedirectError {
     MissingIssuer,
     /// The issuer is not Discord: the response comes from another
     /// authorization server (a mix-up attack, RFC 9207).
+    #[non_exhaustive]
     IssuerMismatch {
         /// The issuer named in the redirect.
         issuer: String,
     },
     /// Discord reported an error instead of a code, for example
     /// `access_denied` when the user pressed Cancel.
+    #[non_exhaustive]
     Denied {
         /// The OAuth2 error code (RFC 6749, section 4.1.2.1).
         error: String,

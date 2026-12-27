@@ -1,5 +1,7 @@
 use rda_base::time::Wall;
 
+use crate::timestamp::Timestamp;
+
 use super::*;
 
 const STATIC: &str = "1269e74af4df7417b13759eae50c83dc";
@@ -331,7 +333,7 @@ fn signed_url_parsing() {
     let signed = SignedUrl::parse(SIGNED).unwrap();
     assert_eq!(signed.expires_at().as_unix_millis(), 0x65d9_03de * 1000);
     assert_eq!(
-        signed.issued_at().map(Wall::as_unix_millis),
+        signed.issued_at().map(Timestamp::as_unix_millis),
         Some(0x65c6_8ede * 1000)
     );
     assert_eq!(

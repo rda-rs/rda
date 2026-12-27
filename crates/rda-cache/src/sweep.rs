@@ -109,8 +109,8 @@ impl Sweeper {
     /// The sweepers every cache needs, whatever its policy, each with how
     /// often to run it. [`Cache::sweepers`] adds those of the resources a
     /// policy turns on.
-    pub fn defaults() -> [(Self, Duration); 7] {
-        [
+    pub fn defaults() -> Vec<(Self, Duration)> {
+        vec![
             (
                 Self::ArchivedThreads {
                     older_than: Duration::from_secs(24 * 60 * 60),

@@ -133,7 +133,10 @@ async fn confidential_code_exchange_uses_basic_auth_and_a_form_body() {
     );
     assert!(grant.scopes().contains(&OAuth2Scope::RoleConnectionsWrite));
     // Counted from the client's clock when the response arrived.
-    assert_eq!(grant.expires_at(), Wall::from_unix_millis(604_801_000));
+    assert_eq!(
+        grant.expires_at().to_wall(),
+        Wall::from_unix_millis(604_801_000)
+    );
 
     let seen = script.seen();
     let request = &seen[0];
@@ -227,7 +230,10 @@ async fn the_expiry_counts_from_when_the_request_was_started() {
         .unwrap();
     let grant = oauth.refresh(&RefreshToken::new("r")).await.unwrap();
     // 1 s (start) + 604 800 s, not 5 s later.
-    assert_eq!(grant.expires_at(), Wall::from_unix_millis(604_801_000));
+    assert_eq!(
+        grant.expires_at().to_wall(),
+        Wall::from_unix_millis(604_801_000)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -703,7 +709,7 @@ async fn device_login(
     let code = oauth.device_code([OAuth2Scope::Identify]).await.unwrap();
     assert_eq!(code.user_code(), "WDJB-MJHT");
     assert_eq!(code.verification_uri(), "https://discord.com/activate");
-    assert_eq!(code.expires_at(), Wall::from_unix_millis(301_000));
+    assert_eq!(code.expires_at().to_wall(), Wall::from_unix_millis(301_000));
     let shown = format!("{code:?}");
     assert!(
         !shown.contains("secret") && !shown.contains("WDJB"),

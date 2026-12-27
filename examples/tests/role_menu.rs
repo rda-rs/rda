@@ -17,7 +17,8 @@ async fn post_menu(roles: &[(&str, u64)]) -> (String, usize) {
         .role(GAMER, "Gamer", Permissions::empty())
         .role(STAFF, "Staff", Permissions::MANAGE_ROLES)
         .role(ADMIN, "Admin", Permissions::BAN_MEMBERS)
-        .member(7, &[STAFF]);
+        .member(7)
+        .member_role(7, STAFF);
     let bot = TestClient::start_in([server], |client| {
         client.commands(role_menu).components(pick_roles)
     })

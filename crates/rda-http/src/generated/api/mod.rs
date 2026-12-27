@@ -4352,10 +4352,6 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// `PUT /channels/{channel_id}/recipients/{user_id}` (`add_group_dm_user`)
     ///
-    /// Discord may also answer without a body (204), which fails here with
-    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
-    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
-    ///
     /// # Errors
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
@@ -4365,7 +4361,7 @@ impl<'a> crate::client::Api<'a> {
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         body: crate::api::AddGroupDmUserRequest,
-    ) -> crate::request::Request<'a, rda_model::channel::DmChannel> {
+    ) -> crate::request::Request<'a, Option<rda_model::channel::DmChannel>> {
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -5962,10 +5958,6 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// `GET /guilds/{guild_id}/new-member-welcome` (`get_guild_new_member_welcome`)
     ///
-    /// Discord may also answer without a body (204), which fails here with
-    /// [`HttpError::Json`](crate::error::HttpError::Json) although the request was
-    /// carried out; call [`.optional()`](crate::request::Request::optional) to get `None` then.
-    ///
     /// # Errors
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
@@ -5973,7 +5965,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn get_guild_new_member_welcome(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> crate::request::Request<'a, rda_model::guild::GuildHomeSettings> {
+    ) -> crate::request::Request<'a, Option<rda_model::guild::GuildHomeSettings>> {
         crate::request::Request::new(
             self.http,
             crate::route::Route::new(

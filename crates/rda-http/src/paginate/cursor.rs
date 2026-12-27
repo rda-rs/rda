@@ -223,6 +223,7 @@ pub enum CursorError {
     /// The cursor's key is of the other kind than the list is paged by: a
     /// time cursor for a list paged by ID, or the reverse. It was most
     /// likely saved from a different pager.
+    #[non_exhaustive]
     WrongKind {
         /// The cursor, in its text form.
         cursor: String,

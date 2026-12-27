@@ -330,7 +330,7 @@ impl WebRequest {
     /// fn answer(request: &WebRequest) -> WebResponse {
     ///     match request.header("If-None-Match") {
     ///         Some("\"v1\"") => WebResponse::new(304, ""),
-    ///         _ => WebResponse::new(200, "the feed").header("ETag", "\"v1\""),
+    ///         _ => WebResponse::new(200, "the feed").with_header("ETag", "\"v1\""),
     ///     }
     /// }
     ///
@@ -399,7 +399,7 @@ impl WebRequest {
 /// ```
 /// use rda_http::fetch::WebResponse;
 ///
-/// let answer = WebResponse::new(200, "{\"text\": \"Hello\"}").header("ETag", "\"v1\"");
+/// let answer = WebResponse::new(200, "{\"text\": \"Hello\"}").with_header("ETag", "\"v1\"");
 /// # let _ = answer;
 /// ```
 #[derive(Clone, Debug)]
@@ -451,7 +451,7 @@ impl WebResponse {
     /// # Panics
     ///
     /// When `name` or `value` cannot be a header: a mistake in the test.
-    pub fn header(mut self, name: &str, value: &str) -> Self {
+    pub fn with_header(mut self, name: &str, value: &str) -> Self {
         let name = HeaderName::try_from(name).expect("a valid header name");
         let value = HeaderValue::try_from(value).expect("a valid header value");
         self.headers.append(name, value);
@@ -1032,12 +1032,14 @@ pub enum FetchError {
     InvalidUrl(&'static str),
     /// A header set with [`FetchRequest::header`] cannot be sent, and neither
     /// was the request: a mistake in the program, not in the link.
+    #[non_exhaustive]
     InvalidHeader {
         /// The header whose value is not valid, in lower case; `None` when it
         /// is the name that is not valid.
         name: Option<String>,
     },
     /// The policy does not allow this host.
+    #[non_exhaustive]
     HostNotAllowed {
         /// The host of the link, or of a redirect.
         host: String,
@@ -1049,6 +1051,7 @@ pub enum FetchError {
     /// The server answered with this HTTP status instead of 200.
     Status(u16),
     /// The file is larger than the policy allows.
+    #[non_exhaustive]
     TooLarge {
         /// The most bytes the policy accepts.
         limit: usize,

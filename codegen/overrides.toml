@@ -839,8 +839,10 @@ guild_role_member_counts = "Role"
 # developers/resources/channel.mdx, "Create Channel Invite" ("Returns an
 # invite object"), "Trigger Typing Indicator" (always 204, which is read as
 # the empty object of the schema).
+add_group_dm_user = "expected"
 add_guild_member = "expected"
 create_channel_invite = "never"
+get_guild_new_member_welcome = "expected"
 trigger_typing_indicator = "never"
 update_application_identity_profile = "expected"
 update_guild_member = "never"

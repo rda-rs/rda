@@ -87,6 +87,7 @@ pub enum SnapshotError {
     /// RDA does not read.
     UnknownFormat(String),
     /// The snapshot belongs to another shard or shard count.
+    #[non_exhaustive]
     WrongShard {
         /// The shard it was written for.
         shard: u32,
@@ -95,6 +96,7 @@ pub enum SnapshotError {
     },
     /// The partition snapshot belongs to another partition or partition
     /// count.
+    #[non_exhaustive]
     WrongPartition {
         /// The partition it was written for.
         partition: u32,

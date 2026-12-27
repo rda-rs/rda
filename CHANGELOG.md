@@ -190,17 +190,18 @@ need none of it.
   `DrainReport::next_due`, `TaskControl::next_run`, `TaskCtx::scheduled_for`,
   `ScheduledCtx::scheduled_at`, `Cron::next_after`, the start of a recording
   and the argument of `Jobs::retry_all_dead`. `to_wall()` gives the old type.
-  What takes the current time takes both types now, such as
-  `EntitlementExt::is_active`, `TokenGrant::expires_within` and the checks of
-  the cache.
+  So do `expires_at()` of a `TokenGrant` and `expires_at()` and `issued_at()`
+  of a `SignedUrl`. What takes the current time takes both types now, such as
+  `EntitlementExt::is_active`, `TokenGrant::expires_within`,
+  `SignedUrl::is_expired` and the checks of the cache.
 - `Flow::user_id()` is a `UserId`, like `Ctx::user_id()`.
 - `Capabilities::missing_intents()` gives `Intents` instead of their names;
   `names()` gives those.
 - `Config::log_format()` is a `LogFormat`, which reads from text and
   is in `rda::config` too, without the `telemetry` feature.
 - `PositionError::NotFound` is `RoleNotFound(RoleId)` or
-  `ChannelNotFound(ChannelId)`. `CollectComponents::max` takes a `u32`, like
-  the other collectors. `RestEntry::error` of a recording is a
+  `ChannelNotFound(ChannelId)`. `CollectComponents::max` and the `max` of
+  collected events take a `u32`, like the other collectors. `RestEntry::error` of a recording is a
   `TransportErrorKind`.
 - `rda-test`: `SentMessage::flags` are `MessageFlags`,
   `Response::callback_type` is an `InteractionCallbackType`, `typed_option`
@@ -217,9 +218,10 @@ need none of it.
 - **What Discord may leave out of your own application is an `Option`**:
   `owner`, `redirect_uris` and the three approximate counts of
   `PrivateApplication`. An answer without one of them failed to be read.
-- `add_guild_member` and `update_application_identity_profile` return an
-  `Option`: Discord sends nothing back when the user is already a member, or
-  the profile existed. They failed then, although the request had worked.
+- `add_guild_member`, `add_group_dm_user`, `get_guild_new_member_welcome` and
+  `update_application_identity_profile` return an `Option`: Discord may send
+  nothing back, for example when the user is already a member. They failed
+  then, although the request had worked.
   `get_guild_role_member_counts` returns a map of `RoleId`s to counts instead
   of the raw answer.
 - `vibegrations_project_id` of an application is `conjure_project_id`, as
@@ -238,6 +240,24 @@ need none of it.
   anything that can be iterated: `[1, 2]` instead of `&[1, 2]`.
 - `Player::play` and `play_with` of `rda-lavalink` return a builder. Nothing
   changes for `.await`; write `.into_future()` where a future is needed.
+- **A `match` on the fields of an error or event needs `..`**, as in
+  `ErrorKind::Cooldown { remaining, .. }`: they can get more fields later. This
+  goes for `ErrorKind`, `ChunkError`, `GatewayRequestError`, `SyncError`,
+  `FetchError`, `VoiceError`, `CallEvent`, the errors and events of
+  `rda-lavalink`, `CacheEvent` and the other errors of RDA.
+- `PlaybackControl` has no `Error` type any more: its commands return
+  `rda::Result`. Write `async fn skip(player: &impl PlaybackControl) -> Result`.
+- `rda-lavalink`: `Player::pause(false)` is `resume()` and `pause()` takes no
+  value. `Rest::update_player` always replaces the track that plays,
+  `update_player_unless_playing` does not, and `update_session` takes the time
+  a session can be resumed in, or `None`.
+- `for_everyone()` of a paginator replaces `only_invoker(false)`.
+- The lists of all values, such as `EventKind::ALL`, `CacheResource::ALL`,
+  `CircuitClass::ALL` and `JobPriority::ALL`, are slices, so that a new value
+  does not change their type: loop with `for &kind in EventKind::ALL`.
+  `bytes_by_resource()` of the cache and `Sweeper::defaults()` give a `Vec`.
+- `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
+  `globally_rate_limited(wait)` is the answer for the whole bot.
 
 ### Added
 
@@ -328,7 +348,11 @@ need none of it.
   and `Option<Target<Member>>` is `None` for someone who left.
 - `AnyEmoji` reads the emoji a user writes, Unicode or custom, as an option, a
   form field or an argument. Buttons, menu options and reactions take it, and
-  their `emoji(..)` understands `<:name:id>`.
+  their `emoji(..)` understands `<:name:id>`. They also take an emoji that was
+  looked up, as `.emoji(&emoji)`.
+- `InputError::with_source` keeps the cause of a source of your own that
+  fails, and `Timestamp::saturating_from_wall` turns a time of the store into
+  Discord's form.
 - Audit log entries read their options (`channel_id`, `message_id`, `count`,
   `members_removed`, `rule_name`) and tell the `target_name`; a change gives
   its values as text with `old_text` and `new_text`.

@@ -574,6 +574,7 @@ pub enum AuthorizationUrlError {
     /// A scope is empty or contains a character that is not allowed in a
     /// scope, such as a space. Only possible with
     /// `OAuth2Scope::from_value`.
+    #[non_exhaustive]
     InvalidScope {
         /// The rejected scope.
         scope: OAuth2Scope,
@@ -581,6 +582,7 @@ pub enum AuthorizationUrlError {
     /// A parameter that needs scopes was set, but no scope was added. Only a
     /// bare install link (client ID, permissions, server) works without
     /// scopes.
+    #[non_exhaustive]
     NoScopes {
         /// The parameter that needs scopes, such as `"redirect_uri"`.
         parameter: &'static str,
@@ -588,6 +590,7 @@ pub enum AuthorizationUrlError {
     /// A bot install parameter was set without the scope it belongs to:
     /// `permissions` needs `bot`, `guild_id` needs `bot` or
     /// `applications.commands`.
+    #[non_exhaustive]
     MissingBotScope {
         /// The parameter, such as `"permissions"`.
         parameter: &'static str,
@@ -596,12 +599,14 @@ pub enum AuthorizationUrlError {
     GuildSelectWithoutGuild,
     /// A scope beyond `bot` and `applications.commands` was requested without
     /// a `response_type`.
+    #[non_exhaustive]
     MissingResponseType {
         /// The first scope that needs a response type.
         scope: OAuth2Scope,
     },
     /// A scope that Discord does not allow with the implicit grant
     /// ([`ResponseType::Token`]) was requested.
+    #[non_exhaustive]
     ScopeNotAllowedWithImplicitGrant {
         /// The scope, such as `"role_connections.write"`.
         scope: OAuth2Scope,
@@ -609,6 +614,7 @@ pub enum AuthorizationUrlError {
     /// A scope that Discord does not allow with PKCE was requested together
     /// with a code challenge. Leave the challenge out; the code exchange then
     /// needs the client secret.
+    #[non_exhaustive]
     ScopeNotAllowedWithPkce {
         /// The scope, such as `"role_connections.write"`.
         scope: OAuth2Scope,

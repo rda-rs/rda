@@ -323,22 +323,26 @@ fn check_length(
 pub enum LinkedRolesError {
     /// More than five records or values: an application can have at most
     /// five metadata records.
+    #[non_exhaustive]
     TooManyRecords {
         /// How many there were.
         count: usize,
     },
     /// A key is empty, longer than 50 characters, or has characters other
     /// than `a-z`, `0-9` and `_`.
+    #[non_exhaustive]
     InvalidKey {
         /// The key.
         key: String,
     },
     /// Two records have the same key.
+    #[non_exhaustive]
     DuplicateKey {
         /// The key.
         key: String,
     },
     /// A name, description, translation or value is empty or too long.
+    #[non_exhaustive]
     Length {
         /// The key of the record or value.
         key: String,

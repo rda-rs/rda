@@ -580,7 +580,7 @@ impl ConfirmLooks {
 ///     ctx.paginate(
 ///         Paginator::new(pages)
 ///             .timeout(mins(2))
-///             .only_invoker(false)
+///             .for_everyone()
 ///             .start_at(1),
 ///     )
 ///     .await?;
@@ -701,11 +701,10 @@ impl Paginator {
         self
     }
 
-    /// Whether only the invoking user may turn the pages; default `true`.
-    /// Others who click get an ephemeral "This menu isn't yours." note.
-    /// With `false` anyone may turn them.
-    pub fn only_invoker(mut self, only_invoker: bool) -> Self {
-        self.only_invoker = only_invoker;
+    /// Lets everyone turn the pages. By default only the invoking user may,
+    /// and others who click get an ephemeral "This menu isn't yours." note.
+    pub fn for_everyone(mut self) -> Self {
+        self.only_invoker = false;
         self
     }
 
@@ -1158,9 +1157,9 @@ impl Ctx {
     ///
     /// The message is the command's answer (or a followup when it was
     /// answered already), public unless [`Paginator::ephemeral`] says
-    /// otherwise. Only the invoking user turns the pages by default
-    /// ([`Paginator::only_invoker`]); others' clicks get an ephemeral
-    /// "This menu isn't yours." note. Each click is answered with an
+    /// otherwise. Only the invoking user turns the pages, unless the
+    /// paginator is [`for_everyone`](Paginator::for_everyone); others'
+    /// clicks get an ephemeral "This menu isn't yours." note. Each click is answered with an
     /// update of the message, one at a time, so fast clicks move on page
     /// by page. When the message was deleted meanwhile, the pagination
     /// ends quietly; when Discord refuses an update, the failure is logged

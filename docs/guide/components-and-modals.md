@@ -34,9 +34,8 @@ ctx.reply(format!("Poll #{number}: {question}"))
 Styles: `Button::primary`, `secondary`, `success`, `danger`, and
 `Button::link(label, url)` for a link (which sends no click), and
 `Button::premium(sku_id)` for a purchase button (Discord draws its label
-and price). Add `.emoji("👍")`, `.custom_emoji(emoji_id, "party", false)`
-for a server's own emoji, or `.disabled()` as needed. `emoji(..)` also takes
-what a user wrote: ask for it with an option or form field of the type
+and price). Add `.emoji("👍")`, `.emoji(&emoji)` for a server's own emoji,
+or `.disabled()` as needed. `emoji(..)` also takes what a user wrote: ask for it with an option or form field of the type
 `AnyEmoji` (in `rda::model::utils::args`),
 which refuses text that is no emoji.
 
