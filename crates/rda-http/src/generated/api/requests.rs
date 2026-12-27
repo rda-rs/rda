@@ -738,6 +738,9 @@ impl ApplicationCommandCreateRequest {
     }
     /// Whether a global command can be used in DMs with the bot. Deprecated: use
     /// [`contexts`](Self::contexts) instead.
+    #[deprecated(
+        note = "deprecated by Discord · use contexts · https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+    )]
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
@@ -801,6 +804,24 @@ impl ApplicationCommandCreateRequest {
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
+    }
+}
+impl ApplicationCommandCreateRequest {
+    /// Reports each deprecated field this body sets to `http`,
+    /// which warns once per field and counts every use.
+    #[allow(dead_code)]
+    pub(crate) fn note_deprecated(&self, http: &crate::client::Http) {
+        if self.dm_permission.is_some() {
+            http.deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "ApplicationCommandCreateRequest.dm_permission",
+                    since: None,
+                    removal: None,
+                    replacement: Some("contexts"),
+                    link: "https://discord.com/developers/docs/interactions/application-commands#application-command-object",
+                },
+            );
+        }
     }
 }
 impl serde_core::Serialize for ApplicationCommandCreateRequest {
@@ -1495,6 +1516,9 @@ impl ApplicationCommandPatchRequestPartial {
     }
     /// Whether a global command can be used in DMs with the bot. Deprecated: use
     /// [`contexts`](Self::contexts) instead.
+    #[deprecated(
+        note = "deprecated by Discord · use contexts · https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+    )]
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = rda_model::patch::Patch::Set(dm_permission);
         self
@@ -1597,6 +1621,24 @@ impl ApplicationCommandPatchRequestPartial {
 impl Default for ApplicationCommandPatchRequestPartial {
     fn default() -> Self {
         Self::new()
+    }
+}
+impl ApplicationCommandPatchRequestPartial {
+    /// Reports each deprecated field this body sets to `http`,
+    /// which warns once per field and counts every use.
+    #[allow(dead_code)]
+    pub(crate) fn note_deprecated(&self, http: &crate::client::Http) {
+        if !self.dm_permission.is_absent() {
+            http.deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "ApplicationCommandPatchRequestPartial.dm_permission",
+                    since: None,
+                    removal: None,
+                    replacement: Some("contexts"),
+                    link: "https://discord.com/developers/docs/interactions/application-commands#application-command-object",
+                },
+            );
+        }
     }
 }
 impl serde_core::Serialize for ApplicationCommandPatchRequestPartial {
@@ -2217,6 +2259,9 @@ impl ApplicationCommandUpdateRequest {
     }
     /// Whether a global command can be used in DMs with the bot. Deprecated: use
     /// [`contexts`](Self::contexts) instead.
+    #[deprecated(
+        note = "deprecated by Discord · use contexts · https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+    )]
     pub fn dm_permission(mut self, dm_permission: bool) -> Self {
         self.dm_permission = Some(dm_permission);
         self
@@ -2288,6 +2333,24 @@ impl ApplicationCommandUpdateRequest {
     pub fn nsfw(mut self, nsfw: bool) -> Self {
         self.nsfw = Some(nsfw);
         self
+    }
+}
+impl ApplicationCommandUpdateRequest {
+    /// Reports each deprecated field this body sets to `http`,
+    /// which warns once per field and counts every use.
+    #[allow(dead_code)]
+    pub(crate) fn note_deprecated(&self, http: &crate::client::Http) {
+        if self.dm_permission.is_some() {
+            http.deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "ApplicationCommandUpdateRequest.dm_permission",
+                    since: None,
+                    removal: None,
+                    replacement: Some("contexts"),
+                    link: "https://discord.com/developers/docs/interactions/application-commands#application-command-object",
+                },
+            );
+        }
     }
 }
 impl serde_core::Serialize for ApplicationCommandUpdateRequest {
@@ -9474,6 +9537,9 @@ impl GuildPatchRequestPartial {
     }
     /// The ID of the voice region for the guild. Deprecated: voice regions are
     /// picked per voice channel now (`rtc_region` on the channel).
+    #[deprecated(
+        note = "deprecated by Discord · https://discord.com/developers/docs/resources/guild#modify-guild"
+    )]
     pub fn region(mut self, region: impl Into<rda_model::str::Str>) -> Self {
         self.region = rda_model::patch::Patch::Set(region.into());
         self
@@ -9580,6 +9646,24 @@ impl GuildPatchRequestPartial {
 impl Default for GuildPatchRequestPartial {
     fn default() -> Self {
         Self::new()
+    }
+}
+impl GuildPatchRequestPartial {
+    /// Reports each deprecated field this body sets to `http`,
+    /// which warns once per field and counts every use.
+    #[allow(dead_code)]
+    pub(crate) fn note_deprecated(&self, http: &crate::client::Http) {
+        if !self.region.is_absent() {
+            http.deprecated_use(
+                &crate::deprecation::Deprecated {
+                    item: "GuildPatchRequestPartial.region",
+                    since: None,
+                    removal: None,
+                    replacement: None,
+                    link: "https://discord.com/developers/docs/resources/guild#modify-guild",
+                },
+            );
+        }
     }
 }
 impl serde_core::Serialize for GuildPatchRequestPartial {

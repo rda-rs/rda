@@ -53,3 +53,26 @@ item = "UpdateRoleRequestPartial.color"
 since = "2025-07-02"
 link = "https://discord.com/developers/docs/resources/guild#modify-guild-role"
 replacement = "colors"
+
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Application Command Object" and the endpoints that create and edit commands
+# (`dm_permission`: "Deprecated (use `contexts` instead)", no date given);
+# developers/resources/guild.mdx, "Modify Guild" (`region`: "deprecated").
+[[deprecation]]
+item = "ApplicationCommandCreateRequest.dm_permission"
+link = "https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+replacement = "contexts"
+
+[[deprecation]]
+item = "ApplicationCommandUpdateRequest.dm_permission"
+link = "https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+replacement = "contexts"
+
+[[deprecation]]
+item = "ApplicationCommandPatchRequestPartial.dm_permission"
+link = "https://discord.com/developers/docs/interactions/application-commands#application-command-object"
+replacement = "contexts"
+
+[[deprecation]]
+item = "GuildPatchRequestPartial.region"
+link = "https://discord.com/developers/docs/resources/guild#modify-guild"

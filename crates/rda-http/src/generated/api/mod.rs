@@ -2406,6 +2406,7 @@ impl<'a> crate::client::Api<'a> {
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         body: crate::api::ApplicationCommandCreateRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -2499,6 +2500,7 @@ impl<'a> crate::client::Api<'a> {
         command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -2916,6 +2918,7 @@ impl<'a> crate::client::Api<'a> {
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::ApplicationCommandCreateRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -3055,6 +3058,7 @@ impl<'a> crate::client::Api<'a> {
         command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
         body: crate::api::ApplicationCommandPatchRequestPartial,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -5003,6 +5007,7 @@ impl<'a> crate::client::Api<'a> {
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::GuildPatchRequestPartial,
     ) -> crate::request::Request<'a, rda_model::guild::Guild> {
+        body.note_deprecated(self.http);
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
