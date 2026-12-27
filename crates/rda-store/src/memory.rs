@@ -49,11 +49,12 @@ use crate::queue::{
 #[derive(Clone)]
 pub struct Memory(Arc<Inner>);
 
+/// The entries of each table, by the table's index.
+type Data = [BTreeMap<Vec<u8>, Vec<u8>>; Table::ALL.len()];
+
 struct Inner {
     clock: Arc<dyn Clock>,
-    /// Every table in one map; keys are the table's index byte followed by
-    /// the key within the table.
-    data: Mutex<BTreeMap<Vec<u8>, Vec<u8>>>,
+    data: Mutex<Data>,
     signals: QueueSignals,
 }
 
@@ -105,37 +106,27 @@ impl Memory {
 
 impl fmt::Debug for Memory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let entries = self
-            .0
-            .data
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner);
+        let entries: usize = data.iter().map(BTreeMap::len).sum();
+        drop(data);
         f.debug_struct("Memory").field("entries", &entries).finish()
     }
 }
 
-struct MemoryTxn<'a>(&'a mut BTreeMap<Vec<u8>, Vec<u8>>);
-
-fn full_key(table: Table, key: &[u8]) -> Vec<u8> {
-    let mut full = Vec::with_capacity(key.len() + 1);
-    full.push(table as u8);
-    full.extend_from_slice(key);
-    full
-}
+struct MemoryTxn<'a>(&'a mut Data);
 
 impl Txn for MemoryTxn<'_> {
     fn get(&mut self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.get(&full_key(table, key)).cloned())
+        Ok(self.0[table as usize].get(key).cloned())
     }
 
     fn put(&mut self, table: Table, key: &[u8], value: &[u8]) -> Result<(), StoreError> {
-        self.0.insert(full_key(table, key), value.to_vec());
+        self.0[table as usize].insert(key.to_vec(), value.to_vec());
         Ok(())
     }
 
     fn remove(&mut self, table: Table, key: &[u8]) -> Result<(), StoreError> {
-        self.0.remove(&full_key(table, key));
+        self.0[table as usize].remove(key);
         Ok(())
     }
 
@@ -146,20 +137,11 @@ impl Txn for MemoryTxn<'_> {
         end: Option<&[u8]>,
         limit: usize,
     ) -> Result<Entries, StoreError> {
-        let end = match end {
-            Some(end) => full_key(table, end),
-            // The first key of the next table.
-            None => vec![table as u8 + 1],
-        };
-        let range = (
-            Bound::Included(full_key(table, start)),
-            Bound::Excluded(end),
-        );
-        Ok(self
-            .0
-            .range::<Vec<u8>, _>(range)
+        let end = end.map_or(Bound::Unbounded, Bound::Excluded);
+        Ok(self.0[table as usize]
+            .range::<[u8], _>((Bound::Included(start), end))
             .take(limit)
-            .map(|(key, value)| (key[1..].to_vec(), value.clone()))
+            .map(|(key, value)| (key.clone(), value.clone()))
             .collect())
     }
 }

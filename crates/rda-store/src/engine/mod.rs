@@ -43,11 +43,8 @@ pub enum Table {
 }
 
 impl Table {
-    /// Every table, for backends that create them up front.
-    #[cfg_attr(
-        not(all(feature = "local", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
+    /// Every table, in the order of their indexes, for backends that create
+    /// them up front.
     pub(crate) const ALL: [Table; 7] = [
         Table::Meta,
         Table::Kv,
@@ -286,7 +283,11 @@ fn from_ordered(raw: u64) -> Wall {
 /// A length-prefixed key part, so that prefixes of different names never
 /// overlap.
 fn name_prefix(name: &str) -> Vec<u8> {
-    Writer::default().bytes(name.as_bytes()).0
+    // Room for what a key adds to the name, at most a priority level, a due
+    // time and an ID, so that building one allocates once.
+    const TAIL: usize = 1 + 8 + 8;
+    let key = Vec::with_capacity(size_of::<u32>() + name.len() + TAIL);
+    Writer(key).bytes(name.as_bytes()).0
 }
 
 /// The smallest key greater than every key that starts with `prefix`, or
@@ -309,26 +310,34 @@ fn deadline(now: Wall, ttl: Duration) -> Wall {
 // ---------------------------------------------------------------------------
 // Kv
 
-fn decode_kv(raw: &[u8]) -> Result<KvEntry, StoreError> {
+/// Reads the version and the expiry of a stored entry; the value follows
+/// them in the returned reader.
+fn decode_kv(raw: &[u8]) -> Result<(u64, Option<Wall>, Reader<'_>), StoreError> {
     let mut reader = Reader::new(raw);
     let version = reader.u64()?;
     let expires_at = match reader.u32()? {
         0 => None,
         _ => Some(reader.wall()?),
     };
-    Ok(KvEntry {
-        value: reader.rest().to_vec(),
-        version,
-        expires_at,
-    })
+    Ok((version, expires_at, reader))
 }
 
 fn live_kv(txn: &mut dyn Txn, key: &str, now: Wall) -> Result<Option<KvEntry>, StoreError> {
-    let Some(raw) = txn.get(Table::Kv, key.as_bytes())? else {
+    let Some(mut raw) = txn.get(Table::Kv, key.as_bytes())? else {
         return Ok(None);
     };
-    let entry = decode_kv(&raw)?;
-    Ok(entry.expires_at.is_none_or(|at| at > now).then_some(entry))
+    let (version, expires_at, value) = decode_kv(&raw)?;
+    if expires_at.is_some_and(|at| at <= now) {
+        return Ok(None);
+    }
+    // The value stays in the buffer it was read into.
+    let head = raw.len() - value.rest().len();
+    raw.drain(..head);
+    Ok(Some(KvEntry {
+        value: raw,
+        version,
+        expires_at,
+    }))
 }
 
 fn check_expect(live: Option<&KvEntry>, expect: Expect, key: &str) -> Result<(), StoreError> {
@@ -365,7 +374,8 @@ pub(crate) fn kv_put(
     let live = live_kv(txn, key, now)?;
     check_expect(live.as_ref(), expect, key)?;
     let version = next_id(txn)?;
-    let writer = Writer::default().u64(version);
+    // The version, whether it expires, when, and the value.
+    let writer = Writer(Vec::with_capacity(8 + 4 + 8 + value.len())).u64(version);
     let writer = match ttl {
         None => writer.u32(0),
         Some(ttl) => writer.u32(1).wall(deadline(now, ttl)),
@@ -399,7 +409,7 @@ pub(crate) fn kv_purge_expired(txn: &mut dyn Txn, now: Wall) -> Result<u64, Stor
         let last_batch = batch.len() < PURGE_BATCH;
         for (key, raw) in batch {
             match decode_kv(&raw) {
-                Ok(entry) if entry.expires_at.is_some_and(|at| at <= now) => {
+                Ok((_, Some(expires_at), _)) if expires_at <= now => {
                     txn.remove(Table::Kv, &key)?;
                     removed += 1;
                 }

@@ -47,6 +47,30 @@ async fn clones_share_data() {
     assert_eq!(other.get("k").await.unwrap().unwrap().value, [7]);
 }
 
+/// The engine reads a queue's jobs in batches; none is skipped or seen
+/// twice where one ends.
+#[tokio::test(start_paused = true)]
+async fn counts_and_lists_a_queue_of_several_batches() {
+    let (store, _clock) = store();
+    let now = Wall::from_unix_millis(1_700_000_000_000);
+    for index in 0..1300_u32 {
+        let run_at = now.saturating_add(secs(60 * u64::from(index % 2)));
+        let job = NewJob::new(index.to_le_bytes().to_vec()).run_at(run_at);
+        store.enqueue("many", job).await.unwrap();
+    }
+    store.enqueue("other", NewJob::new(vec![])).await.unwrap();
+    let stats = store.stats("many", now).await.unwrap();
+    assert_eq!((stats.due, stats.scheduled), (650, 650));
+    let jobs = store.list_after("many", None, 1200).await.unwrap();
+    assert_eq!(jobs.len(), 1200);
+    assert!(jobs.windows(2).all(|pair| pair[0].id < pair[1].id));
+    let rest = store
+        .list_after("many", Some(jobs[1199].id), 1200)
+        .await
+        .unwrap();
+    assert_eq!(rest.len(), 100);
+}
+
 /// A backend that implements only what `QueueStore` requires plus the dead
 /// set, so the provided paging and counting methods run their default
 /// implementations.

@@ -179,7 +179,21 @@ fn decode_from(mut reader: Reader<'_>) -> Result<Record, StoreError> {
 }
 
 fn encode(record: &Record) -> Vec<u8> {
-    encode_into(Writer::default(), record)
+    encode_into(Writer(Vec::with_capacity(encoded_len(record))), record)
+}
+
+/// Enough room for `record` in its encoded form.
+fn encoded_len(record: &Record) -> usize {
+    // The fields of a fixed size, the lengths of the others, and a trace
+    // context.
+    const FIXED: usize = 128;
+    let errors: usize = record.errors.iter().map(|e| 16 + e.message.len()).sum();
+    FIXED
+        + record.worker.len()
+        + record.unique_key.as_deref().map_or(0, str::len)
+        + record.checkpoint.as_deref().map_or(0, <[u8]>::len)
+        + errors
+        + record.payload.len()
 }
 
 fn encode_into(writer: Writer, record: &Record) -> Vec<u8> {
@@ -378,8 +392,7 @@ pub(crate) fn claim(
     let mut candidates = Vec::new();
     for &priority in JobPriority::ALL {
         let start = due_prefix(queue, priority);
-        let mut stop = start.clone();
-        stop.extend_from_slice(&end);
+        let stop = [&start[..], &end].concat();
         let found = due_records(txn, queue, start, &stop, max, &mut quarantined)?;
         candidates.extend(found);
     }
@@ -427,17 +440,10 @@ fn due_records(
 ) -> Result<Vec<(JobId, Record)>, StoreError> {
     let mut found = Vec::new();
     while found.len() < max {
-        let due = txn.scan(Table::Due, &from, Some(stop), max - found.len())?;
-        let Some((last, _)) = due.last() else {
-            break;
-        };
-        // The next scan starts after this batch, so an entry is never
-        // looked at twice.
-        from = last.clone();
-        from.push(0);
+        let mut due = txn.scan(Table::Due, &from, Some(stop), max - found.len())?;
         let mut skipped = false;
-        for (key, _) in due {
-            match due_record(txn, queue, &key)? {
+        for (key, _) in &due {
+            match due_record(txn, queue, key)? {
                 Due::Record(id, record) => found.push((id, record)),
                 Due::Quarantined(id) => {
                     quarantined.push(id);
@@ -451,6 +457,13 @@ fn due_records(
             // scan returned everything there is.
             break;
         }
+        // The next scan starts after this batch, so an entry is never
+        // looked at twice.
+        let Some((last, _)) = due.pop() else {
+            break;
+        };
+        from = last;
+        from.push(0);
     }
     Ok(found)
 }
@@ -578,6 +591,10 @@ pub(crate) fn remove(txn: &mut dyn Txn, queue: &str, id: JobId) -> Result<bool, 
     Ok(true)
 }
 
+/// How many entries [`scan_after`] holds in memory at a time: counting the
+/// jobs of a queue must not copy all of them at once.
+const SCAN_BATCH: usize = 512;
+
 /// Visits the entries of `table` for `queue` with an ID after `after`, in
 /// ID order, until `visit` accepted `limit` of them or there are no more.
 /// `visit` returns whether it accepted an entry; a rejected (unreadable)
@@ -599,7 +616,7 @@ fn scan_after(
     };
     let mut accepted = 0;
     while accepted < limit {
-        let want = limit - accepted;
+        let want = (limit - accepted).min(SCAN_BATCH);
         let entries = txn.scan(table, &from, end.as_deref(), want)?;
         let Some((last, _)) = entries.last() else {
             break;

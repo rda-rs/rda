@@ -1137,6 +1137,8 @@ need none of it.
   check of its own.
 - A `ban` or `bulk_ban` that should delete more than 7 days of messages is a
   user error, which the user reads, like the other limits.
+- The in-process store copies less: a job from enqueue to completion takes half
+  the instructions, and so does a look at a queue with nothing due.
 
 ### Fixed
 
