@@ -43,6 +43,8 @@
 //! every embed of a message and their total, and RDA's send paths call
 //! it, so a message over a limit fails before it is sent.
 
+use std::fmt;
+
 use rda_model::cdn::CdnUrl;
 use rda_model::color::Color;
 use rda_model::message::{MessageEmbed, MessageEmbedField, MessageEmbedImage};
@@ -367,7 +369,7 @@ impl Embed {
     /// assert_eq!(error.to_string(), "fields[0].value: characters is 1025, the limit is 1024");
     /// ```
     pub fn validate(&self) -> Result<(), ValidationError> {
-        let total = self.texts().check("")?;
+        let total = self.texts().check(format_args!(""))?;
         if total > MAX_TOTAL_CHARS {
             return Err(ValidationError::new(
                 "embed",
@@ -853,42 +855,27 @@ fn chars(text: &str) -> usize {
 }
 
 impl<'a> Texts<'a> {
-    /// The texts of `embed`, read from its JSON form: the generated
-    /// request type has no getters.
-    fn of_json(embed: &'a serde_json::Value) -> Self {
-        let text = |value: &'a serde_json::Value| value.as_str();
+    /// The texts of `embed`.
+    fn of(embed: &'a RichEmbed) -> Self {
         Self {
-            title: embed.get("title").and_then(text),
-            description: embed.get("description").and_then(text),
+            title: embed.title.as_deref(),
+            description: embed.description.as_deref(),
             fields: embed
-                .get("fields")
-                .and_then(serde_json::Value::as_array)
-                .map(|fields| {
-                    fields
-                        .iter()
-                        .map(|field| {
-                            let part = |key| field.get(key).and_then(text).unwrap_or_default();
-                            (part("name"), part("value"))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            footer: embed
-                .get("footer")
-                .and_then(|footer| footer.get("text"))
-                .and_then(text),
-            author: embed
-                .get("author")
-                .and_then(|author| author.get("name"))
-                .and_then(text),
+                .fields
+                .iter()
+                .flatten()
+                .map(|field| (&*field.name, &*field.value))
+                .collect(),
+            footer: embed.footer.as_ref().and_then(|it| it.text.as_deref()),
+            author: embed.author.as_ref().and_then(|it| it.name.as_deref()),
             image_alt: embed
-                .get("image")
-                .and_then(|image| image.get("description"))
-                .and_then(text),
+                .image
+                .as_ref()
+                .and_then(|image| image.description.as_deref()),
             thumbnail_alt: embed
-                .get("thumbnail")
-                .and_then(|thumbnail| thumbnail.get("description"))
-                .and_then(text),
+                .thumbnail
+                .as_ref()
+                .and_then(|thumbnail| thumbnail.description.as_deref()),
         }
     }
 
@@ -907,19 +894,25 @@ impl<'a> Texts<'a> {
     }
 
     /// Checks each text against its own limit, naming it under `prefix`
-    /// (such as `embeds[1].`), and returns the total.
-    fn check(&self, prefix: &str) -> Result<usize, ValidationError> {
-        let limit = |path: &str, text: Option<&str>, limit: usize| match text.map(chars) {
-            Some(count) if count > limit => Err(ValidationError::new(
-                format!("{prefix}{path}"),
-                "characters",
-                limit,
-                count,
-            )),
-            _ => Ok(()),
-        };
-        limit("title", self.title, MAX_TITLE_CHARS)?;
-        limit("description", self.description, MAX_DESCRIPTION_CHARS)?;
+    /// (such as `embeds[1].`), and returns the total. The paths are only
+    /// written out for an error: this runs before every send.
+    fn check(&self, prefix: fmt::Arguments<'_>) -> Result<usize, ValidationError> {
+        let limit =
+            |path: fmt::Arguments<'_>, text: Option<&str>, limit: usize| match text.map(chars) {
+                Some(count) if count > limit => Err(ValidationError::new(
+                    format!("{prefix}{path}"),
+                    "characters",
+                    limit,
+                    count,
+                )),
+                _ => Ok(()),
+            };
+        limit(format_args!("title"), self.title, MAX_TITLE_CHARS)?;
+        limit(
+            format_args!("description"),
+            self.description,
+            MAX_DESCRIPTION_CHARS,
+        )?;
         if self.fields.len() > MAX_FIELDS {
             return Err(ValidationError::new(
                 format!("{prefix}fields"),
@@ -939,18 +932,18 @@ impl<'a> Texts<'a> {
                 ));
             }
             limit(
-                &format!("fields[{index}].name"),
+                format_args!("fields[{index}].name"),
                 Some(name),
                 MAX_FIELD_NAME_CHARS,
             )?;
             limit(
-                &format!("fields[{index}].value"),
+                format_args!("fields[{index}].value"),
                 Some(value),
                 MAX_FIELD_VALUE_CHARS,
             )?;
         }
-        limit("footer.text", self.footer, MAX_FOOTER_CHARS)?;
-        limit("author.name", self.author, MAX_AUTHOR_CHARS)?;
+        limit(format_args!("footer.text"), self.footer, MAX_FOOTER_CHARS)?;
+        limit(format_args!("author.name"), self.author, MAX_AUTHOR_CHARS)?;
         // The schema's `maxLength` gives no trimming rule, so whitespace
         // counts here.
         for (path, alt) in [
@@ -976,12 +969,7 @@ impl<'a> Texts<'a> {
 pub(crate) fn validate_all(embeds: &[RichEmbed]) -> Result<(), ValidationError> {
     let mut total = 0;
     for (index, embed) in embeds.iter().enumerate() {
-        // A request type always serializes; an error would mean a broken
-        // `Serialize` impl, and then there is nothing to measure.
-        let Ok(json) = serde_json::to_value(embed) else {
-            continue;
-        };
-        total += Texts::of_json(&json).check(&format!("embeds[{index}]."))?;
+        total += Texts::of(embed).check(format_args!("embeds[{index}]."))?;
     }
     if total > MAX_TOTAL_CHARS {
         return Err(ValidationError::new(
@@ -1143,10 +1131,16 @@ mod tests {
         );
 
         let reply = Reply::from(
-            Embed::new().image(EmbedImage::new("https://example.com/i.png").description(over)),
+            Embed::new()
+                .image(EmbedImage::new("https://example.com/i.png").description(over.clone())),
         );
         let error = reply.validate().unwrap_err();
         assert_eq!(error.path, "embeds[0].image.description");
+        let thumbnail = EmbedImage::new("https://example.com/t.png").description(over);
+        let error = Reply::from(Embed::new().thumbnail(thumbnail))
+            .validate()
+            .unwrap_err();
+        assert_eq!(error.path, "embeds[0].thumbnail.description");
     }
 
     #[test]
@@ -1182,10 +1176,22 @@ mod tests {
             let error = embed.validate().unwrap_err();
             assert_eq!((error.path.as_str(), error.limit), (path, limit));
             assert_eq!(error.actual, limit + 1);
+            // A message reads the texts back from its request body.
+            let error = Reply::from(embed).validate().unwrap_err();
+            assert_eq!(
+                (error.path, error.limit),
+                (format!("embeds[0].{path}"), limit)
+            );
+            assert_eq!(error.actual, limit + 1);
         }
         let many = Embed::new().fields((0..26).map(|i| EmbedField::new(i.to_string(), "v")));
         let error = many.validate().unwrap_err();
         assert_eq!((error.path.as_str(), error.actual), ("fields", 26));
+        let error = Reply::from(many).validate().unwrap_err();
+        assert_eq!(
+            (error.path.as_str(), error.actual),
+            ("embeds[0].fields", 26)
+        );
         // At the limit is fine, and surrounding whitespace is not counted.
         let padded = format!("  {}\n", "x".repeat(256));
         Embed::new().title(padded).validate().unwrap();

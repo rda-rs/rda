@@ -14055,20 +14055,20 @@ impl serde_core::Serialize for RecurrenceRule {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbed {
-    audio: Option<crate::api::RichEmbedAudio>,
-    author: Option<crate::api::RichEmbedAuthor>,
-    color: Option<rda_model::color::Color>,
-    description: Option<rda_model::str::Str>,
-    fields: Option<Vec<crate::api::RichEmbedField>>,
-    footer: Option<crate::api::RichEmbedFooter>,
-    image: Option<crate::api::RichEmbedImage>,
-    provider: Option<crate::api::RichEmbedProvider>,
-    thumbnail: Option<crate::api::RichEmbedThumbnail>,
-    timestamp: Option<rda_model::timestamp::Timestamp>,
-    title: Option<rda_model::str::Str>,
-    kind: Option<rda_model::message::EmbedType>,
-    url: Option<rda_model::str::Str>,
-    video: Option<crate::api::RichEmbedVideo>,
+    pub(crate) audio: Option<crate::api::RichEmbedAudio>,
+    pub(crate) author: Option<crate::api::RichEmbedAuthor>,
+    pub(crate) color: Option<rda_model::color::Color>,
+    pub(crate) description: Option<rda_model::str::Str>,
+    pub(crate) fields: Option<Vec<crate::api::RichEmbedField>>,
+    pub(crate) footer: Option<crate::api::RichEmbedFooter>,
+    pub(crate) image: Option<crate::api::RichEmbedImage>,
+    pub(crate) provider: Option<crate::api::RichEmbedProvider>,
+    pub(crate) thumbnail: Option<crate::api::RichEmbedThumbnail>,
+    pub(crate) timestamp: Option<rda_model::timestamp::Timestamp>,
+    pub(crate) title: Option<rda_model::str::Str>,
+    pub(crate) kind: Option<rda_model::message::EmbedType>,
+    pub(crate) url: Option<rda_model::str::Str>,
+    pub(crate) video: Option<crate::api::RichEmbedVideo>,
 }
 impl RichEmbed {
     /// An empty body; set fields with the setters.
@@ -14278,9 +14278,9 @@ impl serde_core::Serialize for RichEmbedAudio {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbedAuthor {
-    icon_url: Option<rda_model::str::Str>,
-    name: Option<rda_model::str::Str>,
-    url: Option<rda_model::str::Str>,
+    pub(crate) icon_url: Option<rda_model::str::Str>,
+    pub(crate) name: Option<rda_model::str::Str>,
+    pub(crate) url: Option<rda_model::str::Str>,
 }
 impl RichEmbedAuthor {
     /// An empty body; set fields with the setters.
@@ -14337,9 +14337,9 @@ impl serde_core::Serialize for RichEmbedAuthor {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbedField {
-    inline: Option<bool>,
-    name: rda_model::str::Str,
-    value: rda_model::str::Str,
+    pub(crate) inline: Option<bool>,
+    pub(crate) name: rda_model::str::Str,
+    pub(crate) value: rda_model::str::Str,
 }
 impl RichEmbedField {
     /// A body with the required fields; set the others with the setters.
@@ -14385,8 +14385,8 @@ impl serde_core::Serialize for RichEmbedField {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbedFooter {
-    icon_url: Option<rda_model::str::Str>,
-    text: Option<rda_model::str::Str>,
+    pub(crate) icon_url: Option<rda_model::str::Str>,
+    pub(crate) text: Option<rda_model::str::Str>,
 }
 impl RichEmbedFooter {
     /// An empty body; set fields with the setters.
@@ -14431,13 +14431,13 @@ impl serde_core::Serialize for RichEmbedFooter {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbedImage {
-    description: Option<rda_model::str::Str>,
-    height: Option<i64>,
-    is_animated: Option<bool>,
-    placeholder: Option<rda_model::str::Str>,
-    placeholder_version: Option<i64>,
-    url: Option<rda_model::str::Str>,
-    width: Option<i64>,
+    pub(crate) description: Option<rda_model::str::Str>,
+    pub(crate) height: Option<i64>,
+    pub(crate) is_animated: Option<bool>,
+    pub(crate) placeholder: Option<rda_model::str::Str>,
+    pub(crate) placeholder_version: Option<i64>,
+    pub(crate) url: Option<rda_model::str::Str>,
+    pub(crate) width: Option<i64>,
 }
 impl RichEmbedImage {
     /// An empty body; set fields with the setters.
@@ -14576,13 +14576,13 @@ impl serde_core::Serialize for RichEmbedProvider {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct RichEmbedThumbnail {
-    description: Option<rda_model::str::Str>,
-    height: Option<i64>,
-    is_animated: Option<bool>,
-    placeholder: Option<rda_model::str::Str>,
-    placeholder_version: Option<i64>,
-    url: Option<rda_model::str::Str>,
-    width: Option<i64>,
+    pub(crate) description: Option<rda_model::str::Str>,
+    pub(crate) height: Option<i64>,
+    pub(crate) is_animated: Option<bool>,
+    pub(crate) placeholder: Option<rda_model::str::Str>,
+    pub(crate) placeholder_version: Option<i64>,
+    pub(crate) url: Option<rda_model::str::Str>,
+    pub(crate) width: Option<i64>,
 }
 impl RichEmbedThumbnail {
     /// An empty body; set fields with the setters.

@@ -485,6 +485,17 @@ pub fn emit(
     Ok(quote! { #( #out )* })
 }
 
+/// The bodies whose fields the crate reads back: `Reply::validate` measures
+/// the texts of its embeds before every send.
+const READ_BACK: [&str; 6] = [
+    "RichEmbed",
+    "RichEmbedAuthor",
+    "RichEmbedField",
+    "RichEmbedFooter",
+    "RichEmbedImage",
+    "RichEmbedThumbnail",
+];
+
 fn emit_one(
     def: &RequestDef,
     requests: &Requests,
@@ -497,6 +508,9 @@ fn emit_one(
         Some(text) => sentence(text),
         None => format!("The `{}` request body.", def.source),
     };
+    let visibility = READ_BACK
+        .contains(&def.name.as_str())
+        .then(|| quote! { pub(crate) });
     let mut fields = Vec::new();
     let mut params = Vec::new();
     // The docs of the required fields `new` takes, one list item each.
@@ -570,7 +584,7 @@ fn emit_one(
             } else {
                 (arg, convert)
             };
-            fields.push(quote! { #field: #full, });
+            fields.push(quote! { #visibility #field: #full, });
             let fixed = if nullable {
                 None
             } else {
@@ -601,7 +615,7 @@ fn emit_one(
                 "Sends `{json}` as `null`, which clears it.\n\
                  See [`{rust}`](Self::{rust}) for what the field holds."
             ));
-            fields.push(quote! { #field: rda_model::patch::Patch<#inner>, });
+            fields.push(quote! { #visibility #field: rda_model::patch::Patch<#inner>, });
             inits.push(quote! { #field: rda_model::patch::Patch::Absent, });
             setters.push(quote! {
                 #doc
@@ -629,7 +643,7 @@ fn emit_one(
                 });
             }
         } else {
-            fields.push(quote! { #field: Option<#inner>, });
+            fields.push(quote! { #visibility #field: Option<#inner>, });
             inits.push(quote! { #field: None, });
             setters.push(quote! {
                 #doc

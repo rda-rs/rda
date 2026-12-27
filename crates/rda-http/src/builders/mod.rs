@@ -1250,20 +1250,21 @@ impl Reply {
         // Structure": `description` is the image's alt text; the spec's
         // `RichEmbedThumbnail` has the same `description` field.
         for (index, embed) in self.embeds.iter().enumerate() {
-            // The generated request type has no getters, so the embed is
-            // read from its JSON form; it always serializes.
-            let Ok(json) = serde_json::to_value(embed) else {
-                continue;
-            };
-            for (key, problem) in [
-                ("image", AccessibilityProblem::EmbedImageWithoutAlt),
-                ("thumbnail", AccessibilityProblem::EmbedThumbnailWithoutAlt),
+            let image = embed.image.as_ref();
+            let thumbnail = embed.thumbnail.as_ref();
+            for (key, alt, problem) in [
+                (
+                    "image",
+                    image.map(|image| image.description.as_deref()),
+                    AccessibilityProblem::EmbedImageWithoutAlt,
+                ),
+                (
+                    "thumbnail",
+                    thumbnail.map(|thumbnail| thumbnail.description.as_deref()),
+                    AccessibilityProblem::EmbedThumbnailWithoutAlt,
+                ),
             ] {
-                let Some(image) = json.get(key).filter(|image| !image.is_null()) else {
-                    continue;
-                };
-                let alt = image.get("description").and_then(serde_json::Value::as_str);
-                if missing_alt(alt) {
+                if alt.is_some_and(missing_alt) {
                     issues.push(AccessibilityIssue::new(
                         format!("embeds[{index}].{key}"),
                         problem,
