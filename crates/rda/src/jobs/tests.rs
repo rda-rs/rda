@@ -807,6 +807,45 @@ async fn unique_keys_deduplicate_until_the_job_is_done() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_replaced_job_runs_once_with_the_last_payload_and_time() {
+    let s = setup(Act::Succeed, fast());
+    let enqueue = |text: &str, after| {
+        s.jobs
+            .enqueue_as::<Probe>(text.into())
+            .after(secs(after))
+            .replace("k")
+    };
+    let first = enqueue("a", 10).await.unwrap();
+    let second = enqueue("b", 30).await.unwrap();
+    assert!(matches!(second, Enqueued::Created(id) if id != first.id()));
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
+    s.clock.sleep(secs(20)).await;
+    assert_eq!(s.runs(), []);
+    enqueue("c", 40).await.unwrap();
+    s.clock.sleep(secs(30)).await;
+    assert_eq!(s.runs(), []);
+    s.clock.sleep(secs(30)).await;
+    assert_eq!(s.runs(), [(1, 60)]);
+    assert!(s.queued().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_is_cancelled_by_its_key() {
+    let s = setup(Act::Succeed, fast());
+    for key in ["a", "b"] {
+        let job = s.jobs.enqueue_as::<Probe>(key.into());
+        job.unique(key).after(secs(10)).await.unwrap();
+    }
+    assert!(!s.jobs.cancel_unique::<Probe>("c").await.unwrap());
+    assert!(s.jobs.cancel_unique::<Probe>("a").await.unwrap());
+    assert!(!s.jobs.cancel_unique::<Probe>("a").await.unwrap());
+    let left = s.queued().await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].unique_key.as_deref(), Some("probe:b"));
+    assert_eq!(s.jobs.counters().cancelled, 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_lapsed_claim_is_picked_up_again() {
     let s = setup(Act::Succeed, fast());
     s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();

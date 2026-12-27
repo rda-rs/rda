@@ -627,7 +627,10 @@ impl DeadJob {
 /// [`conformance::extreme_times`](crate::conformance::extreme_times):
 /// [`claim`](Self::claim) hands out due jobs by priority with aging, and
 /// times are kept exactly over the whole range of [`Wall`], with claim
-/// lapses saturating at its end. A backend with a dead set also passes
+/// lapses saturating at its end. A backend that overrides
+/// [`find_unique`](Self::find_unique) or [`replace`](Self::replace) also
+/// passes [`conformance::unique_keys`](crate::conformance::unique_keys),
+/// and one with a dead set
 /// [`conformance::dead_jobs`](crate::conformance::dead_jobs);
 /// [`conformance::all`](crate::conformance::all) includes it, so a backend
 /// that keeps the default (no dead set) runs the other suites one by one.
@@ -981,6 +984,72 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
             jobs.retain(|job| after.is_none_or(|after| job.id > after));
             jobs.truncate(limit);
             Ok(jobs)
+        })
+    }
+
+    /// The job of `queue` that holds the [unique key](NewJob::unique_key)
+    /// `key` now, waiting or claimed, or `None`. A dead job holds no key.
+    ///
+    /// The default implementation pages through
+    /// [`list_after`](Self::list_after); backends with an index by key
+    /// override it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
+        const PAGE: usize = 256;
+        Box::pin(async move {
+            let mut after = None;
+            loop {
+                let jobs = self.list_after(queue, after, PAGE).await?;
+                if let Some(job) = jobs
+                    .iter()
+                    .find(|job| job.unique_key.as_deref() == Some(key))
+                {
+                    return Ok(Some(job.id));
+                }
+                if jobs.len() < PAGE {
+                    return Ok(None);
+                }
+                after = jobs.last().map(|job| job.id);
+            }
+        })
+    }
+
+    /// Adds `job` to `queue` in place of the job that holds its
+    /// [`unique_key`](NewJob::unique_key), and returns its ID. The other
+    /// job is [removed](Self::remove) whatever its state, so a worker
+    /// that holds a claim on it gets a
+    /// [`Conflict`](crate::StoreErrorKind::Conflict) on its next call. The
+    /// new job gets an ID of its own and takes nothing over: no attempts,
+    /// checkpoint or errors. When no job holds the key, or `job` has none,
+    /// this is [`enqueue`](Self::enqueue).
+    ///
+    /// The default implementation removes the other job and enqueues `job`
+    /// in two steps: when the process stops between them, neither job is on
+    /// the queue. The backends that come with RDA do both at once.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the backend fails.
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+        Box::pin(async move {
+            loop {
+                match self.enqueue(queue, job.clone()).await? {
+                    Enqueued::Created(id) => return Ok(id),
+                    // Someone may enqueue with the key in between.
+                    Enqueued::Existing(id) => self.remove(queue, id).await?,
+                };
+            }
         })
     }
 

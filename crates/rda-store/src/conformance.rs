@@ -64,6 +64,7 @@ where
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
+    unique_keys(store).await;
     extreme_times(store).await;
     trace_contexts(store).await;
     signals(store).await;
@@ -567,6 +568,81 @@ where
     );
     assert_eq!(other.len(), 1, "queues are separate");
     assert_eq!(other[0].payload, b"other");
+}
+
+/// Tests what [`QueueStore`] does with the job that holds a unique key:
+/// finding it with [`find_unique`](QueueStore::find_unique), and putting
+/// another one in its place with [`replace`](QueueStore::replace), also
+/// while it is claimed.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn unique_keys<S>(store: &S)
+where
+    S: QueueStore + ?Sized,
+{
+    let q = "conformance:unique";
+    let job = |payload: &[u8]| NewJob::new(payload.to_vec()).unique("k");
+    let listed = async || ok(store.list(q, 10).await, "list");
+    let due = due_now(store, q).await;
+    let later = due.saturating_add(secs(3600));
+
+    assert_eq!(ok(store.find_unique(q, "k").await, "find_unique"), None);
+    let first = ok(
+        store.replace(q, job(b"first").run_at(later)).await,
+        "replace without a job to replace",
+    );
+    ok(store.enqueue(q, NewJob::new(vec![])).await, "enqueue");
+    let other = NewJob::new(vec![]).unique("other").run_at(later);
+    let other = ok(store.enqueue(q, other).await, "enqueue").id();
+    let found = ok(store.find_unique(q, "k").await, "find_unique");
+    assert_eq!(found, Some(first));
+    let elsewhere = store.find_unique("conformance:unique:2", "k").await;
+    assert_eq!(ok(elsewhere, "find_unique"), None, "queues are separate");
+
+    // The new job is another one, with a run time and priority of its own.
+    let second = job(b"second").run_at(due).priority(JobPriority::High);
+    let second = ok(store.replace(q, second).await, "replace");
+    assert_ne!(second, first, "a new job has a new ID");
+    let found = ok(store.find_unique(q, "k").await, "find_unique");
+    assert_eq!(found, Some(second));
+    let jobs = listed().await;
+    assert_eq!(jobs.len(), 3, "only the job with the key was replaced");
+    assert!(jobs.iter().any(|job| job.id == other));
+    assert!(!ok(store.remove(q, first).await, "remove"));
+
+    // A claimed job loses its claim, and the new one starts over.
+    let claimed = ok(store.claim(q, "w", 1, secs(60)).await, "claim").remove(0);
+    assert_eq!((claimed.id, &claimed.payload[..]), (second, &b"second"[..]));
+    ok(store.checkpoint(&claimed, vec![1]).await, "checkpoint");
+    let retry = Retry::at(due);
+    ok(store.fail(&claimed, retry, "failed").await, "fail");
+    let claimed = ok(store.claim(q, "w", 1, secs(60)).await, "claim").remove(0);
+    assert_eq!((claimed.id, claimed.attempt), (second, 2));
+    let third = job(b"third").run_at(due).priority(JobPriority::High);
+    let third = ok(store.replace(q, third).await, "replace");
+    conflict(
+        store.heartbeat(&claimed, secs(60)).await,
+        "a heartbeat of a replaced job",
+    );
+    conflict(store.complete(&claimed).await, "completing a replaced job");
+    let claimed = ok(store.claim(q, "w", 1, secs(60)).await, "claim").remove(0);
+    assert_eq!((claimed.id, claimed.attempt), (third, 1));
+    assert_eq!(claimed.payload, b"third");
+    assert_eq!(claimed.checkpoint, None, "the checkpoint is gone");
+    assert_eq!(claimed.last_error, None, "the errors are gone");
+    ok(store.complete(&claimed).await, "complete");
+    assert_eq!(ok(store.find_unique(q, "k").await, "find_unique"), None);
+
+    // Without a key there is nothing to replace.
+    let count = listed().await.len();
+    ok(store.replace(q, NewJob::new(vec![])).await, "replace");
+    let jobs = listed().await;
+    assert_eq!(jobs.len(), count + 1);
+    for job in jobs {
+        ok(store.remove(q, job.id).await, "remove");
+    }
 }
 
 /// Tests the claim order of [`QueueStore`] across [priorities](JobPriority):

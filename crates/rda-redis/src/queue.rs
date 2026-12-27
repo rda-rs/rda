@@ -199,14 +199,20 @@ fn queue_script(body: &str) -> Script {
 /// `ARGV[2]` payload, `[3]` run time or '', `[4]` unique key or '', `[5]`
 /// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
 /// job's ID from the store's counter, `[9]` traceparent or '', `[10]`
-/// '1' with a unique key (which may be empty itself). Returns
-/// `{created, id}`.
+/// '1' with a unique key (which may be empty itself), `[11]` '1' to take
+/// the place of the job that holds the key. Returns `{created, id}`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
 if ARGV[10] == '1' then
   local id = holder(ARGV[4])
-  if id then return {0, tonumber(id)} end
+  -- The holder is this job itself when the script is sent again (below).
+  if id and id ~= ARGV[8] then
+    if ARGV[11] ~= '1' then return {0, tonumber(id)} end
+    free_unique(id)
+    for level = 0, 3 do unindex(id, level) end
+    redis.call('DEL', job(id), errors(id))
+  end
 end
 local id = ARGV[8]
 if redis.call('EXISTS', job(id)) == 1 or redis.call('EXISTS', b .. ':dead:' .. id) == 1 then
@@ -384,6 +390,10 @@ return 1
 ",
     )
 });
+
+/// `ARGV[2]` unique key. Returns the ID of the live job that holds it, or
+/// nil.
+static FIND_UNIQUE: LazyLock<Script> = LazyLock::new(|| queue_script("return holder(ARGV[2])"));
 
 /// `ARGV[2]` first ID or '', `[3]` limit. Returns `{id, attempt, level,
 /// run time, claim, worker, lapse, unique, payload, errors, checkpoint}`
@@ -817,6 +827,33 @@ fn trace_context(value: Value) -> Option<TraceContext> {
     }
 }
 
+impl RedisStore {
+    /// Adds `job` to `queue`; with `replace` in place of the job that holds
+    /// its unique key.
+    async fn add(&self, queue: &str, job: NewJob, replace: bool) -> Result<Enqueued, StoreError> {
+        let has_key = u8::from(job.unique_key.is_some());
+        let args = vec![
+            job.payload,
+            job.run_at
+                .map(|at| arg(at.as_unix_millis()))
+                .unwrap_or_default(),
+            job.unique_key
+                .map(|key| key.as_bytes().to_vec())
+                .unwrap_or_default(),
+            arg(job.priority.level()),
+            self.signal_channel().into_bytes(),
+            queue.as_bytes().to_vec(),
+            arg(self.next_job_id().await?),
+            job.trace
+                .map(|trace| trace.traceparent().into_bytes())
+                .unwrap_or_default(),
+            arg(has_key),
+            arg(u8::from(replace)),
+        ];
+        enqueued(self.run(&ENQUEUE, queue, args).await?)
+    }
+}
+
 impl QueueStore for RedisStore {
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         self.queue_listener(queue)
@@ -827,27 +864,28 @@ impl QueueStore for RedisStore {
         queue: &'a str,
         job: NewJob,
     ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        Box::pin(self.add(queue, job, false))
+    }
+
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
         Box::pin(async move {
-            let has_key = u8::from(job.unique_key.is_some());
-            let args = vec![
-                job.payload,
-                job.run_at
-                    .map(|at| arg(at.as_unix_millis()))
-                    .unwrap_or_default(),
-                job.unique_key
-                    .map(|key| key.as_bytes().to_vec())
-                    .unwrap_or_default(),
-                arg(job.priority.level()),
-                self.signal_channel().into_bytes(),
-                queue.as_bytes().to_vec(),
-                arg(self.next_job_id().await?),
-                job.trace
-                    .map(|trace| trace.traceparent().into_bytes())
-                    .unwrap_or_default(),
-                arg(has_key),
-            ];
-            enqueued(self.run(&ENQUEUE, queue, args).await?)
+            match self.run(&FIND_UNIQUE, queue, vec![key.into()]).await? {
+                Value::Nil => Ok(None),
+                id => Ok(Some(JobId(number(&id, "find_unique")?))),
+            }
         })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+        Box::pin(async move { Ok(self.add(queue, job, true).await?.id()) })
     }
 
     fn claim<'a>(

@@ -1599,6 +1599,7 @@ impl Jobs {
             payload,
             at: When::Now,
             unique: None,
+            replace: false,
             priority: None,
             shard: None,
             guild: None,
@@ -1621,6 +1622,42 @@ impl Jobs {
             }
         }
         Ok(false)
+    }
+
+    /// Removes the job of the type `J` that holds the unique key `key` (see
+    /// [`Schedule::unique`] and [`Schedule::replace`]) and returns whether
+    /// there was one, so the ID of a job that can be cancelled by its key
+    /// need not be kept. A run already in progress finishes, but is not
+    /// retried.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[rda::job]
+    /// # async fn remind(_ctx: rda::jobs::JobCtx, _text: rda::jobs::Job<String>) -> rda::Result { Ok(()) }
+    /// # async fn demo(ctx: rda::interaction::ctx::Ctx, jobs: rda::jobs::Jobs) -> rda::Result {
+    /// let found = jobs.cancel_unique::<remind>(&ctx.user().id.to_string()).await?;
+    /// ctx.reply(if found { "Cancelled." } else { "You have no reminder." }).await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn cancel_unique<J: JobHandler>(&self, key: &str) -> Result<bool> {
+        let key = unique_key(J::NAME, key);
+        let queues = self.shared.store.queues();
+        let mut found = false;
+        // Every queue keeps its keys, so more than one may have the job.
+        for queue in self.store_queues(None) {
+            if let Some(id) = queues.find_unique(&queue, &key).await? {
+                found |= queues.remove(&queue, id).await?;
+            }
+        }
+        if found {
+            counters::bump(&self.shared.counters.cancelled, 1);
+        }
+        Ok(found)
     }
 
     /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
@@ -1845,6 +1882,7 @@ pub struct Schedule<'a, J: JobHandler> {
     payload: J::Payload,
     at: When,
     unique: Option<String>,
+    replace: bool,
     priority: Option<JobPriority>,
     shard: Option<u32>,
     guild: Option<GuildId>,
@@ -1886,8 +1924,53 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// own next run therefore needs another key for it, such as one with the
     /// time of the run in it; with the same key it gets itself back as
     /// [`Enqueued::Existing`] and the next run never comes.
+    ///
+    /// When the new job is the one to keep, use [`replace`](Self::replace).
     pub fn unique(mut self, key: impl Into<String>) -> Self {
         self.unique = Some(key.into());
+        self.replace = false;
+        self
+    }
+
+    /// Enqueues the job in place of the job of the same type that holds
+    /// `key`, if there is one: the last one wins, where with
+    /// [`unique`](Self::unique) the first one does. The new job holds the
+    /// key then. Use it for a job whose time or payload changes, such as a
+    /// reminder that is moved, or a summary that is sent once a channel has
+    /// been quiet for a while.
+    ///
+    /// The result is always [`Enqueued::Created`]. When the replaced job is
+    /// running already, that run finishes but is not retried, and the new
+    /// job may run beside it. A job can enqueue its own next run this way.
+    ///
+    /// [`Jobs::cancel_unique`] removes the job of a key without a new one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # async fn demo(ctx: rda::interaction::ctx::Ctx, jobs: rda::jobs::Jobs) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(serde::Serialize, serde::Deserialize)]
+    /// struct Reminder { channel: ChannelId, text: String }
+    ///
+    /// #[job]
+    /// async fn remind(ctx: JobCtx, Job(job): Job<Reminder>) -> Result {
+    ///     job.channel.send(&ctx, job.text).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// // Asking again moves the reminder of this user.
+    /// let channel = ctx.channel_id();
+    /// jobs.enqueue(remind, Reminder { channel, text: "Tea!".into() })
+    ///     .after(mins(5))
+    ///     .replace(ctx.user_id().to_string())
+    ///     .await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn replace(mut self, key: impl Into<String>) -> Self {
+        self.unique = Some(key.into());
+        self.replace = true;
         self
     }
 
@@ -1997,9 +2080,15 @@ impl<J: JobHandler> Schedule<'_, J> {
         if matches!(self.at, When::After(_)) {
             jobs.shared.store_time.refresh(&jobs.shared.store).await;
         }
+        let replace = self.replace;
         let (queue, job) = self.prepare(trace)?;
         span::record_queue(span, &queue);
-        let enqueued = jobs.shared.store.queues().enqueue(&queue, job).await?;
+        let queues = jobs.shared.store.queues();
+        let enqueued = if replace {
+            Enqueued::Created(queues.replace(&queue, job).await?)
+        } else {
+            queues.enqueue(&queue, job).await?
+        };
         if let Enqueued::Created(_) = enqueued {
             counters::bump(&jobs.shared.counters.enqueued, 1);
             if let Some(sink) = jobs.shared.metrics.get() {
@@ -2036,7 +2125,8 @@ impl<J: JobHandler> Schedule<'_, J> {
     ///
     /// The errors of awaiting the schedule that come before the store: the
     /// job type is not registered, or the payload cannot be serialized or
-    /// is too large.
+    /// is too large. Also when the schedule is to
+    /// [`replace`](Self::replace) a job, which this cannot do.
     ///
     /// # Examples
     ///
@@ -2077,6 +2167,12 @@ impl<J: JobHandler> Schedule<'_, J> {
         self,
         postgres: &rda_postgres::PostgresStore,
     ) -> Result<rda_postgres::TransactionalJob> {
+        if self.replace {
+            return Err(Error::internal(
+                "a job added in a transaction cannot replace another one; use `unique`, or \
+                 enqueue it after the commit",
+            ));
+        }
         // A short span: the job is saved later, by the caller's
         // transaction, so it has no outcome.
         let (span, trace) = span::enqueue_span(J::NAME, self.jobs.store().backend());

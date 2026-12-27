@@ -150,6 +150,20 @@ FROM gone
 RETURNING 1";
 
 /// `$1` queue, `$2` id.
+/// `$1` queue, `$2` unique key.
+const FIND_UNIQUE: &str = "SELECT id FROM {s}.jobs WHERE queue = $1 AND unique_key = $2";
+
+/// The parameters of [`ENQUEUE`]. Turns the job that holds the unique key
+/// into the new one, with a new ID and nothing left of the old one, so
+/// there is always one job with the key. No row when none holds it.
+const REPLACE: &str = "
+UPDATE {s}.jobs
+SET id = nextval('{s}.job_ids'), payload = $2, run_at = coalesce($3, $6, {s}.now_ms()),
+    due_at = coalesce($3, $6, {s}.now_ms()), priority = $5, trace = $7, attempt = 0,
+    claim = NULL, worker = NULL, locked_until = NULL, checkpoint = NULL, errors = '[]'
+WHERE queue = $1 AND unique_key = $4
+RETURNING true, id";
+
 const REMOVE: &str = "DELETE FROM {s}.jobs WHERE queue = $1 AND id = $2 RETURNING 1";
 
 /// `$1` queue, `$2` first ID minus one, `$3` limit.
@@ -321,6 +335,35 @@ fn enqueued(row: &Row, what: &str) -> Result<Enqueued, StoreError> {
 }
 
 impl PostgresStore {
+    /// Runs `statement`, [`ENQUEUE`] or [`REPLACE`], for `job`.
+    async fn add(
+        &self,
+        statement: &'static str,
+        queue: &str,
+        job: &NewJob,
+    ) -> Result<Option<Enqueued>, StoreError> {
+        let run_at = job.run_at.map(Wall::as_unix_millis);
+        let unique = job.unique_key.as_deref();
+        let level = i16::from(job.priority.level());
+        let now = self.now_param();
+        let trace = job.trace.map(|trace| trace.traceparent());
+        let row = self
+            .query_opt(
+                statement,
+                &[
+                    (&queue, Type::TEXT),
+                    (&job.payload, Type::BYTEA),
+                    (&run_at, Type::INT8),
+                    (&unique, Type::TEXT),
+                    (&level, Type::INT2),
+                    (&now, Type::INT8),
+                    (&trace, Type::TEXT),
+                ],
+            )
+            .await?;
+        row.map(|row| enqueued(&row, "enqueue")).transpose()
+    }
+
     /// Runs a statement that matches `job`'s claim and returns a row when
     /// it still held; a missing row means the claim was lost.
     async fn settle(
@@ -380,26 +423,45 @@ impl QueueStore for PostgresStore {
         job: NewJob,
     ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
         Box::pin(async move {
-            let run_at = job.run_at.map(Wall::as_unix_millis);
-            let unique = job.unique_key.as_deref();
-            let level = i16::from(job.priority.level());
-            let now = self.now_param();
-            let trace = job.trace.map(|trace| trace.traceparent());
-            let row = self
-                .query_opt(
-                    ENQUEUE,
-                    &[
-                        (&queue, Type::TEXT),
-                        (&job.payload, Type::BYTEA),
-                        (&run_at, Type::INT8),
-                        (&unique, Type::TEXT),
-                        (&level, Type::INT2),
-                        (&now, Type::INT8),
-                        (&trace, Type::TEXT),
-                    ],
-                )
-                .await?;
-            enqueued(row.as_ref().ok_or_else(|| corrupt("enqueue"))?, "enqueue")
+            let added = self.add(ENQUEUE, queue, &job).await?;
+            added.ok_or_else(|| corrupt("enqueue"))
+        })
+    }
+
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
+        Box::pin(async move {
+            let what = "find_unique";
+            self.query_opt(FIND_UNIQUE, &[(&queue, Type::TEXT), (&key, Type::TEXT)])
+                .await?
+                .map(|row| Ok(JobId(unsigned(get(&row, 0, what)?, what)?)))
+                .transpose()
+        })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+        Box::pin(async move {
+            loop {
+                if job.unique_key.is_some()
+                    && let Some(replaced) = self.add(REPLACE, queue, &job).await?
+                {
+                    return Ok(replaced.id());
+                }
+                // No job holds the key: this is the first one, unless
+                // another process adds one at the same time.
+                match self.add(ENQUEUE, queue, &job).await? {
+                    Some(Enqueued::Created(id)) => return Ok(id),
+                    Some(_) => {}
+                    None => return Err(corrupt("enqueue")),
+                }
+            }
         })
     }
 

@@ -236,6 +236,26 @@ impl QueueStore for Memory {
         Box::pin(ready(enqueued))
     }
 
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
+        self.ready(|txn, _| engine::queue::unique_holder(txn, queue, key))
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+        let id = self.run(|txn, now| engine::queue::replace(txn, queue, job, now));
+        if id.is_ok() {
+            self.0.signals.notify(queue);
+        }
+        Box::pin(ready(id))
+    }
+
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         Some(self.0.signals.listen(queue))
     }

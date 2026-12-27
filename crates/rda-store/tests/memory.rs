@@ -153,6 +153,12 @@ async fn default_paging_and_counting_pass_the_inspection_suite() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_default_find_unique_and_replace_pass_their_suite() {
+    let (store, _clock) = store();
+    conformance::unique_keys(&Minimal(store)).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_backend_without_signals_has_no_listener() {
     let (store, _clock) = store();
     let minimal = Minimal(store.clone());

@@ -258,7 +258,7 @@ fn delete(txn: &mut dyn Txn, queue: &str, id: JobId, record: &Record) -> Result<
 }
 
 /// The live job holding `unique` on `queue`, if any.
-fn unique_holder(
+pub(crate) fn unique_holder(
     txn: &mut dyn Txn,
     queue: &str,
     unique: &str,
@@ -309,6 +309,21 @@ pub(crate) fn enqueue(
     }
     write(txn, queue, id, &record, None)?;
     Ok(Enqueued::Created(id))
+}
+
+/// Adds `job` in place of the live job that holds its unique key.
+pub(crate) fn replace(
+    txn: &mut dyn Txn,
+    queue: &str,
+    job: NewJob,
+    now: Wall,
+) -> Result<JobId, StoreError> {
+    if let Some(unique) = &job.unique_key
+        && let Some(holder) = unique_holder(txn, queue, unique)?
+    {
+        remove(txn, queue, holder)?;
+    }
+    enqueue(txn, queue, job, now).map(Enqueued::id)
 }
 
 /// The result of [`claim`]: the claimed jobs, and the jobs whose records

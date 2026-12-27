@@ -430,6 +430,29 @@ impl QueueStore for LocalStore {
         })
     }
 
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
+        let (queue, key) = (queue.to_owned(), key.to_owned());
+        self.run(move |txn, _| engine::queue::unique_holder(txn, &queue, &key))
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+        let owned = queue.to_owned();
+        let run = self.run(move |txn, now| engine::queue::replace(txn, &owned, job, now));
+        Box::pin(async move {
+            let id = run.await?;
+            self.0.signals.notify(queue);
+            Ok(id)
+        })
+    }
+
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         Some(self.0.signals.listen(queue))
     }

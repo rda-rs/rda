@@ -118,10 +118,15 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
   A job that is already running may have read its data before your change;
   when that matters, answer `Enqueued::Existing` with a second job under
   another key.
-- `#[job(unique = args)]` does the same with the payload itself as
-  the key: a job is not enqueued twice with an equal payload.
+- `.replace(key)` puts the job in the place of the one with that key: the
+  last one wins, for a reminder that is moved or a summary that waits until
+  a channel is quiet.
+- `#[job(unique = args)]` does the same as `.unique` with
+  the payload itself as the key: a job is not enqueued twice with an equal
+  payload.
 - Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
-  `jobs.cancel(id)` removes a job that has not run yet.
+  `jobs.cancel(id)` removes a job that has not run yet, and
+  `jobs.cancel_unique::<remind>(key)` the one with a key.
 
 ## Priorities
 
