@@ -11,7 +11,7 @@ use rda_base::rt::{Runtime, TaskHandle};
 use rda_base::time::{Clock, Mono};
 
 use super::headers::{RateLimitHeaders, TooMany};
-use super::state::{Decision, Limiter};
+use super::state::{Decision, Limiter, is_exempt};
 use super::waiting::{Waiter, Waiting};
 use crate::client::Priority;
 use crate::route::{Route, RouteKey, RouteKind};
@@ -151,6 +151,9 @@ impl RateLimiter {
     /// decides who goes first (see [`Priority`]). Dropping the returned future
     /// before it resolves gives its place up.
     ///
+    /// The first response to an interaction is under no limit of the bot,
+    /// so its permit is there at once, without asking the limiter task.
+    ///
     /// # Errors
     ///
     /// [`AcquireError::RateLimited`] when the permit would come later than
@@ -162,6 +165,12 @@ impl RateLimiter {
         priority: Priority,
         max_wait: Duration,
     ) -> Result<Permit, AcquireError> {
+        if is_exempt(route.key(), route.kind()) {
+            return Ok(Permit {
+                route: route.key(),
+                report: None,
+            });
+        }
         let (reply, response) = oneshot();
         let message = Message::Acquire {
             key: route.key(),
@@ -203,7 +212,8 @@ impl fmt::Debug for RateLimiter {
 #[must_use = "a permit is for sending a request and reporting its response"]
 pub struct Permit {
     route: RouteKey,
-    /// How to tell the limiter about the response; `None` once it was told.
+    /// How to tell the limiter about the response; `None` once it was told,
+    /// and for a route it keeps nothing about.
     report: Option<Report>,
 }
 

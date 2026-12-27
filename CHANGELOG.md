@@ -917,6 +917,9 @@ need none of it.
 
 ### Changed
 
+- A REST request costs less CPU: the rate limiter wakes up once for a request
+  instead of twice, and not at all for the first response to an interaction.
+  A reply with embeds is checked without writing its JSON first.
 - The built-in `/help` lists what the member can use: not the commands of
   plugins that are off in the server, nor those whose permissions they lack.
   Long lists have buttons for the pages and a menu of the categories.

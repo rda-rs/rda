@@ -463,3 +463,41 @@ async fn responses_without_a_next_request_are_all_counted() {
         );
     }
 }
+
+/// The first response to an interaction has three seconds and no limit, so
+/// it never depends on the limiter task.
+#[tokio::test(start_paused = true)]
+async fn an_interaction_callback_goes_without_the_limiter_task() {
+    let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (limiter, task) = RateLimiter::spawn(&runtime, clock, 1);
+    let callback = Route::new(
+        Method::Post,
+        "/interactions/{interaction_id}/{interaction_token}/callback",
+        Major::None,
+        RouteKind::Interaction,
+        "/interactions/5/interaction-token/callback".to_owned(),
+    );
+    let now = || async {
+        let mut asking = Box::pin(limiter.acquire(&callback, Priority::Interaction, secs(1)));
+        std::future::poll_fn(|cx| std::task::Poll::Ready(asking.as_mut().poll(cx))).await
+    };
+    for _ in 0..3 {
+        let std::task::Poll::Ready(permit) = now().await else {
+            panic!("the permit is there at once");
+        };
+        let global = TooMany::new(TooManyKind::Global, secs(60));
+        permit
+            .unwrap()
+            .complete(Some(headers(0, "60")), Some(global));
+    }
+    limiter
+        .acquire(&route(), Priority::Realtime, Duration::ZERO)
+        .await
+        .expect("a 429 of an interaction closes nothing for the bot")
+        .complete(None, None);
+
+    task.abort();
+    settle().await;
+    assert!(matches!(now().await, std::task::Poll::Ready(Ok(_))));
+}

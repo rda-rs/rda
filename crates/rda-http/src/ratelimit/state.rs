@@ -402,6 +402,13 @@ fn tracks_bucket(key: RouteKey) -> bool {
     !key.template.ends_with("/callback")
 }
 
+/// Whether [`Limiter::check`] lets every request on `key` go at once and
+/// nothing about its responses matters: neither a bucket nor the global
+/// limit covers it.
+pub(crate) fn is_exempt(key: RouteKey, kind: RouteKind) -> bool {
+    kind != RouteKind::Standard && !tracks_bucket(key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
