@@ -1,6 +1,6 @@
 # Rate limit wait too long
 
-Code: `rate-limited` · `ErrorKind::RateLimited { retry_after }` · the user sees the generic message
+Code: `rate-limited` · `ErrorKind::RateLimited { retry_after, .. }` · the user sees the generic message
 
 ## What happens
 
@@ -28,7 +28,7 @@ use rda::interaction::router::ErrorCtx;
 
 Client::from_env()?
     .on_error(async |ctx: ErrorCtx| {
-        if let ErrorKind::RateLimited { retry_after } = ctx.error().kind() {
+        if let ErrorKind::RateLimited { retry_after, .. } = ctx.error().kind() {
             // tell the user when to try again
         }
         ctx.reply_default().await;

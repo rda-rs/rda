@@ -498,6 +498,7 @@ pub struct ReplayReport {
 #[non_exhaustive]
 pub enum RestDifference {
     /// The recording has a call the replayed bot did not make.
+    #[non_exhaustive]
     Missing {
         /// The method.
         method: Method,
@@ -507,6 +508,7 @@ pub enum RestDifference {
         body: Body,
     },
     /// The replayed bot made a call the recording does not have.
+    #[non_exhaustive]
     Unexpected {
         /// The method.
         method: Method,
@@ -516,6 +518,7 @@ pub enum RestDifference {
         body: Body,
     },
     /// A call was made in both, with different bodies.
+    #[non_exhaustive]
     BodyChanged {
         /// The method.
         method: Method,

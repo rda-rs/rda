@@ -855,7 +855,8 @@ impl Waiting {
 /// let server = TestGuild::new(100)
 ///     .channel(21, "log")
 ///     .role(201, "Moderator", Permissions::KICK_MEMBERS)
-///     .member(7, &[201])
+///     .member(7)
+///     .member_role(7, 201)
 ///     .bot_permissions(Permissions::SEND_MESSAGES);
 /// assert_eq!(server.json()["member_count"], 3);
 /// ```
@@ -908,7 +909,7 @@ impl TestGuild {
         let known = self.json["members"]
             .as_array()
             .is_some_and(|members| members.iter().any(|m| m["user"]["id"] == *id));
-        let guild = if known { self } else { self.member(user, &[]) };
+        let guild = if known { self } else { self.member(user) };
         guild.edit(|guild| guild["owner_id"] = json!(id))
     }
 
@@ -940,16 +941,16 @@ impl TestGuild {
         })
     }
 
-    /// Adds the user `id`, named `user-<id>`, with `roles`.
+    /// Adds the user `id`, named `user-<id>`, without roles; give it some
+    /// with [`member_role`](Self::member_role).
     #[must_use]
-    pub fn member(self, id: impl ToId<UserMarker>, roles: &[u64]) -> Self {
+    pub fn member(self, id: impl ToId<UserMarker>) -> Self {
         let id = id.to_id().get();
         let user = sample_user(id, &format!("user-{id}"));
-        self.edit(|guild| push(&mut guild["members"], member(user, roles)))
+        self.edit(|guild| push(&mut guild["members"], member(user, &[])))
     }
 
-    /// Gives the member `user` the role `role` as well, for IDs that are
-    /// constants of the bot.
+    /// Gives the member `user` the role `role`. Call it again for more roles.
     ///
     /// # Panics
     ///

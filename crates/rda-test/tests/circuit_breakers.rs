@@ -277,7 +277,7 @@ async fn rate_limits_and_client_errors_never_open_a_breaker() {
             .unwrap();
     }
     assert_eq!(discord.calls_to(Method::Get, MESSAGES).len(), 40);
-    for class in CircuitClass::ALL {
+    for &class in CircuitClass::ALL {
         assert_eq!(http.circuit_state(class), CircuitState::Closed, "{class}");
     }
 }

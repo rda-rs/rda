@@ -69,8 +69,9 @@ use rda_test::client::{TestClient, TestGuild};
 async fn only_moderators_kick() {
     let server = TestGuild::new(100)
         .role(201, "Moderator", Permissions::KICK_MEMBERS)
-        .member(7, &[201])
-        .member(8, &[]);
+        .member(7)
+        .member_role(7, 201)
+        .member(8);
     let bot = TestClient::start_in([server], |client| client.commands(kick)).await;
     bot.slash("kick").guild(100).user(7).send().await.assert_replied_with("Kicked.");
     let refused = bot.slash("kick").guild(100).user(8).send().await;

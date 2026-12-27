@@ -77,7 +77,7 @@ async fn rate_limits_are_retried_and_queues_fall_back_to_always() {
     discord.respond(
         Method::Post,
         template,
-        MockResponse::rate_limited(Duration::from_millis(300), false),
+        MockResponse::rate_limited(Duration::from_millis(300)),
     );
     discord.respond_always(Method::Post, template, MockResponse::json(200, MESSAGE));
     let http = client(&discord);

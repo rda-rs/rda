@@ -132,7 +132,8 @@ async fn servers_are_in_the_cache() {
     let guild = TestGuild::new(100)
         .role(201, "Moderator", Permissions::KICK_MEMBERS)
         .role(202, "Admin", Permissions::ADMINISTRATOR)
-        .member(7, &[201])
+        .member(7)
+        .member_role(7, 201)
         .owner(8);
     let bot = TestClient::start_in([guild], |client| client).await;
     let cache = bot.client().cache().unwrap();
@@ -169,8 +170,9 @@ fn moderated() -> TestGuild {
     TestGuild::new(100)
         .channel(LOG, "log")
         .role(201, "Moderator", Permissions::KICK_MEMBERS)
-        .member(7, &[201])
-        .member(8, &[])
+        .member(7)
+        .member_role(7, 201)
+        .member(8)
 }
 
 #[rda::test]

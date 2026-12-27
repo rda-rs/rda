@@ -213,7 +213,7 @@ async fn guards_refuse_wiping_commands() {
         .await
         .unwrap_err();
     assert!(
-        matches!(empty, SyncError::EmptyLocal { registered: 6 }),
+        matches!(empty, SyncError::EmptyLocal { registered: 6, .. }),
         "{empty:?}"
     );
     let mass = http
@@ -225,7 +225,8 @@ async fn guards_refuse_wiping_commands() {
             mass,
             SyncError::MassDelete {
                 registered: 6,
-                removing: 6
+                removing: 6,
+                ..
             }
         ),
         "{mass:?}"
@@ -321,7 +322,7 @@ async fn a_dry_run_reports_changes_and_guards_without_writing() {
         .sync_commands(application, &dry_run, &[])
         .await
         .unwrap_err();
-    assert!(matches!(error, SyncError::EmptyLocal { registered: 1 }));
+    assert!(matches!(error, SyncError::EmptyLocal { registered: 1, .. }));
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
 
@@ -349,7 +350,7 @@ async fn normalized_commands_sync_like_specs() {
         .sync_normalized_commands(application, &sync, &[ping.clone(), ping])
         .await
         .unwrap_err();
-    assert!(matches!(error, SyncError::Duplicate { name } if name == "ping"));
+    assert!(matches!(error, SyncError::Duplicate { name, .. } if name == "ping"));
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
 

@@ -252,12 +252,10 @@ async fn member_requests_collect_their_chunks() {
         .unwrap()
         .unwrap()
         .unwrap_err();
-    assert_eq!(
-        error.downcast_ref::<ChunkError>(),
-        Some(&ChunkError::RateLimited {
-            retry_after: std::time::Duration::from_millis(2500)
-        })
-    );
+    let Some(ChunkError::RateLimited { retry_after, .. }) = error.downcast_ref() else {
+        panic!("{error:?}");
+    };
+    assert_eq!(*retry_after, std::time::Duration::from_millis(2500));
     running.stop_within(LIMIT).await;
 }
 
@@ -411,12 +409,10 @@ async fn channel_info_and_soundboard_sounds_are_asked_over_the_gateway() {
         .unwrap()
         .unwrap()
         .unwrap_err();
-    assert_eq!(
-        error.downcast_ref::<GatewayRequestError>(),
-        Some(&GatewayRequestError::RateLimited {
-            retry_after: std::time::Duration::from_millis(1500)
-        })
-    );
+    let Some(GatewayRequestError::RateLimited { retry_after, .. }) = error.downcast_ref() else {
+        panic!("{error:?}");
+    };
+    assert_eq!(*retry_after, std::time::Duration::from_millis(1500));
 
     client.request_soundboard_sounds([guild]).await.unwrap();
     let command = timeout(LIMIT, running.connection.expect_op(31))

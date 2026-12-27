@@ -620,7 +620,7 @@ fn rate_limited(request: &http::Request<Bytes>, retry_after: Duration) -> MockRe
     {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
     }
-    MockResponse::rate_limited(retry_after, false)
+    MockResponse::rate_limited(retry_after)
         .header("x-ratelimit-bucket", format!("{hash:016x}"))
         .header("x-ratelimit-limit", "5")
         .header("x-ratelimit-remaining", "0")

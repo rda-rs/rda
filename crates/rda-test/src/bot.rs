@@ -186,6 +186,29 @@ impl InteractionHandler for Tracked {
     }
 }
 
+/// What a [`TestBot`] did with the interactions sent to it, from
+/// [`TestBot::stats`]. The counts start at 0 when the bot is built.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TestStats {
+    /// Interactions given to a command, a component or a form.
+    pub handled: u64,
+    /// Interactions that something waiting for them took, such as
+    /// `wait_for_click`.
+    pub claimed: u64,
+    /// Payloads that could not be read at all; they were not answered.
+    pub malformed: u64,
+    /// Interactions of a type RDA does not handle; they were not answered.
+    pub unknown_kind: u64,
+    /// Handlers that panicked.
+    pub panics: u64,
+    /// Handlers that were stopped at their time limit.
+    pub timeouts: u64,
+    /// Interactions with a part that could not be read, whose handler ran
+    /// without it.
+    pub parse_partial: u64,
+}
+
 impl TestBot {
     /// A bot whose router `routes` builds. Must be called inside a tokio
     /// runtime.
@@ -382,8 +405,17 @@ impl TestBot {
 
     /// The interaction worker's counters: handled, claimed, malformed and
     /// partly parsed interactions, panics and timeouts.
-    pub fn stats(&self) -> rda::__private::WorkerStats {
-        self.worker.stats()
+    pub fn stats(&self) -> TestStats {
+        let stats = self.worker.stats();
+        TestStats {
+            handled: stats.handled,
+            claimed: stats.claimed,
+            malformed: stats.malformed,
+            unknown_kind: stats.unknown_kind,
+            panics: stats.panics,
+            timeouts: stats.timeouts,
+            parse_partial: stats.parse_partial,
+        }
     }
 
     fn accept(&self, payload: &Value) {

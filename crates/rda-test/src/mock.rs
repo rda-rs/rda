@@ -460,11 +460,21 @@ impl MockResponse {
         )
     }
 
-    /// A `429` for a per-route bucket (`global = false`) or the global
-    /// limit, telling the client to wait `retry_after`.
+    /// A `429` for the bucket of one route, telling the client to wait
+    /// `retry_after`. Requests to other routes go on.
+    pub fn rate_limited(retry_after: Duration) -> Self {
+        Self::too_many_requests(retry_after, false)
+    }
+
+    /// A `429` for the bot's global limit, telling the client to wait
+    /// `retry_after` with every request.
+    pub fn globally_rate_limited(retry_after: Duration) -> Self {
+        Self::too_many_requests(retry_after, true)
+    }
+
     // discord: discord-api-docs developers/topics/rate-limits.mdx (429 body
     // fields `message`, `retry_after`, `global`; `X-RateLimit-Scope`).
-    pub fn rate_limited(retry_after: Duration, global: bool) -> Self {
+    fn too_many_requests(retry_after: Duration, global: bool) -> Self {
         let seconds = retry_after.as_secs_f64();
         let mut response = Self::json(
             429,

@@ -533,7 +533,7 @@ async fn the_intents_decide_whether_a_cached_role_list_is_used() {
         let server = TestGuild::new(100)
             .channel(20, "general")
             .role(11, "Helper", Permissions::empty())
-            .member(TARGET, &[]);
+            .member(TARGET);
         let setup = |client: ClientBuilder| {
             client
                 .cache(CachePolicy::default().members(MemberPolicy::all()))
