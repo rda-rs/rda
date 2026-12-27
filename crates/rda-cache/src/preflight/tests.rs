@@ -477,6 +477,7 @@ fn an_unknown_channel_is_looked_for_once_until_a_channel_is_added() {
     assert_eq!(late.guild_of_channel(text), Some(guild()));
 }
 
+#[cfg(feature = "snapshot")]
 #[test]
 fn a_restored_snapshot_ends_the_remembered_misses() {
     let bytes = cache().snapshot(0, 1).encode();
