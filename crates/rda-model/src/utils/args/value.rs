@@ -508,7 +508,14 @@ impl From<AnyEmoji> for crate::message::ReactionEmoji {
     fn from(emoji: AnyEmoji) -> Self {
         match emoji {
             AnyEmoji::Unicode(emoji) => Self::Unicode(emoji),
-            AnyEmoji::Custom(emoji) => Self::custom(emoji.id, emoji.name),
+            AnyEmoji::Custom(emoji) => {
+                let shown = Self::custom(emoji.id, emoji.name);
+                if emoji.animated {
+                    shown.animated()
+                } else {
+                    shown
+                }
+            }
         }
     }
 }

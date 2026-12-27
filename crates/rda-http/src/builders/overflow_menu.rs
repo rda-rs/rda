@@ -1,12 +1,12 @@
 //! Overflow menus: a button that opens a menu of actions.
 
 use rda_model::component::{MenuActionItemStyle, MessageComponentType};
-use rda_model::id::EmojiId;
+use rda_model::message::ReactionEmoji;
 use rda_model::str::Str;
 use serde_core::ser::{Serialize, SerializeMap, Serializer};
 
 use super::ValidationError;
-use super::component::Emoji;
+use super::component::Shown;
 
 // discord: developers/components/reference.mdx, "Overflow Menu Structure",
 // "Overflow Menu Group Structure" and "Menu Action Item Structure".
@@ -178,7 +178,7 @@ pub struct MenuItem {
     pub(super) custom_id: Option<Str>,
     pub(super) url: Option<Str>,
     pub(super) description: Option<Str>,
-    pub(super) emoji: Option<Emoji>,
+    pub(super) emoji: Option<ReactionEmoji>,
     pub(super) disabled: bool,
 }
 
@@ -231,23 +231,13 @@ impl MenuItem {
 
     /// Shows a Unicode emoji, such as `"👍"`, next to the label.
     /// A custom emoji works too: one the bot looked up
-    /// ([`&Emoji`](rda_model::guild::Emoji)), written as in a message
+    /// ([`&Emoji`](rda_model::guild::Emoji)), its ID, written as in a message
     /// (`<:name:id>`, `<a:name:id>`), or as an
     /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
-    /// entered.
-    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::written(emoji.into()));
-        self
-    }
-
-    /// Shows a custom emoji next to the label. `name` is the emoji's name;
-    /// `animated` must match the emoji, or Discord shows it still.
-    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<Str>, animated: bool) -> Self {
-        self.emoji = Some(Emoji::Custom {
-            id,
-            name: name.into(),
-            animated,
-        });
+    /// entered. An animated one given by its ID needs
+    /// [`animated`](ReactionEmoji::animated), or Discord shows it still.
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -329,7 +319,7 @@ impl Serialize for MenuItem {
             map.serialize_entry("description", description)?;
         }
         if let Some(emoji) = &self.emoji {
-            map.serialize_entry("emoji", emoji)?;
+            map.serialize_entry("emoji", &Shown(emoji))?;
         }
         if self.disabled {
             map.serialize_entry("disabled", &true)?;

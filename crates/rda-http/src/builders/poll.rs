@@ -7,10 +7,9 @@
 
 use std::time::Duration;
 
-use rda_model::id::EmojiId;
 use rda_model::limits;
+use rda_model::message::ReactionEmoji;
 use rda_model::str::Str;
-use rda_model::utils::args::{AnyEmoji, CustomEmoji};
 
 use super::ValidationError;
 use crate::api::{
@@ -37,63 +36,11 @@ pub const MAX_EMOJI_NAME_CHARS: usize = 32;
 
 const HOUR: u64 = 3600;
 
-/// The emoji shown before a poll answer: a Unicode emoji or one of the
-/// guild's (or application's) custom emoji.
-///
-/// Converts from a string, from an [`EmojiId`] (custom) and from an
-/// [`AnyEmoji`] that a user entered, so [`Poll::answer_with_emoji`] takes them
-/// directly. A string is a Unicode emoji, or a custom one written as in a
-/// message (`<:name:id>`, `<a:name:id>`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum AnswerEmoji {
-    /// A Unicode emoji such as `"🍕"`.
-    Unicode(Str),
-    /// A custom emoji, by its ID. The bot must be able to use it.
-    Custom(EmojiId),
-}
-
-impl From<&str> for AnswerEmoji {
-    fn from(emoji: &str) -> Self {
-        match CustomEmoji::parse(emoji) {
-            Some(emoji) => Self::Custom(emoji.id()),
-            None => Self::Unicode(emoji.into()),
-        }
-    }
-}
-
-impl From<String> for AnswerEmoji {
-    fn from(emoji: String) -> Self {
-        Self::from(emoji.as_str())
-    }
-}
-
-impl From<&AnyEmoji> for AnswerEmoji {
-    fn from(emoji: &AnyEmoji) -> Self {
-        match emoji {
-            AnyEmoji::Custom(emoji) => Self::Custom(emoji.id()),
-            emoji => Self::Unicode(emoji.into()),
-        }
-    }
-}
-
-impl From<AnyEmoji> for AnswerEmoji {
-    fn from(emoji: AnyEmoji) -> Self {
-        Self::from(&emoji)
-    }
-}
-
-impl From<EmojiId> for AnswerEmoji {
-    fn from(emoji: EmojiId) -> Self {
-        Self::Custom(emoji)
-    }
-}
-
 /// One answer of a [`Poll`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Answer {
     text: Str,
-    emoji: Option<AnswerEmoji>,
+    emoji: Option<ReactionEmoji>,
 }
 
 /// A poll to send with a message: a question, its answers, how long it
@@ -162,11 +109,14 @@ impl Poll {
     }
 
     /// Adds an answer with `text` and an emoji shown before it: a Unicode
-    /// emoji such as `"🍕"`, or a custom emoji's [`EmojiId`].
+    /// emoji such as `"🍕"`, or a custom emoji that the bot can use: its
+    /// [`EmojiId`](rda_model::id::EmojiId), one it looked up
+    /// ([`&Emoji`](rda_model::guild::Emoji)), or written as in a message
+    /// (`<:name:id>`).
     pub fn answer_with_emoji(
         mut self,
         text: impl Into<Str>,
-        emoji: impl Into<AnswerEmoji>,
+        emoji: impl Into<ReactionEmoji>,
     ) -> Self {
         self.answers.push(Answer {
             text: text.into(),
@@ -248,7 +198,7 @@ impl Poll {
                     chars,
                 ));
             }
-            if let Some(AnswerEmoji::Unicode(name)) = &answer.emoji {
+            if let Some(ReactionEmoji::Unicode(name)) = &answer.emoji {
                 let chars = name.chars().count();
                 if chars == 0 || chars > MAX_EMOJI_NAME_CHARS {
                     return Err(ValidationError::new(
@@ -290,14 +240,12 @@ impl From<Poll> for PollCreateRequest {
             // discord: developers/resources/poll.mdx, "Poll Media Object":
             // an answer emoji is sent as only `id` (custom) or only `name`
             // (Unicode).
-            match answer.emoji {
-                Some(AnswerEmoji::Unicode(name)) => {
-                    media = media.emoji(PollEmojiCreateRequest::new().name(name));
-                }
-                Some(AnswerEmoji::Custom(id)) => {
-                    media = media.emoji(PollEmojiCreateRequest::new().id(id));
-                }
-                None => {}
+            if let Some(emoji) = answer.emoji {
+                let body = PollEmojiCreateRequest::new();
+                media = media.emoji(match (emoji.id(), emoji.name()) {
+                    (Some(id), _) => body.id(id),
+                    (None, name) => body.name(name.unwrap_or_default()),
+                });
             }
             PollAnswerCreateRequest::new(media)
         });
@@ -316,6 +264,8 @@ impl From<Poll> for PollCreateRequest {
 
 #[cfg(test)]
 mod tests {
+    use rda_model::id::EmojiId;
+
     use super::*;
 
     fn hours(hours: u64) -> Duration {
@@ -418,26 +368,17 @@ mod tests {
     #[test]
     fn an_answer_reads_a_custom_emoji_as_messages_write_it() {
         let id = EmojiId::new(392_938_283_556_143_104).unwrap();
+        let by_id = Poll::new("Q").answer_with_emoji("A", id);
         for written in [
             "<:party:392938283556143104>",
             "<a:a_long_name_for_an_emoji:392938283556143104>",
         ] {
-            assert_eq!(AnswerEmoji::from(written), AnswerEmoji::Custom(id));
-            let entered = AnyEmoji::parse(written).unwrap();
-            assert_eq!(AnswerEmoji::from(&entered), AnswerEmoji::Custom(id));
-            assert_eq!(AnswerEmoji::from(entered), AnswerEmoji::Custom(id));
+            let poll = Poll::new("Q").answer_with_emoji("A", written);
+            assert_eq!(poll.validate(), Ok(()));
             assert_eq!(
-                AnswerEmoji::from(written.to_owned()),
-                AnswerEmoji::Custom(id)
+                serde_json::to_value(PollCreateRequest::from(poll)).unwrap(),
+                serde_json::to_value(PollCreateRequest::from(by_id.clone())).unwrap()
             );
         }
-        assert_eq!(
-            AnswerEmoji::from(AnyEmoji::parse("\u{1f355}").unwrap()),
-            AnswerEmoji::from("\u{1f355}")
-        );
-        assert_eq!(
-            AnswerEmoji::from("\u{1f355}"),
-            AnswerEmoji::Unicode("\u{1f355}".into())
-        );
     }
 }

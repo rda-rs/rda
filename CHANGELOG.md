@@ -158,6 +158,12 @@ need none of it.
   `.emoji(emoji_id)` or `.emoji((emoji_id, "name"))`. So does
   `default_reaction(..)` of a new or edited channel, which took a request
   type.
+- The same goes for the emoji of buttons, select options, menu items,
+  onboarding options and poll answers: `emoji(..)` and `answer_with_emoji(..)`
+  take `impl Into<ReactionEmoji>`, and `custom_emoji(..)` and `AnswerEmoji`
+  are gone. Write `.emoji(&emoji)` or
+  `.emoji(ReactionEmoji::custom(id, "name").animated())`. A `ReactionEmoji`
+  knows whether it `is_animated()`.
 - `Http::reaction_users` and the reaction endpoints of
   `Http::api` take `impl Into<ReactionEmoji>` in place of text in the form
   `name:id`.

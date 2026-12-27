@@ -2,7 +2,7 @@
 
 use rda_model::component::{
     ActionRowChild, ActionRowComponent, ButtonComponent, CollapsibleChild, CollapsibleComponent,
-    ComponentEmoji, ContainerChild, FileComponent, MediaGalleryComponent, MentionableDefaultValue,
+    ContainerChild, FileComponent, MediaGalleryComponent, MentionableDefaultValue,
     MessageComponent, OverflowMenuComponent, SectionAccessory, SectionComponent,
     SeparatorComponent, StringSelectOption, TextDisplayComponent, ThumbnailComponent,
     UnfurledMedia,
@@ -143,19 +143,8 @@ fn button_of(button: &ButtonComponent) -> Button {
         custom_id: button.custom_id.clone(),
         url: button.url.clone(),
         sku_id: button.sku_id,
-        emoji: button.emoji.as_ref().map(emoji_of),
+        emoji: button.emoji.as_ref().map(ReactionEmoji::from),
         disabled: button.disabled == Some(true),
-    }
-}
-
-fn emoji_of(emoji: &ComponentEmoji) -> Emoji {
-    match emoji.id {
-        Some(id) => Emoji::Custom {
-            id,
-            name: emoji.name.clone(),
-            animated: emoji.animated == Some(true),
-        },
-        None => Emoji::Unicode(emoji.name.clone()),
     }
 }
 
@@ -164,7 +153,7 @@ fn option_of(option: &StringSelectOption) -> SelectOption {
         label: option.label.clone(),
         value: option.value.clone(),
         description: option.description.clone(),
-        emoji: option.emoji.as_ref().map(emoji_of),
+        emoji: option.emoji.as_ref().map(ReactionEmoji::from),
         default: option.default == Some(true),
     }
 }
@@ -187,7 +176,7 @@ fn menu_of(menu: &OverflowMenuComponent) -> OverflowMenu {
                         custom_id: item.custom_id.clone(),
                         url: item.url.clone(),
                         description: item.description.clone(),
-                        emoji: item.emoji.as_ref().map(emoji_of),
+                        emoji: item.emoji.as_ref().map(ReactionEmoji::from),
                         disabled: item.disabled == Some(true),
                     })
                     .collect(),

@@ -14,7 +14,8 @@ use rda_model::component::{
     ButtonStyleType, MenuActionItemStyle, MessageComponentSeparatorSpacingSize,
     MessageComponentType, ThumbnailSize,
 };
-use rda_model::id::{ChannelId, EmojiId, RoleId, SkuId, UserId};
+use rda_model::id::{ChannelId, RoleId, SkuId, UserId};
+use rda_model::message::ReactionEmoji;
 use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
@@ -860,34 +861,8 @@ pub struct Button {
     custom_id: Option<Str>,
     url: Option<Str>,
     sku_id: Option<SkuId>,
-    emoji: Option<Emoji>,
+    emoji: Option<ReactionEmoji>,
     disabled: bool,
-}
-
-/// The emoji of a button, menu item or select option.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Emoji {
-    Unicode(Str),
-    Custom {
-        id: EmojiId,
-        name: Str,
-        animated: bool,
-    },
-}
-
-impl Emoji {
-    /// The emoji written as `text`: a custom one in its message form, else a
-    /// Unicode emoji, taken as it is.
-    pub(super) fn written(text: Str) -> Self {
-        match rda_model::utils::args::CustomEmoji::parse(&text) {
-            Some(emoji) => Self::Custom {
-                id: emoji.id(),
-                name: emoji.name().into(),
-                animated: emoji.animated(),
-            },
-            None => Self::Unicode(text),
-        }
-    }
 }
 
 impl Button {
@@ -976,24 +951,13 @@ impl Button {
 
     /// Shows a Unicode emoji, such as `"👍"`, before the label.
     /// A custom emoji works too: one the bot looked up
-    /// ([`&Emoji`](rda_model::guild::Emoji)), written as in a message
+    /// ([`&Emoji`](rda_model::guild::Emoji)), its ID, written as in a message
     /// (`<:name:id>`, `<a:name:id>`), or as an
     /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
-    /// entered.
-    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::written(emoji.into()));
-        self
-    }
-
-    /// Shows a custom emoji of a server before the label. `name` is the
-    /// emoji's name; `animated` must match the emoji, or Discord shows it
-    /// still.
-    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<Str>, animated: bool) -> Self {
-        self.emoji = Some(Emoji::Custom {
-            id,
-            name: name.into(),
-            animated,
-        });
+    /// entered. An animated one given by its ID needs
+    /// [`animated`](ReactionEmoji::animated), or Discord shows it still.
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -1082,7 +1046,7 @@ pub struct SelectOption {
     label: Str,
     value: Str,
     description: Option<Str>,
-    emoji: Option<Emoji>,
+    emoji: Option<ReactionEmoji>,
     default: bool,
 }
 
@@ -1101,22 +1065,13 @@ impl SelectOption {
 
     /// Shows a Unicode emoji, such as `"🍕"`, before the label.
     /// A custom emoji works too: one the bot looked up
-    /// ([`&Emoji`](rda_model::guild::Emoji)), written as in a message
+    /// ([`&Emoji`](rda_model::guild::Emoji)), its ID, written as in a message
     /// (`<:name:id>`, `<a:name:id>`), or as an
     /// [`AnyEmoji`](rda_model::utils::args::AnyEmoji), which reads what a user
-    /// entered.
-    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(Emoji::written(emoji.into()));
-        self
-    }
-
-    /// Shows a custom emoji of a server before the label.
-    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<Str>, animated: bool) -> Self {
-        self.emoji = Some(Emoji::Custom {
-            id,
-            name: name.into(),
-            animated,
-        });
+    /// entered. An animated one given by its ID needs
+    /// [`animated`](ReactionEmoji::animated), or Discord shows it still.
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -1902,7 +1857,7 @@ impl serde_core::Serialize for Component {
                     map.serialize_entry("sku_id", &sku)?;
                 }
                 if let Some(emoji) = &button.emoji {
-                    map.serialize_entry("emoji", emoji)?;
+                    map.serialize_entry("emoji", &Shown(emoji))?;
                 }
                 if button.disabled {
                     map.serialize_entry("disabled", &true)?;
@@ -2017,7 +1972,7 @@ impl serde_core::Serialize for SelectOption {
             map.serialize_entry("description", description)?;
         }
         if let Some(emoji) = &self.emoji {
-            map.serialize_entry("emoji", emoji)?;
+            map.serialize_entry("emoji", &Shown(emoji))?;
         }
         if self.default {
             map.serialize_entry("default", &true)?;
@@ -2026,20 +1981,21 @@ impl serde_core::Serialize for SelectOption {
     }
 }
 
-/// A partial emoji: `{"name"}` for a Unicode emoji, `{"id", "name",
-/// "animated"}` for a custom one.
-impl serde_core::Serialize for Emoji {
+/// Writes an emoji as a component has it: `{"name"}` for a Unicode emoji,
+/// `{"id", "name", "animated"}` for a custom one.
+pub(super) struct Shown<'a>(pub(super) &'a ReactionEmoji);
+
+impl serde_core::Serialize for Shown<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
-        match self {
-            Self::Unicode(name) => map.serialize_entry("name", name)?,
-            Self::Custom { id, name, animated } => {
-                map.serialize_entry("id", id)?;
-                map.serialize_entry("name", name)?;
-                if *animated {
-                    map.serialize_entry("animated", &true)?;
-                }
-            }
+        if let Some(id) = self.0.id() {
+            map.serialize_entry("id", &id)?;
+        }
+        // discord: discord-api-spec openapi.json, `ComponentEmojiForRequest`:
+        // `name` is required, also with an ID, which decides alone.
+        map.serialize_entry("name", self.0.name().unwrap_or("_"))?;
+        if self.0.is_animated() {
+            map.serialize_entry("animated", &true)?;
         }
         map.end()
     }
@@ -2204,16 +2160,23 @@ mod tests {
     #[test]
     fn newer_components_serialize_and_validate() {
         let sku = SkuId::new(7).unwrap();
-        let emoji = EmojiId::new(9).unwrap();
+        let emoji = rda_model::id::EmojiId::new(9).unwrap();
         assert_eq!(
             json(&Component::from(Button::premium(sku))),
             r#"{"type":2,"style":6,"sku_id":"7"}"#
         );
         assert_eq!(
             json(&Component::from(
-                Button::primary("Party", "p").custom_emoji(emoji, "party", true)
+                Button::primary("Party", "p")
+                    .emoji(ReactionEmoji::custom(emoji, "party").animated())
             )),
             r#"{"type":2,"style":1,"label":"Party","custom_id":"p","emoji":{"id":"9","name":"party","animated":true}}"#
+        );
+        assert_eq!(
+            json(&Component::from(
+                Button::link("Go", "https://x.y").emoji(emoji)
+            )),
+            r#"{"type":2,"style":5,"label":"Go","url":"https://x.y","emoji":{"id":"9","name":"_"}}"#
         );
         assert!(validate(&[Component::row([Button::premium(sku).emoji("x")])]).is_err());
 

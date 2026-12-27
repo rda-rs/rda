@@ -15,14 +15,10 @@ use rda_model::guild::{
     GuildOnboarding, GuildOnboardingMode, GuildWelcomeScreen, OnboardingPrompt,
     OnboardingPromptOption, OnboardingPromptType,
 };
-use rda_model::id::{
-    ChannelId, EmojiId, GuildId, OnboardingPromptId, OnboardingPromptOptionId, RoleId,
-};
+use rda_model::id::{ChannelId, GuildId, OnboardingPromptId, OnboardingPromptOptionId, RoleId};
 use rda_model::limits;
 use rda_model::message::ReactionEmoji;
 use rda_model::permissions::Permissions;
-use rda_model::str::Str;
-use rda_model::utils::args::CustomEmoji;
 
 use super::Gate;
 use crate::error::{Error, Result};
@@ -56,33 +52,6 @@ fn check_text(text: &str, max: usize, what: &str) -> Result {
     Ok(())
 }
 
-/// The emoji of a prompt option or welcome channel: a standard one by its
-/// Unicode character, or a custom one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum ShownEmoji {
-    Unicode(String),
-    Custom {
-        id: EmojiId,
-        name: String,
-        animated: bool,
-    },
-}
-
-impl ShownEmoji {
-    /// The emoji written as `text`: a custom one in its message form, else a
-    /// standard emoji, taken as it is.
-    fn written(text: String) -> Self {
-        match CustomEmoji::parse(&text) {
-            Some(emoji) => Self::Custom {
-                id: emoji.id(),
-                name: emoji.name().to_owned(),
-                animated: emoji.animated(),
-            },
-            None => Self::Unicode(text),
-        }
-    }
-}
-
 /// An answer of an onboarding prompt, for
 /// [`PromptDraft::option`]: choosing it adds the member to channels and
 /// gives them roles.
@@ -96,7 +65,7 @@ pub struct PromptOptionDraft {
     description: Option<String>,
     channels: Vec<ChannelId>,
     roles: Vec<RoleId>,
-    emoji: Option<ShownEmoji>,
+    emoji: Option<ReactionEmoji>,
 }
 
 impl PromptOptionDraft {
@@ -131,22 +100,11 @@ impl PromptOptionDraft {
     }
 
     /// A standard emoji (such as `"🎮"`) shown with the option, or a custom
-    /// one: an [`&Emoji`](crate::model::guild::Emoji), or written as in a
-    /// message (`<:name:id>`, `<a:name:id>`). Overrides an earlier
-    /// [`custom_emoji`](Self::custom_emoji).
-    pub fn emoji(mut self, emoji: impl Into<Str>) -> Self {
-        self.emoji = Some(ShownEmoji::written(emoji.into().to_string()));
-        self
-    }
-
-    /// A custom emoji `id` named `name` shown with the option. Overrides
-    /// an earlier [`emoji`](Self::emoji).
-    pub fn custom_emoji(mut self, id: EmojiId, name: impl Into<String>, animated: bool) -> Self {
-        self.emoji = Some(ShownEmoji::Custom {
-            id,
-            name: name.into(),
-            animated,
-        });
+    /// one: an [`&Emoji`](crate::model::guild::Emoji), its ID, or written as
+    /// in a message (`<:name:id>`, `<a:name:id>`). An animated one given by
+    /// its ID needs [`animated`](ReactionEmoji::animated).
+    pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
+        self.emoji = Some(emoji.into());
         self
     }
 
@@ -175,15 +133,13 @@ impl PromptOptionDraft {
         }
         // discord: developers/resources/guild.mdx, "Prompt Option
         // Structure": requests set the emoji through the emoji_* fields.
-        match self.emoji {
-            Some(ShownEmoji::Unicode(emoji)) => option = option.emoji_name(emoji),
-            Some(ShownEmoji::Custom { id, name, animated }) => {
-                option = option
-                    .emoji_id(id)
-                    .emoji_name(name)
-                    .emoji_animated(animated);
+        if let Some(emoji) = self.emoji {
+            if let Some(name) = emoji.name() {
+                option = option.emoji_name(name);
             }
-            None => {}
+            if let Some(id) = emoji.id() {
+                option = option.emoji_id(id).emoji_animated(emoji.is_animated());
+            }
         }
         Ok(option)
     }
@@ -195,12 +151,18 @@ impl From<&OnboardingPromptOption> for PromptOptionDraft {
             .emoji
             .as_ref()
             .and_then(|emoji| match (emoji.id, &emoji.name) {
-                (Some(id), name) => Some(ShownEmoji::Custom {
-                    id,
-                    name: name.as_deref().unwrap_or_default().to_owned(),
-                    animated: emoji.animated,
-                }),
-                (None, Some(name)) => Some(ShownEmoji::Unicode(name.to_string())),
+                (Some(id), name) => {
+                    let shown = match name {
+                        Some(name) => ReactionEmoji::custom(id, name.clone()),
+                        None => ReactionEmoji::from(id),
+                    };
+                    Some(if emoji.animated {
+                        shown.animated()
+                    } else {
+                        shown
+                    })
+                }
+                (None, Some(name)) => Some(ReactionEmoji::unicode(name.clone())),
                 (None, None) => None,
             });
         Self {
@@ -501,7 +463,7 @@ impl WelcomeChannel {
     }
 
     /// The emoji shown with the channel: a standard one (such as `"📜"`), or a
-    /// custom one as its [`EmojiId`], as its ID and name, or as text
+    /// custom one as its [`EmojiId`](rda_model::id::EmojiId), as its ID and name, or as text
     /// (`<:name:id>`, `<a:name:id>`).
     pub fn emoji(mut self, emoji: impl Into<ReactionEmoji>) -> Self {
         self.emoji = Some(emoji.into());
