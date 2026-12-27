@@ -908,7 +908,8 @@ need none of it.
   `SavedConfigs::remove` leaves settings out of a copy.
 - `GameMessage::recipients`: the users of a game's direct message.
 - `Id::from_created_at`, `max_from_created_at` and `timeout_started` also take
-  a `Timestamp`, such as `ctx.now()`.
+  a `Timestamp`, such as `ctx.now()`; remove an `.into()` in their argument, as its
+  type would no longer be known.
 - `dm_permission` of a command and `region` of a guild are marked as
   deprecated, as Discord says.
 - `rda-test`: `react`, `unreact`, `member_join`, `member_leave` and `say_with`
@@ -1137,6 +1138,11 @@ need none of it.
 
 ### Fixed
 
+- A bot in many large servers reconnected while it started: when the data of
+  the servers came faster than the bot took it and filled the 64 MiB a shard
+  may keep waiting, the shard closed its connection at once. It now stops
+  reading until there is room, and reconnects only after two seconds without
+  any.
 - `Jobs::cancel` says what happens to a job that is running: its worker stops
   it at the next renewal of its claim. It said that the run finishes.
 - File types of an upload option are sent in lower case, as Discord keeps

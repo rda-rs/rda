@@ -49,14 +49,15 @@ use crate::shard::heartbeat::SeqCheck;
 /// a backpressure close; it resumes then even if the budget is still high.
 const MAX_BACKPRESSURE_OFFLINE: Duration = Duration::from_secs(60);
 
-/// How long the event channel may stay full before the shard gives up on its
-/// consumer and closes the connection.
+/// How long the event channel or the byte budget may stay full before the
+/// shard gives up on its consumer and closes the connection.
 ///
-/// A burst fills the channel faster than the consumer, which may run on the
-/// same thread, can empty it. The shard then only stops reading the socket;
+/// A burst fills them faster than the consumer, which may run on the same
+/// thread, can empty them: many small events the channel, and the
+/// `GUILD_CREATE`s of a start the budget. The shard then only stops reading the socket;
 /// Discord's messages wait in the network buffers meanwhile. The wait is far
 /// shorter than a heartbeat interval, and heartbeats are still sent.
-const EVENT_CHANNEL_PATIENCE: Duration = Duration::from_secs(2);
+const ROOM_PATIENCE: Duration = Duration::from_secs(2);
 
 /// How long connecting (TCP, TLS and the upgrade) may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -387,6 +388,7 @@ pub async fn run(
         options_url: options.gateway_url,
         max_message: options.max_message,
         budget: options.budget,
+        held: None,
         interactions: options.interactions,
         stop: options.control.as_ref().map(ShardControl::stop_signal),
         control: options.control,
@@ -655,6 +657,9 @@ struct Shard {
     options_url: String,
     max_message: usize,
     budget: ShardBudget,
+    /// The event the budget had no room for. The session has not counted it,
+    /// and nothing more is read before it was handed on.
+    held: Option<Bytes>,
     interactions: Option<InteractionSender>,
     control: Option<ShardControl>,
     /// Commands waiting for the outgoing limit, and the presence slot.
@@ -1089,16 +1094,18 @@ impl Shard {
         let mut identify: Option<BoxFuture<'static, Result<(), IdentifyBlocked>>> = None;
         // When the outbox can send next, if something waits.
         let mut outbox_wake: Option<Mono> = None;
-        // Until when a full event channel is waited for.
+        // Until when a full event channel or budget is waited for.
         let mut room_until: Option<Mono> = None;
+        // A resume replays what the last connection could not hand on.
+        self.held = None;
         loop {
             // A frame is only read when there is room for its event, so none
             // has to be dropped. Interactions wait too: the frames arrive in
             // one stream.
             let full = self.events.capacity() == 0;
-            let give_up_at = if full {
-                *room_until
-                    .get_or_insert_with(|| self.clock.mono().saturating_add(EVENT_CHANNEL_PATIENCE))
+            let held = self.held.as_ref().map(Bytes::len);
+            let give_up_at = if full || held.is_some() {
+                *room_until.get_or_insert_with(|| self.clock.mono().saturating_add(ROOM_PATIENCE))
             } else {
                 room_until = None;
                 Mono::from_nanos(u64::MAX)
@@ -1148,7 +1155,11 @@ impl Shard {
                     Ok(()) => Step::None,
                     Err(_) => return Err(ShardExit::EventsClosed),
                 },
-                message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)), if !full => self.on_message(message)?,
+                charge = async { self.budget.charge(held.expect("guarded")).await }, if held.is_some() && !full => {
+                    let frame = self.held.take().expect("guarded");
+                    self.on_frame(frame, Some(charge))?
+                }
+                message = poll_fn(|cx| Pin::new(&mut socket).poll_next(cx)), if held.is_none() && !full => self.on_message(message)?,
                 request = control::requested(&mut self.control) => match request {
                     Request::Reconnect(how) => Step::Reconnect {
                         code: how.close_code(),
@@ -1188,7 +1199,7 @@ impl Shard {
                         }
                     }
                 }
-                () = self.clock.sleep_until(give_up_at), if full => Step::Reconnect {
+                () = self.clock.sleep_until(give_up_at), if full || held.is_some() => Step::Reconnect {
                     code: 4000,
                     failure: Failure::Backpressure,
                 },
@@ -1448,6 +1459,14 @@ impl Shard {
         } else {
             return Ok(Step::None);
         };
+        self.on_frame(frame, None)
+    }
+
+    /// Passes a payload to the session and hands on its event.
+    ///
+    /// `charge` is the room in the byte budget that a [held](Self::held)
+    /// event was given.
+    fn on_frame(&mut self, frame: Bytes, charge: Option<Charge>) -> Result<Step, ShardExit> {
         let Ok(envelope) = peek(&frame) else {
             tracing::warn!(
                 shard = self.number,
@@ -1478,16 +1497,19 @@ impl Shard {
                 }
             }
             (0, ..) => {
-                let backpressure = Ok(Step::Reconnect {
-                    code: 4000,
-                    failure: Failure::Backpressure,
-                });
-                let Ok(charge) = self.budget.try_charge(frame.len()) else {
-                    return backpressure;
+                let Some(charge) = charge.or_else(|| self.budget.try_charge(frame.len()).ok())
+                else {
+                    self.held = Some(frame);
+                    return Ok(Step::None);
                 };
                 match self.events.try_reserve() {
                     Ok(permit) => Room::Event(permit, charge),
-                    Err(mpsc::error::TrySendError::Full(())) => return backpressure,
+                    Err(mpsc::error::TrySendError::Full(())) => {
+                        return Ok(Step::Reconnect {
+                            code: 4000,
+                            failure: Failure::Backpressure,
+                        });
+                    }
                     Err(mpsc::error::TrySendError::Closed(())) => {
                         return Err(ShardExit::EventsClosed);
                     }

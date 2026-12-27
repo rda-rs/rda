@@ -288,6 +288,54 @@ async fn a_full_budget_closes_and_resumes_after_the_consumer_caught_up() {
 }
 
 #[tokio::test]
+async fn a_message_waits_for_room_in_the_budget_without_a_reconnect() {
+    let mut harness = start_with(|options| {
+        options.max_message = 512 * 1024;
+        options.budget = ByteBudget::new(1024 * 1024)
+            .unwrap()
+            .shard(1024 * 1024, 512 * 1024)
+            .unwrap();
+    })
+    .await;
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive(&mut server).await;
+    let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
+    send(&mut server, Message::text(ready)).await;
+    // Two of these fit the budget at a time.
+    for seq in 2..=7 {
+        let event = format!(
+            r#"{{"op":0,"s":{seq},"t":"X","d":"{}"}}"#,
+            "a".repeat(400 * 1024)
+        );
+        send(&mut server, Message::text(event)).await;
+    }
+    // The consumer starts late, and holds one frame while it takes the next.
+    let early = timeout(
+        Duration::from_millis(300),
+        poll_fn(|cx| Pin::new(&mut server).poll_next(cx)),
+    );
+    assert!(early.await.is_err(), "the shard must not close at once");
+    let mut order = Vec::new();
+    let mut kept = None;
+    while order.len() < 7 {
+        match timeout(LIMIT, harness.events.recv()).await.unwrap() {
+            Some(ShardEvent::Dispatch {
+                frame, charge, seq, ..
+            }) => {
+                order.push(seq.expect("a dispatch has a number").seq());
+                kept = Some((frame, charge));
+            }
+            Some(ShardEvent::Disconnected { .. }) | None => panic!("the shard reconnected"),
+            Some(_) => {}
+        }
+    }
+    drop(kept);
+    assert_eq!(order, [1, 2, 3, 4, 5, 6, 7], "each once and in order");
+    harness.cancel.cancel();
+}
+
+#[tokio::test]
 async fn a_full_event_channel_keeps_the_shard_offline_until_half_of_it_is_free() {
     let registry = Arc::new(rda_base::metrics::Registry::new());
     let mut harness = start_with(|options| options.metrics = Some(registry.clone())).await;

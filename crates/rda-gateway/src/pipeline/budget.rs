@@ -9,10 +9,12 @@
 //! of its JSON, so the budget stays close to the memory that waiting events
 //! really take.
 //!
-//! Charging never waits: a full budget is reported to the caller, which then
-//! applies backpressure (closing the shard's connection with a resume and
-//! waiting for the budget to drain to its low watermark). Accounting is in
-//! KiB, rounded up, so budgets above 4 GiB fit the counters.
+//! Charging never waits: a full budget is reported to the caller. A shard
+//! then stops reading its socket for a moment, which is all that a burst such
+//! as the `GUILD_CREATE`s of a start needs. When no room comes it applies
+//! backpressure: it closes its connection with a resume and waits for the
+//! budget to drain to its low watermark. Accounting is in KiB, rounded up, so
+//! budgets above 4 GiB fit the counters.
 
 use std::fmt;
 use std::sync::Arc;
@@ -63,6 +65,10 @@ pub struct BudgetFull {
 struct Counter {
     used: AtomicU32,
     limit: u32,
+    /// How many tasks wait for room that is less than the low watermark.
+    /// Releasing wakes them each time, and costs nothing while there are
+    /// none.
+    waiting: AtomicU32,
     drained: Notify,
 }
 
@@ -71,6 +77,7 @@ impl Counter {
         Arc::new(Self {
             used: AtomicU32::new(0),
             limit,
+            waiting: AtomicU32::new(0),
             drained: Notify::new(),
         })
     }
@@ -78,14 +85,15 @@ impl Counter {
     fn try_add(&self, kib: u32) -> bool {
         // A plain CAS loop: `fetch_update` is deprecated on newer toolchains
         // and its replacement is not available on the MSRV.
-        let mut used = self.used.load(Ordering::Acquire);
+        // `SeqCst` here and in `release`: see `Waiting`.
+        let mut used = self.used.load(Ordering::SeqCst);
         loop {
             let Some(total) = used.checked_add(kib).filter(|total| *total <= self.limit) else {
                 return false;
             };
             match self
                 .used
-                .compare_exchange_weak(used, total, Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange_weak(used, total, Ordering::AcqRel, Ordering::SeqCst)
             {
                 Ok(_) => return true,
                 Err(actual) => used = actual,
@@ -99,8 +107,8 @@ impl Counter {
     }
 
     fn release(&self, kib: u32) {
-        let before = self.used.fetch_sub(kib, Ordering::AcqRel);
-        if self.is_low(before - kib) {
+        let before = self.used.fetch_sub(kib, Ordering::SeqCst);
+        if self.is_low(before - kib) || self.waiting.load(Ordering::SeqCst) > 0 {
             self.drained.notify_waiters();
         }
     }
@@ -125,6 +133,27 @@ impl Counter {
             }
             notified.await;
         }
+    }
+}
+
+/// Counts a task as waiting for room, for as long as it lives.
+///
+/// The task announces itself and then looks at the counter once more, while a
+/// release lowers the counter and then looks for waiting tasks. All four are
+/// `SeqCst`, so at least one of the two sees the other and no wake-up is
+/// missed.
+struct Waiting<'a>(&'a Counter);
+
+impl<'a> Waiting<'a> {
+    fn on(counter: &'a Counter) -> Self {
+        counter.waiting.fetch_add(1, Ordering::SeqCst);
+        Self(counter)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -235,6 +264,34 @@ impl ShardBudget {
             process: Arc::clone(&self.process),
             shard: Arc::clone(&self.shard),
         })
+    }
+
+    /// Charges `bytes` as soon as there is room for them.
+    ///
+    /// Dropping the future charges nothing. Shards that wait for the process
+    /// budget are not served in order, so a large message may wait while
+    /// smaller ones pass.
+    pub(crate) async fn charge(&self, bytes: usize) -> Charge {
+        loop {
+            let full = match self.try_charge(bytes) {
+                Ok(charge) => return charge,
+                Err(full) => full,
+            };
+            let counter = match full.scope {
+                BudgetScope::Process => &self.process,
+                BudgetScope::Shard => &self.shard,
+            };
+            let _waiting = Waiting::on(counter);
+            let mut notified = std::pin::pin!(counter.drained.notified());
+            // Register before checking, so a release in between is not missed.
+            notified.as_mut().enable();
+            match self.try_charge(bytes) {
+                Ok(charge) => return charge,
+                Err(still) if still == full => notified.await,
+                // Now the other budget is the one without room.
+                Err(_) => {}
+            }
+        }
     }
 
     /// Waits until both the shard cap and the process budget are at or
@@ -368,6 +425,52 @@ mod tests {
         let budget = ByteBudget::new(64 * MIB).unwrap();
         assert!(budget.shard(128 * MIB, 0).is_err());
         assert!(budget.shard(MIB, 2 * MIB as usize).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_charge_waits_for_just_enough_room_in_both_budgets() {
+        let budget = ByteBudget::new(4 * MIB).unwrap();
+        let first = budget.shard(3 * MIB, 0).unwrap();
+        let second = budget.shard(4 * MIB, 0).unwrap();
+        let mine = first.try_charge(3 * MIB as usize).unwrap();
+        let other = second.try_charge(MIB as usize).unwrap();
+        let half = second.try_charge(MIB as usize / 2);
+        assert_eq!(half.unwrap_err().scope, BudgetScope::Process);
+        let waiter = {
+            let shard = first.clone();
+            tokio::spawn(async move { shard.charge(MIB as usize).await })
+        };
+        tokio::task::yield_now().await;
+        // Room in the process budget alone does not help: the cap is full.
+        drop(other);
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        // Now the cap has room, but the process budget is full again.
+        let other = second.try_charge(MIB as usize).unwrap();
+        drop(mine);
+        let charge = waiter.await.unwrap();
+        assert_eq!(charge.kib(), 1024);
+        assert_eq!(budget.usage_kib(), (2048, 4096));
+        drop((other, charge));
+        assert_eq!(first.shard.waiting.load(Ordering::SeqCst), 0);
+        assert_eq!(first.process.waiting.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_room_that_is_given_up_charges_nothing() {
+        let budget = ByteBudget::new(4 * MIB).unwrap();
+        let shard = budget.shard(4 * MIB, 0).unwrap();
+        let full = shard.try_charge(4 * MIB as usize).unwrap();
+        {
+            let mut waiting = std::pin::pin!(shard.charge(1024));
+            let polled = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(waiting.as_mut().poll(cx).is_pending())
+            });
+            assert!(polled.await, "there is no room yet");
+        }
+        assert_eq!(shard.process.waiting.load(Ordering::SeqCst), 0);
+        drop(full);
+        assert_eq!(budget.usage_kib(), (0, 4096));
     }
 
     #[tokio::test]
