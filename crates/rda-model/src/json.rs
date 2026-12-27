@@ -341,12 +341,11 @@ fn attempt<T: for<'de> Decode<'de>, S: Source>(
     Ok((value, cx.into_report()))
 }
 
-/// The value to fill for `within`, read from the payload's top level
-/// before the parse (which may change the buffer); `None` when the field
-/// is missing.
-fn fill_value(json: &[u8], within: &Within) -> Option<Str> {
-    let [parent] = crate::fill::top_level(json, [within.from]);
-    parent.and_then(crate::fill::plain_string).map(Str::new)
+/// The text to fill from the raw JSON of a [`Within::from`] field, copied
+/// because the parse may change the buffer; `None` when the field is missing
+/// or not a plain string.
+pub(crate) fn fill_text(raw: Option<&[u8]>) -> Option<Str> {
+    raw.and_then(crate::fill::plain_string).map(Str::new)
 }
 
 /// Strictly first, then, if that fails, once more salvaging. The
@@ -450,7 +449,20 @@ impl Buffer<'_> {
         target: &'static str,
         within: &Within,
     ) -> Result<T, JsonError> {
-        let value = fill_value(self.bytes(), within);
+        let [parent] = crate::fill::top_level(self.bytes(), [within.from]);
+        let value = fill_text(parent);
+        self.decode_filled(target, within, value)
+    }
+
+    /// Like [`decode_within`](Self::decode_within) with the `value` to fill
+    /// already read from the payload, for a caller that scanned it for more
+    /// than that.
+    pub(crate) fn decode_filled<T: for<'de> Decode<'de>>(
+        self,
+        target: &'static str,
+        within: &Within,
+        value: Option<Str>,
+    ) -> Result<T, JsonError> {
         let source = Filled(within, value.as_deref());
         match self {
             Self::InPlace(json) => in_place::<T, Filled<'_>>(json, target, source),

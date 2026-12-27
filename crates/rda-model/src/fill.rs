@@ -36,7 +36,10 @@ pub(crate) struct Fill<'a> {
 /// Finds the raw values of `keys` in the top level of a JSON object, without
 /// parsing the rest. A value is the exact bytes of the JSON value (a string
 /// includes its quotes). Returns `None` for each key that is missing, and all
-/// `None` when the input is not an object.
+/// `None` when the input is not an object. Of a key that is there more than
+/// once the last value counts, as in the parse, so the scan always goes to
+/// the end: ask for all keys at once, because the scan of a large guild
+/// takes a good part of the time its parse does.
 pub(crate) fn top_level<'a, const N: usize>(
     json: &'a [u8],
     keys: [&str; N],
@@ -90,12 +93,35 @@ fn skip_space(json: &[u8], mut at: usize) -> usize {
 fn string_end(json: &[u8], at: usize) -> Option<usize> {
     let mut i = at + 1;
     loop {
-        match json.get(i)? {
-            b'\\' => i += 2,
-            b'"' => return Some(i + 1),
-            _ => i += 1,
+        i += quote_or_backslash(json.get(i..)?)?;
+        if json[i] == b'"' {
+            return Some(i + 1);
+        }
+        // A backslash and the character it escapes.
+        i += 2;
+    }
+}
+
+/// The offset of the first `"` or `\` in `bytes`, looking at eight bytes at
+/// a time: most of a payload is inside strings.
+fn quote_or_backslash(bytes: &[u8]) -> Option<usize> {
+    const ONES: u64 = u64::MAX / 255;
+    /// Sets the high bit of the first zero byte of `word`, and maybe of
+    /// later ones; none if there is no zero byte.
+    fn zero_bytes(word: u64) -> u64 {
+        word.wrapping_sub(ONES) & !word & (ONES << 7)
+    }
+    let (words, rest) = bytes.as_chunks::<8>();
+    for (index, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word);
+        let found = zero_bytes(word ^ (ONES * u64::from(b'"')))
+            | zero_bytes(word ^ (ONES * u64::from(b'\\')));
+        if found != 0 {
+            return Some(index * 8 + found.trailing_zeros() as usize / 8);
         }
     }
+    let offset = rest.iter().position(|byte| matches!(byte, b'"' | b'\\'))?;
+    Some(words.len() * 8 + offset)
 }
 
 /// The index just past the value starting at `at`.
@@ -495,6 +521,63 @@ mod tests {
         assert_eq!(missing, None);
         assert_eq!(top_level(b"[1]", ["id"]), [None]);
         assert_eq!(top_level(br#"{"id": "1""#, ["id"]), [Some(&br#""1""#[..])]);
+    }
+
+    #[test]
+    fn strings_end_at_their_closing_quote() {
+        // Quotes, escaped quotes and escaped backslashes at every offset
+        // of the eight bytes looked at together.
+        for before in 0..20 {
+            for after in 0..20 {
+                for middle in ["", r#"\""#, r"\\", r#"\\\""#, "\u{fc}", "#", "]"] {
+                    let string =
+                        format!(r#""{}{middle}{}""#, "a".repeat(before), "b".repeat(after));
+                    let json = format!(r#"{string},"more""#);
+                    assert_eq!(string_end(json.as_bytes(), 0), Some(string.len()), "{json}");
+                    let open = &string.as_bytes()[..string.len() - 1];
+                    assert_eq!(string_end(open, 0), None, "{string}");
+                }
+            }
+        }
+        assert_eq!(string_end(br#""cut off \"#, 0), None);
+    }
+
+    #[test]
+    fn the_last_of_a_repeated_key_counts() {
+        let json = br#"{"id": "1", "unavailable": true, "id": "2", "unavailable": false}"#;
+        assert_eq!(
+            top_level(json, ["unavailable", "id"]),
+            [Some(&b"false"[..]), Some(&br#""2""#[..])]
+        );
+    }
+
+    /// What [`string_end`] has to agree with: one byte after the other.
+    fn string_end_by_byte(json: &[u8], at: usize) -> Option<usize> {
+        let mut i = at + 1;
+        loop {
+            match json.get(i)? {
+                b'\\' => i += 2,
+                b'"' => return Some(i + 1),
+                _ => i += 1,
+            }
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn string_end_agrees_with_a_scan_by_byte(
+            json in proptest::collection::vec(
+                proptest::prop_oneof![
+                    6 => proptest::prelude::any::<u8>(),
+                    1 => proptest::prelude::Just(b'"'),
+                    1 => proptest::prelude::Just(b'\\'),
+                ],
+                0..64,
+            ),
+            at in 0_usize..64,
+        ) {
+            proptest::prop_assert_eq!(string_end(&json, at), string_end_by_byte(&json, at));
+        }
     }
 
     #[test]

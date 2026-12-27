@@ -301,16 +301,17 @@ impl GuildCreate {
     pub(crate) fn from_dispatch(
         data: crate::json::Buffer<'_>,
     ) -> Result<Self, crate::json::JsonError> {
-        let [unavailable] = crate::fill::top_level(data.bytes(), ["unavailable"]);
-        if unavailable == Some(b"true") {
-            return data.decode("GUILD_CREATE").map(Self::Unavailable);
-        }
         let within = crate::json::Within {
             from: "id",
             key: "guild_id",
             fields: GUILD_CREATE_FILLED,
         };
-        data.decode_within("GUILD_CREATE", &within)
+        let [unavailable, id] = crate::fill::top_level(data.bytes(), ["unavailable", within.from]);
+        if unavailable == Some(b"true") {
+            return data.decode("GUILD_CREATE").map(Self::Unavailable);
+        }
+        let id = crate::json::fill_text(id);
+        data.decode_filled("GUILD_CREATE", &within, id)
             .map(Self::Available)
     }
 }
