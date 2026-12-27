@@ -57,6 +57,7 @@ use tokio::sync::mpsc;
 
 use crate::answers::{Answers, answer_interactions};
 use crate::client::Waiting;
+use crate::form::Form;
 use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
 use crate::sent::{SentMessage, read_body};
 use crate::servers::number;
@@ -472,6 +473,7 @@ impl TestBot {
         let calls = self.discord.calls().split_off(before);
         TestOutcome {
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
+            origin: Value::Null,
         }
     }
 }
@@ -592,10 +594,49 @@ fn list_entitlements(granted: &[Value], call: &MockCall) -> MockResponse {
 }
 
 /// The user `id` as Discord sends it in resolved data.
-fn sample_user(id: u64) -> Value {
+pub(crate) fn sample_user(id: u64) -> Value {
     json!({
         "id": id.to_string(), "username": format!("user-{id}"), "discriminator": "0",
         "avatar": null, "global_name": null
+    })
+}
+
+/// A server member without nickname or roles as Discord sends one in resolved
+/// data, which has the user apart.
+pub(crate) fn sample_member() -> Value {
+    json!({
+        "nick": null, "roles": [], "joined_at": "2026-01-01T00:00:00Z",
+        "flags": 0, "pending": false, "permissions": "0"
+    })
+}
+
+/// The role `id` as Discord sends it in resolved data.
+pub(crate) fn sample_role(id: u64) -> Value {
+    json!({
+        "id": id.to_string(), "name": format!("role-{id}"), "color": 0,
+        "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+        "hoist": false, "icon": null, "unicode_emoji": null, "position": 1,
+        "permissions": "0", "managed": false, "mentionable": true, "flags": 0
+    })
+}
+
+/// The channel `id` of type `kind` as Discord sends it in resolved data.
+pub(crate) fn sample_channel(id: u64, kind: i64) -> Value {
+    json!({
+        "id": id.to_string(), "name": format!("channel-{id}"),
+        "type": kind, "guild_id": "1", "parent_id": null, "permissions": "0",
+        "nsfw": false, "flags": 0, "rate_limit_per_user": 0, "topic": null,
+        "position": 0, "last_message_id": null
+    })
+}
+
+/// The upload `id` as Discord sends it in resolved data.
+fn sample_attachment(id: u64, filename: &str, content_type: &str) -> Value {
+    json!({
+        "id": id.to_string(), "filename": filename, "size": 1024,
+        "url": format!("https://cdn.discordapp.com/attachments/1/{id}/{filename}"),
+        "proxy_url": format!("https://media.discordapp.net/attachments/1/{id}/{filename}"),
+        "content_type": content_type
     })
 }
 
@@ -610,6 +651,8 @@ pub struct Invocation<'a> {
     leaf: String,
     /// Whether the test said which roles the member has.
     roles_given: bool,
+    /// The form being filled in, for [`submit_form`](TestBot::submit_form).
+    form: Option<Form>,
 }
 
 impl<'a> Invocation<'a> {
@@ -635,6 +678,7 @@ impl<'a> Invocation<'a> {
             payload,
             leaf: "/data/options".to_owned(),
             roles_given: false,
+            form: None,
         }
     }
 
@@ -708,26 +752,16 @@ impl<'a> Invocation<'a> {
     /// members only in servers; use it with [`guild`](Self::guild).
     pub fn member_option(self, name: &str, user: impl ToId<UserMarker>) -> Self {
         let user = user.to_id().get();
-        let member = json!({
-            "nick": null, "roles": [], "joined_at": "2026-01-01T00:00:00Z",
-            "flags": 0, "pending": false, "permissions": "0"
-        });
         self.user_option(name, user)
-            .resolved("members", user, member)
+            .resolved("members", user, sample_member())
     }
 
     /// Adds a ROLE option naming `role`, with the role (named
     /// `role-<role>`, no permissions) in the resolved data.
     pub fn role_option(self, name: &str, role: impl ToId<RoleMarker>) -> Self {
         let role = role.to_id().get();
-        let object = json!({
-            "id": role.to_string(), "name": format!("role-{role}"), "color": 0,
-            "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
-            "hoist": false, "icon": null, "unicode_emoji": null, "position": 1,
-            "permissions": "0", "managed": false, "mentionable": true, "flags": 0
-        });
         self.typed_option(name, OptionKind::Role, role.to_string())
-            .resolved("roles", role, object)
+            .resolved("roles", role, sample_role(role))
     }
 
     /// Adds a CHANNEL option naming `channel` of type `kind`, with the
@@ -740,12 +774,7 @@ impl<'a> Invocation<'a> {
         kind: rda_model::channel::ChannelType,
     ) -> Self {
         let channel = channel.to_id().get();
-        let mut object = json!({
-            "id": channel.to_string(), "name": format!("channel-{channel}"),
-            "type": kind.value(), "guild_id": "1", "parent_id": null, "permissions": "0",
-            "nsfw": false, "flags": 0, "rate_limit_per_user": 0, "topic": null,
-            "position": 0, "last_message_id": null
-        });
+        let mut object = sample_channel(channel, kind.value());
         if kind.is_thread() {
             object["thread_metadata"] = json!({
                 "archived": false, "auto_archive_duration": 1440,
@@ -767,14 +796,110 @@ impl<'a> Invocation<'a> {
         content_type: &str,
     ) -> Self {
         let attachment = attachment.to_id().get();
-        let object = json!({
-            "id": attachment.to_string(), "filename": filename, "size": 1024,
-            "url": format!("https://cdn.discordapp.com/attachments/1/{attachment}/{filename}"),
-            "proxy_url": format!("https://media.discordapp.net/attachments/1/{attachment}/{filename}"),
-            "content_type": content_type
-        });
+        let object = sample_attachment(attachment, filename, content_type);
         self.typed_option(name, OptionKind::Attachment, attachment.to_string())
             .resolved("attachments", attachment, object)
+    }
+
+    /// Fills in a field of the form given to
+    /// [`submit_form`](TestBot::submit_form), named by its label as the user
+    /// reads it, or by its custom ID. It replaces what was in it.
+    ///
+    /// What the field takes depends on its kind:
+    ///
+    /// - a text input: a text or a number;
+    /// - a menu, a radio group or a checkbox group: an option, by its label
+    ///   or its value, or a list of them (`["Chat", "Voice"]`);
+    /// - a menu of users, roles, members and roles, or channels: an ID, as a
+    ///   number or an ID type, or a list of them. The interaction then has
+    ///   these objects with sample data, a user in a server also as a
+    ///   member; [`resolved`](Self::resolved) gives other ones. In a menu of
+    ///   members and roles an ID is a user, unless `resolved` made it a role
+    ///   before;
+    /// - a checkbox: `true` or `false`;
+    /// - a color picker: a [`Color`](rda_model::color::Color), or its number.
+    ///
+    /// Files are added with [`upload`](Self::upload).
+    ///
+    /// # Panics
+    ///
+    /// When this is no form, it has no such field or option, or the value is
+    /// of the wrong kind.
+    #[track_caller]
+    pub fn field(mut self, name: &str, value: impl serde::Serialize) -> Self {
+        let value = serde_json::to_value(value).expect("a value that JSON can hold");
+        self.opened("field").fill(name, value);
+        self.write_form();
+        self
+    }
+
+    /// Uploads a file in the field `name` (its label or custom ID) of the
+    /// form given to [`submit_form`](TestBot::submit_form): one called
+    /// `filename`, of media type `content_type` (such as `image/png`) and
+    /// with 1024 bytes. Call it again for more files.
+    ///
+    /// # Panics
+    ///
+    /// When this is no form, or the field takes no files.
+    #[track_caller]
+    pub fn upload(mut self, name: &str, filename: &str, content_type: &str) -> Self {
+        let next_id = match self.bot {
+            Target::Bot(bot) => &bot.next_id,
+            Target::Client(client) => &client.next_id,
+        };
+        let id = next_id.fetch_add(1, Ordering::Relaxed);
+        self.opened("upload").upload(name, id);
+        self.write_form();
+        self.resolved(
+            "attachments",
+            id,
+            sample_attachment(id, filename, content_type),
+        )
+    }
+
+    #[track_caller]
+    fn opened(&mut self, method: &str) -> &mut Form {
+        self.form
+            .as_mut()
+            .unwrap_or_else(|| panic!("`{method}` is for a form: start with `submit_form`"))
+    }
+
+    /// Puts the form as it is now into the payload.
+    fn write_form(&mut self) {
+        if let Some(form) = &self.form {
+            let in_guild = self.payload.get("guild_id").is_some();
+            let data = &mut self.payload["data"];
+            data["components"] = form.components();
+            form.resolve(&mut data["resolved"], in_guild);
+        }
+    }
+
+    /// Submits the form that `opened` shows, by the user who opened it.
+    #[track_caller]
+    fn submitting(bot: impl Into<Target<'a>>, opened: &TestOutcome) -> Self {
+        let modal = opened.modal().unwrap_or_else(|| {
+            let sent = opened.responses();
+            panic!("the bot opened no form; it sent {sent:?}")
+        });
+        let data = json!({"custom_id": modal["custom_id"], "resolved": {}});
+        let mut invocation = Self::new(bot, 5, data);
+        // discord: developers/interactions/receiving-and-responding.mdx,
+        // "Interaction Structure": `message` is there for a form that a
+        // component of that message opened.
+        let origin = opened.origin.as_object().into_iter().flatten();
+        let own = ["id", "token", "type", "data"];
+        for (key, value) in origin.filter(|(key, _)| !own.contains(&key.as_str())) {
+            invocation.payload[key] = value.clone();
+        }
+        if invocation.payload.get("member").is_some()
+            && let Value::Object(payload) = &mut invocation.payload
+        {
+            payload.remove("user");
+        }
+        invocation.roles_given = true;
+        invocation.form = Some(Form::open(modal));
+        invocation.write_form();
+        invocation
     }
 
     /// Marks option `name` as the one being typed, with `typed` so far (an
@@ -1107,7 +1232,11 @@ impl<'a> Invocation<'a> {
     }
 
     /// The payload with what the bot's servers say about it.
+    #[track_caller]
     fn completed(mut self) -> (Target<'a>, Value) {
+        if let Some(form) = &self.form {
+            form.check();
+        }
         if let Target::Client(client) = self.bot {
             client.complete(&mut self.payload, self.roles_given);
         }
@@ -1119,10 +1248,13 @@ impl<'a> Invocation<'a> {
     /// A command that asks something and waits for the answer does not finish
     /// before it has one: use [`answered`](Self::answered) for it.
     pub async fn send(self) -> TestOutcome {
-        match self.completed() {
-            (Target::Bot(bot), payload) => bot.run(payload).await,
-            (Target::Client(client), payload) => client.run(payload).await,
-        }
+        let (bot, payload) = self.completed();
+        let origin = payload.clone();
+        let outcome = match bot {
+            Target::Bot(bot) => bot.run(payload).await,
+            Target::Client(client) => client.run(payload).await,
+        };
+        TestOutcome { origin, ..outcome }
     }
 
     /// Delivers the interaction and waits until the bot has answered it, not
@@ -1151,12 +1283,12 @@ impl<'a> Invocation<'a> {
             Target::Client(client) => client.discord(),
         }
         .clone();
-        self.deliver();
+        let origin = self.hand_over();
         let mut waiting = Waiting::new();
         loop {
             let outcome = TestOutcome::of(&discord, &id);
             if !outcome.responses.is_empty() {
-                return outcome;
+                return TestOutcome { origin, ..outcome };
             }
             waiting.turn("the bot's answer").await;
         }
@@ -1166,10 +1298,17 @@ impl<'a> Invocation<'a> {
     /// waiting handler takes (a modal submission it awaits, a click it
     /// collects), which no handler of its own will finish.
     pub fn deliver(self) {
-        match self.completed() {
-            (Target::Bot(bot), payload) => bot.accept(&payload),
-            (Target::Client(client), payload) => client.accept(&payload),
+        self.hand_over();
+    }
+
+    /// Delivers the interaction, and returns its payload.
+    fn hand_over(self) -> Value {
+        let (bot, payload) = self.completed();
+        match bot {
+            Target::Bot(bot) => bot.accept(&payload),
+            Target::Client(client) => client.accept(&payload),
         }
+        payload
     }
 }
 
@@ -1310,10 +1449,65 @@ macro_rules! interactions {
                 )
             }
 
+            /// Starts the submission of the form (modal) that the bot opened in
+            /// `opened`: fill it in with [`field`](Invocation::field) and
+            /// [`upload`](Invocation::upload), then send it. A field that is not
+            /// filled in holds what the bot put there.
+            ///
+            /// The user who opened the form submits it, in the same place. Like
+            /// Discord, this does not let a form through whose required fields
+            /// are empty, or with too long a text or too many choices: the test
+            /// fails, and says which field it is.
+            ///
+            /// # Panics
+            ///
+            /// When the bot opened no form.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use rda::prelude::*;
+            /// use rda_test::bot::TestBot;
+            ///
+            /// #[derive(Modal)]
+            /// #[modal(title = "Sign up")]
+            /// struct SignUp {
+            ///     #[input(label = "Your name")]
+            ///     name: String,
+            ///     #[input(label = "Remind me")]
+            ///     remind: bool,
+            /// }
+            ///
+            /// /// Signs you up
+            /// #[command]
+            /// async fn join(ctx: Ctx) -> Result {
+            ///     let (answers, form) = ctx.modal::<SignUp>().await?;
+            ///     form.reply(format!("Hi {}, reminder: {}", answers.name, answers.remind)).await?;
+            ///     Ok(())
+            /// }
+            ///
+            /// # #[tokio::main(flavor = "current_thread")]
+            /// # async fn main() {
+            /// let bot = TestBot::new(|router| router.register(join));
+            /// let opened = bot.slash("join").answered().await;
+            /// let out = bot
+            ///     .submit_form(&opened)
+            ///     .field("Your name", "Ada")
+            ///     .field("Remind me", true)
+            ///     .answered()
+            ///     .await;
+            /// out.assert_replied_with("Hi Ada, reminder: true");
+            /// # }
+            /// ```
+            #[track_caller]
+            pub fn submit_form(&self, opened: &TestOutcome) -> Invocation<'_> {
+                Invocation::submitting(self, opened)
+            }
+
             /// Submits a modal with the whole `data` object given as JSON: its
             /// `custom_id`, its `components` (labels holding any input, such as a
             /// checkbox or a file upload) and, for uploads, `resolved`. Use it for
-            /// inputs [`submit`](Self::submit) cannot express.
+            /// what [`submit_form`](Self::submit_form) cannot express.
             pub fn submit_data(&self, data: Value) -> Invocation<'_> {
                 Invocation::new(self, 5, data)
             }
@@ -1328,6 +1522,8 @@ interactions!(crate::client::TestClient);
 #[derive(Clone, Debug)]
 pub struct TestOutcome {
     responses: Vec<Response>,
+    /// The interaction it answers.
+    origin: Value,
 }
 
 impl TestOutcome {
@@ -1341,6 +1537,7 @@ impl TestOutcome {
         });
         Self {
             responses: sent.filter_map(Response::from_call).collect(),
+            origin: Value::Null,
         }
     }
 

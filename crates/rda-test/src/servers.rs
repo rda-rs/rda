@@ -2,7 +2,7 @@
 //! of its test: who has which roles, and what they allow.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rda_base::time::{Clock as _, Wall};
 use rda_model::channel::{ChannelPermissionOverwrite, ChannelType};
@@ -13,13 +13,13 @@ use rda_model::permissions::{
 };
 use rda_model::timestamp::Timestamp;
 use rda_rt::tokio::RealClock;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::bot::{APPLICATION_ID, DEFAULT_USER_NAME};
 
 /// The servers as the events of the test describe them.
-#[derive(Default)]
-pub(crate) struct Servers(Mutex<BTreeMap<u64, Value>>);
+#[derive(Clone, Default)]
+pub(crate) struct Servers(Arc<Mutex<BTreeMap<u64, Value>>>);
 
 impl Servers {
     fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, Value>> {
@@ -71,6 +71,43 @@ impl Servers {
             "THREAD_DELETE" => remove(server, "threads", "/id", &data["id"]),
             _ => {}
         }
+    }
+
+    /// The servers as `GET /users/@me/guilds` with the query of `path` lists
+    /// them.
+    // discord: developers/resources/user.mdx, "Get Current User Guilds".
+    pub(crate) fn list(&self, path: &str) -> Value {
+        let query = path.split_once('?').map_or("", |(_, query)| query);
+        let param = |name: &str| {
+            query
+                .split('&')
+                .filter_map(|pair| pair.split_once('='))
+                .find(|(key, _)| *key == name)
+                .and_then(|(_, value)| value.parse::<u64>().ok())
+        };
+        let (after, before) = (param("after"), param("before"));
+        let limit = usize::try_from(param("limit").unwrap_or(200)).unwrap_or(200);
+        let servers = self.lock();
+        let mut wanted: Vec<_> = servers
+            .iter()
+            .filter(|(id, _)| after.is_none_or(|after| **id > after))
+            .filter(|(id, _)| before.is_none_or(|before| **id < before))
+            .collect();
+        if before.is_some() && after.is_none() {
+            // The page right before that server.
+            wanted.drain(..wanted.len().saturating_sub(limit));
+        }
+        let list = wanted.into_iter().take(limit).map(|(id, server)| {
+            let bot = member(server, APPLICATION_ID).unwrap_or(&Value::Null);
+            let permissions = permissions(server, APPLICATION_ID, bot, None);
+            json!({
+                "id": id.to_string(), "name": server["name"].as_str().unwrap_or("Test server"),
+                "icon": null, "banner": null, "features": [],
+                "owner": server["owner_id"] == APPLICATION_ID.to_string().as_str(),
+                "permissions": permissions.bits().to_string(),
+            })
+        });
+        list.collect()
     }
 
     /// The member `user` of the server `guild`, as it was described.
@@ -274,8 +311,6 @@ impl GuildView for View {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]

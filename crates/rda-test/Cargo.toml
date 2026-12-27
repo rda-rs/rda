@@ -25,6 +25,7 @@ gateway = [
     "dep:flate2",
     "dep:futures-core",
     "dep:futures-sink",
+    "dep:serde",
     "tokio/net",
     "tokio/time",
     "dep:tokio-websockets",
@@ -56,6 +57,7 @@ rda-gateway = { workspace = true, optional = true }
 rda-http = { workspace = true }
 rda-model = { workspace = true }
 rda-rt = { workspace = true }
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true }
 fastrand = { workspace = true }
 flate2 = { workspace = true, optional = true }

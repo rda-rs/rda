@@ -46,6 +46,8 @@ use rda::client::{Client, ClientBuilder};
 use rda_base::time::Clock as _;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_http::transport::Transport;
+use rda_model::channel::ChannelType;
 use rda_model::gateway::Intents;
 use rda_model::id::marker::{ChannelMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker};
 use rda_model::id::{MessageId, ToId};
@@ -86,7 +88,7 @@ const BOT_ROLE: u64 = 4;
 ///
 /// [`discord`](Self::discord) answers what a bot asks for when it starts
 /// (its application, which may use the privileged intents, and the gateway's
-/// address), keeps the commands it registers, accepts every answer to an
+/// address), lists the servers it is in, keeps the commands it registers, accepts every answer to an
 /// interaction, and gives back the message that the bot sends to a channel.
 /// Add the answers to other requests with [`MockDiscord::respond`]: without
 /// one the bot gets a `404`.
@@ -193,6 +195,67 @@ impl TestClient {
         guilds: impl IntoIterator<Item = TestGuild>,
         build: impl FnOnce(ClientBuilder) -> ClientBuilder,
     ) -> Self {
+        Self::start_through(|mock| mock, guilds, build).await
+    }
+
+    /// [`start_in`](Self::start_in), with a [`Transport`] of your own between
+    /// the bot and the mock Discord. `through` gets the transport of the mock
+    /// and returns the one the bot sends its requests with: one that answers
+    /// some of them itself, is slow, fails now and then, or writes down what
+    /// goes over it.
+    ///
+    /// For a request that only needs another answer,
+    /// [`MockDiscord::respond`] is simpler.
+    ///
+    /// # Panics
+    ///
+    /// As [`start`](Self::start).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::pin::Pin;
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicU32, Ordering};
+    ///
+    /// use rda::http::transport::{Transport, TransportError};
+    /// use rda_test::client::TestClient;
+    ///
+    /// type Answer = Result<http::Response<bytes::Bytes>, TransportError>;
+    ///
+    /// /// Counts the requests.
+    /// struct Counted {
+    ///     to: Arc<dyn Transport>,
+    ///     requests: Arc<AtomicU32>,
+    /// }
+    ///
+    /// impl Transport for Counted {
+    ///     fn send(
+    ///         &self,
+    ///         request: http::Request<bytes::Bytes>,
+    ///     ) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+    ///         self.requests.fetch_add(1, Ordering::Relaxed);
+    ///         self.to.send(request)
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let requests = Arc::new(AtomicU32::new(0));
+    /// let counted = {
+    ///     let requests = Arc::clone(&requests);
+    ///     |to| Arc::new(Counted { to, requests }) as Arc<dyn Transport>
+    /// };
+    /// let bot = TestClient::start_through(counted, [], |client| client).await;
+    /// assert!(requests.load(Ordering::Relaxed) > 0);
+    /// bot.stop().await;
+    /// # }
+    /// ```
+    pub async fn start_through(
+        through: impl FnOnce(Arc<dyn Transport>) -> Arc<dyn Transport>,
+        guilds: impl IntoIterator<Item = TestGuild>,
+        build: impl FnOnce(ClientBuilder) -> ClientBuilder,
+    ) -> Self {
         let guilds: Vec<Value> = guilds.into_iter().map(|guild| guild.json()).collect();
         let token = Token::new("test.token").expect("a valid test token");
         let client = build(Client::builder(token.clone()))
@@ -208,10 +271,14 @@ impl TestClient {
             }
         });
         let gateway = FakeGateway::start().await.expect("a local port is free");
-        let (discord, answers) = discord(&gateway);
+        let servers = Servers::default();
+        let (discord, answers) = discord(&gateway, &servers);
+        for guild in &guilds {
+            servers.apply("GUILD_CREATE", guild);
+        }
         let tracker = TaskTracker::new();
         let (http, _limiter) = Http::builder(token)
-            .transport(discord.transport())
+            .transport(through(discord.transport()))
             .build(
                 &TokioRuntime::new(tracker.clone()),
                 Arc::new(RealClock::new()),
@@ -258,7 +325,7 @@ impl TestClient {
             running,
             stop,
             next_id: AtomicU64::new(1000),
-            servers: Servers::default(),
+            servers,
             answers,
             intents,
             _gateway: gateway,
@@ -516,6 +583,85 @@ impl TestClient {
             .await;
     }
 
+    /// Lets the user `user` join the voice channel `channel` of the server
+    /// `guild`, or move there from another one, and waits until the bot's
+    /// handlers are done with it. They are neither muted nor deafened.
+    ///
+    /// Without the `GUILD_VOICE_STATES` intent nothing arrives. For the
+    /// other changes, such as someone who mutes themselves, use
+    /// [`dispatch`](Self::dispatch) with `VOICE_STATE_UPDATE`.
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::cache::CachePolicy;
+    /// use rda::event::EventCtx;
+    /// use rda::prelude::*;
+    /// use rda_test::client::{TestClient, TestGuild};
+    ///
+    /// async fn count(change: VoiceStateUpdate, ctx: EventCtx) -> Result {
+    ///     let Some(channel) = change.channel_id else { return Ok(()) };
+    ///     let guild = change.guild_id.and_then(|id| ctx.cache().ok()?.guild(id));
+    ///     let here = guild.map_or(0, |guild| guild.voice_channel_states(channel).len());
+    ///     ChannelId::new(20).unwrap().send(&ctx, format!("{here} in voice")).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let server = TestGuild::new(100).channel(20, "general").voice_channel(30, "Lounge");
+    /// // By default, the cache keeps only the bot's own voice state.
+    /// let policy = CachePolicy::default().voice_states(true);
+    /// let build = |client: ClientBuilder| client.cache(policy).on(count);
+    /// let bot = TestClient::start_in([server], build).await;
+    /// bot.voice_join(100, 30, 7).await;
+    /// bot.voice_join(100, 30, 8).await;
+    /// bot.voice_leave(100, 7).await;
+    /// let sent = bot.discord().sent_messages();
+    /// assert_eq!(sent[1].content.as_deref(), Some("2 in voice"));
+    /// # bot.stop().await;
+    /// # }
+    /// ```
+    pub async fn voice_join(
+        &self,
+        guild: impl ToId<GuildMarker>,
+        channel: impl ToId<ChannelMarker>,
+        user: impl ToId<UserMarker>,
+    ) {
+        let channel = channel.to_id().to_string();
+        self.voice(guild.to_id().get(), user.to_id().get(), json!(channel))
+            .await;
+    }
+
+    /// Lets the user `user` leave the voice channel they are in, and waits
+    /// until the bot's handlers are done with it; see
+    /// [`voice_join`](Self::voice_join).
+    ///
+    /// # Panics
+    ///
+    /// As [`dispatch`](Self::dispatch).
+    pub async fn voice_leave(&self, guild: impl ToId<GuildMarker>, user: impl ToId<UserMarker>) {
+        self.voice(guild.to_id().get(), user.to_id().get(), Value::Null)
+            .await;
+    }
+
+    async fn voice(&self, guild: u64, user: u64, channel: Value) {
+        // discord: developers/resources/voice.mdx, "Voice State Structure".
+        let data = json!({
+            "guild_id": guild.to_string(), "channel_id": channel, "user_id": user.to_string(),
+            "member": self.member_of(guild, user), "session_id": format!("voice-{user}"),
+            "deaf": false, "mute": false, "self_deaf": false, "self_mute": false,
+            "self_video": false, "suppress": false, "request_to_speak_timestamp": null,
+        });
+        let intent = Intents::GUILD_VOICE_STATES;
+        self.dispatch_with(intent, "VOICE_STATE_UPDATE", &data)
+            .await;
+    }
+
     /// The member as the servers of the test describe them, or a plain one.
     fn member_of(&self, guild: u64, user: u64) -> Value {
         let known = self.servers.member(guild, user);
@@ -717,8 +863,16 @@ async fn serve(
 }
 
 /// What Discord answers while a bot starts, and to what most bots do.
-fn discord(gateway: &FakeGateway) -> (MockDiscord, Answers) {
+fn discord(gateway: &FakeGateway, servers: &Servers) -> (MockDiscord, Answers) {
     let discord = MockDiscord::new();
+    let servers = servers.clone();
+    discord.respond_with(
+        Method::Get,
+        "/users/@me/guilds",
+        Arc::new(move |call| {
+            MockResponse::json(200, servers.list(&call.path_and_query).to_string())
+        }),
+    );
     let answers = answer_interactions(&discord);
     answers.own_ids();
     accept_messages(&discord, &answers);
@@ -916,15 +1070,25 @@ impl TestGuild {
     /// Adds a text channel, below the others.
     #[must_use]
     pub fn channel(self, id: impl ToId<ChannelMarker>, name: &str) -> Self {
-        let id = id.to_id().get();
+        self.channel_of(id.to_id().get(), name, ChannelType::GuildText)
+    }
+
+    fn channel_of(self, id: u64, name: &str, kind: ChannelType) -> Self {
         self.edit(|guild| {
             let position = guild["channels"].as_array().map_or(0, Vec::len);
             push(
                 &mut guild["channels"],
-                json!({"id": id.to_string(), "type": 0, "name": name, "position": position,
-                    "permission_overwrites": []}),
+                json!({"id": id.to_string(), "type": kind.value(), "name": name,
+                    "position": position, "permission_overwrites": []}),
             );
         })
+    }
+
+    /// Adds a voice channel, which everybody can see and join; see
+    /// [`TestClient::voice_join`].
+    #[must_use]
+    pub fn voice_channel(self, id: impl ToId<ChannelMarker>, name: &str) -> Self {
+        self.channel_of(id.to_id().get(), name, ChannelType::GuildVoice)
     }
 
     /// Adds a role: above the ones added before, below the bot's.

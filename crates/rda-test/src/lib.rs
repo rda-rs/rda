@@ -41,6 +41,8 @@ pub mod commands;
 #[cfg(feature = "flows")]
 pub mod flow;
 #[cfg(feature = "gateway")]
+mod form;
+#[cfg(feature = "gateway")]
 pub mod gateway;
 pub mod mock;
 #[cfg(feature = "replay")]

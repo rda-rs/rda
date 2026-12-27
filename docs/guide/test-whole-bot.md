@@ -46,6 +46,7 @@ nothing was sent.
 | `bot.say(guild, channel, user, "hi")` | A member writes a message; `say_with` changes its JSON, for an attachment or a reply |
 | `bot.react(guild, channel, message, user, "👍")`, `bot.unreact(..)` | A member adds or removes a reaction |
 | `bot.member_join(guild, user)`, `bot.member_leave(..)` | Somebody joins or leaves a server |
+| `bot.voice_join(guild, channel, user)`, `bot.voice_leave(guild, user)` | Somebody joins, changes or leaves a voice channel |
 | `bot.dispatch("CHANNEL_CREATE", &data)` | Any other event, with the JSON of Discord's documentation (`cargo add --dev serde_json`) |
 | `bot.slash("ping").guild(100).send()` | Commands, clicks and forms, as with [`TestBot`](testing.md) |
 | `bot.run_task("cleanup")` | A task runs now |
@@ -125,6 +126,26 @@ let question = out.reply().unwrap().sent().unwrap();
 let yes = question.button("Yes").unwrap().custom_id.clone().unwrap();
 bot.click(&yes, 900).send().await;
 bot.idle().await; // the command goes on after the click
+# }
+```
+
+## Forms
+
+`submit_form` fills in the form that a command opened. It finds a field by
+its label, and panics when the user could not send the form like that, for
+example because a field is empty or a text is too long:
+
+```rust
+# async fn example(bot: rda_test::client::TestClient) {
+let opened = bot.slash("apply").answered().await;
+let out = bot
+    .submit_form(&opened)
+    .field("Your name", "Ada")
+    .field("Languages", ["Rust", "C"])
+    .upload("Picture", "ada.png", "image/png")
+    .send()
+    .await;
+out.assert_replied_with("Thanks, Ada!");
 # }
 ```
 
