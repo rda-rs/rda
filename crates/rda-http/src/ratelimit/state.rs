@@ -81,16 +81,67 @@ struct Global {
     closed_until: Mono,
 }
 
+/// What responses taught about the bucket of a route.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Learned {
+    /// Nothing yet: one request at a time goes, until a response tells.
+    #[default]
+    Unknown,
+    /// The route has no bucket.
+    NoBucket,
+    /// The hash of its bucket.
+    Bucket(Arc<str>),
+}
+
+impl Learned {
+    /// Whether it is what a response naming the bucket `named` teaches.
+    fn agrees(&self, named: Option<&str>) -> bool {
+        match self {
+            Self::Unknown => false,
+            Self::NoBucket => named.is_none(),
+            Self::Bucket(hash) => named == Some(&**hash),
+        }
+    }
+
+    fn hash(&self) -> Option<Arc<str>> {
+        match self {
+            Self::Bucket(hash) => Some(Arc::clone(hash)),
+            Self::Unknown | Self::NoBucket => None,
+        }
+    }
+}
+
+/// One route the limiter keeps something about.
+#[derive(Debug, Default)]
+struct RouteState {
+    bucket: Learned,
+    /// Requests that were let through and have no response yet. A bucket's
+    /// `in_flight` is the sum over its routes.
+    in_flight: u32,
+}
+
+impl RouteState {
+    /// Counts one request as no longer in flight; whether one was.
+    fn land(&mut self) -> bool {
+        let counted = self.in_flight > 0;
+        self.in_flight -= u32::from(counted);
+        counted
+    }
+
+    /// Whether nothing would be lost by forgetting the route.
+    fn is_blank(&self) -> bool {
+        self.in_flight == 0 && self.bucket == Learned::Unknown
+    }
+}
+
 /// The rate limit state of one client.
 #[derive(Debug)]
 pub(crate) struct Limiter {
-    /// Learned route → bucket hash; `None` for routes without a bucket.
-    routes: HashMap<RouteKey, Option<Arc<str>>>,
+    /// The routes that are learned or have requests in flight. Both are in
+    /// one map because every request asks for both, and hashing the route
+    /// is most of the cost of a lookup.
+    routes: HashMap<RouteKey, RouteState>,
     buckets: HashMap<(Arc<str>, Major), Bucket>,
-    /// Requests that were let through and have no response yet, for routes
-    /// that have any. A bucket's `in_flight` is the sum over its routes; a
-    /// route whose bucket is unknown has one at most, which teaches it.
-    in_flight: HashMap<RouteKey, u32>,
     global: Global,
     /// The number of routes and buckets past which [`prune`](Self::prune)
     /// runs; twice the size left after the last prune, at least
@@ -104,7 +155,6 @@ impl Limiter {
         Self {
             routes: HashMap::new(),
             buckets: HashMap::new(),
-            in_flight: HashMap::new(),
             global: Global {
                 per_second: per_second.max(1),
                 window_start: Mono::ZERO,
@@ -140,8 +190,9 @@ impl Limiter {
             }
         }
         if tracks_bucket(key) {
-            match self.routes.get(&key) {
-                Some(Some(hash)) => {
+            let route = self.routes.entry(key).or_default();
+            match &route.bucket {
+                Learned::Bucket(hash) => {
                     if let Some(bucket) = self.buckets.get_mut(&(Arc::clone(hash), key.major)) {
                         bucket.refresh(now);
                         if bucket.remaining == 0 {
@@ -151,14 +202,14 @@ impl Limiter {
                         bucket.in_flight += 1;
                     }
                 }
-                Some(None) => {}
-                None => {
-                    if self.in_flight.contains_key(&key) {
+                Learned::NoBucket => {}
+                Learned::Unknown => {
+                    if route.in_flight > 0 {
                         return Decision::AfterResponse;
                     }
                 }
             }
-            *self.in_flight.entry(key).or_default() += 1;
+            route.in_flight += 1;
         }
         if global {
             self.global.used += 1;
@@ -166,33 +217,24 @@ impl Limiter {
         Decision::Go
     }
 
-    /// Counts one request on `key` as no longer in flight on its route;
-    /// returns how many others still are, or `None` for a route whose
-    /// requests are not counted. The bucket's own count is the caller's.
-    fn landed(&mut self, key: RouteKey) -> Option<u32> {
-        let Entry::Occupied(mut count) = self.in_flight.entry(key) else {
-            return None;
-        };
-        *count.get_mut() -= 1;
-        let others = *count.get();
-        if others == 0 {
-            count.remove();
-        }
-        Some(others)
-    }
-
     /// Gives back the slots of a request that got [`Decision::Go`] but was not
     /// sent (its caller went away first).
     pub(crate) fn refund(&mut self, key: RouteKey, kind: RouteKind) {
-        let counted = self.landed(key).is_some();
         if kind == RouteKind::Standard {
             self.global.used = self.global.used.saturating_sub(1);
         }
-        if let Some(Some(hash)) = self.routes.get(&key)
-            && let Some(bucket) = self.buckets.get_mut(&(Arc::clone(hash), key.major))
+        let Entry::Occupied(mut route) = self.routes.entry(key) else {
+            return;
+        };
+        let counted = route.get_mut().land();
+        if let Some(hash) = route.get().bucket.hash()
+            && let Some(bucket) = self.buckets.get_mut(&(hash, key.major))
         {
             bucket.in_flight = bucket.in_flight.saturating_sub(u32::from(counted));
             bucket.remaining = (bucket.remaining + 1).min(bucket.limit);
+        }
+        if route.get().is_blank() {
+            route.remove();
         }
     }
 
@@ -207,29 +249,44 @@ impl Limiter {
         too_many: Option<TooMany>,
         now: Mono,
     ) -> bool {
-        let counted = self.landed(key);
-        let others = counted.unwrap_or(0);
-        let known = self.routes.get(&key).cloned();
-        let named = headers.and_then(|headers| headers.bucket.as_deref());
-        // Only a response with rate limit headers teaches the bucket: a 5xx or a
-        // network error leaves the route as it was (unknown routes stay unknown).
-        let changed =
-            headers.is_some() && known.as_ref().map(|hash| hash.as_deref()) != Some(named);
-        let known = known.flatten();
-        if let Some(hash) = &known
+        let route = match self.routes.entry(key) {
+            Entry::Occupied(route) => Some(route),
+            Entry::Vacant(route) if headers.is_some() => {
+                Some(route.insert_entry(RouteState::default()))
+            }
+            Entry::Vacant(_) => None,
+        };
+        let mut landed = 0;
+        let mut others = 0;
+        let mut changed = false;
+        let mut hash = None;
+        if let Some(mut route) = route {
+            let state = route.get_mut();
+            landed = u32::from(state.land());
+            others = state.in_flight;
+            let named = headers.and_then(|headers| headers.bucket.as_deref());
+            // Only a response with rate limit headers teaches the bucket: a 5xx or a
+            // network error leaves the route as it was (unknown routes stay unknown).
+            changed = headers.is_some() && !state.bucket.agrees(named);
+            if changed {
+                let learned = named.map_or(Learned::NoBucket, |hash| Learned::Bucket(hash.into()));
+                if let Learned::Bucket(left) = std::mem::replace(&mut state.bucket, learned)
+                    && let Some(bucket) = self.buckets.get_mut(&(left, key.major))
+                {
+                    // The other requests in flight on this route go with it.
+                    bucket.in_flight = bucket.in_flight.saturating_sub(landed + others);
+                }
+            }
+            hash = state.bucket.hash();
+            if state.is_blank() {
+                route.remove();
+            }
+        }
+        if let (None, Some(hash)) = (headers, &hash)
             && let Some(bucket) = self.buckets.get_mut(&(Arc::clone(hash), key.major))
         {
-            // The other requests in flight on this route go with it.
-            let gone = u32::from(counted.is_some()) + if changed { others } else { 0 };
-            bucket.in_flight = bucket.in_flight.saturating_sub(gone);
+            bucket.in_flight = bucket.in_flight.saturating_sub(landed);
         }
-        let hash = if changed {
-            let hash: Option<Arc<str>> = named.map(Arc::from);
-            self.routes.insert(key, hash.clone());
-            hash
-        } else {
-            known
-        };
         if let (Some(headers), Some(hash)) = (headers, hash) {
             let reset_at = now + headers.reset_after;
             let bucket = self.buckets.entry((hash, key.major)).or_insert(Bucket {
@@ -241,6 +298,8 @@ impl Limiter {
             });
             if changed {
                 bucket.in_flight += others;
+            } else {
+                bucket.in_flight = bucket.in_flight.saturating_sub(landed);
             }
             bucket.limit = headers.limit;
             bucket.window = bucket.window.max(headers.reset_after);
@@ -293,16 +352,22 @@ impl Limiter {
         self.buckets
             .retain(|_, bucket| now < bucket.reset_at || bucket.in_flight > 0);
         let buckets = &self.buckets;
-        self.routes.retain(|key, hash| {
-            hash.as_ref()
-                .is_some_and(|hash| buckets.contains_key(&(Arc::clone(hash), key.major)))
+        self.routes.retain(|key, route| {
+            let kept = route
+                .bucket
+                .hash()
+                .is_some_and(|hash| buckets.contains_key(&(hash, key.major)));
+            if !kept {
+                route.bucket = Learned::Unknown;
+            }
+            !route.is_blank()
         });
         self.prune_at = ((self.routes.len() + self.buckets.len()) * 2).max(PRUNE_FLOOR);
     }
 
     fn close_bucket(&mut self, key: RouteKey, until: Mono) {
-        if let Some(Some(hash)) = self.routes.get(&key)
-            && let Some(bucket) = self.buckets.get_mut(&(Arc::clone(hash), key.major))
+        if let Some(hash) = self.routes.get(&key).and_then(|route| route.bucket.hash())
+            && let Some(bucket) = self.buckets.get_mut(&(hash, key.major))
         {
             bucket.remaining = 0;
             bucket.reset_at = bucket.reset_at.max(until);
@@ -422,6 +487,45 @@ mod tests {
             limiter.check(first, RouteKind::Interaction, at(5000)),
             Decision::AfterResponse
         );
+    }
+
+    #[test]
+    fn a_route_pruned_with_a_request_in_flight_waits_for_its_response() {
+        let mut limiter = Limiter::new(50);
+        let kind = RouteKind::Standard;
+        // Learned as a route without a bucket, which pruning forgets.
+        let unlimited = RateLimitHeaders {
+            bucket: None,
+            ..headers("none", 5, 4, 1000)
+        };
+        limiter.check(MESSAGES, kind, at(0));
+        limiter.update(MESSAGES, kind, Some(&unlimited), None, at(0));
+        assert_eq!(limiter.check(MESSAGES, kind, at(1)), Decision::Go);
+        limiter.prune(at(1));
+        assert_eq!(
+            limiter.check(MESSAGES, kind, at(2)),
+            Decision::AfterResponse,
+            "the request in flight teaches the route again"
+        );
+        assert!(limiter.update(MESSAGES, kind, Some(&unlimited), None, at(3)));
+        assert_eq!(limiter.check(MESSAGES, kind, at(4)), Decision::Go);
+        assert_eq!(limiter.check(MESSAGES, kind, at(4)), Decision::Go);
+    }
+
+    #[test]
+    fn nothing_is_kept_about_a_route_that_taught_nothing() {
+        let mut limiter = Limiter::new(50);
+        let kind = RouteKind::Standard;
+        limiter.check(MESSAGES, kind, at(0));
+        limiter.update(MESSAGES, kind, None, None, at(1));
+        assert!(limiter.routes.is_empty(), "failed without a response");
+        limiter.check(MESSAGES, kind, at(2));
+        limiter.refund(MESSAGES, kind);
+        assert!(limiter.routes.is_empty(), "never sent");
+        // A report without a request, such as after a forgotten route.
+        limiter.update(MESSAGES, kind, None, None, at(3));
+        limiter.refund(MESSAGES, kind);
+        assert!(limiter.routes.is_empty());
     }
 
     #[test]
