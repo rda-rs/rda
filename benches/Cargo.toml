@@ -28,8 +28,8 @@ bytes = { workspace = true }
 rda-cache = { workspace = true, features = ["snapshot"] }
 
 # The instruction-count benchmarks (`micro-gateway`, `micro-cache`,
-# `micro-http`, `micro-pipeline`) run under Valgrind, which exists on Linux only; elsewhere
-# they build to a stub.
+# `micro-http`, `micro-pipeline`, `micro-store`) run under Valgrind, which
+# exists on Linux only; elsewhere they build to a stub.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 flate2 = { workspace = true }
 gungraun = { workspace = true }
@@ -58,6 +58,11 @@ harness = false
 [[bench]]
 name = "micro-pipeline"
 path = "micro/pipeline.rs"
+harness = false
+
+[[bench]]
+name = "micro-store"
+path = "micro/store.rs"
 harness = false
 
 # Allocation counts with the counting allocator; runs on every platform.

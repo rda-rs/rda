@@ -2,7 +2,7 @@
 
 RDA's large-scale simulation and benchmarks. Internal crate, never
 published. The instruction-count and allocation benchmarks of the CI gate
-are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http-micro-pipeline)); the
+are bench targets ([below](#instruction-counts-micro-gateway-micro-cache-micro-http-micro-pipeline-micro-store)); the
 simulation and the other benchmarks run from one binary:
 
 ```sh
@@ -31,9 +31,9 @@ nightly and on demand in the **Benchmarks** workflow
 containers), which uploads the JSON files as an artifact. Choose `full`
 when starting it by hand for the large sizes.
 
-## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`, `micro-pipeline`)
+## Instruction counts (`micro-gateway`, `micro-cache`, `micro-http`, `micro-pipeline`, `micro-store`)
 
-Four bench targets count the instructions of the hot paths under
+Five bench targets count the instructions of the hot paths under
 Valgrind's Callgrind with [gungraun](https://crates.io/crates/gungraun)
 (formerly iai-callgrind). Every benchmark runs once, in its own process;
 setup (building payloads, filling the cache) is not counted. The counts
@@ -82,6 +82,10 @@ so CI uses them as a regression gate.
   channel, then the response's bucket headers reported back and applied,
   on a current-thread runtime that runs the task until it is idle; for
   the first request on a route (bucket unknown) and for a later one.
+  Group `exchange` is a whole request without a body (the typing
+  indicator) through a client that has sent one before: a transport
+  answers it at once with the headers Discord sends, so the count is what
+  the client and its limiter add to every request.
 - `micro-pipeline` (`micro/pipeline.rs`), group `dispatch`: typical
   0.9 KB `MESSAGE_CREATE` frames, queued as the shard hands them on
   (charged to the byte budget, with a sequence token), through the
@@ -100,6 +104,12 @@ so CI uses them as a regression gate.
   processing task into an empty cache that keeps every member. With one:
   `Cache::restore` of the snapshot of that cache (LZ4 decompression,
   decoding and rebuilding the guilds, users shared).
+
+- `micro-store` (`micro/store.rs`): the memory store with 1,000 entries
+  of 1 KB and 1,000 jobs that run later: reading and writing one entry, a
+  worker's look at a queue with nothing due, and 10 jobs enqueued,
+  claimed together and completed. The key-value and queue engine behind
+  it is shared with `LocalStore`.
 
 ## Allocation counts (`micro-alloc`)
 

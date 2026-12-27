@@ -51,11 +51,12 @@ pub(crate) const TOLERANCE_PERCENT: f64 = 3.0;
 pub(crate) const NOISE_FLOOR_INSTRUCTIONS: u64 = 100;
 
 /// The instruction-count benchmark targets the gate runs.
-const BENCHES: [&str; 4] = [
+const BENCHES: [&str; 5] = [
     "micro-gateway",
     "micro-cache",
     "micro-http",
     "micro-pipeline",
+    "micro-store",
 ];
 
 /// The allocation and memory benchmark targets the gate runs.
@@ -155,7 +156,7 @@ impl Baseline {
             .collect();
         let value = json!({
             "about": "Instruction counts (Callgrind `Ir`) of the micro-gateway, \
-                      micro-cache, micro-http and micro-pipeline benchmarks, and heap \
+                      micro-cache, micro-http, micro-pipeline and micro-store benchmarks, and heap \
                       allocations of the micro-alloc and micro-mem benchmarks. Checked by `cargo xtask bench-gate`; \
                       rewritten by `cargo xtask bench-gate --update`.",
             "tolerance_percent": self.tolerance_percent,

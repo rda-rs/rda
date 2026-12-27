@@ -14,7 +14,7 @@ mod fixtures;
 #[cfg(target_os = "linux")]
 mod linux {
     use std::hint::black_box;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use bytes::Bytes;
@@ -205,6 +205,81 @@ mod linux {
     library_benchmark_group!(
         name = rest;
         benchmarks = create_message, route_recognize, rate_limit_headers, too_many, response_parse
+    );
+
+    /// A transport that answers each request at once with a response
+    /// prepared by the benchmark's setup.
+    struct Prepared(Mutex<Vec<http::Response<Bytes>>>);
+
+    impl Transport for Prepared {
+        fn send(
+            &self,
+            _request: http::Request<Bytes>,
+        ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
+            let next = self.0.lock().expect("not poisoned").pop();
+            Box::pin(async move {
+                next.ok_or_else(|| TransportError::new(TransportErrorKind::Other, None))
+            })
+        }
+    }
+
+    /// Sends one request and lets the rate limiter task handle the report
+    /// of its response.
+    async fn typing(http: &Http) {
+        let channel = ChannelId::new(CHANNEL).expect("not zero");
+        http.api()
+            .trigger_typing_indicator(channel)
+            .optional()
+            .await
+            .expect("an answer");
+        tokio::task::yield_now().await;
+    }
+
+    /// A client that has sent one request, so its rate limiter knows the
+    /// route's bucket.
+    fn warm_client() -> (Runtime, Http) {
+        let responses = (0..2)
+            .map(|_| {
+                let mut response = http::Response::new(Bytes::new());
+                *response.status_mut() = http::StatusCode::NO_CONTENT;
+                *response.headers_mut() = response_headers();
+                response
+            })
+            .collect();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let http = {
+            let _entered = runtime.enter();
+            let (http, _limiter) = Http::builder(Token::new("bench.token").expect("a token"))
+                .transport(Arc::new(Prepared(Mutex::new(responses))))
+                .build(
+                    &TokioRuntime::new(TaskTracker::new()),
+                    Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+                )
+                .expect("a client");
+            http
+        };
+        runtime.block_on(typing(&http));
+        (runtime, http)
+    }
+
+    // What the client itself adds to every request: the route, the checks
+    // before sending (breakers, brakes, sublimits), the rate limiter's
+    // permit, the HTTP request, and the headers of the response. The
+    // request has no body, the answer neither, and the transport answers
+    // at once.
+    #[library_benchmark]
+    #[bench::no_body(args = (), setup = warm_client)]
+    fn send(input: (Runtime, Http)) -> (Runtime, Http) {
+        input.0.block_on(typing(black_box(&input.1)));
+        input
+    }
+
+    library_benchmark_group!(
+        name = exchange;
+        benchmarks = send
     );
 
     /// The rate limiter task of a client on a current-thread runtime, the
@@ -406,11 +481,12 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-use linux::{commands, interaction, ratelimit, rest};
+use linux::{commands, exchange, interaction, ratelimit, rest};
 
 #[cfg(target_os = "linux")]
 gungraun::main!(
     library_benchmark_groups = rest,
+    exchange,
     ratelimit,
     interaction,
     commands
