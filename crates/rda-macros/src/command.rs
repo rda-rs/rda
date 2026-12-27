@@ -273,7 +273,7 @@ fn parse_file_types(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Strin
             Expr::Lit(syn::ExprLit {
                 lit: Lit::Str(text),
                 ..
-            }) => text.value(),
+            }) => text.value().to_ascii_lowercase(),
             _ => return Err(syn::Error::new(element.span(), "expected a string")),
         };
         let extension = value.strip_prefix('.').is_some_and(|extension| {
@@ -2079,7 +2079,7 @@ mod tests {
             quote!(),
             quote! {
                 /// Shares a file
-                async fn share(interaction: I, #[option(types = ["image", ".zip"])] file: A) -> R {
+                async fn share(interaction: I, #[option(types = ["image", ".ZIP"])] file: A) -> R {
                     Ok(())
                 }
             },

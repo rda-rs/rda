@@ -264,12 +264,15 @@ need none of it.
 - `GuildLeft`, the event for deleting what is stored about a server: the bot
   left, was removed, or the server is gone. With a store that outlives the
   process it also comes for servers left while the bot was offline, at the
-  next start and once Discord confirms it.
+  next start and once Discord confirms it, and again when a handler failed.
 - `State<GuildConfigs>` handles all settings of a server at once: `delete`,
   and `export` and `import` as a file (`SavedConfigs`). It knows every type
   given to `guild_config`, also by plugins.
 - Jobs: `.replace(key)` puts a job in the place of the one with the same key,
   so the last one wins, and `Jobs::cancel_unique` removes the job of a key.
+  `Enqueued::Replaced` tells which job is gone. When that one is running in
+  the same process, the run goes on to its end, so a job can enqueue its own
+  next run.
   Stores have `QueueStore::replace` and `find_unique` for it, with a default
   for stores of your own.
 - `Error::server_problem()` tells what is wrong on the side of a server:
@@ -1088,6 +1091,15 @@ need none of it.
 
 ### Fixed
 
+- `Jobs::cancel` says what happens to a job that is running: its worker stops
+  it at the next renewal of its claim. It said that the run finishes.
+- File types of an upload option are sent in lower case, as Discord keeps
+  them: a command with `.PDF` looked changed at every start.
+- The permission check before a request covers the slowmode of a thread and
+  unlocking one, which need Manage Threads too.
+- `Modal::validate` also finds file types that Discord does not know, texts
+  over 4000 characters together, a checkbox group of which nothing can be
+  chosen or too much is preselected, and an `id` used twice.
 - `rda-proxy` was built without TLS for Redis, so a `rediss://` URL, which it
   accepted, could not connect.
 - `Ffmpeg`: an FFmpeg that was installed by a package manager such as

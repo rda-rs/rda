@@ -459,7 +459,8 @@ impl CommandOption {
     /// file name's extension, in its client, so check the file itself
     /// before trusting it.
     pub fn file_types<S: Into<String>>(mut self, types: impl IntoIterator<Item = S>) -> Self {
-        self.file_types = types.into_iter().map(Into::into).collect();
+        let lower = |kind: S| kind.into().to_ascii_lowercase();
+        self.file_types = types.into_iter().map(lower).collect();
         self
     }
 
@@ -1239,7 +1240,8 @@ fn check_locales(text: &Text, path: &str) -> Result<(), CommandError> {
 const FILE_TYPES_MAX: usize = 10;
 
 /// Whether `kind` is a file type Discord accepts in `file_types`.
-fn is_file_type(kind: &str) -> bool {
+#[doc(hidden)]
+pub fn is_file_type(kind: &str) -> bool {
     matches!(kind, "image" | "video" | "audio")
         || kind.strip_prefix('.').is_some_and(|extension| {
             !extension.is_empty()
@@ -2256,6 +2258,8 @@ mod tests {
                 .contains(r#""file_types":["image",".pdf"]"#)
         );
         assert!(!option(&[]).normalized().to_json().contains("file_types"));
+        // Discord keeps them in lower case, so both are the same command.
+        assert_eq!(option(&["image", ".PDF"]), spec);
         assert!(option(&["image/png"]).validate().is_err());
         assert!(option(&["pdf"]).validate().is_err());
         assert!(option(&[".a"; 11]).validate().is_err());

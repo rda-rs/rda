@@ -183,7 +183,7 @@ impl Component {
     }
 
     /// The number set with the component's `id` method.
-    fn number(&self) -> Option<u32> {
+    pub(super) fn number(&self) -> Option<u32> {
         match self {
             Self::Button(button) => button.id,
             Self::Select(select) => select.id,

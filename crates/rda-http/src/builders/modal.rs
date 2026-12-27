@@ -1,6 +1,7 @@
 //! Modals: popup forms opened as the answer to an interaction.
 
 use rda_model::color::Color;
+use rda_model::command::is_file_type;
 use rda_model::component::{MessageComponentType, TextInputStyleType};
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
@@ -128,6 +129,31 @@ impl ModalInput {
     }
 }
 
+impl ModalInput {
+    /// The [`id`](TextInput::id) that was given to it.
+    fn number(&self) -> Option<u32> {
+        match self {
+            Self::TextInput(input) => input.id,
+            Self::Select(select) => Component::Select(select.clone()).number(),
+            Self::FileUpload(input) => input.id,
+            Self::RadioGroup(input) => input.id,
+            Self::CheckboxGroup(input) => input.id,
+            Self::Checkbox(input) => input.id,
+            Self::ColorPicker(input) => input.id,
+        }
+    }
+}
+
+impl ModalComponent {
+    /// The `id`s that were given to it and to the input inside.
+    fn numbers(&self) -> [Option<u32>; 2] {
+        match self {
+            Self::Text(text) => [Component::from(text.clone()).number(), None],
+            Self::Label(label) => [label.id, label.input.number()],
+        }
+    }
+}
+
 macro_rules! into_input {
     ($($variant:ident),*) => {$(
         impl From<$variant> for ModalInput {
@@ -205,10 +231,14 @@ impl FileUpload {
     }
 
     /// Offers only files of these types: `"image"`, `"video"`, `"audio"`
-    /// or an extension such as `".pdf"` (up to ten). Discord filters the
-    /// picker; check the files you receive all the same.
+    /// or an extension such as `".pdf"` (up to ten, in any case). Discord
+    /// filters the picker by the file's name; check the files you receive
+    /// all the same.
     pub fn file_types(mut self, types: impl IntoIterator<Item = impl Into<Str>>) -> Self {
-        self.file_types = types.into_iter().map(Into::into).collect();
+        // discord: developers/reference.mdx, "File Type Filtering":
+        // extensions are normalized to lowercase.
+        let lower = |kind: Str| Str::from(kind.to_ascii_lowercase());
+        self.file_types = types.into_iter().map(|kind| lower(kind.into())).collect();
         self
     }
 }
@@ -645,9 +675,11 @@ impl Modal {
     /// # Errors
     ///
     /// The first rule broken: the length of a custom ID, the title, a label,
-    /// a description or a text (none of them may be empty), the number of
-    /// components (1 to 5), a length or placeholder over its limit, or a
-    /// custom ID used twice.
+    /// a description or a text (none of them may be empty; all texts have
+    /// 4000 characters together), the number of components (1 to 5), a length
+    /// or placeholder over its limit, a file type Discord does not know,
+    /// numbers of choices that do not fit together, or a custom ID or an `id`
+    /// used twice.
     pub fn validate(&self) -> Result<(), ValidationError> {
         let chars = |text: &str| text.chars().count();
         let id = chars(&self.custom_id);
@@ -677,6 +709,8 @@ impl Modal {
             ));
         }
         let mut ids: Vec<&str> = Vec::new();
+        let mut numbers: Vec<u32> = Vec::new();
+        let mut text_chars = 0;
         for (index, component) in self.components.iter().enumerate() {
             let path = format!("components[{index}]");
             let over = |what, limit, text: &str| {
@@ -687,6 +721,17 @@ impl Modal {
                 0 => Err(ValidationError::new(path.clone(), what, limit, 0)),
                 _ => over(what, limit, text).map_or(Ok(()), Err),
             };
+            // discord: developers/components/reference.mdx, "Anatomy of a
+            // Component": an `id` is unique in the form, and 0 is as none.
+            for number in component.numbers().into_iter().flatten() {
+                if number != 0 && numbers.contains(&number) {
+                    return Err(ValidationError::invalid(
+                        path,
+                        "another component of the form has the same `id`",
+                    ));
+                }
+                numbers.push(number);
+            }
             let label = match component {
                 ModalComponent::Label(label) => label,
                 ModalComponent::Text(text) => {
@@ -695,6 +740,18 @@ impl Modal {
                         MAX_TEXT_CHARS,
                         text.content(),
                     )?;
+                    // discord: developers/components/reference.mdx, "Text
+                    // Display": "The character count of all text display
+                    // components in a message or modal may total up to 4000".
+                    text_chars += chars(text.content());
+                    if text_chars > MAX_TEXT_CHARS {
+                        return Err(ValidationError::new(
+                            "components",
+                            "characters of all texts together",
+                            MAX_TEXT_CHARS,
+                            text_chars,
+                        ));
+                    }
                     continue;
                 }
             };
@@ -816,6 +873,13 @@ impl Modal {
                             upload.file_types.len(),
                         ));
                     }
+                    if !upload.file_types.iter().all(|kind| is_file_type(kind)) {
+                        return Err(ValidationError::invalid(
+                            path,
+                            "a file type is `image`, `video`, `audio` or an extension with a \
+                             dot, such as `.pdf`",
+                        ));
+                    }
                 }
                 ModalInput::RadioGroup(group) => {
                     check_options(&path, &group.options, 2, "radio options (2 to 10)")?;
@@ -831,6 +895,14 @@ impl Modal {
                 }
                 ModalInput::CheckboxGroup(group) => {
                     check_options(&path, &group.options, 1, "checkbox options (1 to 10)")?;
+                    if group.max_values == Some(0) {
+                        return Err(ValidationError::new(
+                            path,
+                            "max_values (1 to the number of options)",
+                            group.options.len(),
+                            0,
+                        ));
+                    }
                     if let Some(max) = group.max_values
                         && usize::from(max) > group.options.len()
                     {
@@ -853,6 +925,15 @@ impl Modal {
                             "min_values (at most max_values, which defaults to the number of options)",
                             max,
                             min,
+                        ));
+                    }
+                    let selected = group.options.iter().filter(|o| o.default).count();
+                    if selected > max {
+                        return Err(ValidationError::new(
+                            path,
+                            "selected checkboxes (at most max_values)",
+                            max,
+                            selected,
                         ));
                     }
                 }
@@ -1070,6 +1151,48 @@ mod tests {
             serde_json::to_value(ColorPicker::new("banner").optional()).unwrap(),
             serde_json::json!({"type": 28, "custom_id": "banner", "required": false})
         );
+    }
+
+    #[test]
+    fn what_discord_would_refuse_is_found_before() {
+        let form = || Modal::new("m", "Form");
+        let options = || [ChoiceOption::new("A", "a"), ChoiceOption::new("B", "b")];
+        let picker = |types: &[&'static str]| {
+            form().label(
+                "Files",
+                FileUpload::new("f").file_types(types.iter().copied()),
+            )
+        };
+        let group = |group: CheckboxGroup| form().label("Boxes", group);
+        let long = "x".repeat(2001);
+        for (form, problem) in [
+            (picker(&["pdf"]), "a file type is"),
+            (picker(&["image/png"]), "a file type is"),
+            (form().text(long.clone()).text(long), "of all texts"),
+            (
+                group(CheckboxGroup::new("c", options()).optional().min(0).max(0)),
+                "max_values (1 to",
+            ),
+            (
+                group(CheckboxGroup::new("c", options().map(ChoiceOption::selected)).max(1)),
+                "selected checkboxes",
+            ),
+            (
+                form()
+                    .text(TextDisplay::new("Hello").id(3))
+                    .label("Name", TextInput::short("n").id(3)),
+                "the same `id`",
+            ),
+        ] {
+            let error = form.validate().unwrap_err().to_string();
+            assert!(error.contains(problem), "{error}");
+        }
+        let fine = picker(&["image", ".PDF"]);
+        assert_eq!(fine, picker(&["image", ".pdf"]));
+        assert_eq!(fine.validate(), Ok(()));
+        let zeros = form().text(TextDisplay::new("a").id(0));
+        let zeros = zeros.field(Label::new("Name", TextInput::short("n").id(0)));
+        assert_eq!(zeros.validate(), Ok(()));
     }
 
     #[test]
