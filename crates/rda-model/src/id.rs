@@ -434,6 +434,9 @@ impl<Marker> FromStr for Id<Marker> {
 
 /// The non-generic part of parsing, shared by every marker type.
 fn parse_id(s: &str) -> Result<NonZeroU64, ParseIdError> {
+    if let Some(value) = crate::digits::short_decimal(s) {
+        return NonZeroU64::new(value).ok_or(ParseIdError { zero: true });
+    }
     // `u64::from_str` also accepts a leading `+`, which is not a valid ID.
     if !s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ParseIdError { zero: false });
@@ -779,6 +782,55 @@ mod tests {
         assert!("+1".parse::<UserId>().is_err());
         assert!("".parse::<UserId>().is_err());
         assert!("18446744073709551616".parse::<UserId>().is_err());
+    }
+
+    /// What [`parse_id`] has to agree with: the standard parser, which reads
+    /// one digit after the other, for text of digits only.
+    fn parse_with_the_standard_parser(text: &str) -> Result<NonZeroU64, ParseIdError> {
+        if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(ParseIdError { zero: false });
+        }
+        let value: u64 = text.parse().map_err(|_| ParseIdError { zero: false })?;
+        NonZeroU64::new(value).ok_or(ParseIdError { zero: true })
+    }
+
+    #[test]
+    fn long_and_padded_text_is_read_in_full() {
+        for text in [
+            "0000000000000000000",
+            "00000000000000000000",
+            "0000000000000000001",
+            "00000000000000000001",
+            "00000000000000000000000000000007",
+            "9999999999999999999",
+            "18446744073709551615",
+            "18446744073709551616",
+            "018446744073709551615",
+            "99999999999999999999",
+            " 1",
+            "1 ",
+            "-1",
+            "+1",
+        ] {
+            assert_eq!(
+                parse_id(text),
+                parse_with_the_standard_parser(text),
+                "{text}"
+            );
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn agrees_with_the_standard_parser(text in crate::digits::tests::NUMBER_LIKE) {
+            proptest::prop_assert_eq!(parse_id(&text), parse_with_the_standard_parser(&text));
+        }
+
+        #[test]
+        fn reads_what_it_writes(value in 1..=u64::MAX) {
+            let id = UserId::new(value).unwrap();
+            proptest::prop_assert_eq!(id.to_string().parse(), Ok(id));
+        }
     }
 
     #[test]

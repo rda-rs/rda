@@ -42,6 +42,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod de;
+mod digits;
 mod fill;
 #[rustfmt::skip]
 mod generated;

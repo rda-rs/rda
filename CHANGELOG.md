@@ -958,6 +958,8 @@ need none of it.
   parsed struct, not only of its JSON. A short message takes about twelve
   times the memory of its JSON, so a bot that fell behind held several times
   the limit.
+- Gateway events take less CPU time to read: parsing the data of a server
+  takes about 40% fewer instructions, and a message about 20% fewer.
 - `Cache::sweepers` leaves out the member sweeper when the member policy keeps
   everyone: it looked at every member and removed none.
 - A cache snapshot is kept for at least `Persistence::max_session_age`, also

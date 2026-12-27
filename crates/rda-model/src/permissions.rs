@@ -423,6 +423,9 @@ impl serde_core::de::Visitor<'_> for PermissionsVisitor {
     }
 
     fn visit_str<E: serde_core::de::Error>(self, value: &str) -> Result<Permissions, E> {
+        if let Some(bits) = crate::digits::short_decimal(value) {
+            return Ok(Permissions::from_bits_retain(bits.into()));
+        }
         if !value.bytes().all(|b| b.is_ascii_digit()) || value.is_empty() {
             return Err(E::custom(format_args!("`{value}` is not a permission set")));
         }
@@ -479,6 +482,17 @@ mod tests {
             format!("{parsed:?}"),
             "Permissions(SEND_MESSAGES | 0x10000000000000000000000000)"
         );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn text_agrees_with_the_standard_parser(text in crate::digits::tests::NUMBER_LIKE) {
+            let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+            let expected = digits.then(|| text.parse::<u128>().ok()).flatten();
+            let json = serde_json::to_string(&text).unwrap();
+            let parsed = serde_json::from_str::<Permissions>(&json).ok();
+            proptest::prop_assert_eq!(parsed.map(|permissions| permissions.bits()), expected);
+        }
     }
 
     #[test]
