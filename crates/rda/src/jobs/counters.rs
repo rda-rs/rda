@@ -40,8 +40,9 @@ pub struct JobCounters {
     pub dead: u64,
     /// Jobs that expired by their misfire policy: `outcome="expired"`.
     pub expired: u64,
-    /// Runs whose claim was lost (the job was cancelled or taken over by
-    /// another worker), so their result was dropped: `outcome="fenced"`,
+    /// Runs whose claim was lost (the job was cancelled, taken over by
+    /// another worker, or replaced and the run failed), so their result was
+    /// dropped: `outcome="fenced"`,
     /// and [`JOB_LEASE_LOST_TOTAL`](crate::metrics::JOB_LEASE_LOST_TOTAL).
     pub lost: u64,
 }

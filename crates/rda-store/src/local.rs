@@ -443,13 +443,13 @@ impl QueueStore for LocalStore {
         &'a self,
         queue: &'a str,
         job: NewJob,
-    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
         let owned = queue.to_owned();
         let run = self.run(move |txn, now| engine::queue::replace(txn, &owned, job, now));
         Box::pin(async move {
-            let id = run.await?;
+            let added = run.await?;
             self.0.signals.notify(queue);
-            Ok(id)
+            Ok(added)
         })
     }
 

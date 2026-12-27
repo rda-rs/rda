@@ -248,12 +248,12 @@ impl QueueStore for Memory {
         &'a self,
         queue: &'a str,
         job: NewJob,
-    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
-        let id = self.run(|txn, now| engine::queue::replace(txn, queue, job, now));
-        if id.is_ok() {
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        let added = self.run(|txn, now| engine::queue::replace(txn, queue, job, now));
+        if added.is_ok() {
             self.0.signals.notify(queue);
         }
-        Box::pin(ready(id))
+        Box::pin(ready(added))
     }
 
     fn listen(&self, queue: &str) -> Option<QueueListener> {

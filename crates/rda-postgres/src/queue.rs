@@ -149,7 +149,6 @@ SELECT id, queue, priority, payload, checkpoint, unique_key, attempt,
 FROM gone
 RETURNING 1";
 
-/// `$1` queue, `$2` id.
 /// `$1` queue, `$2` unique key.
 const FIND_UNIQUE: &str = "SELECT id FROM {s}.jobs WHERE queue = $1 AND unique_key = $2";
 
@@ -157,13 +156,18 @@ const FIND_UNIQUE: &str = "SELECT id FROM {s}.jobs WHERE queue = $1 AND unique_k
 /// into the new one, with a new ID and nothing left of the old one, so
 /// there is always one job with the key. No row when none holds it.
 const REPLACE: &str = "
+WITH held AS (
+    SELECT id AS old FROM {s}.jobs WHERE queue = $1 AND unique_key = $4 FOR UPDATE
+)
 UPDATE {s}.jobs
 SET id = nextval('{s}.job_ids'), payload = $2, run_at = coalesce($3, $6, {s}.now_ms()),
     due_at = coalesce($3, $6, {s}.now_ms()), priority = $5, trace = $7, attempt = 0,
     claim = NULL, worker = NULL, locked_until = NULL, checkpoint = NULL, errors = '[]'
+FROM held
 WHERE queue = $1 AND unique_key = $4
-RETURNING true, id";
+RETURNING true, id, held.old";
 
+/// `$1` queue, `$2` id.
 const REMOVE: &str = "DELETE FROM {s}.jobs WHERE queue = $1 AND id = $2 RETURNING 1";
 
 /// `$1` queue, `$2` first ID minus one, `$3` limit.
@@ -327,10 +331,14 @@ fn attempt(row: &Row, index: usize, job: i64, what: &str) -> Result<u32, StoreEr
 fn enqueued(row: &Row, what: &str) -> Result<Enqueued, StoreError> {
     let created: bool = get(row, 0, what)?;
     let id = JobId(unsigned(get(row, 1, what)?, what)?);
-    Ok(if created {
-        Enqueued::Created(id)
-    } else {
+    Ok(if !created {
         Enqueued::Existing(id)
+    } else if row.len() > 2 {
+        // Only [`REPLACE`] names the job that is gone.
+        let old = JobId(unsigned(get(row, 2, what)?, what)?);
+        Enqueued::Replaced { id, old }
+    } else {
+        Enqueued::Created(id)
     })
 }
 
@@ -446,19 +454,19 @@ impl QueueStore for PostgresStore {
         &'a self,
         queue: &'a str,
         job: NewJob,
-    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
         Box::pin(async move {
             loop {
                 if job.unique_key.is_some()
                     && let Some(replaced) = self.add(REPLACE, queue, &job).await?
                 {
-                    return Ok(replaced.id());
+                    return Ok(replaced);
                 }
                 // No job holds the key: this is the first one, unless
                 // another process adds one at the same time.
                 match self.add(ENQUEUE, queue, &job).await? {
-                    Some(Enqueued::Created(id)) => return Ok(id),
-                    Some(_) => {}
+                    Some(Enqueued::Existing(_)) => {}
+                    Some(added) => return Ok(added),
                     None => return Err(corrupt("enqueue")),
                 }
             }

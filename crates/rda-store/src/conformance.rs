@@ -593,6 +593,8 @@ where
         store.replace(q, job(b"first").run_at(later)).await,
         "replace without a job to replace",
     );
+    assert!(matches!(first, Enqueued::Created(_)), "nothing to replace");
+    let first = first.id();
     ok(store.enqueue(q, NewJob::new(vec![])).await, "enqueue");
     let other = NewJob::new(vec![]).unique("other").run_at(later);
     let other = ok(store.enqueue(q, other).await, "enqueue").id();
@@ -604,6 +606,12 @@ where
     // The new job is another one, with a run time and priority of its own.
     let second = job(b"second").run_at(due).priority(JobPriority::High);
     let second = ok(store.replace(q, second).await, "replace");
+    let replaced = |added: Enqueued| match added {
+        Enqueued::Replaced { id, old } => (id, old),
+        other => panic!("replace gave {other:?} although a job had the key"),
+    };
+    let (second, old) = replaced(second);
+    assert_eq!(old, first, "the job that is gone is named");
     assert_ne!(second, first, "a new job has a new ID");
     let found = ok(store.find_unique(q, "k").await, "find_unique");
     assert_eq!(found, Some(second));
@@ -621,7 +629,8 @@ where
     let claimed = ok(store.claim(q, "w", 1, secs(60)).await, "claim").remove(0);
     assert_eq!((claimed.id, claimed.attempt), (second, 2));
     let third = job(b"third").run_at(due).priority(JobPriority::High);
-    let third = ok(store.replace(q, third).await, "replace");
+    let (third, old) = replaced(ok(store.replace(q, third).await, "replace"));
+    assert_eq!(old, second);
     conflict(
         store.heartbeat(&claimed, secs(60)).await,
         "a heartbeat of a replaced job",
@@ -637,9 +646,27 @@ where
 
     // Without a key there is nothing to replace.
     let count = listed().await.len();
-    ok(store.replace(q, NewJob::new(vec![])).await, "replace");
+    let added = ok(store.replace(q, NewJob::new(vec![])).await, "replace");
+    assert!(matches!(added, Enqueued::Created(_)), "there is no key");
+
+    // Many at once leave one job, and each takes the place of another one.
+    let at_once = (0..8).map(|i: u8| store.replace(q, job(&[i]).run_at(later)));
+    let added = join_all(at_once.collect()).await.into_iter();
+    let added: Vec<_> = added.map(|added| ok(added, "replace at once")).collect();
+    let mut gone: Vec<_> = added
+        .iter()
+        .filter_map(|added| match added {
+            Enqueued::Replaced { old, .. } => Some(*old),
+            _ => None,
+        })
+        .collect();
+    gone.sort_unstable();
+    gone.dedup();
+    assert_eq!(gone.len(), 7, "one was the first: {added:?}");
+    let held = ok(store.find_unique(q, "k").await, "find_unique").expect("a job is left");
+    assert!(!gone.contains(&held) && added.iter().any(|added| added.id() == held));
     let jobs = listed().await;
-    assert_eq!(jobs.len(), count + 1);
+    assert_eq!(jobs.len(), count + 2);
     for job in jobs {
         ok(store.remove(q, job.id).await, "remove");
     }

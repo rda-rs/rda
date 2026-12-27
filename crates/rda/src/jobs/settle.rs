@@ -345,6 +345,42 @@ pub(super) fn finish(outcome: Outcome, run: &Finished<'_>, now: Wall) -> Write {
     Write::Fail(Retry::at(at).refund_if(run.adopted), error.to_string())
 }
 
+/// Notes the end of a run of `claim` that took `took`, whose job was
+/// [replaced](super::Schedule::replace) meanwhile: the store has nothing left
+/// to record it on.
+pub(super) fn replaced(
+    jobs: &Jobs,
+    sink: Option<&Arc<dyn MetricsSink>>,
+    span: &tracing::Span,
+    claim: &ClaimedJob,
+    name: &str,
+    outcome: Outcome,
+    took: Duration,
+) {
+    let _entered = span.enter();
+    let id = claim.id;
+    let error = match outcome {
+        Outcome::Done => None,
+        Outcome::Failed(error) => Some(error.to_string()),
+        Outcome::Panicked(panic) => Some(format!("the job panicked{panic}")),
+        Outcome::TimedOut => Some("the job ran longer than its timeout".to_owned()),
+    };
+    let counters = &jobs.shared.counters;
+    let (counter, label) = if let Some(error) = &error {
+        tracing::warn!(job = %id, name, %error, "job failed; it does not run again, because another job took its place while it ran");
+        (&counters.lost, "fenced")
+    } else {
+        tracing::debug!(job = %id, name, "job done; another job took its place while it ran");
+        (&counters.done, "done")
+    };
+    super::counters::bump(counter, 1);
+    super::span::record(span, "replaced", error.is_some());
+    if let Some(sink) = sink {
+        sink.observe_duration(metrics::JOB_DURATION_SECONDS, &[name], took);
+        sink.increment(metrics::JOBS_FINISHED_TOTAL, &[name, label]);
+    }
+}
+
 /// Records in `sink` how late `claim` was picked up: from when it became
 /// due to `claimed_at`, when the store made the claim (both store times),
 /// under the job queue `queue`.

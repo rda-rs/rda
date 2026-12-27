@@ -200,10 +200,13 @@ fn queue_script(body: &str) -> Script {
 /// level, `[6]` the signal channel, `[7]` the queue's name, `[8]` the new
 /// job's ID from the store's counter, `[9]` traceparent or '', `[10]`
 /// '1' with a unique key (which may be empty itself), `[11]` '1' to take
-/// the place of the job that holds the key. Returns `{created, id}`.
+/// the place of the job that holds the key. Returns `{0, id}` of the job
+/// that has the key already, `{1, id}` of the new job, or `{2, id, old}`
+/// when it took the place of `old`.
 static ENQUEUE: LazyLock<Script> = LazyLock::new(|| {
     queue_script(
         r"
+local old
 if ARGV[10] == '1' then
   local id = holder(ARGV[4])
   -- The holder is this job itself when the script is sent again (below).
@@ -212,6 +215,7 @@ if ARGV[10] == '1' then
     free_unique(id)
     for level = 0, 3 do unindex(id, level) end
     redis.call('DEL', job(id), errors(id))
+    old = id
   end
 end
 local id = ARGV[8]
@@ -234,6 +238,7 @@ if ARGV[9] ~= '' then redis.call('HSET', job(id), 't', ARGV[9]) end
 redis.call('ZADD', b .. ':due:' .. ARGV[5], score(run), pad(id))
 redis.call('ZADD', b .. ':ids', id, pad(id))
 redis.call('PUBLISH', ARGV[6], ARGV[7])
+if old then return {2, tonumber(id), tonumber(old)} end
 return {1, tonumber(id)}
 ",
     )
@@ -711,13 +716,18 @@ fn optional_text(value: Value, what: &str) -> Result<Option<Box<str>>, StoreErro
 
 fn enqueued(value: Value) -> Result<Enqueued, StoreError> {
     let fields = reply::array(value, "enqueue")?;
-    let [created, id] = fields.as_slice() else {
+    let [outcome, id, old @ ..] = fields.as_slice() else {
         return Err(corrupt("enqueue"));
     };
     let id = JobId(number(id, "enqueue")?);
-    Ok(match reply::int(created, "enqueue")? {
-        1 => Enqueued::Created(id),
-        _ => Enqueued::Existing(id),
+    Ok(match (reply::int(outcome, "enqueue")?, old) {
+        (0, []) => Enqueued::Existing(id),
+        (1, []) => Enqueued::Created(id),
+        (2, [old]) => Enqueued::Replaced {
+            id,
+            old: JobId(number(old, "enqueue")?),
+        },
+        _ => return Err(corrupt("enqueue")),
     })
 }
 
@@ -884,8 +894,8 @@ impl QueueStore for RedisStore {
         &'a self,
         queue: &'a str,
         job: NewJob,
-    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
-        Box::pin(async move { Ok(self.add(queue, job, true).await?.id()) })
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        Box::pin(self.add(queue, job, true))
     }
 
     fn claim<'a>(

@@ -61,6 +61,7 @@ pub(super) fn record_enqueued(span: &tracing::Span, enqueued: &Result<Enqueued>)
             span.record("job", enqueued.id().0);
             match enqueued {
                 Enqueued::Existing(_) => "existing",
+                Enqueued::Replaced { .. } => "replaced",
                 _ => "created",
             }
         }

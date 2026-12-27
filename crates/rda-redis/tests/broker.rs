@@ -25,7 +25,7 @@ use rda_rt::tokio::RealClock;
 
 mod common;
 
-use common::url;
+use common::{raw, url};
 
 fn prefix(test: &str) -> String {
     let nanos = std::time::SystemTime::now()
@@ -201,8 +201,7 @@ async fn an_event_is_replayed_once() {
         .await
         .unwrap();
     let broker = RedisBroker::new(store).partitions(1);
-    let client = redis::Client::open(url.as_str()).unwrap();
-    let mut connection = client.get_multiplexed_async_connection().await.unwrap();
+    let mut connection = raw(&url).await;
     broker
         .publish(&[conformance::envelope(1, 5)])
         .await

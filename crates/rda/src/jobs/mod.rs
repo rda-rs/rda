@@ -381,6 +381,7 @@ mod manage;
 #[cfg(not(target_arch = "wasm32"))]
 mod pacer;
 mod queues;
+mod runs;
 mod settle;
 mod span;
 mod store_time;
@@ -1223,6 +1224,8 @@ struct Shared {
     /// How many workers of this process are in catch-up mode, by job
     /// queue.
     catching_up: Mutex<HashMap<String, usize>>,
+    /// The jobs this process runs now.
+    runs: Arc<runs::Runs>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1249,6 +1252,7 @@ impl Jobs {
                 metrics: std::sync::OnceLock::new(),
                 store_time: store_time::StoreTime::default(),
                 catching_up: Mutex::default(),
+                runs: Arc::default(),
             }),
             registry: Arc::default(),
             settings: Arc::default(),
@@ -1609,7 +1613,9 @@ impl Jobs {
     }
 
     /// Removes job `id` before it runs and returns whether it was there.
-    /// A run already in progress finishes, but is not retried.
+    /// When it is running already, its worker stops the run when it next
+    /// renews its claims, which is within a third of the worker's
+    /// `visibility` (10 seconds by default), and the job is not retried.
     ///
     /// # Errors
     ///
@@ -1627,8 +1633,8 @@ impl Jobs {
     /// Removes the job of the type `J` that holds the unique key `key` (see
     /// [`Schedule::unique`] and [`Schedule::replace`]) and returns whether
     /// there was one, so the ID of a job that can be cancelled by its key
-    /// need not be kept. A run already in progress finishes, but is not
-    /// retried.
+    /// need not be kept. What happens to a run already in progress is said
+    /// at [`cancel`](Self::cancel).
     ///
     /// # Errors
     ///
@@ -1650,14 +1656,49 @@ impl Jobs {
         let mut found = false;
         // Every queue keeps its keys, so more than one may have the job.
         for queue in self.store_queues(None) {
-            if let Some(id) = queues.find_unique(&queue, &key).await? {
-                found |= queues.remove(&queue, id).await?;
+            for _ in 0..CANCEL_ATTEMPTS {
+                let Some(id) = queues.find_unique(&queue, &key).await? else {
+                    break;
+                };
+                if queues.remove(&queue, id).await? {
+                    found = true;
+                    break;
+                }
+                // It ended meanwhile, or another job took its place.
             }
         }
         if found {
             counters::bump(&self.shared.counters.cancelled, 1);
         }
         Ok(found)
+    }
+
+    /// Adds `job` to the store queue `queue` in place of the one with its
+    /// unique key, wherever that is.
+    async fn replace_in(&self, queue: &str, job: NewJob) -> Result<Enqueued> {
+        let queues = self.shared.store.queues();
+        let key = job.unique_key.clone();
+        let replacing = self.shared.runs.replace();
+        let mut enqueued = queues.replace(queue, job).await?;
+        if let Enqueued::Replaced { old, .. } = enqueued {
+            replacing.gone(old);
+        }
+        let Some(key) = key else {
+            return Ok(enqueued);
+        };
+        // The new job is saved first: a stop in between leaves two jobs
+        // rather than none.
+        for other in self.store_queues(None) {
+            if other != queue
+                && let Some(old) = queues.find_unique(&other, &key).await?
+                && queues.remove(&other, old).await?
+            {
+                replacing.gone(old);
+                let id = enqueued.id();
+                enqueued = Enqueued::Replaced { id, old };
+            }
+        }
+        Ok(enqueued)
     }
 
     /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
@@ -1841,6 +1882,10 @@ impl fmt::Debug for Jobs {
 /// The longest unique key that is saved as it is, in bytes.
 const MAX_UNIQUE_KEY: usize = 512;
 
+/// How often [`Jobs::cancel_unique`] looks for the job of a key when another
+/// one takes its place just then.
+const CANCEL_ATTEMPTS: usize = 5;
+
 /// The key that makes a job of the type `name` unique by `key` in the
 /// store, where the jobs of every type share the keys.
 ///
@@ -1925,6 +1970,11 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// time of the run in it; with the same key it gets itself back as
     /// [`Enqueued::Existing`] and the next run never comes.
     ///
+    /// Every queue keeps its own keys. After the job type got another
+    /// [`queue`](JobOptions::queue), or a bot with
+    /// [shard-affine](Jobs::shard_affine) jobs another number of shards, a
+    /// job from before is not found.
+    ///
     /// When the new job is the one to keep, use [`replace`](Self::replace).
     pub fn unique(mut self, key: impl Into<String>) -> Self {
         self.unique = Some(key.into());
@@ -1939,9 +1989,18 @@ impl<J: JobHandler> Schedule<'_, J> {
     /// reminder that is moved, or a summary that is sent once a channel has
     /// been quiet for a while.
     ///
-    /// The result is always [`Enqueued::Created`]. When the replaced job is
-    /// running already, that run finishes but is not retried, and the new
-    /// job may run beside it. A job can enqueue its own next run this way.
+    /// The result is [`Enqueued::Replaced`], or [`Enqueued::Created`] when
+    /// there was no job with the key, so a bot can tell a reminder that was
+    /// moved from a new one. All queues of the jobs are looked through, as
+    /// the job type may have had another one before.
+    ///
+    /// # A job that is running
+    ///
+    /// When the replaced job is running in this process, that run goes on to
+    /// its end, but is not retried when it fails and can no longer save a
+    /// [checkpoint](JobCtx::checkpoint). The new job may run beside it. So a
+    /// job can enqueue its own next run this way. A run in another process
+    /// is stopped, as by [`Jobs::cancel`].
     ///
     /// [`Jobs::cancel_unique`] removes the job of a key without a new one.
     ///
@@ -2083,13 +2142,12 @@ impl<J: JobHandler> Schedule<'_, J> {
         let replace = self.replace;
         let (queue, job) = self.prepare(trace)?;
         span::record_queue(span, &queue);
-        let queues = jobs.shared.store.queues();
         let enqueued = if replace {
-            Enqueued::Created(queues.replace(&queue, job).await?)
+            jobs.replace_in(&queue, job).await?
         } else {
-            queues.enqueue(&queue, job).await?
+            jobs.shared.store.queues().enqueue(&queue, job).await?
         };
-        if let Enqueued::Created(_) = enqueued {
+        if enqueued.is_new() {
             counters::bump(&jobs.shared.counters.enqueued, 1);
             if let Some(sink) = jobs.shared.metrics.get() {
                 sink.increment(rda_base::metrics::JOBS_ENQUEUED_TOTAL, &[J::NAME]);

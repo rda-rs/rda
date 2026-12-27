@@ -124,7 +124,8 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
 - `#[job(unique = args)]` does the same as `.unique` with
   the payload itself as the key: a job is not enqueued twice with an equal
   payload.
-- Awaiting gives `Enqueued::Created(id)` or `Enqueued::Existing(id)`.
+- Awaiting gives `Enqueued::Created(id)`, `Enqueued::Existing(id)` or, with
+  `.replace`, `Enqueued::Replaced { id, old }`.
   `jobs.cancel(id)` removes a job that has not run yet, and
   `jobs.cancel_unique::<remind>(key)` the one with a key.
 

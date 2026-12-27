@@ -317,13 +317,17 @@ pub(crate) fn replace(
     queue: &str,
     job: NewJob,
     now: Wall,
-) -> Result<JobId, StoreError> {
-    if let Some(unique) = &job.unique_key
-        && let Some(holder) = unique_holder(txn, queue, unique)?
-    {
+) -> Result<Enqueued, StoreError> {
+    let holder = match &job.unique_key {
+        Some(unique) => unique_holder(txn, queue, unique)?,
+        None => None,
+    };
+    if let Some(holder) = holder {
         remove(txn, queue, holder)?;
     }
-    enqueue(txn, queue, job, now).map(Enqueued::id)
+    let added = enqueue(txn, queue, job, now)?;
+    let id = added.id();
+    Ok(holder.map_or(added, |old| Enqueued::Replaced { id, old }))
 }
 
 /// The result of [`claim`]: the claimed jobs, and the jobs whose records

@@ -19,6 +19,7 @@ use tracing::Instrument as _;
 
 use super::catch_up::{Change, Governor};
 use super::fair::{Ready, Waiting};
+use super::runs::RunMark;
 use super::settle::{self, Finished, Outcome, Start, Write};
 use super::{
     CatchUp, DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
@@ -146,6 +147,11 @@ struct Running {
     abort: AbortHandle,
     /// The run's `job.run` span, which records the outcome.
     span: tracing::Span,
+    /// Tells when another job takes the place of this one.
+    mark: RunMark,
+    /// Whether the store said that the claim is gone while a job was being
+    /// replaced, perhaps this one.
+    in_doubt: bool,
 }
 
 impl Worker {
@@ -735,6 +741,7 @@ impl Pool<'_> {
         self.runs += 1;
         let number = self.runs;
         let mut timeout = self.clock.sleep(options.timeout);
+        let mark = jobs.shared.runs.begin(id);
         let abort = self.tasks.spawn(async move {
             let outcome = tokio::select! {
                 result = CatchPanic(run) => match result {
@@ -761,6 +768,8 @@ impl Pool<'_> {
                 stop,
                 abort,
                 span,
+                mark,
+                in_doubt: false,
             },
         );
     }
@@ -781,6 +790,12 @@ impl Pool<'_> {
             return;
         };
         self.trim_slots().await;
+        let took = self.clock.mono().saturating_duration_since(run.started);
+        if run.mark.is_replaced() {
+            let jobs = &self.worker.jobs;
+            let (claim, name) = (&run.claim, run.name);
+            return settle::replaced(jobs, self.sink(), &run.span, claim, name, outcome, took);
+        }
         let finished = Finished {
             claim: &run.claim,
             name: run.name,
@@ -794,13 +809,13 @@ impl Pool<'_> {
             .span
             .in_scope(|| settle::finish(outcome, &finished, self.store_now()));
         span::record_write(&run.span, &write);
-        let took = self.clock.mono().saturating_duration_since(run.started);
         settle::observe_run(self.sink(), run.name, run.attempt, took, &write);
         self.write(&run.claim, write).await;
     }
 
     /// Renews the claims of the running jobs; stops a job whose claim was
-    /// taken over or cancelled, and one whose claim could not be renewed
+    /// taken over or cancelled (but not one that was replaced from this
+    /// process, which has no claim to renew), and one whose claim could not be renewed
     /// for [`FENCE_FIFTHS`] of the visibility, before it can lapse.
     ///
     /// Under a global limit it renews the queue's slots first, with the
@@ -825,6 +840,9 @@ impl Pool<'_> {
         let mut order: Vec<&mut Running> = self.running.values_mut().collect();
         order.sort_by_key(|run| run.renewed);
         for run in order {
+            if run.mark.is_replaced() {
+                continue;
+            }
             let job = run.claim.id;
             let id = &job;
             let sent = self.clock.mono();
@@ -843,7 +861,14 @@ impl Pool<'_> {
                     run.renewed = sent;
                     renewed = Some((sent, locked_until));
                 }
-                Err(error) if error.is_conflict() => lost.push(*id),
+                Err(error) if error.is_conflict() => {
+                    // Once: the next renewal knows whether it was this job.
+                    if run.mark.may_be_replaced() && !run.in_doubt {
+                        run.in_doubt = true;
+                    } else {
+                        lost.push(*id);
+                    }
+                }
                 Err(error) => {
                     let unrenewed = self.clock.mono().saturating_duration_since(run.renewed);
                     if unrenewed >= fence {
@@ -997,6 +1022,11 @@ impl Pool<'_> {
         // What is left was stopped before it ended.
         let now = self.store_now();
         for (id, run) in std::mem::take(&mut self.running) {
+            if run.mark.is_replaced() {
+                tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it does not run again, because another job took its place");
+                span::record(&run.span, "interrupted", false);
+                continue;
+            }
             tracing::info!(job = %id, name = run.name, "job did not finish within the shutdown grace; it runs again later");
             span::record(&run.span, "interrupted", false);
             self.write(&run.claim, Write::Release(Retry::at(now).refund()))

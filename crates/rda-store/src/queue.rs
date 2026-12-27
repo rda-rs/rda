@@ -155,7 +155,7 @@ impl NewJob {
     }
 }
 
-/// The result of [`QueueStore::enqueue`].
+/// The result of [`QueueStore::enqueue`] and [`QueueStore::replace`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Enqueued {
@@ -164,14 +164,27 @@ pub enum Enqueued {
     /// A job with the same unique key was already on the queue; nothing was
     /// added.
     Existing(JobId),
+    /// A job with the same unique key was on the queue, and the new job took
+    /// its place. Only [`QueueStore::replace`] gives this.
+    Replaced {
+        /// The new job.
+        id: JobId,
+        /// The job that is no longer on the queue.
+        old: JobId,
+    },
 }
 
 impl Enqueued {
     /// The ID of the new or existing job.
     pub fn id(self) -> JobId {
         match self {
-            Self::Created(id) | Self::Existing(id) => id,
+            Self::Created(id) | Self::Existing(id) | Self::Replaced { id, .. } => id,
         }
+    }
+
+    /// Whether a job was added, in place of another one or not.
+    pub fn is_new(self) -> bool {
+        !matches!(self, Self::Existing(_))
     }
 }
 
@@ -1022,13 +1035,15 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     }
 
     /// Adds `job` to `queue` in place of the job that holds its
-    /// [`unique_key`](NewJob::unique_key), and returns its ID. The other
-    /// job is [removed](Self::remove) whatever its state, so a worker
-    /// that holds a claim on it gets a
+    /// [`unique_key`](NewJob::unique_key), and returns
+    /// [`Enqueued::Replaced`] with the IDs of both. The other job is
+    /// [removed](Self::remove) whatever its state, so a worker that holds a
+    /// claim on it gets a
     /// [`Conflict`](crate::StoreErrorKind::Conflict) on its next call. The
     /// new job gets an ID of its own and takes nothing over: no attempts,
     /// checkpoint or errors. When no job holds the key, or `job` has none,
-    /// this is [`enqueue`](Self::enqueue).
+    /// this is [`enqueue`](Self::enqueue) and returns
+    /// [`Enqueued::Created`]; it never returns [`Enqueued::Existing`].
     ///
     /// The default implementation removes the other job and enqueues `job`
     /// in two steps: when the process stops between them, neither job is on
@@ -1041,14 +1056,22 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
         &'a self,
         queue: &'a str,
         job: NewJob,
-    ) -> BoxFuture<'a, Result<JobId, StoreError>> {
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
         Box::pin(async move {
+            let mut removed = None;
             loop {
                 match self.enqueue(queue, job.clone()).await? {
-                    Enqueued::Created(id) => return Ok(id),
                     // Someone may enqueue with the key in between.
-                    Enqueued::Existing(id) => self.remove(queue, id).await?,
-                };
+                    Enqueued::Existing(id) => {
+                        if self.remove(queue, id).await? {
+                            removed = Some(id);
+                        }
+                    }
+                    added => {
+                        let id = added.id();
+                        return Ok(removed.map_or(added, |old| Enqueued::Replaced { id, old }));
+                    }
+                }
             }
         })
     }

@@ -816,8 +816,12 @@ async fn a_replaced_job_runs_once_with_the_last_payload_and_time() {
             .replace("k")
     };
     let first = enqueue("a", 10).await.unwrap();
+    assert!(matches!(first, Enqueued::Created(_)));
     let second = enqueue("b", 30).await.unwrap();
-    assert!(matches!(second, Enqueued::Created(id) if id != first.id()));
+    assert!(
+        matches!(second, Enqueued::Replaced { id, old } if old == first.id() && id != old),
+        "{second:?}"
+    );
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(20)).await;
     assert_eq!(s.runs(), []);
@@ -827,6 +831,102 @@ async fn a_replaced_job_runs_once_with_the_last_payload_and_time() {
     s.clock.sleep(secs(30)).await;
     assert_eq!(s.runs(), [(1, 60)]);
     assert!(s.queued().await.is_empty());
+}
+
+/// Runs for a while, puts its next run in its own place, and works on.
+struct Chain {
+    clock: TestClock,
+    ended: Arc<Mutex<Vec<String>>>,
+    fails: bool,
+}
+
+impl JobHandler for Chain {
+    type Payload = u32;
+    const NAME: &'static str = "chain";
+
+    fn run(&self, ctx: JobCtx, turn: u32) -> BoxFuture<'static, Result> {
+        let (clock, ended, fails) = (self.clock.clone(), Arc::clone(&self.ended), self.fails);
+        Box::pin(async move {
+            clock.sleep(secs(1)).await;
+            if turn < 2 {
+                let next = ctx.jobs().enqueue_as::<Chain>(turn + 1);
+                let next = next.after(secs(200)).replace("chain").await?;
+                assert!(matches!(next, Enqueued::Replaced { old, .. } if old == ctx.id()));
+            }
+            // Longer than the claim lasts.
+            clock.sleep(secs(100)).await;
+            ended.lock().unwrap().push(format!("{turn}"));
+            if fails {
+                return Err(Error::internal("failed after all"));
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_that_replaces_its_own_job_works_to_its_end() {
+    for fails in [false, true] {
+        let clock = TestClock::new(Wall::from_unix_millis(START));
+        let store = Store::memory(Arc::new(clock.clone()));
+        let ended = Arc::default();
+        let chain = Chain {
+            clock: clock.clone(),
+            ended: Arc::clone(&ended),
+            fails,
+        };
+        let jobs = Jobs::new(store).register(chain);
+        let (_stop, _worker) = spawn(jobs.worker(test_http()).visibility(secs(9)));
+        let first = jobs.enqueue_as::<Chain>(1).replace("chain");
+        first.await.unwrap();
+        clock.sleep(secs(150)).await;
+        assert_eq!(*ended.lock().unwrap(), ["1"], "it was not stopped");
+        let counters = jobs.counters();
+        if fails {
+            assert_eq!((counters.done, counters.lost), (0, 1));
+        } else {
+            assert_eq!((counters.done, counters.lost), (1, 0));
+        }
+        clock.sleep(secs(200)).await;
+        let runs = ended.lock().unwrap().clone();
+        assert_eq!(runs[..2], ["1", "2"], "the next run came, and once");
+        assert_eq!(runs.len(), 2);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_job_is_stopped_while_it_runs() {
+    let s = setup(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
+    let job = s.jobs.enqueue_as::<Probe>("x".into()).unique("k");
+    job.await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    assert!(s.jobs.cancel_unique::<Probe>("k").await.unwrap());
+    s.clock.sleep(secs(4)).await;
+    assert_eq!(s.jobs.counters().lost, 1);
+    s.clock.sleep(secs(200)).await;
+    assert_eq!(s.runs().len(), 1, "it does not run again");
+    assert_eq!(s.jobs.counters().done, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_is_replaced_in_the_queue_it_was_put_in_before() {
+    let s = setup(Act::Succeed, fast());
+    let guild = rda_model::id::GuildId::new(7 << 22).unwrap();
+    let jobs = s.jobs.clone().shard_affine();
+    let mut last = None;
+    // The guild is on shard 1 of 2, and on shard 3 of 4.
+    for shards in [2, 4] {
+        jobs.set_shard_total(shards);
+        let job = jobs.enqueue_as::<Probe>(format!("{shards} shards"));
+        let job = job.guild(guild).after(secs(10)).replace("k").await.unwrap();
+        if let Some(before) = last.replace(job.id()) {
+            assert!(matches!(job, Enqueued::Replaced { old, .. } if old == before));
+        }
+    }
+    assert_eq!(jobs.stats().await.unwrap().scheduled, 1);
+    assert!(jobs.cancel_unique::<Probe>("k").await.unwrap());
+    assert_eq!(jobs.stats().await.unwrap().scheduled, 0);
 }
 
 #[tokio::test(start_paused = true)]

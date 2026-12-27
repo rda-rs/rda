@@ -341,12 +341,17 @@ impl Drain {
         };
         let run = CatchPanic(Box::pin(trace.scope(run).instrument(span.clone())));
         let started = clock.mono();
+        let mark = jobs.shared.runs.begin(claim.id);
         let outcome = match first(run, clock.sleep(options.timeout)).await {
             Either::Left(Ok(Ok(()))) => Outcome::Done,
             Either::Left(Ok(Err(error))) => Outcome::Failed(error),
             Either::Left(Err(panic)) => Outcome::Panicked(panic),
             Either::Right(()) => Outcome::TimedOut,
         };
+        if mark.is_replaced() {
+            let took = clock.mono().saturating_duration_since(started);
+            return settle::replaced(jobs, self.sink(), &span, &claim, name, outcome, took);
+        }
         let finished = Finished {
             claim: &claim,
             name,
