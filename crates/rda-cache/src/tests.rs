@@ -765,6 +765,14 @@ fn apply_at_applies_each_guild_event_once_and_orders_by_epoch() {
     cache.apply_at(&role_create, at(2, 1));
     assert!(guild.structure().role(RoleId::new(7).unwrap()).is_some());
     assert_eq!(guild.applied(), Some(at(2, 1)));
+    // The bot was removed and invited again: a new guild with the position
+    // of its own first event.
+    let delete = event(EventKind::GuildDelete, &format!(r#"{{"id":"{GUILD}"}}"#));
+    cache.apply_at(&delete, at(2, 2));
+    assert!(cache.guild(guild_id()).is_none());
+    cache.apply_at(&create, at(2, 3));
+    let again = cache.guild(guild_id()).unwrap();
+    assert_eq!(again.applied(), Some(at(2, 3)));
 }
 
 #[test]

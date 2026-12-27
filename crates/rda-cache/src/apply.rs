@@ -493,16 +493,21 @@ impl Cache {
     /// another shard. Applying them twice is harmless, they replace the
     /// stored value.
     pub fn apply_at(&self, event: &DispatchEvent, at: EventPosition) -> Option<CacheEvent> {
-        let guild = ordered_guild(event);
-        if guild
-            .and_then(|id| self.guild(id))
-            .is_some_and(|cache| cache.applied().is_some_and(|applied| applied >= at))
+        let Some(guild) = ordered_guild(event) else {
+            return self.apply(event);
+        };
+        let known = self.guild(guild);
+        if known
+            .as_ref()
+            .and_then(|cache| cache.applied())
+            .is_some_and(|applied| applied >= at)
         {
             return None;
         }
         let produced = self.apply(event);
-        // Looked up again: the event may have created or removed the guild.
-        if let Some(cache) = guild.and_then(|id| self.guild(id)) {
+        // The event may have added the guild. If it removed the guild, its
+        // entry gets the position too, which changes nothing.
+        if let Some(cache) = known.or_else(|| self.guild(guild)) {
             cache.set_applied(at);
         }
         produced
@@ -524,13 +529,13 @@ impl Cache {
     /// [`apply_at`](Self::apply_at), `at` is not compared for entitlement
     /// and subscription events.
     pub fn old_value(&self, event: &DispatchEvent, at: Option<EventPosition>) -> Option<OldValue> {
-        let ordered = ordered_guild(event).and_then(|guild| self.guild(guild));
-        if let (Some(at), Some(applied)) = (at, ordered.as_ref().and_then(|guild| guild.applied()))
-            && applied >= at
+        let guild = event.guild_id().and_then(|guild| self.guild(guild));
+        if let (Some(at), Some(guild)) = (at, &guild)
+            && ordered_guild(event).is_some()
+            && guild.applied().is_some_and(|applied| applied >= at)
         {
             return None;
         }
-        let guild = event.guild_id().and_then(|guild| self.guild(guild));
         // Not guild data: DMs have messages too, and entitlements and
         // subscriptions belong to the application.
         match event {
