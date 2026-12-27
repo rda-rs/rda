@@ -55,7 +55,7 @@ impl Cache {
             DispatchEvent::Ready(ready) => self.ready(ready),
             DispatchEvent::GuildCreate(guild) => self.guild_create(guild),
             DispatchEvent::GuildUpdate(guild) => self.with_guild(guild.id, |cache| {
-                let former = cache.structure().owner_id();
+                let former = cache.owner_id();
                 // Discord sends the full role, emoji and sticker lists here.
                 cache.update(|structure| {
                     structure.set_guild(Guild::clone(guild));
@@ -241,13 +241,13 @@ impl Cache {
                 });
             }
             DispatchEvent::GuildMemberAdd(member) => self.with_guild(member.guild_id, |cache| {
-                let owner = cache.structure().owner_id();
+                let owner = cache.owner_id();
                 let in_voice = cache.in_voice(member.user.id);
                 // discord: developers/events/gateway-events.mdx, "Guild
                 // Member Add": "may also be sent for users who are already
                 // members of the guild".
                 let joined = !cache.has_member(member.user.id);
-                let admitted = self.admit(&member.user, owner, in_voice, |user| {
+                let admitted = self.admit(&member.user, owner, in_voice, None, |user| {
                     CachedMember::from_add(member, user)
                 });
                 self.store(cache, member.user.id, admitted);
@@ -256,10 +256,10 @@ impl Cache {
                 }
             }),
             DispatchEvent::GuildMemberUpdate(update) => self.with_guild(update.guild_id, |cache| {
-                let owner = cache.structure().owner_id();
+                let owner = cache.owner_id();
                 let old = cache.member(update.user.id);
                 let in_voice = cache.in_voice(update.user.id);
-                let admitted = self.admit(&update.user, owner, in_voice, |user| {
+                let admitted = self.admit(&update.user, owner, in_voice, old.as_deref(), |user| {
                     CachedMember::from_update(update, old.as_deref(), user)
                 });
                 self.store(cache, update.user.id, admitted);
@@ -275,10 +275,10 @@ impl Cache {
                 }
             }
             DispatchEvent::GuildMembersChunk(chunk) => self.with_guild(chunk.guild_id, |cache| {
-                let owner = cache.structure().owner_id();
+                let owner = cache.owner_id();
                 for member in &chunk.members {
                     let in_voice = cache.in_voice(member.user.id);
-                    let admitted = self.admit(&member.user, owner, in_voice, |user| {
+                    let admitted = self.admit(&member.user, owner, in_voice, None, |user| {
                         CachedMember::from_member(member, user)
                     });
                     // A chunk only adds: members it does not select stay.
@@ -849,7 +849,7 @@ impl Cache {
                     .filter_map(|member| {
                         let voice = in_voice.contains(&member.user.id);
                         let admitted =
-                            self.admit(&member.user, Some(guild.owner_id), voice, |user| {
+                            self.admit(&member.user, Some(guild.owner_id), voice, None, |user| {
                                 CachedMember::from_member(member, user)
                             });
                         for ((map, model), value) in models
@@ -915,14 +915,17 @@ impl Cache {
 
     /// The member `build` makes, if the member policy keeps it, holding a
     /// reference to its user in the global map; and the member's custom
-    /// models.
+    /// models. `old` is the cached member it is to replace, if the caller
+    /// has it at hand.
     fn admit(
         &self,
         user: &User,
         owner: Option<UserId>,
         in_voice: bool,
+        old: Option<&CachedMember>,
         build: impl FnOnce(Arc<UserEntry>) -> CachedMember,
     ) -> Admitted {
+        let held = old.map(|old| &old.user);
         let policy = &self.policy.members;
         let models = &self.policy.member_models;
         let facts = MemberFacts {
@@ -942,7 +945,7 @@ impl Cache {
                     .collect()
             });
             let member = policy.keeps(&member, facts).then(|| {
-                member.user = user::acquire(&self.users, user);
+                member.user = user::acquire(&self.users, user, held);
                 member
             });
             Admitted {
@@ -953,7 +956,7 @@ impl Cache {
             Admitted {
                 member: policy
                     .keeps_id(user.id, facts)
-                    .then(|| build(user::acquire(&self.users, user))),
+                    .then(|| build(user::acquire(&self.users, user, held))),
                 models: None,
             }
         }
@@ -1022,8 +1025,9 @@ impl Cache {
         if let Some(member) = &state.member
             && (in_voice || cache.has_member(state.user_id))
         {
-            let owner = cache.structure().owner_id();
-            let admitted = self.admit(&member.user, owner, in_voice, |user| {
+            let owner = cache.owner_id();
+            let old = cache.member(state.user_id);
+            let admitted = self.admit(&member.user, owner, in_voice, old.as_deref(), |user| {
                 CachedMember::from_member(member, user)
             });
             self.store(cache, state.user_id, admitted);
@@ -1038,7 +1042,7 @@ impl Cache {
     /// its data changed, and removes it if the policy no longer keeps it.
     fn judge_again(&self, cache: &GuildCache, user_id: UserId, in_voice: bool) {
         let facts = MemberFacts {
-            owner: cache.structure().owner_id(),
+            owner: cache.owner_id(),
             current_user: self.current_user_id(),
             in_voice,
         };
@@ -1252,7 +1256,7 @@ impl Cache {
             && (current || cache.member(member.user.id).is_none())
         {
             let in_voice = cache.in_voice(member.user.id);
-            let admitted = self.admit(&member.user, owner, in_voice, |user| {
+            let admitted = self.admit(&member.user, owner, in_voice, None, |user| {
                 CachedMember::from_member(&member, user)
             });
             self.store(cache, member.user.id, admitted);

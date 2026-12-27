@@ -1040,16 +1040,43 @@ fn concurrent_acquires_and_releases_leave_no_entry_behind() {
         for _ in 0..4 {
             scope.spawn(|| {
                 for _ in 0..2_000 {
-                    let entry = user::acquire(&users, &user);
+                    let entry = user::acquire(&users, &user, None);
                     user::release(&users, &entry);
                 }
             });
         }
     });
     assert_eq!(users.len(), 0);
-    let kept = user::acquire(&users, &user);
+    let kept = user::acquire(&users, &user, None);
     assert_eq!(users.len(), 1);
     user::release(&users, &kept);
+    assert_eq!(users.len(), 0);
+}
+
+#[test]
+fn a_replaced_membership_hands_its_reference_on() {
+    let users = user::Users::default();
+    let DispatchEvent::GuildMemberRemove(removed) = member_remove(GUILD, 5) else {
+        unreachable!()
+    };
+    let user = removed.user.clone();
+    let old = user::acquire(&users, &user, None);
+    let mut renamed = user.clone();
+    renamed.username = "renamed".into();
+    let new = user::acquire(&users, &renamed, Some(&old));
+    assert!(Arc::ptr_eq(&old, &new));
+    assert_eq!(old.user().username, "renamed", "every membership sees it");
+    user::release(&users, &old);
+    assert_eq!(users.len(), 1);
+    user::release(&users, &new);
+    assert_eq!(users.len(), 0);
+
+    // The entry of a membership that something else removed meanwhile is
+    // not brought back: the user gets a new one.
+    let again = user::acquire(&users, &user, Some(&old));
+    assert!(!Arc::ptr_eq(&old, &again));
+    assert_eq!(users.len(), 1);
+    user::release(&users, &again);
     assert_eq!(users.len(), 0);
 }
 

@@ -431,7 +431,7 @@ impl Cache {
                     current_user,
                     in_voice: in_voice.contains(&user_id),
                 };
-                let entry = crate::user::acquire(&self.users, user);
+                let entry = crate::user::acquire(&self.users, user, None);
                 let member = member.with_user(entry);
                 if self.policy.members.keeps(&member, facts) {
                     report.members += 1;

@@ -961,6 +961,11 @@ impl GuildCache {
         self.structure.load_full()
     }
 
+    /// The owner in the current structure, without taking a share of it.
+    pub(crate) fn owner_id(&self) -> Option<UserId> {
+        self.structure.load().owner_id()
+    }
+
     /// The position of the last event applied to this guild with
     /// [`Cache::apply_at`](crate::Cache::apply_at), if any.
     pub fn applied(&self) -> Option<EventPosition> {

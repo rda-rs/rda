@@ -50,6 +50,14 @@ impl UserEntry {
         })
     }
 
+    /// Makes `user`, from a member payload, the entry's user. Those carry
+    /// full users, so replacing is not a downgrade.
+    fn renew(&self, user: &User) {
+        if **self.user.load() != *user {
+            self.user.store(Arc::new(user.clone()));
+        }
+    }
+
     /// Takes a reference unless the entry is dead.
     fn try_acquire(&self) -> bool {
         // A plain compare-exchange loop: `fetch_update` is deprecated on
@@ -77,21 +85,32 @@ impl UserEntry {
 pub(crate) type Users = ConcurrentMap<UserId, Arc<UserEntry>>;
 
 /// The entry for `user`, with one more reference, created if needed; the
-/// cached user object becomes `user`.
-pub(crate) fn acquire(users: &Users, user: &User) -> Arc<UserEntry> {
+/// cached user object becomes `user`. `held` is the entry of a membership of
+/// the same user that is about to be replaced, if there is one.
+pub(crate) fn acquire(users: &Users, user: &User, held: Option<&Arc<UserEntry>>) -> Arc<UserEntry> {
+    // The reference of that membership keeps the entry in the map, so there
+    // is no need to look it up.
+    if let Some(entry) = held
+        && entry.try_acquire()
+    {
+        entry.renew(user);
+        return Arc::clone(entry);
+    }
     let users = users.pin();
     loop {
-        let entry = users.get_or_insert_with(user.id, || {
+        let inserted = users.try_insert_with(user.id, || {
             Arc::new(UserEntry {
                 user: ArcSwap::from_pointee(user.clone()),
                 refs: AtomicU32::new(0),
             })
         });
+        let (entry, is_new) = match inserted {
+            Ok(entry) => (entry, true),
+            Err(entry) => (entry, false),
+        };
         if entry.try_acquire() {
-            // Member payloads carry full users, so replacing is not a
-            // downgrade.
-            if **entry.user.load() != *user {
-                entry.user.store(Arc::new(user.clone()));
+            if !is_new {
+                entry.renew(user);
             }
             return Arc::clone(entry);
         }
