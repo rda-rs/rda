@@ -1526,8 +1526,14 @@ impl Driver {
         if let Some((deadline, reason)) = &self.waiting
             && now >= *deadline
         {
-            let reason = reason.clone();
-            return self.finish(reason, true);
+            if self.before.is_none() || self.joins.is_empty() {
+                let reason = reason.clone();
+                return self.finish(reason, true);
+            }
+            // The connection was lost while a move is under way. The move
+            // has a deadline of its own, after which the call goes back to
+            // its channel and asks for a new connection there.
+            self.waiting = None;
         }
         if self.reuse_at.is_some_and(|at| now >= at) {
             self.reuse_at = None;

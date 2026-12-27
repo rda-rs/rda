@@ -1138,6 +1138,9 @@ need none of it.
 
 ### Fixed
 
+- A call whose connection was lost while a move to another channel got no
+  answer could end instead of going back to its channel, and its tracks and
+  queue with it.
 - A bot in many large servers reconnected while it started: when the data of
   the servers came faster than the bot took it and filled the 64 MiB a shard
   may keep waiting, the shard closed its connection at once. It now stops

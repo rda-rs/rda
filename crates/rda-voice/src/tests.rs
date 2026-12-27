@@ -571,6 +571,29 @@ async fn a_failed_move_goes_on_sending_audio() {
 }
 
 #[tokio::test]
+async fn a_connection_lost_during_a_move_does_not_end_the_call_before_the_move() {
+    let setup = setup(Duration::from_millis(500)).await;
+    let (fake, voice) = (&setup.fake, &setup.voice);
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let first = join_unanswered(&setup, CHANNEL + 1).await;
+    fake.close(4014);
+    // A second join of the same channel waits longer than the lost
+    // connection may take to come back.
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(300))
+        .await;
+    let second = voice.join(guild(), channel(CHANNEL + 1)).await;
+    assert_eq!(second.unwrap_err(), VoiceError::Timeout { guild: guild() });
+    assert!(first.await.unwrap().is_err());
+    until("the question", || {
+        setup.gateway.sent.lock().unwrap().last() == Some(&Some(channel(CHANNEL)))
+    })
+    .await;
+    voice.on_voice_server(&voice_server("token-new", Some(&fake.endpoint)));
+    until("the connection", || call.state() == CallState::Connected).await;
+}
+
+#[tokio::test]
 async fn a_resume_keeps_playing() {
     let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
     let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
