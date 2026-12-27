@@ -26,11 +26,13 @@ use super::{Event, EventImpl};
 /// whether the bot is still in it. When that fails, it asks again at the
 /// next start.
 ///
-/// # Once is not certain
+/// # Until every handler succeeded
 ///
-/// A server can be reported twice, such as when the process crashes just
-/// after the first time. Deleting data twice does no harm; keep other work
-/// as harmless.
+/// With such a store, a server is forgotten only when every handler of this
+/// event returned `Ok`. When one fails, panics or takes too long, or the
+/// process ends before, all of them get the event again at the next start.
+/// So a server can be reported more than once: deleting data twice does no
+/// harm; keep other work as harmless.
 ///
 /// A worker behind the gateway proxy gets it only for servers left while
 /// the proxy runs. Needs the `GUILDS` intent, which a handler adds by

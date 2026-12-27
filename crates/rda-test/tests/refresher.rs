@@ -141,6 +141,35 @@ async fn a_deleted_message_is_forgotten_once() {
     }
 }
 
+/// Shows message 5 of a channel that is gone in message 77
+#[command]
+async fn copy(ctx: Ctx, messages: State<Refresher>) -> Result {
+    let shown = MessageRef::new(ctx.channel_id(), MessageId::new(77).unwrap());
+    let other = MessageRef::new(ctx.channel_id(), MessageId::new(5).unwrap());
+    let http = ctx.http().clone();
+    messages.refresh(&ctx, &shown, async move {
+        let other = http.api().get_message(other.channel_id, other.id).await?;
+        Ok(Reply::new().content(other.content.to_string()))
+    })?;
+    ctx.reply("Soon.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_message_that_is_gone_is_not_the_refreshed_one() {
+    let refresher = Refresher::new(secs(5)).on_gone(|_| async { panic!("it still exists") });
+    let bot = {
+        let refresher = refresher.clone();
+        TestBot::new(|router| router.register(copy).state(refresher))
+    };
+    let gone = MockResponse::error(404, 10008, "Unknown Message");
+    bot.discord().respond(Method::Get, MESSAGE, gone);
+    bot.slash("copy").send().await;
+    bot.http().clock().sleep(secs(20)).await;
+    assert_eq!(bot.discord().calls_to(Method::Get, MESSAGE).len(), 1);
+    assert!(is_idle(&refresher), "{refresher:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_message_out_of_sight_is_not_forgotten() {
     let refresher = Refresher::new(secs(5)).on_gone(|_| async { panic!("it still exists") });

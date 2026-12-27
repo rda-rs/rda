@@ -95,8 +95,10 @@ use rda_http::client::Http;
 use rda_model::gateway::{DedupKey, DispatchEvent, EventKind, Intents};
 use rda_model::id::UserId;
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedSender;
 use tracing::Instrument as _;
 
+use crate::departures::{Note, Told};
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
 use crate::interaction::ctx::{State, States};
@@ -2395,6 +2397,8 @@ pub(crate) struct Dispatcher {
     own: OwnMessages,
     /// What bounds the handlers of this run; `None` before one starts.
     limits: Option<run::Limits>,
+    /// Hears when the handlers are done with a guild the bot left.
+    guild_notes: Option<UnboundedSender<Note>>,
     /// The event middleware.
     middleware: Chain<point::Event>,
     /// The outgoing middleware, for the message helpers of contexts and
@@ -2436,6 +2440,7 @@ impl Dispatcher {
                 application: Arc::default(),
             },
             limits: None,
+            guild_notes: None,
             middleware,
             outgoing,
             streams: Arc::default(),
@@ -2458,6 +2463,7 @@ impl Dispatcher {
             on_error: self.on_error.clone(),
             own: self.own.clone(),
             limits: self.limits.clone(),
+            guild_notes: self.guild_notes.clone(),
             middleware: self.middleware.clone(),
             outgoing: self.outgoing.clone(),
             streams: Arc::clone(&self.streams),
@@ -2470,6 +2476,15 @@ impl Dispatcher {
     pub(crate) fn with_limits(self, limits: run::Limits) -> Self {
         Self {
             limits: Some(limits),
+            ..self
+        }
+    }
+
+    /// This dispatcher, telling `notes` when the handlers of
+    /// [`GuildLeft`] are done.
+    pub(crate) fn with_guild_notes(self, notes: UnboundedSender<Note>) -> Self {
+        Self {
+            guild_notes: Some(notes),
             ..self
         }
     }
@@ -2577,6 +2592,7 @@ impl Dispatcher {
             name: signal.name().into(),
             // The client stops: nothing bounds these handlers.
             limits: None,
+            told: None,
             ctx,
             surroundings: self.handlers.surroundings.clone(),
             on_error: self.on_error.clone(),
@@ -2792,13 +2808,21 @@ impl Dispatcher {
         ctx: EventCtx,
         input: Option<(AnyEvent, EventCtx)>,
     ) -> BoxFuture<'static, ()> {
+        // Only the handlers in `before` take `GuildLeft`.
+        let told = match (&self.guild_notes, GuildLeft::from_envelope(&envelope)) {
+            (Some(notes), Some(left)) if !before.is_empty() => {
+                Some(Told::new(notes.clone(), left.guild_id, before.len()))
+            }
+            _ => None,
+        };
         let Envelope {
             seq_token, charge, ..
         } = envelope;
         let middleware = self.middleware.clone();
-        let report = Report {
+        let mut report = Report {
             name: name.into(),
             limits: self.limits.clone(),
+            told,
             ctx,
             surroundings: self.handlers.surroundings.clone(),
             on_error: self.on_error.clone(),
@@ -2807,6 +2831,7 @@ impl Dispatcher {
             for handler in before {
                 run_handler(handler, &report).await;
             }
+            report.told = None;
             let handlers = {
                 let report = report.clone();
                 async move {
@@ -2871,6 +2896,8 @@ struct Report {
     name: Arc<str>,
     /// What bounds the handlers; `None` outside a run.
     limits: Option<run::Limits>,
+    /// Hears of each handler that ends well.
+    told: Option<Arc<Told>>,
     ctx: EventCtx,
     surroundings: Surroundings,
     on_error: Option<EventErrorHandler>,
@@ -2894,7 +2921,11 @@ impl Report {
     /// Reports how the handler of `source` ended.
     async fn ended(&self, ended: run::Ended, source: Source) {
         match ended {
-            run::Ended::Returned(Ok(())) => {}
+            run::Ended::Returned(Ok(())) => {
+                if let Some(told) = &self.told {
+                    told.succeeded();
+                }
+            }
             run::Ended::Returned(Err(error)) => self.error(error, source).await,
             run::Ended::Panicked => {
                 crate::observe::handler_panic(&self.ctx.http, &self.name);

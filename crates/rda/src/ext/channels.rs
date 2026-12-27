@@ -1089,8 +1089,8 @@ impl IntoFuture for EditThread {
     /// A user error, before anything is sent, for a name that is empty or
     /// longer than 100 characters, a slowmode of more than 6 hours or more
     /// than 5 tags; a `MissingPermissions` user error when the preflight
-    /// knows the bot lacks Manage Threads and the change locks or pins the
-    /// thread; an internal error for tags or a pin on a channel that is no
+    /// knows the bot lacks Manage Threads and the change locks, unlocks or
+    /// pins the thread or sets its slowmode; an internal error for tags or a pin on a channel that is no
     /// thread; otherwise when Discord rejects it: archiving or changing
     /// someone else's thread without Manage Threads, or changing an archived
     /// thread without unarchiving it in the same change.
@@ -1104,8 +1104,10 @@ impl IntoFuture for EditThread {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
             // discord: developers/resources/channel.mdx, "Modify Channel",
-            // "JSON Params (Thread)" (`locked`, `flags`: MANAGE_THREADS).
-            if self.locked == Some(true) || self.pinned.is_some() {
+            // "JSON Params (Thread)" (`flags`: MANAGE_THREADS), and
+            // developers/topics/threads.mdx: "Editing a thread to change
+            // `rate_limit_per_user` or `locked` requires `MANAGE_THREADS`".
+            if self.locked.is_some() || self.slowmode.is_some() || self.pinned.is_some() {
                 let required = ChannelAction::Require(Permissions::MANAGE_THREADS);
                 self.gate.channel(self.thread, required)?;
             }

@@ -103,6 +103,71 @@ async fn servers_left_while_offline_are_found_at_the_next_start() {
 }
 
 #[rda::test]
+async fn a_server_is_reported_again_until_every_handler_succeeded() {
+    /// Whether the second handler works.
+    #[derive(Clone, Default)]
+    struct Works(Arc<Mutex<bool>>);
+
+    async fn delete(left: GuildLeft, works: State<Works>) -> Result {
+        if left.guild_id.get() == 100 && !*works.0.0.lock().unwrap() {
+            return Err(Error::internal("the database is away"));
+        }
+        Ok(())
+    }
+
+    let (store, seen, works) = (Store::in_memory(), Seen::default(), Works::default());
+    let start = async |guilds: &[u64]| {
+        let build = |client: ClientBuilder| {
+            let client = client.store(store.clone()).state(seen.clone());
+            client.state(works.clone()).on(left).on(delete)
+        };
+        let bot = TestClient::start_in(guilds.iter().map(|id| TestGuild::new(*id)), build).await;
+        RealClock::new().sleep(secs(1)).await;
+        bot
+    };
+    let bot = start(&[100, 101]).await;
+    for guild in ["100", "101"] {
+        bot.dispatch("GUILD_DELETE", &json!({"id": guild})).await;
+    }
+    assert_eq!(seen.take(), [100, 101]);
+    bot.stop().await;
+
+    for (now_works, reported) in [(false, vec![100]), (true, vec![100]), (true, vec![])] {
+        *works.0.lock().unwrap() = now_works;
+        let bot = start(&[]).await;
+        assert_eq!(seen.take(), reported, "{now_works}");
+        bot.stop().await;
+    }
+
+    // Back in the server before its data could be deleted: it stays known.
+    *works.0.lock().unwrap() = false;
+    let bot = start(&[100]).await;
+    bot.dispatch("GUILD_DELETE", &json!({"id": "100"})).await;
+    bot.join(TestGuild::new(100)).await;
+    bot.stop().await;
+    *works.0.lock().unwrap() = true;
+    seen.take();
+    let bot = start(&[100]).await;
+    assert!(seen.take().is_empty());
+    bot.stop().await;
+}
+
+#[rda::test]
+async fn the_client_always_has_the_settings_types() {
+    async fn forget(left: GuildLeft, all: State<GuildConfigs>, seen: State<Seen>) -> Result {
+        assert_eq!(all.names().count(), 0);
+        seen.0.0.lock().unwrap().push(left.guild_id.get());
+        Ok(())
+    }
+    let seen = Seen::default();
+    let build = |client: ClientBuilder| client.state(seen.clone()).on(forget);
+    let bot = TestClient::start_in([TestGuild::new(100)], build).await;
+    bot.dispatch("GUILD_DELETE", &json!({"id": "100"})).await;
+    assert_eq!(seen.take(), [100]);
+    bot.stop().await;
+}
+
+#[rda::test]
 async fn a_server_is_only_left_when_discord_confirms_it() {
     let (store, seen) = (Store::in_memory(), Seen::default());
     run(&store, &seen, &[100, 101]).await.stop().await;

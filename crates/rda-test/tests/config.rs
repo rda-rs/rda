@@ -350,6 +350,23 @@ async fn settings_that_cannot_be_read_are_not_imported() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_backup_from_before_a_renaming_is_imported() {
+    let store = store();
+    let configs = GuildConfigs::new().with::<Logging>();
+    let guild = GuildId::new(GUILD).unwrap();
+    let old =
+        SavedConfigs::from_json(br#"{"log":{"channels":[4]},"logs":{"channels":[5]}}"#).unwrap();
+    configs.import(&store, guild, &old).await.unwrap();
+    let logging = GuildConfig::<Logging>::load(&store, guild).await.unwrap();
+    assert_eq!(logging.channels, [5], "the newest name wins");
+
+    let mut saved = old;
+    assert_eq!(saved.get::<Logging>().unwrap().unwrap().channels, [5]);
+    saved.set(&Logging { channels: vec![6] }).unwrap();
+    assert_eq!(saved.to_json(), r#"{"logging":{"channels":[6]}}"#);
+}
+
 #[test]
 fn saved_settings_are_part_of_other_data() {
     let mut saved = SavedConfigs::default();

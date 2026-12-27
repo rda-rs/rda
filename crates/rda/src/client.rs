@@ -2102,6 +2102,14 @@ impl ClientBuilder {
     #[cfg_attr(not(feature = "i18n"), allow(unused_mut))]
     pub fn build(mut self) -> Result<Client, BuildError> {
         let mut problems = Vec::new();
+        // Without a declared type a handler gets an empty one, not an error.
+        if !self
+            .router
+            .states()
+            .contains(std::any::TypeId::of::<crate::config::GuildConfigs>())
+        {
+            self.add_state(crate::config::GuildConfigs::new());
+        }
         self.router.apply_extensions(&mut problems);
         #[cfg(feature = "i18n")]
         {
@@ -4633,8 +4641,19 @@ impl Client {
             tracker: tracker.clone(),
             limit: inner.event_handler_timeout,
         };
+        // What `departures` hears of the bot's guilds, when a handler wants
+        // to know of the ones it left. A worker is not told which servers
+        // there are.
+        let store = inner.router.states().get::<crate::store::Store>().ok();
+        let guild_notes = store
+            .filter(|_| source.is_none() && inner.events.stores_guilds())
+            .map(|store| (store, mpsc::unbounded_channel()));
+        let mut dispatcher = inner.events.with_http(http.clone()).with_limits(limits);
+        if let Some((_, (notes, _))) = &guild_notes {
+            dispatcher = dispatcher.with_guild_notes(notes.clone());
+        }
         let events = Executor::new(
-            inner.events.with_http(http.clone()).with_limits(limits),
+            dispatcher,
             Arc::clone(&inner.clock),
             tracker.clone(),
             ExecutorConfig {
@@ -4846,10 +4865,9 @@ impl Client {
             });
         }
         // Servers left while the bot was offline are found by comparing with
-        // the stored ones. A worker is not told which servers there are.
-        let store = inner.router.states().get::<crate::store::Store>().ok();
-        let guilds = Arc::new(match (store, &unobserved) {
-            (Some(store), Some(dispatch)) if source.is_none() && inner.events.stores_guilds() => {
+        // the stored ones.
+        let guilds = Arc::new(match (guild_notes, &unobserved) {
+            (Some((store, (notes, heard))), Some(dispatch)) => {
                 let departures = crate::departures::Departures {
                     store: (*store).clone(),
                     http: reshard_http.clone(),
@@ -4858,7 +4876,6 @@ impl Client {
                     application: capabilities.application_id,
                     max_concurrency,
                 };
-                let (notes, heard) = mpsc::unbounded_channel();
                 let stop = cancel.clone();
                 // Tracked: shutdown waits for it.
                 let _ = tracker.spawn(async move { departures.run(heard, stop.cancelled()).await });

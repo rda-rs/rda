@@ -59,6 +59,8 @@ pub struct GuildConfigs {
 #[derive(Clone, Copy)]
 struct Section {
     name: &'static str,
+    /// The [former names](ConfigSection::FORMER_NAMES), newest first.
+    former: &'static [&'static str],
     type_id: TypeId,
     delete: for<'a> fn(&'a Store, GuildId) -> BoxFuture<'a, Result<bool>>,
     export: for<'a> fn(&'a Store, GuildId) -> BoxFuture<'a, Result<Option<RawValue>>>,
@@ -100,6 +102,7 @@ impl GuildConfigs {
         if self.sections.iter().all(|known| known.type_id != type_id) {
             self.sections.push(Section {
                 name: T::NAME,
+                former: T::FORMER_NAMES,
                 type_id,
                 delete: |store, guild| Box::pin(GuildConfig::<T>::delete(store, guild)),
                 export: |store, guild| Box::pin(export::<T>(store, guild)),
@@ -171,7 +174,9 @@ impl GuildConfigs {
     }
 
     /// Saves `saved` for `guild`, replacing what is saved there under the
-    /// same names. Settings that `saved` does not have stay as they are; to
+    /// same names. A backup from before a type was renamed fits too, by its
+    /// [former names](ConfigSection::FORMER_NAMES).
+    /// Settings that `saved` does not have stay as they are; to
     /// get exactly the state of a backup, [`delete`](Self::delete) first.
     ///
     /// Every part is read as its type before anything is saved, so a file
@@ -191,10 +196,14 @@ impl GuildConfigs {
             let section = self
                 .sections
                 .iter()
-                .find(|section| section.name == &**name)
+                .find(|section| section.name == &**name || section.former.contains(&&**name))
                 .ok_or_else(|| {
                     Error::user(format!("There are no settings called `{name}` here."))
                 })?;
+            let newest = saved.find(section.name, section.former);
+            if newest.is_some_and(|newest| !std::ptr::eq(newest, value)) {
+                continue;
+            }
             let json = rda_model::json::to_vec(value)?;
             (section.check)(&json)
                 .user_context(format!("The settings `{name}` cannot be read."))?;
@@ -251,14 +260,23 @@ impl SavedConfigs {
         self.sections.iter().map(|(name, _)| &**name)
     }
 
-    /// The settings of type `T` in it, if it has them.
+    /// What is saved under `name`, or else under the first of `former`.
+    fn find(&self, name: &str, former: &[&str]) -> Option<&RawValue> {
+        [&name].into_iter().chain(former).find_map(|name| {
+            let mut sections = self.sections.iter();
+            let (_, value) = sections.find(|(known, _)| **known == **name)?;
+            Some(value)
+        })
+    }
+
+    /// The settings of type `T` in it, if it has them, also under a
+    /// [former name](ConfigSection::FORMER_NAMES) of the type.
     ///
     /// # Errors
     ///
     /// When they do not parse as `T`.
     pub fn get<T: ConfigSection>(&self) -> Result<Option<T>> {
-        let found = self.sections.iter().find(|(name, _)| **name == *T::NAME);
-        let Some((_, value)) = found else {
+        let Some(value) = self.find(T::NAME, T::FORMER_NAMES) else {
             return Ok(None);
         };
         decode(&rda_model::json::to_vec(value)?, "exported").map(Some)
@@ -271,6 +289,9 @@ impl SavedConfigs {
     /// When they cannot be written as JSON.
     pub fn set<T: ConfigSection>(&mut self, settings: &T) -> Result<()> {
         let value = rda_model::json::from_slice(&mut rda_model::json::to_vec(settings)?)?;
+        // Those under a former name are replaced as well.
+        self.sections
+            .retain(|(name, _)| **name == *T::NAME || !T::FORMER_NAMES.contains(&&**name));
         match self
             .sections
             .iter_mut()

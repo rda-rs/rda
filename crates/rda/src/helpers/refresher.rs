@@ -207,12 +207,21 @@ impl Refresher {
             let mut stop = pin!(stop);
             let mut stopping = false;
             while let Some(content) = turn.next() {
-                let edit = async {
-                    let reply = content.await?;
-                    edit_message(http.clone(), outgoing.clone(), key.0, key.1, reply).await
+                let (channel, message) = key;
+                // Apart from the edit: the content may ask Discord for
+                // another message, which says nothing about this one.
+                let edited = match content.await {
+                    Ok(reply) => {
+                        let (http, outgoing) = (http.clone(), outgoing.clone());
+                        let edit = edit_message(http, outgoing, channel, message, reply);
+                        edit.await.map(drop)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, %channel, %message, "the new content of a message could not be made");
+                        Ok(())
+                    }
                 };
-                if let Err(error) = edit.await {
-                    let (channel, message) = key;
+                if let Err(error) = edited {
                     // discord: developers/topics/opcodes-and-status-codes.mdx,
                     // "JSON Error Codes": 10008 and 10003.
                     if matches!(

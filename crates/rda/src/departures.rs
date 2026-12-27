@@ -6,13 +6,16 @@
 //!
 //! A handler deletes data when a guild is gone, so a wrong report is worse
 //! than a late one: a guild that is missing in the list is only reported
-//! once Discord has confirmed that the bot is not in it. A report comes at
-//! least once, and again after a crash in between.
+//! once Discord has confirmed that the bot is not in it. A guild stays
+//! stored until all handlers of the report ended well, also when the bot was
+//! told of it by Discord: a report comes at least once, and again at the next
+//! start when a handler failed or the process ended in between.
 
 use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rda_base::time::Clock;
@@ -49,8 +52,53 @@ pub(crate) enum Note {
     },
     /// The bot is in the guild.
     Present(GuildId),
-    /// The bot left the guild, and its handlers were told.
+    /// The bot left the guild, and its handlers are told.
     Left(GuildId),
+    /// The handlers that were told of leaving the guild all ended well.
+    Handled(GuildId),
+}
+
+/// The handlers of one guild that was left, which are done with it when each
+/// ended well.
+pub(crate) struct Told {
+    notes: mpsc::UnboundedSender<Note>,
+    guild: GuildId,
+    /// How many handlers have not ended well.
+    open: AtomicUsize,
+}
+
+impl Told {
+    /// `handlers` handlers, at least one, are told that the bot left
+    /// `guild`.
+    pub(crate) fn new(
+        notes: mpsc::UnboundedSender<Note>,
+        guild: GuildId,
+        handlers: usize,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            notes,
+            guild,
+            open: AtomicUsize::new(handlers),
+        })
+    }
+
+    /// One handler ended well.
+    pub(crate) fn succeeded(&self) {
+        if self.open.fetch_sub(1, Ordering::AcqRel) == 1 {
+            // It is gone when the client shuts down: the guild stays stored
+            // then, and is reported again.
+            let _ = self.notes.send(Note::Handled(self.guild));
+        }
+    }
+}
+
+/// What this run of the client knows of the stored guilds.
+#[derive(Default)]
+struct Known {
+    /// Stored already. Every start sends all guilds, and most are.
+    stored: HashSet<GuildId>,
+    /// Left, and still stored until the handlers are done.
+    left: HashSet<GuildId>,
 }
 
 /// The guilds of the bot in its store.
@@ -71,8 +119,7 @@ impl Departures {
         mut notes: mpsc::UnboundedReceiver<Note>,
         stop: impl Future<Output = ()>,
     ) {
-        // Every start sends all guilds, and most are stored already.
-        let mut stored = HashSet::new();
+        let mut known = Known::default();
         let mut stop = pin!(stop);
         let cut_off = loop {
             let note = tokio::select! {
@@ -84,7 +131,7 @@ impl Departures {
             // for that.
             tokio::select! {
                 () = &mut stop => break Some(note),
-                done = self.follow(&note, &mut stored, false) => warn_of(done),
+                done = self.follow(&note, &mut known, false) => warn_of(done),
             }
         };
         // What is known already is still stored, without looking for more.
@@ -94,22 +141,30 @@ impl Departures {
             Some(note) => Some(note),
             None => notes.recv().await,
         } {
-            let done = self.follow(&note, &mut stored, true).await;
+            let done = self.follow(&note, &mut known, true).await;
             warn_of(done);
         }
     }
 
-    async fn follow(&self, note: &Note, stored: &mut HashSet<GuildId>, stopping: bool) -> Result {
+    async fn follow(&self, note: &Note, known: &mut Known, stopping: bool) -> Result {
         match note {
             Note::Present(guild) => {
-                if !stored.contains(guild) {
+                known.left.remove(guild);
+                if !known.stored.contains(guild) {
                     self.change(part_of(*guild), &[*guild], &[]).await?;
-                    stored.insert(*guild);
+                    known.stored.insert(*guild);
                 }
             }
             Note::Left(guild) => {
-                stored.remove(guild);
-                self.change(part_of(*guild), &[], &[*guild]).await?;
+                known.left.insert(*guild);
+            }
+            Note::Handled(guild) => {
+                // Not when the bot is in it again.
+                if known.left.contains(guild) {
+                    known.stored.remove(guild);
+                    self.change(part_of(*guild), &[], &[*guild]).await?;
+                    known.left.remove(guild);
+                }
             }
             Note::Listed {
                 shard,
@@ -127,14 +182,18 @@ impl Departures {
                         guild.shard_id(*total) == *shard && !guilds.contains(guild)
                     });
                     for guild in missing {
-                        if self.confirms(guild).await && self.report(*shard, guild).await {
-                            // At once, so that it is not reported again.
-                            stored.remove(&guild);
-                            self.change(part, &[], &[guild]).await?;
+                        // Those the handlers were told of in this run are
+                        // not reported again before the next start.
+                        if !known.left.contains(&guild)
+                            && self.confirms(guild).await
+                            && self.report(*shard, guild).await
+                        {
+                            known.left.insert(guild);
                         }
                     }
+                    known.left.retain(|guild| !guilds.contains(guild));
                     self.change(part, &listed, &[]).await?;
-                    stored.extend(listed);
+                    known.stored.extend(listed);
                 }
             }
         }

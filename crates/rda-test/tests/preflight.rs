@@ -3,6 +3,7 @@
 #![cfg(all(feature = "gateway", feature = "cache"))]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use rda::cache::Cache;
 use rda::error::ErrorKind;
@@ -165,6 +166,26 @@ async fn a_denied_request_is_not_sent_and_says_what_is_missing() {
         error.user_message(),
         Some(format!("Manage Messages missing in <#{TEXT}>").as_str())
     );
+    assert!(discord.calls().is_empty(), "nothing reached Discord");
+}
+
+#[tokio::test(start_paused = true)]
+async fn moderating_a_thread_needs_manage_threads() {
+    let discord = MockDiscord::new();
+    let via = checked(&discord);
+    let thread = ChannelId::new(TEXT).unwrap();
+    for edit in [
+        thread.edit_thread(&via).locked(true),
+        thread.edit_thread(&via).locked(false),
+        thread.edit_thread(&via).slowmode(Duration::from_secs(5)),
+        thread.edit_thread(&via).pinned(true),
+    ] {
+        let error = edit.await.unwrap_err();
+        assert_eq!(
+            error.user_message(),
+            Some(format!("Manage Threads missing in <#{TEXT}>").as_str())
+        );
+    }
     assert!(discord.calls().is_empty(), "nothing reached Discord");
 }
 
