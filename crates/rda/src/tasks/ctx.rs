@@ -216,6 +216,47 @@ impl TaskCtx {
         crate::shards::list_from(self.states())
     }
 
+    /// Waits until the bot is ready: every shard this process runs is
+    /// connected and its servers arrived, so the cache knows them. The first
+    /// run of a task may start before that. Completes at once when the bot
+    /// was ready before, also if a shard is offline now, and in a process
+    /// without a gateway connection (a worker, or a runner started by
+    /// hand).
+    ///
+    /// In a [`before`](super::TaskOptions::before) hook the schedule starts
+    /// only then.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskStopped`] when the run should stop before the bot is ready, as
+    /// from [`guard`](Self::guard).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda::tasks::TaskCtx;
+    ///
+    /// #[task(every = mins(10))]
+    /// async fn count_shards(ctx: TaskCtx) -> Result {
+    ///     ctx.ready().await?;
+    ///     let connected = ctx.shards().len();
+    ///     // .. post the number ..
+    /// #   let _ = connected;
+    ///     Ok(())
+    /// }
+    /// # let _ = count_shards;
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub async fn ready(&self) -> Result<()> {
+        tokio::select! {
+            biased;
+            () = self.stopping() => {}
+            () = crate::shards::ready_from(self.states()) => {}
+        }
+        self.guard().await
+    }
+
     /// The time between a shard's last heartbeat and
     /// Discord's answer, the number a `/ping` command shows; the average of
     /// all shards together. `None` until the first answer, within about 41

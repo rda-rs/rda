@@ -658,6 +658,9 @@ need none of it.
 
 ### Added
 
+- `TaskCtx::ready` and `JobCtx::ready` wait until the bot is connected and
+  its servers arrived. The first run of a task starts before that, so a task
+  that reads the cache found it empty.
 - `HttpError::RateLimited` says which kind of limit was hit (`kind`) and what
   Discord wrote about it (`error`), and `code()` gives the code: a channel's
   slowmode or the daily limit of new commands can be told from an ordinary

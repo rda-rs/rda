@@ -428,6 +428,42 @@ fn a_lost_connection_is_handed_on_once_and_only_by_the_serving_generation() {
     assert_eq!(told(), [lost(true), lost(false)]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_client_serves_once_its_shards_are_ready() {
+    let (monitor, _) = monitor();
+    let monitor = Arc::new(monitor);
+    monitor.serving().await; // not running: nothing to wait for
+    let wait = || {
+        let monitor = Arc::clone(&monitor);
+        tokio::spawn(async move { monitor.serving().await })
+    };
+    let settle = async || {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    };
+    monitor.begin();
+    let waiting = wait();
+    settle().await;
+    monitor.set_shards(0..1, true);
+    monitor.ready(0, [guild(1)]);
+    monitor.handed_on(0);
+    settle().await;
+    assert!(!waiting.is_finished(), "guild 1 is missing");
+    monitor.guild_arrived(0, guild(1));
+    monitor.handed_on(0);
+    waiting.await.unwrap();
+    monitor.disconnected(0, true);
+    monitor.serving().await; // it was ready before
+
+    monitor.begin();
+    let waiting = wait();
+    settle().await;
+    assert!(!waiting.is_finished());
+    monitor.worker();
+    waiting.await.unwrap();
+}
+
 #[test]
 fn a_shard_offline_at_the_cut_over_is_not_shown_as_ready() {
     let (monitor, _) = monitor();

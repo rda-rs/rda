@@ -154,6 +154,18 @@ impl Shards {
     }
 }
 
+/// Completes once every shard in `states` was ready; at once without a
+/// gateway.
+pub(crate) async fn ready_from(states: &States) {
+    let health = states
+        .get::<Shards>()
+        .ok()
+        .and_then(|shards| shards.health.get().and_then(Weak::upgrade));
+    if let Some(health) = health {
+        health.serving().await;
+    }
+}
+
 /// The shards in `states`; none without a gateway.
 pub(crate) fn list_from(states: &States) -> Vec<ShardInfo> {
     let shards = states.get::<Shards>();

@@ -215,6 +215,29 @@ impl JobCtx {
         self.inner.stop.is_cancelled()
     }
 
+    /// Waits until the bot is ready: every shard this process runs is
+    /// connected and its servers arrived, so the cache knows them. A job
+    /// that was due while the bot was offline may start before that.
+    /// Completes at once when the bot was ready before, also if a shard is
+    /// offline now, and in a process without a gateway connection (a worker,
+    /// or a [`Drain`](super::Drain)).
+    ///
+    /// The wait counts towards the job's
+    /// [timeout](super::JobOptions::timeout).
+    ///
+    /// # Errors
+    ///
+    /// [`interrupted`](Self::interrupted) when the run should stop before
+    /// the bot is ready: the job goes back on the queue.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub async fn ready(&self) -> Result<()> {
+        tokio::select! {
+            biased;
+            () = self.stopping() => Err(self.interrupted()),
+            () = crate::shards::ready_from(&self.inner.states) => Ok(()),
+        }
+    }
+
     /// The error to return from a run that stopped before its work was
     /// done and should continue later, usually after
     /// [`stopping`](Self::stopping) completed and a

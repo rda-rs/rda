@@ -468,7 +468,7 @@ impl TaskOptions {
 
     /// Runs `hook` once before the task's first run in this process: to
     /// warm a cache up, or to wait until something the task needs is
-    /// ready. The schedule starts when it returns (a `start_after` delay
+    /// ready, such as the bot itself (`ctx.ready().await`). The schedule starts when it returns (a `start_after` delay
     /// counts from then). A [singleton](TaskScope::Singleton) runs it each time
     /// this process takes the lease.
     ///

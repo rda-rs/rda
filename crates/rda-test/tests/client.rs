@@ -634,6 +634,38 @@ async fn waits_skip_the_bots_own_messages_but_its_polls_end() {
 }
 
 #[tokio::test]
+async fn a_task_waits_until_the_client_is_ready() {
+    use rda::tasks::{TaskCtx, TaskOptions, Tasks};
+    use rda::time::mins;
+
+    let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<bool>();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let starting = Arc::clone(&started);
+    let count = move |ctx: TaskCtx| {
+        let (starting, seen) = (Arc::clone(&starting), seen.clone());
+        async move {
+            starting.notify_one();
+            ctx.ready().await?;
+            let ready = ctx
+                .shards()
+                .iter()
+                .all(|shard| shard.readiness == rda::health::ShardReadiness::Ready);
+            let _ = seen.send(ready && !ctx.shards().is_empty());
+            Ok(())
+        }
+    };
+    let client = Client::builder(Token::new("test.token").unwrap())
+        .tasks(Tasks::new().add("count", TaskOptions::every(mins(5)), count))
+        .dev_guild(GuildId::new(5).unwrap())
+        .build()
+        .unwrap();
+    let (_connection, running, stop, _gateway, _discord) = connected(&client).await;
+    timeout(LIMIT, started.notified()).await.unwrap();
+    assert!(timeout(LIMIT, received.recv()).await.unwrap().unwrap());
+    stopped(running, stop).await;
+}
+
+#[tokio::test]
 async fn handlers_read_the_cache_the_client_fills() {
     use rda::cache::Cache;
     use rda::event::MessageCreate;

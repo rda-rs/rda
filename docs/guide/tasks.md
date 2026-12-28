@@ -36,16 +36,15 @@ Client::from_env()?
 ```
 
 `ctx.set_presence` changes the bot's status on every shard of the
-process, as `Client::set_presence` does; command, event and job contexts
-have it too. Besides `BotPresence::online()` there are `idle()`, `dnd()`
+process; command, event and job contexts have it too. Besides `BotPresence::online()` there are `idle()`, `dnd()`
 and `invisible()`, and the activity shortcuts `playing`, `watching`,
 `listening`, `competing`, `streaming` and `custom_status`. A shard sends
-at most one presence per 15 seconds on average and keeps only the newest,
-so a task may set it as often as it likes.
+at most one presence per 15 seconds and keeps only the newest, so a task may
+set it often.
 
-The tasks start with the client, once its shards are set up, and stop at
-shutdown. Plugins add theirs
-with `app.tasks(..)`. A closure works too, through a `Tasks` registry:
+The tasks start with the client and stop at shutdown. The first run comes
+before the bot's servers are in the cache: a task that reads them starts
+with `ctx.ready().await?`. Plugins add theirs with `app.tasks(..)`. A closure works too, through a `Tasks` registry:
 `.tasks(Tasks::new().add("status", TaskOptions::every(mins(5)), async |ctx| { ... }))`.
 
 ## When a task runs

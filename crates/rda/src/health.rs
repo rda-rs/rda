@@ -729,6 +729,28 @@ impl HealthMonitor {
         }
     }
 
+    /// Completes once the client serves: at once for a worker and for a
+    /// client that is not running, otherwise with
+    /// [`all_ready`](Self::all_ready).
+    pub(crate) async fn serving(&self) {
+        loop {
+            let changed = self.starting.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            {
+                let monitor = self.lock();
+                let worker = monitor.started && monitor.shards.is_empty();
+                if worker || monitor.phase == Phase::Stopped {
+                    return;
+                }
+            }
+            tokio::select! {
+                _ = self.all_ready() => return,
+                () = changed => {}
+            }
+        }
+    }
+
     /// Whether the handlers of `shard` believe its connection is up.
     fn is_up(&self, shard: u32) -> bool {
         self.lock().slot(shard).is_some_and(|slot| slot.up)
@@ -761,6 +783,8 @@ impl HealthMonitor {
         let mut monitor = self.lock();
         monitor.shards.clear();
         monitor.started = true;
+        drop(monitor);
+        self.starting.notify_waiters();
     }
 
     /// `READY` arrived on `shard`, listing `guilds`.
