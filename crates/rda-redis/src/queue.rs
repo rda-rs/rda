@@ -568,17 +568,17 @@ return {1, tonumber(id)}
 ";
 
 /// `ARGV[2]` an ID. Removes the checkpoint of that dead job. Returns nil when
-/// there is no such dead job, else 1.
-static FORGET_DEAD_CHECKPOINT: LazyLock<Script> = LazyLock::new(|| {
-    queue_script(
-        r"
+/// there is no such dead job, 0 when its record cannot be read, else 1.
+static FORGET_DEAD_CHECKPOINT: LazyLock<Script> =
+    LazyLock::new(|| queue_script(&[READABLE_DEAD, FORGET_DEAD_CHECKPOINT_BODY].concat()));
+
+const FORGET_DEAD_CHECKPOINT_BODY: &str = r"
 local dead = b .. ':dead:' .. ARGV[2]
 if redis.call('EXISTS', dead) == 0 then return nil end
+if not readable_dead(ARGV[2]) then return 0 end
 redis.call('HDEL', dead, 'cp')
 return 1
-",
-    )
-});
+";
 
 /// `ARGV[2]` 'id' with `[3]` an ID, or 'before' with `[3]` a time and
 /// `[4]` the most to delete. Deletes those dead jobs and returns how many
@@ -788,6 +788,14 @@ fn job_info(value: Value) -> Result<JobInfo, StoreError> {
     .priority(priority(&level, what)?)
     .errors(attempt_errors(errors)?)
     .checkpoint(reply::optional_bytes(checkpoint, what)?))
+}
+
+/// The error for a dead job whose record cannot be read.
+fn unreadable_dead(queue: &str, id: JobId) -> StoreError {
+    StoreError::corrupt(format!(
+        "redis: dead job {id} of queue `{queue}` cannot be read (a damaged store, or data from \
+         an incompatible version); delete it with `QueueStore::delete_dead`"
+    ))
 }
 
 /// One entry of the reply of [`DEAD`].
@@ -1095,11 +1103,7 @@ impl QueueStore for RedisStore {
             match self.run(&RETRY_DEAD, queue, args).await? {
                 Value::Nil => Ok(None),
                 Value::Array(fields) if fields.first() == Some(&Value::Int(2)) => {
-                    Err(StoreError::corrupt(format!(
-                        "redis: dead job {id} of queue `{queue}` cannot be read (a damaged \
-                         store, or data from an incompatible version); delete it with \
-                         `QueueStore::delete_dead`"
-                    )))
+                    Err(unreadable_dead(queue, id))
                 }
                 value => enqueued(value).map(Some),
             }
@@ -1115,7 +1119,11 @@ impl QueueStore for RedisStore {
             let found = self
                 .run(&FORGET_DEAD_CHECKPOINT, queue, vec![arg(id.0)])
                 .await?;
-            Ok(found != Value::Nil)
+            match found {
+                Value::Nil => Ok(false),
+                Value::Int(0) => Err(unreadable_dead(queue, id)),
+                _ => Ok(true),
+            }
         })
     }
 

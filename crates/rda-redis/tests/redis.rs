@@ -271,6 +271,8 @@ async fn unreadable_records_are_kept_aside_and_dead_ones_skipped() {
     assert_eq!(store.stats("q", now).await.unwrap().dead, 1);
     let error = store.retry_dead("q", ids[0], now).await.unwrap_err();
     assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
+    let error = store.forget_dead_checkpoint("q", ids[0]).await.unwrap_err();
+    assert_eq!(error.kind(), rda_store::StoreErrorKind::Corrupt);
     assert!(store.delete_dead("q", ids[0]).await.unwrap());
     cleanup(&url, &prefix).await;
 }
