@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::GuildPatchRequestPartial;
+use rda_http::api::UpdateGuildRequest;
 use rda_http::client::Http;
 use rda_model::flags::SystemChannelFlags;
 use rda_model::guild::{
@@ -28,7 +28,7 @@ pub struct EditGuild {
     http: Http,
     gate: Gate,
     guild: GuildId,
-    body: GuildPatchRequestPartial,
+    body: UpdateGuildRequest,
     name: Option<String>,
     /// The images to set, with their names in messages.
     icon: Option<Vec<u8>>,
@@ -44,7 +44,7 @@ impl EditGuild {
             http,
             gate,
             guild,
-            body: GuildPatchRequestPartial::new(),
+            body: UpdateGuildRequest::new(),
             name: None,
             icon: None,
             banner: None,

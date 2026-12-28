@@ -86,7 +86,7 @@ mod tests {
     }
 
     fn body(reply: Reply) -> serde_json::Value {
-        let edit = rda_http::api::MessageEditRequestPartial::from(reply);
+        let edit = rda_http::api::UpdateMessageRequest::from(reply);
         serde_json::to_value(&edit).unwrap()
     }
 

@@ -6,7 +6,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::{BotAccountPatchRequest, UpdateMyGuildMemberRequest};
+use rda_http::api::{UpdateMyGuildMemberRequest, UpdateMyUserRequest};
 use rda_http::client::Http;
 use rda_model::guild::PrivateGuildMember;
 use rda_model::id::GuildId;
@@ -133,7 +133,7 @@ impl IntoFuture for EditProfile {
     // (2 to 32 characters).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = BotAccountPatchRequest::new();
+            let mut body = UpdateMyUserRequest::new();
             if let Some(username) = self.username {
                 if !(2..=32).contains(&username.chars().count()) {
                     return Err(Error::user(

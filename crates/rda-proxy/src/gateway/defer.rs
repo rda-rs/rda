@@ -31,7 +31,9 @@ use std::time::Duration;
 
 use rda_base::metrics::{MetricsSink as _, PROXY_GATEWAY_AUTO_DEFER_TOTAL, Registry};
 use rda_base::time::{Clock, Mono};
-use rda_http::api::{CreateMessageInteractionCallbackRequest, IncomingWebhookInteractionRequest};
+use rda_http::api::{
+    CreateMessageInteractionCallbackData, CreateMessageInteractionCallbackRequest,
+};
 use rda_http::client::Http;
 use rda_http::error::codes::INTERACTION_ALREADY_ACKNOWLEDGED;
 use rda_model::id::InteractionId;
@@ -386,7 +388,7 @@ impl Deferrer {
                 );
                 if ephemeral {
                     body.data(
-                        IncomingWebhookInteractionRequest::new().flags(MessageFlags::EPHEMERAL),
+                        CreateMessageInteractionCallbackData::new().flags(MessageFlags::EPHEMERAL),
                     )
                 } else {
                     body

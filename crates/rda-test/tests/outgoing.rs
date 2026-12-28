@@ -10,7 +10,7 @@ use rda::ext::{ChannelIdExt as _, MessageExt as _};
 use rda::interaction::ctx::Ctx;
 use rda::middleware::{self, Middleware, Next, OutgoingKind, point};
 use rda::{Error, Result};
-use rda_http::api::{MessageCreateRequest, RichEmbed, RichEmbedFooter};
+use rda_http::api::{CreateMessageRequest, RichEmbed, RichEmbedFooter};
 use rda_http::builders::Reply;
 use rda_http::route::Method;
 use rda_model::id::ChannelId;
@@ -153,7 +153,7 @@ async fn raw(ctx: Ctx) -> Result {
     channel().send(ctx.http(), "secret").await?;
     ctx.http()
         .api()
-        .create_message(channel(), MessageCreateRequest::new().content("secret"))
+        .create_message(channel(), CreateMessageRequest::new().content("secret"))
         .await?;
     ctx.reply("Sent").await?;
     Ok(())

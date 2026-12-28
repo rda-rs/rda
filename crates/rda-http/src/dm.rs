@@ -27,7 +27,7 @@ const MAX_REMEMBERED: usize = 10_000;
 /// Opening a DM by hand, only when the channel is not known yet:
 ///
 /// ```no_run
-/// use rda_http::api::CreatePrivateChannelRequest;
+/// use rda_http::api::CreateDmRequest;
 /// use rda_http::client::Http;
 /// use rda_http::error::HttpError;
 /// use rda_model::channel::DmChannel;
@@ -37,7 +37,7 @@ const MAX_REMEMBERED: usize = 10_000;
 ///     if let Some(channel) = http.dm_channels().get(user) {
 ///         return Ok(Some(channel));
 ///     }
-///     let body = CreatePrivateChannelRequest::new().recipient_id(user);
+///     let body = CreateDmRequest::new().recipient_id(user);
 ///     let DmChannel::Dm(dm) = http.api().create_dm(body).await? else {
 ///         return Ok(None);
 ///     };

@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::ActionGuildJoinRequestRequest;
+use rda_http::api::UpdateGuildJoinRequestRequest;
 use rda_http::client::Http;
 use rda_model::guild::{
     GuildJoinRequest, GuildJoinRequestApplicationStatus, GuildJoinRequestsList,
@@ -96,7 +96,7 @@ impl IntoFuture for FetchJoinRequests {
     /// rejects the request, for example because the bot lacks a permission.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut request = self.http.api().get_guild_join_requests(self.guild);
+            let mut request = self.http.api().list_guild_join_requests(self.guild);
             if let Some(limit) = self.limit {
                 if !(1..=PAGE_MAX).contains(&limit) {
                     return Err(Error::user("Fetch 1 to 100 join requests at a time."));
@@ -123,10 +123,10 @@ pub(super) fn approve(
     request: JoinRequestId,
 ) -> BoxFuture<'static, Result<GuildJoinRequest>> {
     Box::pin(async move {
-        let body = ActionGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Approved);
+        let body = UpdateGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Approved);
         Ok(http
             .api()
-            .action_guild_join_request(guild, request, body)
+            .update_guild_join_request(guild, request, body)
             .await?)
     })
 }
@@ -183,7 +183,7 @@ impl IntoFuture for RejectJoinRequest {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut body =
-                ActionGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Rejected);
+                UpdateGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Rejected);
             if let Some(because) = self.because {
                 if because.chars().count() > REJECTION_MAX {
                     return Err(Error::user(
@@ -195,7 +195,7 @@ impl IntoFuture for RejectJoinRequest {
             Ok(self
                 .http
                 .api()
-                .action_guild_join_request(self.guild, self.request, body)
+                .update_guild_join_request(self.guild, self.request, body)
                 .await?)
         })
     }

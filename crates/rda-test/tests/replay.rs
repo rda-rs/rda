@@ -11,7 +11,7 @@ use rda::event::{EventCtx, MessageCreate};
 use rda::interaction::ctx::{Ctx, State};
 use rda::record::{GatewaySignal, RecordOptions, Recorder, Recording};
 use rda_base::time::{Clock as _, Wall};
-use rda_http::api::MessageCreateRequest;
+use rda_http::api::CreateMessageRequest;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::id::GuildId;
@@ -60,7 +60,7 @@ fn bot(prefix: &'static str) -> ClientBuilder {
                     .api()
                     .create_message(
                         message.channel_id,
-                        MessageCreateRequest::new().content(content),
+                        CreateMessageRequest::new().content(content),
                     )
                     .await;
                 Ok(())

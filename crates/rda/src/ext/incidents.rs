@@ -7,7 +7,7 @@ use std::future::IntoFuture;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::GuildIncidentActionsRequest;
+use rda_http::api::UpdateGuildIncidentActionsRequest;
 use rda_http::client::Http;
 use rda_model::guild::GuildIncidentsData;
 use rda_model::id::GuildId;
@@ -146,10 +146,10 @@ impl IntoFuture for EditIncidentActions {
                     dms.unwrap_or_else(|| kept(now?.dms_disabled_until)),
                 ),
             ]);
-            let request = self
-                .http
-                .api()
-                .update_guild_incident_actions(self.guild, GuildIncidentActionsRequest::new());
+            let request = self.http.api().update_guild_incident_actions(
+                self.guild,
+                UpdateGuildIncidentActionsRequest::new(),
+            );
             Ok(request.json(&body).await?)
         })
     }

@@ -1,7 +1,7 @@
 //! Who may use an invite: [`invite_users`] reads and changes the list.
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::{BulkAddInviteTargetUsersRequest, BulkRemoveInviteTargetUsersRequest};
+use rda_http::api::{BulkAddInviteTargetUsersRequest, BulkDeleteInviteTargetUsersRequest};
 use rda_http::client::Http;
 use rda_model::id::UserId;
 use rda_model::invite::TargetUsersJobStatus;
@@ -63,7 +63,7 @@ impl InviteUsers {
         let Self { http, invite } = self.clone();
         Box::pin(async move {
             let code = invite_code(&invite)?;
-            let response = http.api().get_invite_target_users(code.as_str()).await?;
+            let response = http.api().list_invite_target_users(code.as_str()).await?;
             parse(&String::from_utf8_lossy(response.bytes()))
         })
     }
@@ -99,9 +99,9 @@ impl InviteUsers {
         Box::pin(async move {
             let code = invite_code(&invite)?;
             for batch in users.chunks(BATCH) {
-                let body = BulkRemoveInviteTargetUsersRequest::new(batch.iter().copied());
+                let body = BulkDeleteInviteTargetUsersRequest::new(batch.iter().copied());
                 http.api()
-                    .bulk_remove_invite_target_users(code.as_str(), body)
+                    .bulk_delete_invite_target_users(code.as_str(), body)
                     .await?;
             }
             Ok(())

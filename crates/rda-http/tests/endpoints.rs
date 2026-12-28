@@ -6,10 +6,11 @@ use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_http::api::{
-    ApplicationIdentityProfileDataRequest, ApplicationIdentityProfileNumberFieldRequest,
-    ApplicationIdentityProfilePrimaryRequest, ApplicationIdentityProfileUpdateRequest,
-    BotAddGuildMemberRequest, CreateGuildInviteRequest, CustomClientThemeShareRequest,
-    IncomingWebhookRequestPartial, MessageCreateRequest, RoleColors, UpdateRoleRequestPartial,
+    AddGuildMemberRequest, ApplicationIdentityProfileDataRequest,
+    ApplicationIdentityProfileNumberFieldRequest, ApplicationIdentityProfilePrimaryRequest,
+    CreateGuildInviteRequest, CreateMessageRequest, CreateWebhookMessageRequest,
+    CustomClientThemeShareRequest, RoleColors, UpdateApplicationIdentityProfileRequest,
+    UpdateGuildRoleRequest,
 };
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
@@ -98,7 +99,7 @@ async fn list_and_enum_query_parameters_are_sent() {
     );
     let guild = GuildId::new(10).unwrap();
     http.api()
-        .guild_search(guild)
+        .search_guild_messages(guild)
         .author_id([UserId::new(1).unwrap(), UserId::new(2).unwrap()])
         .author_id([UserId::new(3).unwrap()])
         .has([SearchHasOption::Image, SearchHasOption::NoLink])
@@ -119,7 +120,7 @@ async fn list_and_enum_query_parameters_are_sent() {
 
     let (http, transport) = client(200, r#"{"guild_join_requests": [], "total": 0}"#);
     http.api()
-        .get_guild_join_requests(guild)
+        .list_guild_join_requests(guild)
         .status(GuildJoinRequestApplicationStatus::Submitted)
         .limit(5)
         .await
@@ -137,13 +138,13 @@ async fn comma_separated_ids_are_taken_as_ids() {
     let app = ApplicationId::new(10).unwrap();
     // A second list replaces the first.
     http.api()
-        .get_entitlements(app)
+        .list_entitlements(app)
         .sku_ids([SkuId::new(9).unwrap()])
         .limit(5)
         .sku_ids(skus)
         .await
         .unwrap();
-    http.api().get_entitlements(app).sku_ids([]).await.unwrap();
+    http.api().list_entitlements(app).sku_ids([]).await.unwrap();
     let base = "https://discord.test/api/v10/applications/10/entitlements";
     {
         let seen = transport.seen.lock().unwrap();
@@ -153,7 +154,7 @@ async fn comma_separated_ids_are_taken_as_ids() {
 
     let (http, transport) = client(200, r#"{"pruned": 0}"#);
     http.api()
-        .preview_prune_guild(GuildId::new(10).unwrap())
+        .get_guild_prune_count(GuildId::new(10).unwrap())
         .include_roles([RoleId::new(3).unwrap()])
         .await
         .unwrap();
@@ -250,7 +251,7 @@ const MESSAGE: &str = r#"{"id": "1", "channel_id": "10", "author": {"id": "2", "
 #[tokio::test(start_paused = true)]
 async fn bodies_are_sent_as_json_without_unset_fields() {
     let (http, transport) = client(200, MESSAGE);
-    let body = MessageCreateRequest::new().content("hi").tts(false);
+    let body = CreateMessageRequest::new().content("hi").tts(false);
     let message = http
         .api()
         .create_message(ChannelId::new(10).unwrap(), body)
@@ -264,7 +265,7 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
 
 #[test]
 fn the_only_value_a_field_can_have_is_filled_in() {
-    use rda_http::api::{BlockMessageAction, KeywordUpsertRequest};
+    use rda_http::api::{BlockMessageAction, CreateKeywordRuleRequest};
     use rda_model::automod::AutomodEventType;
 
     assert_eq!(
@@ -272,7 +273,7 @@ fn the_only_value_a_field_can_have_is_filled_in() {
         r#"{"type":1}"#
     );
     // The field with a choice stays a parameter.
-    let rule = KeywordUpsertRequest::new(AutomodEventType::MessageSend, "No spoilers");
+    let rule = CreateKeywordRuleRequest::new(AutomodEventType::MessageSend, "No spoilers");
     assert_eq!(
         serde_json::to_string(&rule).unwrap(),
         r#"{"event_type":1,"name":"No spoilers","trigger_type":1}"#
@@ -282,14 +283,14 @@ fn the_only_value_a_field_can_have_is_filled_in() {
 #[test]
 fn request_unions_serialize_their_variant() {
     use rda_http::api::{
-        ApplicationCommandCreateRequest, ApplicationCommandOptionRequest,
-        ApplicationCommandStringOption,
+        ApplicationCommandOptionRequest, ApplicationCommandStringOption,
+        CreateApplicationCommandRequest,
     };
     use rda_http::builders::component::{Button, Component};
     use rda_model::message::Nonce;
 
     let option = ApplicationCommandStringOption::new("reason", "Why");
-    let command = ApplicationCommandCreateRequest::new("ban-member").options([option]);
+    let command = CreateApplicationCommandRequest::new("ban-member").options([option]);
     assert_eq!(
         serde_json::to_string(&command).unwrap(),
         r#"{"name":"ban-member","options":[{"description":"Why","name":"reason","type":3}]}"#
@@ -298,14 +299,14 @@ fn request_unions_serialize_their_variant() {
         serde_json::from_str::<rda_model::raw::RawValue>(r#"{"type":99,"name":"future"}"#)
             .unwrap()
             .into();
-    let json = serde_json::to_string(&ApplicationCommandCreateRequest::new("info").options([raw]));
+    let json = serde_json::to_string(&CreateApplicationCommandRequest::new("info").options([raw]));
     assert!(
         json.unwrap()
             .contains(r#""options":[{"type":99,"name":"future"}]"#)
     );
 
     let button = Button::primary("Vote", "vote");
-    let message = MessageCreateRequest::new()
+    let message = CreateMessageRequest::new()
         .nonce(Nonce::Integer(7))
         .components([Component::row([button])]);
     let json = serde_json::to_string(&message).unwrap();
@@ -318,10 +319,10 @@ fn request_unions_serialize_their_variant() {
 
 #[tokio::test(start_paused = true)]
 async fn union_bodies_are_sent_as_their_variant() {
-    use rda_http::api::{UpdateChannelRequest, UpdateGuildChannelRequestPartial};
+    use rda_http::api::{UpdateChannelRequest, UpdateGuildChannelRequest};
 
     let (http, transport) = client(200, "{}");
-    let body = UpdateGuildChannelRequestPartial::new().name("rules");
+    let body = UpdateGuildChannelRequest::new().name("rules");
     // The response does not parse as a channel; only the request matters.
     let _ = http
         .api()
@@ -338,14 +339,15 @@ async fn union_bodies_are_sent_as_their_variant() {
 
 #[tokio::test(start_paused = true)]
 async fn list_bodies_are_sent_as_json_arrays() {
-    use rda_http::api::BulkLobbyMemberRequest;
+    use rda_http::api::BulkUpdateLobbyMemberRequest;
     use rda_model::flags::LobbyMemberFlags;
     use rda_model::id::Id;
 
     let (http, transport) = client(200, "[]");
     let members = vec![
-        BulkLobbyMemberRequest::new(Id::new(5).unwrap()).flags(LobbyMemberFlags::CAN_LINK_LOBBY),
-        BulkLobbyMemberRequest::new(Id::new(6).unwrap()).remove_member(true),
+        BulkUpdateLobbyMemberRequest::new(Id::new(5).unwrap())
+            .flags(LobbyMemberFlags::CAN_LINK_LOBBY),
+        BulkUpdateLobbyMemberRequest::new(Id::new(6).unwrap()).remove_member(true),
     ];
     let updated = http
         .api()
@@ -369,7 +371,7 @@ async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
         "position": 1, "permissions": "0", "managed": false, "mentionable": false, "flags": 0,
         "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null}}"#,
     );
-    let body = UpdateRoleRequestPartial::new().name("x").clear_icon();
+    let body = UpdateGuildRoleRequest::new().name("x").clear_icon();
     http.api()
         .update_guild_role(GuildId::new(1).unwrap(), RoleId::new(5).unwrap(), body)
         .await
@@ -452,7 +454,7 @@ async fn the_warning_level_refuses_bulk_requests_first() {
 
 #[test]
 fn request_bodies_with_credentials_leave_them_out_of_debug() {
-    let body = rda_http::api::BotAddGuildMemberRequest::new("user-access-token").nick("Moderator");
+    let body = rda_http::api::AddGuildMemberRequest::new("user-access-token").nick("Moderator");
     let printed = format!("{body:?}");
     assert!(!printed.contains("user-access-token"), "{printed}");
     assert!(
@@ -509,7 +511,7 @@ async fn an_activity_attachment_is_uploaded_as_a_form() {
 #[tokio::test(start_paused = true)]
 async fn a_webhook_message_is_waited_for_unless_told_otherwise() {
     let hook = WebhookId::new(3).unwrap();
-    let body = || IncomingWebhookRequestPartial::new().content("hi");
+    let body = || CreateWebhookMessageRequest::new().content("hi");
     let (http, transport) = client(200, MESSAGE);
     let message = http
         .api()
@@ -553,7 +555,7 @@ async fn adding_a_member_who_is_there_already_is_no_error() {
         .add_guild_member(
             GuildId::new(1).unwrap(),
             UserId::new(2).unwrap(),
-            BotAddGuildMemberRequest::new("access"),
+            AddGuildMemberRequest::new("access"),
         )
         .await
         .unwrap();
@@ -594,7 +596,7 @@ async fn identity_profiles_are_written_and_read() {
             application,
             user,
             "a/b",
-            ApplicationIdentityProfileUpdateRequest::new().data(data),
+            UpdateApplicationIdentityProfileRequest::new().data(data),
         )
         .await
         .unwrap();
@@ -639,7 +641,7 @@ async fn query_ids_name_what_they_stand_for() {
     );
     let _ = http
         .api()
-        .thread_search(ChannelId::new(5).unwrap())
+        .search_threads(ChannelId::new(5).unwrap())
         .tag([TagId::new(1).unwrap(), TagId::new(2).unwrap()])
         .max_id(ChannelId::new(9).unwrap())
         .await;

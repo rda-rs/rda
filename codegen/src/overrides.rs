@@ -12,6 +12,10 @@ pub struct Overrides {
     /// Schema name to Rust type name, for names the automatic cleanup gets wrong.
     #[serde(default)]
     pub rename: BTreeMap<String, String>,
+    /// Operation ID to the name of the generated method, where Discord's
+    /// name does not follow the pattern of the others.
+    #[serde(default)]
+    pub method: BTreeMap<String, String>,
     /// Variant names keyed by `Schema.TITLE`, for titles that do not give a usable
     /// name (such as `UNKNOWN`, which is reserved).
     #[serde(default)]
@@ -223,6 +227,14 @@ pub struct Overrides {
     /// overrides.toml: loaded from the lock file with [`Overrides::load_lock`].
     #[serde(skip)]
     pub locked: BTreeMap<String, String>,
+    /// The names of the request types pinned in `names.lock`, by schema
+    /// name; loaded like [`locked`](Self::locked).
+    #[serde(skip)]
+    pub locked_requests: BTreeMap<String, String>,
+    /// The method names pinned in `names.lock`, by `METHOD /path`; loaded
+    /// like [`locked`](Self::locked).
+    #[serde(skip)]
+    pub locked_methods: BTreeMap<String, String>,
 }
 
 /// Reads the `[field_doc]` table, expanding `{A,B}.field` keys.
@@ -459,6 +471,10 @@ pub const NAMES_LOCK: &str = "codegen/names.lock";
 struct NamesLock {
     #[serde(default)]
     types: BTreeMap<String, String>,
+    #[serde(default)]
+    requests: BTreeMap<String, String>,
+    #[serde(default)]
+    methods: BTreeMap<String, String>,
 }
 
 /// An entry of `[empty_answer]`.
@@ -625,8 +641,29 @@ impl Overrides {
         }
     }
 
+    /// The name of the method for `operation`: the one of `[method]`, then
+    /// the pinned one, then the operation ID.
+    pub fn method_name(&self, operation: &crate::openapi::Operation) -> String {
+        let route = format!("{} {}", operation.method, operation.path);
+        self.method
+            .get(&operation.id)
+            .or_else(|| self.locked_methods.get(&route))
+            .unwrap_or(&operation.id)
+            .clone()
+    }
+
+    /// The name of the request type for `schema`: the one of `[rename]`,
+    /// then the pinned one, then the one its name gives.
+    pub fn request_name(&self, schema: &str) -> String {
+        self.rename
+            .get(schema)
+            .or_else(|| self.locked_requests.get(schema))
+            .cloned()
+            .unwrap_or_else(|| crate::naming::type_name(schema))
+    }
+
     /// Reads `names.lock` from the codegen package directory into
-    /// [`locked`](Self::locked). A missing lock is empty (the first run
+    /// [`locked`](Self::locked) and its siblings. A missing lock is empty (the first run
     /// creates it).
     ///
     /// # Errors
@@ -642,6 +679,8 @@ impl Overrides {
         let lock: NamesLock =
             toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.locked = lock.types;
+        self.locked_requests = lock.requests;
+        self.locked_methods = lock.methods;
         Ok(())
     }
 

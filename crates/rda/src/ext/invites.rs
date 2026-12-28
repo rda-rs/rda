@@ -341,7 +341,7 @@ impl IntoFuture for DeleteInvite {
             // discord: developers/resources/invite.mdx, "Delete Invite"
             // (MANAGE_CHANNELS on its channel or MANAGE_GUILD,
             // X-Audit-Log-Reason).
-            let mut request = self.http.api().invite_revoke(code.as_str());
+            let mut request = self.http.api().delete_invite(code.as_str());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -361,7 +361,7 @@ impl IntoFuture for DeleteInvite {
 /// `with_expiration` query parameter of older API versions is no longer
 /// needed.
 ///
-/// Lower-level equivalent: [`Api::invite_resolve`](rda_http::client::Api::invite_resolve).
+/// Lower-level equivalent: [`Api::get_invite`](rda_http::client::Api::get_invite).
 ///
 /// # Examples
 ///
@@ -441,7 +441,7 @@ impl IntoFuture for FetchInvite {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let code = invite_code(&self.code)?;
-            let mut request = self.http.api().invite_resolve(code.as_str());
+            let mut request = self.http.api().get_invite(code.as_str());
             if self.with_counts {
                 request = request.with_counts(true);
             }

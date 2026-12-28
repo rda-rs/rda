@@ -9,7 +9,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rda::record::{Body, Entry, GatewaySignal, RecordOptions, Recorder, Recording};
 use rda_base::time::{Clock as _, Wall};
-use rda_http::api::MessageCreateRequest;
+use rda_http::api::CreateMessageRequest;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::id::{ChannelId, WebhookId};
@@ -82,7 +82,7 @@ async fn dispatches_and_rest_exchanges_are_recorded_redacted() {
     // recorded all the same.
     let _ = http
         .api()
-        .create_message(channel, MessageCreateRequest::new().content("Pong!"))
+        .create_message(channel, CreateMessageRequest::new().content("Pong!"))
         .await;
     let webhook = WebhookId::new(CHANNEL_ID).unwrap();
     let _ = http

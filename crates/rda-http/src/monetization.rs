@@ -11,7 +11,7 @@
 use rda_model::id::{ApplicationId, EntitlementId, GuildId, SkuId, UserId};
 use rda_model::monetization::{Entitlement, EntitlementOwnerType, Sku};
 
-use crate::api::CreateEntitlementRequestData;
+use crate::api::CreateEntitlementRequest;
 use crate::client::RawResponse;
 use crate::client::{Api, Http};
 use crate::error::HttpError;
@@ -26,7 +26,7 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[(
     &["applications", "{application_id}", "skus"],
 )];
 
-impl CreateEntitlementRequestData {
+impl CreateEntitlementRequest {
     /// A test entitlement to `sku` for the server `guild`.
     pub fn for_guild(guild: GuildId, sku: SkuId) -> Self {
         Self::new(guild.cast(), sku, EntitlementOwnerType::Guild)
@@ -121,8 +121,8 @@ impl Http {
         // discord: developers/resources/entitlement.mdx, "Create Test
         // Entitlement": `owner_type` 1 is a guild, 2 a user.
         let body = match owner.into() {
-            EntitlementOwner::Guild(guild) => CreateEntitlementRequestData::for_guild(guild, sku),
-            EntitlementOwner::User(user) => CreateEntitlementRequestData::for_user(user, sku),
+            EntitlementOwner::Guild(guild) => CreateEntitlementRequest::for_guild(guild, sku),
+            EntitlementOwner::User(user) => CreateEntitlementRequest::for_user(user, sku),
         };
         self.api().create_entitlement(application_id, body)
     }

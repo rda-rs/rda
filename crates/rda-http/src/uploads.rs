@@ -132,7 +132,7 @@ impl<'a> Api<'a> {
     /// To change only some users, use
     /// [`bulk_add_invite_target_users`](Api::bulk_add_invite_target_users)
     /// and
-    /// [`bulk_remove_invite_target_users`](Api::bulk_remove_invite_target_users).
+    /// [`bulk_delete_invite_target_users`](Api::bulk_delete_invite_target_users).
     ///
     /// The bot must have made the invite or have the Manage Server
     /// permission.

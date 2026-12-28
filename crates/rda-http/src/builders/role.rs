@@ -1,8 +1,8 @@
 //! Role request bodies: turning [`RoleColors`] into the `colors` of a role
 //! create or edit request.
 //!
-//! [`CreateRoleRequest::colors`](crate::api::CreateRoleRequest::colors)
-//! and [`UpdateRoleRequestPartial::colors`](crate::api::UpdateRoleRequestPartial::colors)
+//! [`CreateGuildRoleRequest::colors`](crate::api::CreateGuildRoleRequest::colors)
+//! and [`UpdateGuildRoleRequest::colors`](crate::api::UpdateGuildRoleRequest::colors)
 //! take the request body [`api::RoleColors`](crate::api::RoleColors),
 //! which accepts any color in any place. Build the colors with
 //! [`RoleColors`] instead, which only holds valid RGB values and the
@@ -16,10 +16,10 @@
 //! # Examples
 //!
 //! ```
-//! use rda_http::api::UpdateRoleRequestPartial;
+//! use rda_http::api::UpdateGuildRoleRequest;
 //! use rda_model::guild::RoleColors;
 //!
-//! let body = UpdateRoleRequestPartial::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A));
+//! let body = UpdateGuildRoleRequest::new().colors(RoleColors::gradient(0xFF7A00, 0xC0398A));
 //! # let _ = body;
 //! ```
 

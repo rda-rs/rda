@@ -7,8 +7,8 @@ use std::num::NonZeroU64;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    GuildWelcomeChannel, OnboardingPromptOptionRequest, UpdateGuildOnboardingRequest,
-    UpdateOnboardingPromptRequest, WelcomeScreenPatchRequestPartial,
+    GuildWelcomeChannel, OnboardingPromptOptionRequest, OnboardingPromptRequest,
+    UpdateGuildOnboardingRequest, UpdateGuildWelcomeScreenRequest,
 };
 use rda_http::client::Http;
 use rda_model::guild::{
@@ -250,7 +250,7 @@ impl PromptDraft {
         self
     }
 
-    fn request(self, id: OnboardingPromptId) -> Result<UpdateOnboardingPromptRequest> {
+    fn request(self, id: OnboardingPromptId) -> Result<OnboardingPromptRequest> {
         check_text(&self.title, PROMPT_TITLE_MAX, "An onboarding prompt title")?;
         if self.options.is_empty() || self.options.len() > OPTIONS_MAX {
             return Err(Error::user("An onboarding prompt has 1 to 50 options."));
@@ -260,7 +260,7 @@ impl PromptDraft {
             .into_iter()
             .map(PromptOptionDraft::request)
             .collect::<Result<Vec<_>>>()?;
-        let mut prompt = UpdateOnboardingPromptRequest::new(id, self.kind, self.title, options);
+        let mut prompt = OnboardingPromptRequest::new(id, self.kind, self.title, options);
         if let Some(single_select) = self.single_select {
             prompt = prompt.single_select(single_select);
         }
@@ -431,7 +431,7 @@ impl IntoFuture for EditOnboarding {
                 self.guild,
                 Permissions::MANAGE_GUILD | Permissions::MANAGE_ROLES,
             )?;
-            let mut request = self.http.api().put_guilds_onboarding(self.guild, body);
+            let mut request = self.http.api().update_guild_onboarding(self.guild, body);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -575,7 +575,7 @@ impl IntoFuture for EditWelcomeScreen {
     /// feature.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = WelcomeScreenPatchRequestPartial::new();
+            let mut body = UpdateGuildWelcomeScreenRequest::new();
             match self.description {
                 Some(Some(description)) => {
                     check_text(

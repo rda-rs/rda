@@ -492,7 +492,7 @@ impl<'a, T> Request<'a, T> {
     ///
     /// ```no_run
     /// # async fn run(http: rda_http::client::Http, video: rda_http::builders::upload::Upload,
-    /// #     message: rda_http::api::MessageCreateRequest) -> Result<(), rda_http::error::HttpError> {
+    /// #     message: rda_http::api::CreateMessageRequest) -> Result<(), rda_http::error::HttpError> {
     /// use std::time::Duration;
     /// use rda_model::id::ChannelId;
     ///
@@ -527,7 +527,7 @@ impl<'a, T> Request<'a, T> {
     /// # Examples
     ///
     /// ```no_run
-    /// # async fn run(http: rda_http::client::Http, edit: rda_http::api::MessageEditRequestPartial)
+    /// # async fn run(http: rda_http::client::Http, edit: rda_http::api::UpdateMessageRequest)
     /// #     -> Result<(), rda_http::error::HttpError> {
     /// use std::sync::Arc;
     /// use std::sync::atomic::{AtomicU64, Ordering};
@@ -587,8 +587,8 @@ impl<'a, T> Request<'a, T> {
     /// A `POST` usually creates something new each time, so the client does
     /// not repeat it on its own; set this on one that is safe to repeat,
     /// such as [`create_message`](crate::client::Api::create_message) with
-    /// a [`nonce`](crate::api::MessageCreateRequest::nonce) and
-    /// [`enforce_nonce`](crate::api::MessageCreateRequest::enforce_nonce)
+    /// a [`nonce`](crate::api::CreateMessageRequest::nonce) and
+    /// [`enforce_nonce`](crate::api::CreateMessageRequest::enforce_nonce)
     /// (what [`Reply::nonce`](crate::builders::Reply::nonce) sets). On any
     /// other `POST` the action may happen twice.
     ///

@@ -95,7 +95,7 @@ mod pkce;
 mod redirect;
 mod token;
 
-pub use bearer::{BearerRequest, GetLobbyMessages, ListMyGuilds, OAuthHttp};
+pub use bearer::{BearerRequest, ListLobbyMessages, ListMyGuilds, OAuthHttp};
 pub(crate) use client::{DEVICE, REVOKE, TOKEN};
 pub use client::{ExchangeCode, OAuth, OAuthBuilder, TokenError, TokenRequest};
 pub use device::{DeviceCode, DeviceCodeRequest, DeviceLoginError};

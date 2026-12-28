@@ -244,7 +244,7 @@ impl IntoFuture for PruneDryRun {
 
 /// How many members `prune` would remove, from Discord's prune count.
 async fn count(prune: &Prune) -> Result<u64> {
-    let mut request = prune.http.api().preview_prune_guild(prune.guild);
+    let mut request = prune.http.api().get_guild_prune_count(prune.guild);
     if let Some(days) = prune.days {
         request = request.days(u64::from(days));
     }

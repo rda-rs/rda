@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::BotAddGuildMemberRequest;
+use rda_http::api::AddGuildMemberRequest;
 use rda_http::client::Http;
 use rda_http::oauth::AccessToken;
 use rda_model::guild::GuildMember;
@@ -88,7 +88,7 @@ impl AddMember {
     // bot's CREATE_INSTANT_INVITE, and a permission for each field.
     async fn send(self) -> Result<Option<GuildMember>> {
         let mut required = Permissions::CREATE_INSTANT_INVITE;
-        let mut body = BotAddGuildMemberRequest::new(self.token.expose_secret());
+        let mut body = AddGuildMemberRequest::new(self.token.expose_secret());
         if let Some(nick) = checked_nickname(self.nick.as_deref())? {
             required |= Permissions::MANAGE_NICKNAMES;
             body = body.nick(nick);

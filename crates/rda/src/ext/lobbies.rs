@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    BulkLobbyMemberRequest, CreateLobbyRequest, EditLobbyRequest, LobbyMemberRequest,
+    BulkUpdateLobbyMemberRequest, CreateLobbyRequest, LobbyMemberRequest, UpdateLobbyRequest,
 };
 use rda_http::client::Http;
 use rda_model::id::{LobbyId, UserId};
@@ -180,7 +180,7 @@ impl IntoFuture for SaveLobby {
             Ok(match self.lobby {
                 None => api.create_lobby(fill!(CreateLobbyRequest::new())).await?,
                 Some(lobby) => {
-                    api.edit_lobby(lobby, fill!(EditLobbyRequest::new()))
+                    api.update_lobby(lobby, fill!(UpdateLobbyRequest::new()))
                         .await?
                 }
             })
@@ -207,7 +207,7 @@ pub trait LobbyIdExt: crate::sealed::Sealed {
     /// Changes the lobby's members, metadata or timeout. Set what changes
     /// on the returned [`SaveLobby`], then await it.
     ///
-    /// Low-level equivalent: [`Api::edit_lobby`](rda_http::client::Api::edit_lobby).
+    /// Low-level equivalent: [`Api::update_lobby`](rda_http::client::Api::update_lobby).
     // discord: developers/resources/lobby.mdx, "Modify Lobby".
     fn edit_lobby(self, via: &impl AsHttp) -> SaveLobby;
 
@@ -222,7 +222,7 @@ pub trait LobbyIdExt: crate::sealed::Sealed {
     fn delete_lobby(self, via: &impl AsHttp) -> BoxFuture<'static, Result>;
 
     /// Adds, changes and removes members, in requests of 25; one is removed
-    /// when its request says [`remove_member(true)`](BulkLobbyMemberRequest::remove_member).
+    /// when its request says [`remove_member(true)`](BulkUpdateLobbyMemberRequest::remove_member).
     /// Returns the members added or changed. Discord leaves out those it
     /// did not accept, for example because they are in too many lobbies.
     ///
@@ -235,7 +235,7 @@ pub trait LobbyIdExt: crate::sealed::Sealed {
     fn update_lobby_members(
         self,
         via: &impl AsHttp,
-        members: impl IntoIterator<Item = BulkLobbyMemberRequest>,
+        members: impl IntoIterator<Item = BulkUpdateLobbyMemberRequest>,
     ) -> BoxFuture<'static, Result<Vec<LobbyMember>>>;
 
     /// Adds a user to the lobby.
@@ -288,7 +288,7 @@ impl LobbyIdExt for LobbyId {
     fn update_lobby_members(
         self,
         via: &impl AsHttp,
-        members: impl IntoIterator<Item = BulkLobbyMemberRequest>,
+        members: impl IntoIterator<Item = BulkUpdateLobbyMemberRequest>,
     ) -> BoxFuture<'static, Result<Vec<LobbyMember>>> {
         let http = via.as_http().clone();
         let mut members: Vec<_> = members.into_iter().collect();

@@ -65,11 +65,11 @@ impl ImageData {
 /// # Examples
 ///
 /// ```no_run
-/// use rda_http::api::SoundboardCreateRequest;
+/// use rda_http::api::CreateGuildSoundboardSoundRequest;
 /// use rda_http::builders::SoundData;
 ///
 /// let sound = SoundData::new(std::fs::read("fanfare.mp3")?)?;
-/// let body = SoundboardCreateRequest::new("fanfare", sound);
+/// let body = CreateGuildSoundboardSoundRequest::new("fanfare", sound);
 /// # let _ = body;
 /// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```

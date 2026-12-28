@@ -21,7 +21,7 @@ use std::sync::{Mutex, PoisonError};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Deprecated {
     /// The operation ID (`create_message`) or the request body field
-    /// (`MessageCreateRequest.sticker_ids`).
+    /// (`CreateMessageRequest.sticker_ids`).
     pub(crate) item: &'static str,
     /// When Discord announced the removal (`YYYY-MM-DD`), if known.
     pub(crate) since: Option<&'static str>,

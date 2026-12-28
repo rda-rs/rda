@@ -819,7 +819,7 @@ The latest messages of a lobby.
 
 Discord documents it for the bearer token of a member with the
 `sdk.social_layer` scope: use
-[`OAuthHttp::get_lobby_messages`](crate::oauth::OAuthHttp::get_lobby_messages)."""
+[`OAuthHttp::list_lobby_messages`](crate::oauth::OAuthHttp::list_lobby_messages)."""
 create_lobby_message = """
 Sends a message to a lobby, and to the channel linked to it, and returns it.
 

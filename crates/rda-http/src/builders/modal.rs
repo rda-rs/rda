@@ -9,7 +9,7 @@ use serde_core::ser::{SerializeMap, Serializer};
 
 use super::ValidationError;
 use super::component::{Component, MAX_CUSTOM_ID_CHARS, Select, TextDisplay, component_ids};
-use crate::api::{ModalInteractionCallbackRequest, ModalInteractionCallbackRequestData};
+use crate::api::{ModalInteractionCallbackData, ModalInteractionCallbackRequest};
 
 // discord: developers/interactions/receiving-and-responding.mdx, "Modal":
 // custom_id 1-100 characters, title up to 45, 1 to 5 components;
@@ -1037,11 +1037,8 @@ impl Form {
 impl From<Form> for ModalInteractionCallbackRequest {
     /// The callback that opens the modal.
     fn from(modal: Form) -> Self {
-        let data = ModalInteractionCallbackRequestData::new(
-            modal.custom_id,
-            modal.title,
-            modal.components,
-        );
+        let data =
+            ModalInteractionCallbackData::new(modal.custom_id, modal.title, modal.components);
         Self::new(data)
     }
 }

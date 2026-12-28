@@ -7,8 +7,8 @@ use std::time::Duration;
 use crate::sync::{Cancellation, Mutex, OwnedMutexGuard, TaskTracker, oneshot};
 use rda_base::time::{Clock, Mono};
 use rda_http::api::{
-    ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
-    IncomingWebhookInteractionRequest, LaunchActivityInteractionCallbackRequest,
+    AutocompleteInteractionCallbackRequest, CreateMessageInteractionCallbackData,
+    CreateMessageInteractionCallbackRequest, LaunchActivityInteractionCallbackRequest,
     ModalInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
 };
 use rda_http::builders::modal::Form;
@@ -969,7 +969,7 @@ impl Responder {
     /// key for what they share, such as the state of a game. The Activity
     /// itself knows it as `discordSdk.instanceId`. Who is in the instance is
     /// told by
-    /// [`Api::applications_get_activity_instance`](rda_http::client::Api::applications_get_activity_instance).
+    /// [`Api::get_application_activity_instance`](rda_http::client::Api::get_application_activity_instance).
     ///
     /// `None` when Discord launched the Activity without telling the ID: the
     /// answer went out in the body of an HTTP interaction (Discord answers
@@ -1023,7 +1023,7 @@ impl Responder {
     /// answer; otherwise as for [`reply`](Self::reply).
     pub async fn autocomplete(
         &self,
-        choices: ApplicationCommandAutocompleteCallbackRequest,
+        choices: AutocompleteInteractionCallbackRequest,
     ) -> Result<(), ResponseError> {
         if self.inner.target.kind != InteractionKind::Autocomplete {
             return Err(ResponseError::InvalidResponse(
@@ -1400,7 +1400,7 @@ impl Responder {
         files: Vec<Upload>,
     ) -> Result<Option<Message>, ResponseError> {
         let ephemeral = reply.is_ephemeral();
-        let data: IncomingWebhookInteractionRequest = reply.into();
+        let data: CreateMessageInteractionCallbackData = reply.into();
         let body = CreateMessageInteractionCallbackRequest::new(
             InteractionCallbackType::ChannelMessageWithSource,
         )
@@ -1424,8 +1424,8 @@ impl Responder {
             InteractionCallbackType::DeferredChannelMessageWithSource,
         );
         if ephemeral {
-            body =
-                body.data(IncomingWebhookInteractionRequest::new().flags(MessageFlags::EPHEMERAL));
+            body = body
+                .data(CreateMessageInteractionCallbackData::new().flags(MessageFlags::EPHEMERAL));
         }
         let next = ResponseState::Deferred {
             ephemeral,
@@ -1839,7 +1839,7 @@ mod tests {
         let lost = Some(ClaimedBy::Deferred { ephemeral: false });
         let (responder, asked) =
             claimed_responder(&discord, InteractionKind::Autocomplete, false, lost);
-        let choices = ApplicationCommandAutocompleteCallbackRequest::new(
+        let choices = AutocompleteInteractionCallbackRequest::new(
             rda_model::raw::RawValue::Object(Vec::new()),
         );
         responder.autocomplete(choices).await.unwrap();

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rda_base::time::Wall;
-use rda_http::api::{CreateMessageInteractionCallbackRequest, IncomingWebhookRequestPartial};
+use rda_http::api::{CreateMessageInteractionCallbackRequest, CreateWebhookMessageRequest};
 use rda_http::client::Http;
 use rda_http::interaction::InteractionResponse;
 use rda_http::route::Method;
@@ -67,7 +67,7 @@ async fn interaction_requests_use_the_token_and_no_bot_authorization() {
         .create_followup_message(
             application,
             "tok",
-            IncomingWebhookRequestPartial::new().content("done"),
+            CreateWebhookMessageRequest::new().content("done"),
         )
         .await
         .unwrap();

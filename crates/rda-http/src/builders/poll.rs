@@ -12,7 +12,7 @@ use rda_model::message::ReactionEmoji;
 use rda_model::str::Str;
 
 use super::ValidationError;
-use crate::api::{PollAnswerCreateRequest, PollCreateRequest, PollEmoji, PollMedia};
+use crate::api::{CreatePollAnswerRequest, CreatePollRequest, PollEmoji, PollMedia};
 
 // discord: developers/resources/poll.mdx, "Poll Media Object" (question up
 // to 300 characters, an answer up to 55), "Poll Answer Object" (at most 10
@@ -51,7 +51,7 @@ struct Answer {
 /// [`duration`](Self::duration) Discord keeps the poll open for 24 hours.
 ///
 /// A poll cannot be changed once sent: Discord does not allow editing a
-/// poll message, only [ending](crate::client::Api::poll_expire) the poll
+/// poll message, only [ending](crate::client::Api::end_poll) the poll
 /// early. Bots cannot vote. In a server, sending a poll needs the Send
 /// Polls permission besides Send Messages.
 ///
@@ -228,7 +228,7 @@ impl Poll {
     }
 }
 
-impl From<Poll> for PollCreateRequest {
+impl From<Poll> for CreatePollRequest {
     /// The request object Discord takes. It does not check the limits; see
     /// [`Poll::validate`].
     fn from(poll: Poll) -> Self {
@@ -244,9 +244,9 @@ impl From<Poll> for PollCreateRequest {
                     (None, name) => body.name(name.unwrap_or_default()),
                 });
             }
-            PollAnswerCreateRequest::new(media)
+            CreatePollAnswerRequest::new(media)
         });
-        let mut body = PollCreateRequest::new(answers, PollMedia::new().text(poll.question));
+        let mut body = CreatePollRequest::new(answers, PollMedia::new().text(poll.question));
         if let Some(duration) = poll.duration {
             // Whole hours after validation; i64 always holds them.
             let hours = i64::try_from(duration.as_secs() / HOUR).unwrap_or(i64::MAX);
@@ -289,7 +289,7 @@ mod tests {
             .answer_with_emoji("Tacos", EmojiId::new(41771983429993937).unwrap())
             .duration(hours(48))
             .multiselect();
-        let json = serde_json::to_value(PollCreateRequest::from(poll)).unwrap();
+        let json = serde_json::to_value(CreatePollRequest::from(poll)).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -303,7 +303,7 @@ mod tests {
                 "question": {"text": "Lunch?"},
             })
         );
-        let plain = serde_json::to_value(PollCreateRequest::from(Poll::new("Q").answer("A")));
+        let plain = serde_json::to_value(CreatePollRequest::from(Poll::new("Q").answer("A")));
         assert_eq!(
             plain.unwrap(),
             serde_json::json!({"answers": [{"poll_media": {"text": "A"}}], "question": {"text": "Q"}}),
@@ -373,8 +373,8 @@ mod tests {
             let poll = Poll::new("Q").answer_with_emoji("A", written);
             assert_eq!(poll.validate(), Ok(()));
             assert_eq!(
-                serde_json::to_value(PollCreateRequest::from(poll)).unwrap(),
-                serde_json::to_value(PollCreateRequest::from(by_id.clone())).unwrap()
+                serde_json::to_value(CreatePollRequest::from(poll)).unwrap(),
+                serde_json::to_value(CreatePollRequest::from(by_id.clone())).unwrap()
             );
         }
     }

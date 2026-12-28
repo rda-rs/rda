@@ -148,13 +148,14 @@ impl Deprecations {
 
     /// The statement that reports a use of `item` to the client `http` (an
     /// expression of type `&Http`) at runtime, or nothing when `item` is not
-    /// deprecated.
-    pub fn record(&self, item: &str, http: &TokenStream) -> TokenStream {
+    /// deprecated. The report names it `rust`, as it is called in the
+    /// generated code.
+    pub fn record(&self, item: &str, rust: &str, http: &TokenStream) -> TokenStream {
         let Some(entry) = self.by_item.get(item) else {
             return TokenStream::new();
         };
         let Deprecation {
-            item,
+            item: _,
             since,
             removal,
             link,
@@ -174,7 +175,7 @@ impl Deprecations {
         };
         quote! {
             #http.deprecated_use(&crate::deprecation::Deprecated {
-                item: #item,
+                item: #rust,
                 since: #since,
                 removal: #removal,
                 replacement: #replacement,
@@ -245,10 +246,12 @@ replacement = "get_other_thing"
     fn records_a_use_with_every_detail() {
         let deprecations = Deprecations::parse(ENTRY).unwrap();
         let http = quote! { self.http };
-        let record = deprecations.record("get_thing", &http).to_string();
+        let record = deprecations
+            .record("get_thing", "get_one_thing", &http)
+            .to_string();
         for part in [
             "self . http . deprecated_use",
-            "item : \"get_thing\"",
+            "item : \"get_one_thing\"",
             "since : Some (\"2026-11-01\")",
             "removal : Some (\"2027-03-01\")",
             "replacement : Some (\"get_other_thing\")",
@@ -256,11 +259,11 @@ replacement = "get_other_thing"
         ] {
             assert!(record.contains(part), "{part} in {record}");
         }
-        assert!(deprecations.record("other", &http).is_empty());
+        assert!(deprecations.record("other", "other", &http).is_empty());
 
         let without =
             Deprecations::parse(&ENTRY.replace("replacement = \"get_other_thing\"", "")).unwrap();
-        let record = without.record("get_thing", &http).to_string();
+        let record = without.record("get_thing", "get_thing", &http).to_string();
         assert!(record.contains("replacement : None"), "{record}");
     }
 

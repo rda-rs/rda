@@ -7,7 +7,7 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, UpdateGuildChannelRequestPartial,
+    ChannelPermissionOverwriteRequest, CreateGuildChannelRequest, UpdateGuildChannelRequest,
 };
 use rda_http::client::Http;
 use rda_model::channel::Channel;
@@ -194,7 +194,7 @@ impl IntoFuture for CloneChannel {
                 return Ok(copy);
             }
             // The endpoint that creates a channel takes no flags.
-            let body = UpdateGuildChannelRequestPartial::new().flags(copy.flags | flags);
+            let body = UpdateGuildChannelRequest::new().flags(copy.flags | flags);
             let mut request = self.http.api().update_channel(copy.id, body.into());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
@@ -281,8 +281,8 @@ impl IntoFuture for SyncOverwrites {
             let Channel::Guild(category) = api.get_channel(category).await? else {
                 return Err(Error::internal("the parent of a channel is no category"));
             };
-            let body = UpdateGuildChannelRequestPartial::new()
-                .permission_overwrites(overwrites_of(&category));
+            let body =
+                UpdateGuildChannelRequest::new().permission_overwrites(overwrites_of(&category));
             let mut request = api.update_channel(self.channel, body.into());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);

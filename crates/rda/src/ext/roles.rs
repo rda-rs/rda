@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::{CreateRoleRequest, RoleColors, UpdateRoleRequestPartial};
+use rda_http::api::{CreateGuildRoleRequest, RoleColors, UpdateGuildRoleRequest};
 use rda_http::client::Http;
 use rda_model::color::Color;
 use rda_model::guild::GuildRole;
@@ -200,7 +200,7 @@ impl IntoFuture for CreateRole {
             let granted = permissions.unwrap_or_else(Permissions::empty);
             self.gate
                 .guild(self.guild, Permissions::MANAGE_ROLES | granted)?;
-            let mut body = CreateRoleRequest::new().name(self.name);
+            let mut body = CreateGuildRoleRequest::new().name(self.name);
             if let Some(permissions) = permissions {
                 body = body.permissions(permissions);
             }
@@ -392,7 +392,7 @@ impl IntoFuture for EditRole {
     /// it would grant; otherwise when Discord rejects it.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = UpdateRoleRequestPartial::new();
+            let mut body = UpdateGuildRoleRequest::new();
             if let Some(name) = self.name {
                 check_name(&name)?;
                 body = body.name(name);

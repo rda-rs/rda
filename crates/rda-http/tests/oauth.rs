@@ -607,7 +607,7 @@ async fn lobby_messages_are_read_with_the_user_token() {
     let script = Script::new([response(200, "[]")]);
     let user = OAuthHttp::from_grant(&bot(&script), &grant("sdk.social_layer"));
     let lobby = LobbyId::new(9).unwrap();
-    let messages = user.get_lobby_messages(lobby).limit(20).await.unwrap();
+    let messages = user.list_lobby_messages(lobby).limit(20).await.unwrap();
     assert!(messages.is_empty());
     assert_eq!(
         script.seen()[0].uri(),
@@ -615,7 +615,7 @@ async fn lobby_messages_are_read_with_the_user_token() {
     );
     for limit in [0, 201] {
         let error = user
-            .get_lobby_messages(lobby)
+            .list_lobby_messages(lobby)
             .limit(limit)
             .await
             .unwrap_err();

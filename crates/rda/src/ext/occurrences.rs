@@ -6,7 +6,7 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    GuildScheduledEventExceptionCreateRequest, GuildScheduledEventExceptionPatchRequestPartial,
+    CreateGuildScheduledEventExceptionRequest, UpdateGuildScheduledEventExceptionRequest,
 };
 use rda_http::client::Http;
 use rda_model::id::{GuildId, ScheduledEventExceptionId, ScheduledEventId};
@@ -133,7 +133,7 @@ impl IntoFuture for EditOccurrence {
             let api = self.http.api();
             Ok(match self.occurrence {
                 Occurrence::Start(original) => {
-                    let mut body = GuildScheduledEventExceptionCreateRequest::new(original);
+                    let mut body = CreateGuildScheduledEventExceptionRequest::new(original);
                     if let Some(start) = self.start {
                         body = body.scheduled_start_time(start);
                     }
@@ -147,7 +147,7 @@ impl IntoFuture for EditOccurrence {
                         .await?
                 }
                 Occurrence::Changed(exception) => {
-                    let mut body = GuildScheduledEventExceptionPatchRequestPartial::new();
+                    let mut body = UpdateGuildScheduledEventExceptionRequest::new();
                     if let Some(start) = self.start {
                         body = body.scheduled_start_time(start);
                     }

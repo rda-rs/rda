@@ -23,9 +23,8 @@ mod linux {
     use rda_base::rt::BoxFuture;
     use rda_base::time::Wall;
     use rda_http::api::{
-        ApplicationCommandAutocompleteCallbackRequest, ApplicationCommandOptionStringChoice,
-        CreateMessageInteractionCallbackRequest,
-        InteractionApplicationCommandAutocompleteCallbackStringData,
+        ApplicationCommandOptionStringChoice, AutocompleteCallbackStringData,
+        AutocompleteInteractionCallbackRequest, CreateMessageInteractionCallbackRequest,
     };
     use rda_http::builders::component::{Button, Component};
     use rda_http::builders::{Embed, Reply};
@@ -407,13 +406,13 @@ mod linux {
     #[library_benchmark]
     #[bench::choices_25(args = (), setup = suggestions)]
     fn autocomplete(choices: Vec<(String, String)>) -> Option<Body> {
-        let data = InteractionApplicationCommandAutocompleteCallbackStringData::new().choices(
+        let data = AutocompleteCallbackStringData::new().choices(
             choices
                 .into_iter()
                 .map(|(name, value)| ApplicationCommandOptionStringChoice::new(name, value)),
         );
         let response: InteractionResponse =
-            ApplicationCommandAutocompleteCallbackRequest::new(data).into();
+            AutocompleteInteractionCallbackRequest::new(data).into();
         response.to_body(&[])
     }
 

@@ -2183,7 +2183,7 @@ impl<'a> crate::client::Api<'a> {
     /// Discord rejects the request or cannot be reached.
     pub fn update_my_application(
         self,
-        body: crate::api::ApplicationUpdateFormPartial,
+        body: crate::api::UpdateApplicationRequest,
     ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
                 self.http,
@@ -2234,7 +2234,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_application(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        body: crate::api::ApplicationUpdateFormPartial,
+        body: crate::api::UpdateApplicationRequest,
     ) -> crate::request::Request<'a, rda_model::application::PrivateApplication> {
         crate::request::Request::new(
                 self.http,
@@ -2260,7 +2260,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn applications_get_activity_instance(
+    pub fn get_application_activity_instance(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         instance_id: &str,
@@ -2367,7 +2367,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn bulk_set_application_commands(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+        body: Vec<crate::api::BulkSetApplicationCommandRequest>,
     ) -> crate::request::Request<'a, Vec<rda_model::interaction::ApplicationCommand>> {
         crate::request::Request::new(
                 self.http,
@@ -2396,7 +2396,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_application_command(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        body: crate::api::ApplicationCommandCreateRequest,
+        body: crate::api::CreateApplicationCommandRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -2490,7 +2490,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
-        body: crate::api::ApplicationCommandPatchRequestPartial,
+        body: crate::api::UpdateApplicationCommandRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -2671,11 +2671,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_entitlements(
+    pub fn list_entitlements(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-    ) -> GetEntitlements<'a> {
-        GetEntitlements(
+    ) -> ListEntitlements<'a> {
+        ListEntitlements(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -2705,7 +2705,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_entitlement(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        body: crate::api::CreateEntitlementRequestData,
+        body: crate::api::CreateEntitlementRequest,
     ) -> crate::request::Request<'a, rda_model::monetization::Entitlement> {
         crate::request::Request::new(
                 self.http,
@@ -2871,7 +2871,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: Vec<crate::api::ApplicationCommandUpdateRequest>,
+        body: Vec<crate::api::BulkSetApplicationCommandRequest>,
     ) -> crate::request::Request<'a, Vec<rda_model::interaction::ApplicationCommand>> {
         crate::request::Request::new(
                 self.http,
@@ -2908,7 +2908,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::ApplicationCommandCreateRequest,
+        body: crate::api::CreateApplicationCommandRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -3048,7 +3048,7 @@ impl<'a> crate::client::Api<'a> {
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         command_id: rda_model::id::Id<rda_model::id::marker::CommandMarker>,
-        body: crate::api::ApplicationCommandPatchRequestPartial,
+        body: crate::api::UpdateApplicationCommandRequest,
     ) -> crate::request::Request<'a, rda_model::interaction::ApplicationCommand> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -3244,7 +3244,7 @@ impl<'a> crate::client::Api<'a> {
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
         provider_issued_user_id: &str,
-        body: crate::api::ApplicationIdentityProfileUpdateRequest,
+        body: crate::api::UpdateApplicationIdentityProfileRequest,
     ) -> crate::request::Request<
         'a,
         Option<rda_model::application::ApplicationIdentityProfile>,
@@ -3480,7 +3480,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_message(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-        body: crate::api::MessageCreateRequest,
+        body: crate::api::CreateMessageRequest,
     ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
                 self.http,
@@ -3694,7 +3694,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        body: crate::api::MessageEditRequestPartial,
+        body: crate::api::UpdateMessageRequest,
     ) -> crate::request::Request<'a, rda_model::message::Message> {
         crate::request::Request::new(
                 self.http,
@@ -3793,13 +3793,13 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn list_message_reactions_by_emoji(
+    pub fn list_message_reaction_users(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         emoji_name: impl Into<rda_model::message::ReactionEmoji>,
-    ) -> ListMessageReactionsByEmoji<'a> {
-        ListMessageReactionsByEmoji(
+    ) -> ListMessageReactionUsers<'a> {
+        ListMessageReactionUsers(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -3989,7 +3989,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        body: crate::api::CreateTextThreadWithMessageRequest,
+        body: crate::api::CreateThreadFromMessageRequest,
     ) -> crate::request::Request<'a, rda_model::channel::Thread> {
         crate::request::Request::new(
                 self.http,
@@ -4281,13 +4281,13 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_answer_voters(
+    pub fn list_poll_answer_voters(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
         answer_id: u32,
-    ) -> GetAnswerVoters<'a> {
-        GetAnswerVoters(
+    ) -> ListPollAnswerVoters<'a> {
+        ListPollAnswerVoters(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -4319,7 +4319,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn poll_expire(
+    pub fn end_poll(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
@@ -4417,7 +4417,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn send_soundboard_sound(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-        body: crate::api::SoundboardSoundSendRequest,
+        body: crate::api::SendSoundboardSoundRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -4718,11 +4718,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn thread_search(
+    pub fn search_threads(
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> ThreadSearch<'a> {
-        ThreadSearch(
+    ) -> SearchThreads<'a> {
+        SearchThreads(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -4997,7 +4997,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::GuildPatchRequestPartial,
+        body: crate::api::UpdateGuildRequest,
     ) -> crate::request::Request<'a, rda_model::guild::Guild> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -5326,7 +5326,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn bulk_ban_users_from_guild(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::BulkBanUsersRequest,
+        body: crate::api::BulkBanUsersFromGuildRequest,
     ) -> crate::request::Request<'a, rda_model::guild::BulkBanUsers> {
         crate::request::Request::new(
                 self.http,
@@ -5546,7 +5546,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_guild_incident_actions(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::GuildIncidentActionsRequest,
+        body: crate::api::UpdateGuildIncidentActionsRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildIncidentsData> {
         crate::request::Request::new(
                 self.http,
@@ -5772,7 +5772,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-        body: crate::api::BotAddGuildMemberRequest,
+        body: crate::api::AddGuildMemberRequest,
     ) -> crate::request::Request<'a, Option<rda_model::guild::GuildMember>> {
         crate::request::Request::new(
                 self.http,
@@ -5930,11 +5930,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn guild_search(
+    pub fn search_guild_messages(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> GuildSearch<'a> {
-        GuildSearch(
+    ) -> SearchGuildMessages<'a> {
+        SearchGuildMessages(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -5984,7 +5984,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_guilds_onboarding(
+    pub fn get_guild_onboarding(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<'a, rda_model::guild::GuildOnboarding> {
@@ -6011,7 +6011,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn put_guilds_onboarding(
+    pub fn update_guild_onboarding(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         body: crate::api::UpdateGuildOnboardingRequest,
@@ -6130,11 +6130,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn preview_prune_guild(
+    pub fn get_guild_prune_count(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> PreviewPruneGuild<'a> {
-        PreviewPruneGuild(
+    ) -> GetGuildPruneCount<'a> {
+        GetGuildPruneCount(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -6211,11 +6211,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_guild_join_requests(
+    pub fn list_guild_join_requests(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-    ) -> GetGuildJoinRequests<'a> {
-        GetGuildJoinRequests(
+    ) -> ListGuildJoinRequests<'a> {
+        ListGuildJoinRequests(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -6238,11 +6238,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn action_guild_join_request(
+    pub fn update_guild_join_request(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         request_id: rda_model::id::Id<rda_model::id::marker::JoinRequestMarker>,
-        body: crate::api::ActionGuildJoinRequestRequest,
+        body: crate::api::UpdateGuildJoinRequestRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildJoinRequest> {
         crate::request::Request::new(
                 self.http,
@@ -6295,7 +6295,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_guild_role(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::CreateRoleRequest,
+        body: crate::api::CreateGuildRoleRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -6322,7 +6322,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn guild_role_member_counts(
+    pub fn get_guild_role_member_counts(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<
@@ -6413,7 +6413,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         role_id: rda_model::id::Id<rda_model::id::marker::RoleMarker>,
-        body: crate::api::UpdateRoleRequestPartial,
+        body: crate::api::UpdateGuildRoleRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildRole> {
         body.note_deprecated(self.http);
         crate::request::Request::new(
@@ -6619,7 +6619,7 @@ impl<'a> crate::client::Api<'a> {
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-        body: crate::api::GuildScheduledEventExceptionCreateRequest,
+        body: crate::api::CreateGuildScheduledEventExceptionRequest,
     ) -> crate::request::Request<
         'a,
         rda_model::scheduled_event::GuildScheduledEventException,
@@ -6703,7 +6703,7 @@ impl<'a> crate::client::Api<'a> {
         exception_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventExceptionMarker,
         >,
-        body: crate::api::GuildScheduledEventExceptionPatchRequestPartial,
+        body: crate::api::UpdateGuildScheduledEventExceptionRequest,
     ) -> crate::request::Request<
         'a,
         rda_model::scheduled_event::GuildScheduledEventException,
@@ -6778,14 +6778,14 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn count_guild_scheduled_event_users(
+    pub fn get_guild_scheduled_event_user_counts(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         guild_scheduled_event_id: rda_model::id::Id<
             rda_model::id::marker::ScheduledEventMarker,
         >,
-    ) -> CountGuildScheduledEventUsers<'a> {
-        CountGuildScheduledEventUsers(
+    ) -> GetGuildScheduledEventUserCounts<'a> {
+        GetGuildScheduledEventUserCounts(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -6890,7 +6890,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_guild_soundboard_sound(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::SoundboardCreateRequest,
+        body: crate::api::CreateGuildSoundboardSoundRequest,
     ) -> crate::request::Request<'a, rda_model::guild::SoundboardSound> {
         crate::request::Request::new(
                 self.http,
@@ -6986,7 +6986,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         sound_id: rda_model::id::Id<rda_model::id::marker::SoundboardSoundMarker>,
-        body: crate::api::SoundboardPatchRequestPartial,
+        body: crate::api::UpdateGuildSoundboardSoundRequest,
     ) -> crate::request::Request<'a, rda_model::guild::SoundboardSound> {
         crate::request::Request::new(
                 self.http,
@@ -7281,7 +7281,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_active_guild_threads(
+    pub fn list_active_guild_threads(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<'a, rda_model::channel::Threads> {
@@ -7330,7 +7330,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_self_voice_state(
+    pub fn get_my_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<'a, rda_model::voice::VoiceState> {
@@ -7358,10 +7358,10 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn update_self_voice_state(
+    pub fn update_my_voice_state(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::UpdateSelfVoiceStateRequestPartial,
+        body: crate::api::UpdateMyVoiceStateRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -7419,7 +7419,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-        body: crate::api::UpdateVoiceStateRequestPartial,
+        body: crate::api::UpdateVoiceStateRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -7450,7 +7450,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_guild_webhooks(
+    pub fn list_guild_webhooks(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<'a, Vec<rda_model::webhook::Webhook>> {
@@ -7503,7 +7503,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn update_guild_welcome_screen(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
-        body: crate::api::WelcomeScreenPatchRequestPartial,
+        body: crate::api::UpdateGuildWelcomeScreenRequest,
     ) -> crate::request::Request<'a, rda_model::guild::GuildWelcomeScreen> {
         crate::request::Request::new(
                 self.http,
@@ -7632,8 +7632,8 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn invite_resolve(self, code: &str) -> InviteResolve<'a> {
-        InviteResolve(
+    pub fn get_invite(self, code: &str) -> GetInvite<'a> {
+        GetInvite(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -7656,7 +7656,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn invite_revoke(
+    pub fn delete_invite(
         self,
         code: &str,
     ) -> crate::request::Request<'a, rda_model::invite::Invite> {
@@ -7682,7 +7682,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_invite_target_users(
+    pub fn list_invite_target_users(
         self,
         code: &str,
     ) -> crate::request::Request<'a, crate::client::RawResponse> {
@@ -7742,10 +7742,10 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn bulk_remove_invite_target_users(
+    pub fn bulk_delete_invite_target_users(
         self,
         code: &str,
-        body: crate::api::BulkRemoveInviteTargetUsersRequest,
+        body: crate::api::BulkDeleteInviteTargetUsersRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -7840,7 +7840,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn remove_invite_target_user(
+    pub fn delete_invite_target_user(
         self,
         code: &str,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -7974,10 +7974,10 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn edit_lobby(
+    pub fn update_lobby(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-        body: crate::api::EditLobbyRequest,
+        body: crate::api::UpdateLobbyRequest,
     ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
                 self.http,
@@ -8004,10 +8004,10 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn edit_lobby_channel_link(
+    pub fn update_lobby_channel_link(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-        body: crate::api::EditLobbyChannelLinkRequest,
+        body: crate::api::UpdateLobbyChannelLinkRequest,
     ) -> crate::request::Request<'a, rda_model::lobby::Lobby> {
         crate::request::Request::new(
                 self.http,
@@ -8062,7 +8062,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn create_linked_lobby_guild_invite_for_self(
+    pub fn create_my_lobby_guild_invite(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
     ) -> crate::request::Request<'a, rda_model::lobby::LobbyGuildInvite> {
@@ -8092,7 +8092,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn bulk_update_lobby_members(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-        body: Vec<crate::api::BulkLobbyMemberRequest>,
+        body: Vec<crate::api::BulkUpdateLobbyMemberRequest>,
     ) -> crate::request::Request<'a, Vec<rda_model::lobby::LobbyMember>> {
         crate::request::Request::new(
                 self.http,
@@ -8174,7 +8174,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn create_linked_lobby_guild_invite_for_user(
+    pub fn create_lobby_guild_invite(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
         user_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
@@ -8202,7 +8202,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Discord documents it for the bearer token of a member with the
     /// `sdk.social_layer` scope: use
-    /// [`OAuthHttp::get_lobby_messages`](crate::oauth::OAuthHttp::get_lobby_messages).
+    /// [`OAuthHttp::list_lobby_messages`](crate::oauth::OAuthHttp::list_lobby_messages).
     ///
     /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`)
     ///
@@ -8210,11 +8210,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_lobby_messages(
+    pub fn list_lobby_messages(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-    ) -> GetLobbyMessages<'a> {
-        GetLobbyMessages(
+    ) -> ListLobbyMessages<'a> {
+        ListLobbyMessages(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -8242,7 +8242,7 @@ impl<'a> crate::client::Api<'a> {
     pub fn create_lobby_message(
         self,
         lobby_id: rda_model::id::Id<rda_model::id::marker::LobbyMarker>,
-        body: crate::api::SdkMessageRequest,
+        body: crate::api::CreateLobbyMessageRequest,
     ) -> crate::request::Request<'a, rda_model::lobby::LobbyMessage> {
         crate::request::Request::new(
                 self.http,
@@ -8350,7 +8350,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_public_keys(
+    pub fn list_oauth2_public_keys(
         self,
     ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetKeys> {
         crate::request::Request::new(
@@ -8376,7 +8376,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_openid_connect_userinfo(
+    pub fn get_openid_connect_user_info(
         self,
     ) -> crate::request::Request<'a, rda_model::oauth::OAuth2GetOpenIdConnectUserInfo> {
         crate::request::Request::new(
@@ -8440,9 +8440,9 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn partner_sdk_unmerge_provisional_account(
+    pub fn unmerge_provisional_account(
         self,
-        body: crate::api::PartnerSdkUnmergeProvisionalAccountRequest,
+        body: crate::api::UnmergeProvisionalAccountRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -8465,9 +8465,9 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn bot_partner_sdk_unmerge_provisional_account(
+    pub fn unmerge_provisional_account_as_bot(
         self,
-        body: crate::api::BotPartnerSdkUnmergeProvisionalAccountRequest,
+        body: crate::api::UnmergeProvisionalAccountAsBotRequest,
     ) -> crate::request::Request<'a, ()> {
         crate::request::Request::new(
                 self.http,
@@ -8490,9 +8490,9 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn partner_sdk_token(
+    pub fn create_provisional_token(
         self,
-        body: crate::api::PartnerSdkTokenRequest,
+        body: crate::api::CreateProvisionalTokenRequest,
     ) -> crate::request::Request<'a, rda_model::oauth::ProvisionalToken> {
         crate::request::Request::new(
                 self.http,
@@ -8515,9 +8515,9 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn bot_partner_sdk_token(
+    pub fn create_provisional_token_as_bot(
         self,
-        body: crate::api::BotPartnerSdkTokenRequest,
+        body: crate::api::CreateProvisionalTokenAsBotRequest,
     ) -> crate::request::Request<'a, rda_model::oauth::ProvisionalToken> {
         crate::request::Request::new(
                 self.http,
@@ -8541,11 +8541,11 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_sku_subscriptions(
+    pub fn list_sku_subscriptions(
         self,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
-    ) -> GetSkuSubscriptions<'a> {
-        GetSkuSubscriptions(
+    ) -> ListSkuSubscriptions<'a> {
+        ListSkuSubscriptions(
             crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(
@@ -8599,7 +8599,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_soundboard_default_sounds(
+    pub fn list_default_soundboard_sounds(
         self,
     ) -> crate::request::Request<'a, Vec<rda_model::guild::SoundboardSound>> {
         crate::request::Request::new(
@@ -8815,7 +8815,7 @@ impl<'a> crate::client::Api<'a> {
     /// Discord rejects the request or cannot be reached.
     pub fn update_my_user(
         self,
-        body: crate::api::BotAccountPatchRequest,
+        body: crate::api::UpdateMyUserRequest,
     ) -> crate::request::Request<'a, rda_model::user::UserPii> {
         crate::request::Request::new(
                 self.http,
@@ -8843,7 +8843,7 @@ impl<'a> crate::client::Api<'a> {
     /// Discord rejects the request or cannot be reached.
     pub fn create_dm(
         self,
-        body: crate::api::CreatePrivateChannelRequest,
+        body: crate::api::CreateDmRequest,
     ) -> crate::request::Request<'a, rda_model::channel::DmChannel> {
         crate::request::Request::new(
                 self.http,
@@ -9397,7 +9397,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
-        body: crate::api::IncomingWebhookUpdateRequestPartial,
+        body: crate::api::UpdateWebhookMessageRequest,
     ) -> UpdateOriginalWebhookMessage<'a> {
         UpdateOriginalWebhookMessage(
             crate::request::Request::new(
@@ -9510,7 +9510,7 @@ impl<'a> crate::client::Api<'a> {
         webhook_id: rda_model::id::Id<rda_model::id::marker::WebhookMarker>,
         webhook_token: &str,
         message_id: rda_model::id::Id<rda_model::id::marker::MessageMarker>,
-        body: crate::api::IncomingWebhookUpdateRequestPartial,
+        body: crate::api::UpdateWebhookMessageRequest,
     ) -> UpdateWebhookMessage<'a> {
         UpdateWebhookMessage(
             crate::request::Request::new(
@@ -9744,13 +9744,13 @@ impl<'a> std::future::IntoFuture for ListApplicationCommands<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::get_entitlements`](crate::client::Api::get_entitlements).
+/// The request built by [`Api::list_entitlements`](crate::client::Api::list_entitlements).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetEntitlements<'a>(
+pub struct ListEntitlements<'a>(
     crate::request::Request<'a, Vec<rda_model::monetization::Entitlement>>,
 );
-impl<'a> GetEntitlements<'a> {
+impl<'a> ListEntitlements<'a> {
     /// Only entitlements of this user.
     pub fn user_id(
         mut self,
@@ -9875,7 +9875,7 @@ impl<'a> GetEntitlements<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GetEntitlements<'a> {
+impl<'a> std::future::IntoFuture for ListEntitlements<'a> {
     type Output = Result<
         Vec<rda_model::monetization::Entitlement>,
         crate::error::HttpError,
@@ -10148,13 +10148,13 @@ impl<'a> std::future::IntoFuture for ListPins<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::list_message_reactions_by_emoji`](crate::client::Api::list_message_reactions_by_emoji).
+/// The request built by [`Api::list_message_reaction_users`](crate::client::Api::list_message_reaction_users).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct ListMessageReactionsByEmoji<'a>(
+pub struct ListMessageReactionUsers<'a>(
     crate::request::Request<'a, Vec<rda_model::user::User>>,
 );
-impl<'a> ListMessageReactionsByEmoji<'a> {
+impl<'a> ListMessageReactionUsers<'a> {
     /// Only users with a higher ID than this one. For the next page, give the last
     /// user of this one.
     pub fn after(
@@ -10230,7 +10230,7 @@ impl<'a> ListMessageReactionsByEmoji<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for ListMessageReactionsByEmoji<'a> {
+impl<'a> std::future::IntoFuture for ListMessageReactionUsers<'a> {
     type Output = Result<Vec<rda_model::user::User>, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
@@ -10391,13 +10391,13 @@ impl<'a> std::future::IntoFuture for GetChannelRolePermissions<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::get_answer_voters`](crate::client::Api::get_answer_voters).
+/// The request built by [`Api::list_poll_answer_voters`](crate::client::Api::list_poll_answer_voters).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetAnswerVoters<'a>(
+pub struct ListPollAnswerVoters<'a>(
     crate::request::Request<'a, rda_model::message::PollAnswerDetails>,
 );
-impl<'a> GetAnswerVoters<'a> {
+impl<'a> ListPollAnswerVoters<'a> {
     /// Only users with a higher ID than this one. For the next page, give the last
     /// user of this one.
     pub fn after(
@@ -10468,7 +10468,7 @@ impl<'a> GetAnswerVoters<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GetAnswerVoters<'a> {
+impl<'a> std::future::IntoFuture for ListPollAnswerVoters<'a> {
     type Output = Result<rda_model::message::PollAnswerDetails, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
@@ -10804,13 +10804,13 @@ impl<'a> std::future::IntoFuture for ListPublicArchivedThreads<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::thread_search`](crate::client::Api::thread_search).
+/// The request built by [`Api::search_threads`](crate::client::Api::search_threads).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct ThreadSearch<'a>(
+pub struct SearchThreads<'a>(
     crate::request::Request<'a, rda_model::channel::ThreadSearch>,
 );
-impl<'a> ThreadSearch<'a> {
+impl<'a> SearchThreads<'a> {
     /// The text to search for in the names of the threads, at most 100 characters.
     pub fn name(mut self, name: &str) -> Self {
         self.0 = self.0.query("name", name);
@@ -10944,7 +10944,7 @@ impl<'a> ThreadSearch<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for ThreadSearch<'a> {
+impl<'a> std::future::IntoFuture for SearchThreads<'a> {
     type Output = Result<rda_model::channel::ThreadSearch, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
@@ -11474,11 +11474,13 @@ impl<'a> std::future::IntoFuture for SearchGuildMembers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::guild_search`](crate::client::Api::guild_search).
+/// The request built by [`Api::search_guild_messages`](crate::client::Api::search_guild_messages).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GuildSearch<'a>(crate::request::Request<'a, rda_model::guild::GuildSearch>);
-impl<'a> GuildSearch<'a> {
+pub struct SearchGuildMessages<'a>(
+    crate::request::Request<'a, rda_model::guild::GuildSearch>,
+);
+impl<'a> SearchGuildMessages<'a> {
     /// Whether to sort by time or by relevance; by time when unset.
     pub fn sort_by(mut self, sort_by: rda_model::message::SearchSortingMode) -> Self {
         self.0 = self.0.query("sort_by", sort_by.value());
@@ -11773,20 +11775,20 @@ impl<'a> GuildSearch<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GuildSearch<'a> {
+impl<'a> std::future::IntoFuture for SearchGuildMessages<'a> {
     type Output = Result<rda_model::guild::GuildSearch, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::preview_prune_guild`](crate::client::Api::preview_prune_guild).
+/// The request built by [`Api::get_guild_prune_count`](crate::client::Api::get_guild_prune_count).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct PreviewPruneGuild<'a>(
+pub struct GetGuildPruneCount<'a>(
     crate::request::Request<'a, rda_model::guild::GuildPrune>,
 );
-impl<'a> PreviewPruneGuild<'a> {
+impl<'a> GetGuildPruneCount<'a> {
     /// How many days without activity make a member inactive; 7 when unset. From 1 to 30.
     pub fn days(mut self, days: u64) -> Self {
         self.0 = self.0.query("days", days);
@@ -11863,20 +11865,20 @@ impl<'a> PreviewPruneGuild<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for PreviewPruneGuild<'a> {
+impl<'a> std::future::IntoFuture for GetGuildPruneCount<'a> {
     type Output = Result<rda_model::guild::GuildPrune, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::get_guild_join_requests`](crate::client::Api::get_guild_join_requests).
+/// The request built by [`Api::list_guild_join_requests`](crate::client::Api::list_guild_join_requests).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetGuildJoinRequests<'a>(
+pub struct ListGuildJoinRequests<'a>(
     crate::request::Request<'a, rda_model::guild::GuildJoinRequestsList>,
 );
-impl<'a> GetGuildJoinRequests<'a> {
+impl<'a> ListGuildJoinRequests<'a> {
     /// Only requests in this state; those waiting for a decision when unset.
     pub fn status(
         mut self,
@@ -11962,7 +11964,7 @@ impl<'a> GetGuildJoinRequests<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GetGuildJoinRequests<'a> {
+impl<'a> std::future::IntoFuture for ListGuildJoinRequests<'a> {
     type Output = Result<
         rda_model::guild::GuildJoinRequestsList,
         crate::error::HttpError,
@@ -12238,13 +12240,13 @@ impl<'a> std::future::IntoFuture for ListGuildScheduledEventUsers<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::count_guild_scheduled_event_users`](crate::client::Api::count_guild_scheduled_event_users).
+/// The request built by [`Api::get_guild_scheduled_event_user_counts`](crate::client::Api::get_guild_scheduled_event_user_counts).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct CountGuildScheduledEventUsers<'a>(
+pub struct GetGuildScheduledEventUserCounts<'a>(
     crate::request::Request<'a, rda_model::scheduled_event::ScheduledEventUserCount>,
 );
-impl<'a> CountGuildScheduledEventUsers<'a> {
+impl<'a> GetGuildScheduledEventUserCounts<'a> {
     /// Counts the subscribers of these dates of a repeating event too, at most 10.
     ///
     /// Call it again to add more values.
@@ -12320,7 +12322,7 @@ impl<'a> CountGuildScheduledEventUsers<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for CountGuildScheduledEventUsers<'a> {
+impl<'a> std::future::IntoFuture for GetGuildScheduledEventUserCounts<'a> {
     type Output = Result<
         rda_model::scheduled_event::ScheduledEventUserCount,
         crate::error::HttpError,
@@ -12509,11 +12511,11 @@ impl<'a> std::future::IntoFuture for GetGuildWidgetPng<'a> {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::invite_resolve`](crate::client::Api::invite_resolve).
+/// The request built by [`Api::get_invite`](crate::client::Api::get_invite).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct InviteResolve<'a>(crate::request::Request<'a, rda_model::invite::Invite>);
-impl<'a> InviteResolve<'a> {
+pub struct GetInvite<'a>(crate::request::Request<'a, rda_model::invite::Invite>);
+impl<'a> GetInvite<'a> {
     /// Whether to include about how many members the server has and how many are
     /// online; they are left out when unset.
     pub fn with_counts(mut self, with_counts: bool) -> Self {
@@ -12606,20 +12608,20 @@ impl<'a> InviteResolve<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for InviteResolve<'a> {
+impl<'a> std::future::IntoFuture for GetInvite<'a> {
     type Output = Result<rda_model::invite::Invite, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::get_lobby_messages`](crate::client::Api::get_lobby_messages).
+/// The request built by [`Api::list_lobby_messages`](crate::client::Api::list_lobby_messages).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetLobbyMessages<'a>(
+pub struct ListLobbyMessages<'a>(
     crate::request::Request<'a, Vec<rda_model::lobby::LobbyMessage>>,
 );
-impl<'a> GetLobbyMessages<'a> {
+impl<'a> ListLobbyMessages<'a> {
     /// How many messages to return; 50 when unset. From 1 to 200.
     pub fn limit(mut self, limit: u64) -> Self {
         self.0 = self.0.query("limit", limit);
@@ -12681,20 +12683,20 @@ impl<'a> GetLobbyMessages<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GetLobbyMessages<'a> {
+impl<'a> std::future::IntoFuture for ListLobbyMessages<'a> {
     type Output = Result<Vec<rda_model::lobby::LobbyMessage>, crate::error::HttpError>;
     type IntoFuture = rda_base::rt::BoxFuture<'a, Self::Output>;
     fn into_future(self) -> Self::IntoFuture {
         self.0.into_future()
     }
 }
-/// The request built by [`Api::get_sku_subscriptions`](crate::client::Api::get_sku_subscriptions).
+/// The request built by [`Api::list_sku_subscriptions`](crate::client::Api::list_sku_subscriptions).
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetSkuSubscriptions<'a>(
+pub struct ListSkuSubscriptions<'a>(
     crate::request::Request<'a, Vec<rda_model::monetization::Subscription>>,
 );
-impl<'a> GetSkuSubscriptions<'a> {
+impl<'a> ListSkuSubscriptions<'a> {
     /// Only subscriptions with a lower ID than this one.
     pub fn before(
         mut self,
@@ -12781,7 +12783,7 @@ impl<'a> GetSkuSubscriptions<'a> {
         self.0.with_headers()
     }
 }
-impl<'a> std::future::IntoFuture for GetSkuSubscriptions<'a> {
+impl<'a> std::future::IntoFuture for ListSkuSubscriptions<'a> {
     type Output = Result<
         Vec<rda_model::monetization::Subscription>,
         crate::error::HttpError,

@@ -2121,7 +2121,7 @@ impl serde_core::Serialize for Media<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::IncomingWebhookUpdateRequestPartial;
+    use crate::api::UpdateWebhookMessageRequest;
     use crate::builders::Reply;
 
     fn json(value: &impl serde_core::Serialize) -> String {
@@ -2534,7 +2534,7 @@ mod tests {
         let reply = Reply::new().component(Component::text("hello"));
         assert!(reply.is_v2());
         assert_eq!(
-            json(&IncomingWebhookUpdateRequestPartial::from(reply)),
+            json(&UpdateWebhookMessageRequest::from(reply)),
             r#"{"allowed_mentions":{"parse":[]},"components":[{"type":10,"content":"hello"}],"content":null,"embeds":null,"flags":32768,"poll":null}"#
         );
     }

@@ -1297,13 +1297,13 @@ impl fmt::Debug for WeakHttp {
 ///
 /// ```no_run
 /// # async fn run(http: rda_http::client::Http) -> Result<(), rda_http::error::HttpError> {
-/// use rda_http::api::MessageCreateRequest;
+/// use rda_http::api::CreateMessageRequest;
 /// use rda_model::id::ChannelId;
 ///
 /// let channel = ChannelId::new(80351110224678912).unwrap();
 /// let message = http
 ///     .api()
-///     .create_message(channel, MessageCreateRequest::new().content("Hello!"))
+///     .create_message(channel, CreateMessageRequest::new().content("Hello!"))
 ///     .await?;
 ///
 /// // Optional query parameters are builder methods.
@@ -1470,7 +1470,7 @@ impl Http {
     ///
     /// ```no_run
     /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    /// use rda_http::api::MessageCreateRequest;
+    /// use rda_http::api::CreateMessageRequest;
     /// use rda_http::client::Http;
     /// use rda_model::id::ChannelId;
     /// use rda_model::secret::Token;
@@ -1478,7 +1478,7 @@ impl Http {
     /// let http = Http::new(Token::from_env()?);
     /// let channel = ChannelId::new(80351110224678912).unwrap();
     /// http.api()
-    ///     .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+    ///     .create_message(channel, CreateMessageRequest::new().content("Deploy finished"))
     ///     .await?;
     /// # Ok(()) }
     /// ```

@@ -220,7 +220,7 @@ impl OAuthHttp {
     /// The endpoint is part of Discord's OpenAPI description but not of its
     /// documentation, which names no scope for it, so none is checked. With
     /// a bot token, use
-    /// [`Api::get_entitlements`](crate::client::Api::get_entitlements).
+    /// [`Api::list_entitlements`](crate::client::Api::list_entitlements).
     // discord: discord-api-spec openapi.json,
     // get_current_user_application_entitlements
     pub fn get_current_user_application_entitlements(
@@ -395,13 +395,13 @@ impl OAuthHttp {
         request
     }
 
-    /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`): the latest
+    /// `GET /lobbies/{lobby_id}/messages` (`list_lobby_messages`): the latest
     /// messages of the lobby `lobby_id`, 50 unless
-    /// [`limit`](GetLobbyMessages::limit) says otherwise. The user must be a
+    /// [`limit`](ListLobbyMessages::limit) says otherwise. The user must be a
     /// member of the lobby. Needs the `sdk.social_layer` scope.
     // discord: developers/resources/lobby.mdx, "Get Lobby Messages"
-    pub fn get_lobby_messages(&self, lobby_id: LobbyId) -> GetLobbyMessages<'_> {
-        GetLobbyMessages(
+    pub fn list_lobby_messages(&self, lobby_id: LobbyId) -> ListLobbyMessages<'_> {
+        ListLobbyMessages(
             self.request(
                 Method::Get,
                 "/lobbies/{lobby_id}/messages",
@@ -643,13 +643,13 @@ impl<'a> IntoFuture for ListMyGuilds<'a> {
     }
 }
 
-/// The request built by [`OAuthHttp::get_lobby_messages`]; set how many
+/// The request built by [`OAuthHttp::list_lobby_messages`]; set how many
 /// messages to read, then await it.
 #[must_use = "a request does nothing until it is awaited"]
 #[derive(Debug)]
-pub struct GetLobbyMessages<'a>(BearerRequest<'a, Vec<LobbyMessage>>);
+pub struct ListLobbyMessages<'a>(BearerRequest<'a, Vec<LobbyMessage>>);
 
-impl GetLobbyMessages<'_> {
+impl ListLobbyMessages<'_> {
     /// Returns at most `limit` messages, 1 to 200 (50 by default).
     ///
     /// # Errors
@@ -678,7 +678,7 @@ impl GetLobbyMessages<'_> {
     }
 }
 
-impl<'a> IntoFuture for GetLobbyMessages<'a> {
+impl<'a> IntoFuture for ListLobbyMessages<'a> {
     type Output = Result<Vec<LobbyMessage>, HttpError>;
     type IntoFuture = BoxFuture<'a, Self::Output>;
 

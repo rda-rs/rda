@@ -1780,7 +1780,7 @@ mod tests {
     #[test]
     fn typed_actions_fill_rows_of_five_and_round_trip() {
         let reply = ErasedView::render(&Pages { page: 1 }, "v:1:".to_owned()).unwrap();
-        let request = rda_http::api::IncomingWebhookInteractionRequest::from(reply);
+        let request = rda_http::api::CreateMessageInteractionCallbackData::from(reply);
         let body = serde_json::to_value(&request).unwrap();
         let json = body.to_string();
         let rows = body["components"].as_array().unwrap();

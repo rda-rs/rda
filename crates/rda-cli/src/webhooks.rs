@@ -9,7 +9,7 @@
 
 use std::ffi::OsString;
 
-use rda_http::api::ApplicationUpdateFormPartial;
+use rda_http::api::UpdateApplicationRequest;
 use rda_http::client::Http;
 use rda_model::application::{
     ApplicationEventWebhooksStatus, ApplicationWebhookEventType, PrivateApplication,
@@ -178,7 +178,7 @@ async fn execute(http: &Http, action: &Action, streams: &mut Streams<'_>) -> u8 
     };
     let body = match action {
         Action::Status => return status(&application, streams),
-        Action::Disable => ApplicationUpdateFormPartial::new()
+        Action::Disable => UpdateApplicationRequest::new()
             .event_webhooks_status(ApplicationEventWebhooksStatus::Disabled),
         Action::Enable { url, events } => {
             let events: Vec<ApplicationWebhookEventType> = match events {
@@ -196,7 +196,7 @@ async fn execute(http: &Http, action: &Action, streams: &mut Streams<'_>) -> u8 
                 );
                 return EXIT_USAGE;
             }
-            ApplicationUpdateFormPartial::new()
+            UpdateApplicationRequest::new()
                 .event_webhooks_url(url.as_str())
                 .event_webhooks_status(ApplicationEventWebhooksStatus::Enabled)
                 .event_webhooks_types(events)

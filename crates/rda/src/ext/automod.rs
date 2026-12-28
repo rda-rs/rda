@@ -8,14 +8,13 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
     AutoModerationActionRequest, BlockMessageAction, BlockMessageActionMetadata,
-    CreateAutoModerationRuleRequest, DefaultKeywordListTriggerMetadata,
-    DefaultKeywordListUpsertRequest, DefaultKeywordListUpsertRequestPartial, FlagToChannelAction,
-    FlagToChannelActionMetadata, KeywordTriggerMetadata, KeywordUpsertRequest,
-    KeywordUpsertRequestPartial, MentionSpamTriggerMetadata, MentionSpamUpsertRequest,
-    MentionSpamUpsertRequestPartial, MlSpamUpsertRequest, MlSpamUpsertRequestPartial,
-    QuarantineUserAction, UpdateAutoModerationRuleRequest, UserCommunicationDisabledAction,
-    UserCommunicationDisabledActionMetadata, UserProfileMetadata, UserProfileUpsertRequest,
-    UserProfileUpsertRequestPartial,
+    CreateAutoModerationRuleRequest, CreateDefaultKeywordListRuleRequest, CreateKeywordRuleRequest,
+    CreateMentionSpamRuleRequest, CreateMlSpamRuleRequest, CreateUserProfileRuleRequest,
+    DefaultKeywordListTriggerMetadata, FlagToChannelAction, FlagToChannelActionMetadata,
+    KeywordTriggerMetadata, MentionSpamTriggerMetadata, QuarantineUserAction,
+    UpdateAutoModerationRuleRequest, UpdateDefaultKeywordListRuleRequest, UpdateKeywordRuleRequest,
+    UpdateMentionSpamRuleRequest, UpdateMlSpamRuleRequest, UpdateUserProfileRuleRequest,
+    UserCommunicationDisabledAction, UserCommunicationDisabledActionMetadata, UserProfileMetadata,
 };
 use rda_http::client::Http;
 use rda_model::automod::{
@@ -641,28 +640,32 @@ impl IntoFuture for CreateAutoModRule {
             let name = self.name;
             let body: CreateAutoModerationRuleRequest = match trigger.kind {
                 AutomodTriggerType::Keyword => apply!(
-                    KeywordUpsertRequest::new(event, name)
+                    CreateKeywordRuleRequest::new(event, name)
                         .trigger_metadata(trigger.keyword_metadata()),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::DefaultKeywordList => apply!(
-                    DefaultKeywordListUpsertRequest::new(event, name, trigger.preset_metadata()),
+                    CreateDefaultKeywordListRuleRequest::new(
+                        event,
+                        name,
+                        trigger.preset_metadata()
+                    ),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::MentionSpam => apply!(
-                    MentionSpamUpsertRequest::new(event, name)
+                    CreateMentionSpamRuleRequest::new(event, name)
                         .trigger_metadata(trigger.mention_metadata()),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::UserProfile => apply!(
-                    UserProfileUpsertRequest::new(event, name, trigger.profile_metadata()),
+                    CreateUserProfileRuleRequest::new(event, name, trigger.profile_metadata()),
                     checked
                 )
                 .into(),
-                _ => apply!(MlSpamUpsertRequest::new(event, name), checked).into(),
+                _ => apply!(CreateMlSpamRuleRequest::new(event, name), checked).into(),
             };
             let mut request = self
                 .http
@@ -806,29 +809,29 @@ impl IntoFuture for EditAutoModRule {
             let body: UpdateAutoModerationRuleRequest = match self.trigger {
                 Some(trigger) if trigger.kind == AutomodTriggerType::DefaultKeywordList => {
                     partial!(
-                        DefaultKeywordListUpsertRequestPartial::new()
+                        UpdateDefaultKeywordListRuleRequest::new()
                             .trigger_metadata(trigger.preset_metadata())
                     )
                     .into()
                 }
                 Some(trigger) if trigger.kind == AutomodTriggerType::MentionSpam => partial!(
-                    MentionSpamUpsertRequestPartial::new()
+                    UpdateMentionSpamRuleRequest::new()
                         .trigger_metadata(trigger.mention_metadata())
                 )
                 .into(),
                 Some(trigger) if trigger.kind == AutomodTriggerType::UserProfile => partial!(
-                    UserProfileUpsertRequestPartial::new()
+                    UpdateUserProfileRuleRequest::new()
                         .trigger_metadata(trigger.profile_metadata())
                 )
                 .into(),
                 Some(trigger) if trigger.kind == AutomodTriggerType::MlSpam => {
-                    partial!(MlSpamUpsertRequestPartial::new()).into()
+                    partial!(UpdateMlSpamRuleRequest::new()).into()
                 }
                 Some(trigger) => partial!(
-                    KeywordUpsertRequestPartial::new().trigger_metadata(trigger.keyword_metadata())
+                    UpdateKeywordRuleRequest::new().trigger_metadata(trigger.keyword_metadata())
                 )
                 .into(),
-                None => partial!(KeywordUpsertRequestPartial::new()).into(),
+                None => partial!(UpdateKeywordRuleRequest::new()).into(),
             };
             let mut request = self
                 .http

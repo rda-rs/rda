@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::ApplicationUpdateFormPartial;
+use rda_http::api::UpdateApplicationRequest;
 use rda_http::client::Http;
 use rda_model::application::PrivateApplication;
 use rda_model::str::Str;
@@ -47,7 +47,7 @@ const TAG_CHARS_MAX: usize = 20;
 pub fn edit_application(via: &impl AsHttp) -> EditApplication {
     EditApplication {
         http: via.as_http().clone(),
-        body: ApplicationUpdateFormPartial::new(),
+        body: UpdateApplicationRequest::new(),
         tags: None,
         icon: None,
         cover_image: None,
@@ -59,7 +59,7 @@ pub fn edit_application(via: &impl AsHttp) -> EditApplication {
 #[must_use = "nothing changes until it is awaited"]
 pub struct EditApplication {
     http: Http,
-    body: ApplicationUpdateFormPartial,
+    body: UpdateApplicationRequest,
     tags: Option<Vec<String>>,
     icon: Option<Vec<u8>>,
     cover_image: Option<Vec<u8>>,

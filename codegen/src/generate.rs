@@ -286,7 +286,7 @@ pub fn generate(
     let taken = spec
         .operations
         .iter()
-        .map(|operation| naming::pascal_case(&operation.id))
+        .map(|operation| naming::pascal_case(&overrides.method_name(operation)))
         .collect();
     let requests = crate::request_emit::collect(spec, &locations, &taken, overrides)?;
     requests.check_docs(overrides)?;
@@ -317,7 +317,11 @@ pub fn generate(
 
     files.insert(
         PathBuf::from(crate::overrides::NAMES_LOCK),
-        names_lock(&locations),
+        names_lock(
+            &locations,
+            &requests.schema_names(spec),
+            &method_names(spec, overrides)?,
+        ),
     );
 
     let roots = json_roots(spec, &locations, &unions);
@@ -354,16 +358,57 @@ pub fn generate(
     Ok(files)
 }
 
-/// The contents of `names.lock`: the Rust name of every generated schema.
-fn names_lock(locations: &BTreeMap<String, Location>) -> String {
+/// The name of every generated method, by `METHOD /path`.
+///
+/// # Errors
+///
+/// Two operations with one name, or a name that is no `snake_case`.
+fn method_names(spec: &Spec, overrides: &Overrides) -> Result<BTreeMap<String, String>, String> {
+    let mut names = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for operation in &spec.operations {
+        if !crate::endpoint_emit::has_method(operation, overrides) {
+            continue;
+        }
+        let name = overrides.method_name(operation);
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        if !name.starts_with(|c: char| c.is_ascii_lowercase()) || !name.chars().all(plain) {
+            return Err(format!("[method] `{name}` is no name for a method"));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(format!(
+                "two operations have the method name `{name}`; add an entry to [method]"
+            ));
+        }
+        names.insert(format!("{} {}", operation.method, operation.path), name);
+    }
+    Ok(names)
+}
+
+/// The contents of `names.lock`: the Rust name of every generated schema,
+/// of every request type that is a schema, and of every method.
+fn names_lock(
+    locations: &BTreeMap<String, Location>,
+    requests: &BTreeMap<String, String>,
+    methods: &BTreeMap<String, String>,
+) -> String {
     let mut text = String::from(
-        "# Pinned Rust names of generated types, by schema name. Written by\n\
+        "# Pinned names of the generated code. Written by\n\
          # `cargo run -p rda-codegen -- generate`; a pinned name wins over the derived\n\
-         # one, so the public API keeps its names when Discord renames a schema.\n\
-         # Changing or removing an entry is a breaking change.\n\n[types]\n",
+         # one, so the public API keeps its names when Discord or the generator\n\
+         # changes them. Changing or removing an entry is a breaking change.\n\n\
+         # Types Discord sends, by schema name.\n[types]\n",
     );
     for (schema, location) in locations {
         text.push_str(&format!("{schema} = \"{}\"\n", location.name));
+    }
+    text.push_str("\n# Request types, by schema name.\n[requests]\n");
+    for (schema, name) in requests {
+        text.push_str(&format!("{schema} = \"{name}\"\n"));
+    }
+    text.push_str("\n# Methods of the endpoints, by route.\n[methods]\n");
+    for (route, name) in methods {
+        text.push_str(&format!("\"{route}\" = \"{name}\"\n"));
     }
     text
 }
@@ -561,6 +606,20 @@ fn check_entries(
     overrides: &Overrides,
 ) -> Result<(), String> {
     overrides.check_generic()?;
+    if let Some(schema) = overrides
+        .rename
+        .keys()
+        .find(|schema| !spec.schemas.contains_key(*schema))
+    {
+        return Err(format!("[rename] `{schema}` is no schema of the spec"));
+    }
+    if let Some(id) = overrides
+        .method
+        .keys()
+        .find(|id| !spec.operations.iter().any(|operation| operation.id == **id))
+    {
+        return Err(format!("[method] `{id}` is no operation of the spec"));
+    }
     for schema in &overrides.tolerant {
         if !locations.contains_key(schema) {
             return Err(format!("[tolerant] `{schema}` is not a generated schema"));
@@ -964,7 +1023,8 @@ mod tests {
         assert_eq!(locations["ColorResponse"].name, "Colour");
         // A deliberate rename in overrides.toml beats the lock.
         assert_eq!(locations["ShapeResponse"].name, "Form");
-        assert!(names_lock(&locations).contains("ColorResponse = \"Colour\"\n"));
+        let lock = names_lock(&locations, &BTreeMap::new(), &BTreeMap::new());
+        assert!(lock.contains("ColorResponse = \"Colour\"\n"), "{lock}");
     }
 
     #[test]

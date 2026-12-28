@@ -9,7 +9,7 @@ the client a bot uses:
 below also needs `cargo add serde_json`.)
 
 ```rust
-use rda::http::api::MessageCreateRequest;
+use rda::http::api::CreateMessageRequest;
 use rda::prelude::*;
 
 #[tokio::main]
@@ -17,7 +17,7 @@ async fn main() -> Result {
     let http = Http::new(Token::from_env()?);
     let channel = ChannelId::new(80351110224678912).unwrap();
     http.api()
-        .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+        .create_message(channel, CreateMessageRequest::new().content("Deploy finished"))
         .await?;
     Ok(())
 }
@@ -32,11 +32,11 @@ requires and the setters take the rest. A value Discord fixes, mostly the
 `type`, is already filled in:
 
 ```rust
-use rda::http::api::{BlockMessageAction, KeywordUpsertRequest};
+use rda::http::api::{BlockMessageAction, CreateKeywordRuleRequest};
 use rda::model::automod::AutomodEventType;
 # let (http, guild): (Http, GuildId) = any();
 
-let rule = KeywordUpsertRequest::new(AutomodEventType::MessageSend, "No spoilers")
+let rule = CreateKeywordRuleRequest::new(AutomodEventType::MessageSend, "No spoilers")
     .actions([BlockMessageAction::new()]);
 http.api().create_auto_moderation_rule(guild, rule.into()).await?;
 ```

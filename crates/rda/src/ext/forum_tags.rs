@@ -1,6 +1,6 @@
 //! The tags of a forum or media channel, for creating and editing one.
 
-use rda_http::api::{CreateOrUpdateThreadTagRequest, UpdateThreadTagRequest};
+use rda_http::api::{CreateForumTagRequest, UpdateForumTagRequest};
 use rda_model::channel::ForumTag;
 use rda_model::id::TagId;
 use rda_model::message::ReactionEmoji;
@@ -85,8 +85,8 @@ impl ForumTagDraft {
     }
 
     /// The tag of a new channel.
-    pub(super) fn for_new(self) -> CreateOrUpdateThreadTagRequest {
-        let mut tag = CreateOrUpdateThreadTagRequest::new(self.name);
+    pub(super) fn for_new(self) -> CreateForumTagRequest {
+        let mut tag = CreateForumTagRequest::new(self.name);
         if self.moderated {
             tag = tag.moderated(true);
         }
@@ -98,8 +98,8 @@ impl ForumTagDraft {
     }
 
     /// The tag of a channel that is edited.
-    pub(super) fn for_edit(self) -> UpdateThreadTagRequest {
-        let mut tag = UpdateThreadTagRequest::new(self.name).moderated(self.moderated);
+    pub(super) fn for_edit(self) -> UpdateForumTagRequest {
+        let mut tag = UpdateForumTagRequest::new(self.name).moderated(self.moderated);
         if let Some(id) = self.id {
             tag = tag.id(id);
         }

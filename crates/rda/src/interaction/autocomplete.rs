@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
-use rda_http::api::ApplicationCommandAutocompleteCallbackRequest;
+use rda_http::api::AutocompleteInteractionCallbackRequest;
 use rda_model::command::ChoiceValue;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::raw::RawValue;
@@ -372,7 +372,7 @@ fn is_sendable(suggestion: &Suggestion) -> bool {
 
 /// The callback body for `suggestions`: the first 25 that Discord accepts
 /// (see [`is_sendable`]), names cut to 100 characters.
-fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCallbackRequest {
+fn body(suggestions: impl IntoSuggestions) -> AutocompleteInteractionCallbackRequest {
     let choices = suggestions
         .into_suggestions()
         .into_iter()
@@ -387,7 +387,7 @@ fn body(suggestions: impl IntoSuggestions) -> ApplicationCommandAutocompleteCall
         })
         .collect();
     let data = RawValue::Object(vec![(Str::from("choices"), RawValue::Array(choices))]);
-    ApplicationCommandAutocompleteCallbackRequest::new(data)
+    AutocompleteInteractionCallbackRequest::new(data)
 }
 
 /// Answers an autocomplete request with `suggestions`: at most 25 are

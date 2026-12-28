@@ -29,7 +29,7 @@ use rda_model::str::Str;
 use rda_model::webhook::{GuildIncomingWebhook, Webhook};
 
 use crate::api::{
-    IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial, UpdateWebhookByTokenRequest,
+    CreateWebhookMessageRequest, UpdateWebhookByTokenRequest, UpdateWebhookMessageRequest,
 };
 use crate::builders::{Reply, ValidationError};
 use crate::client::{Http, HttpBuilder, Priority};
@@ -560,7 +560,7 @@ impl WebhookHttp {
             .map(|()| {
                 let files = reply.take_files();
                 let components = reply.has_components();
-                let body = IncomingWebhookUpdateRequestPartial::from(reply);
+                let body = UpdateWebhookMessageRequest::from(reply);
                 let request = Request::new(&self.http, route).json(&body).files(&files);
                 if components {
                     request.query("with_components", true)
@@ -877,7 +877,7 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         }
         let files = reply.take_files();
         let (flags, components) = (reply.effective_flags(), reply.has_components());
-        let mut body = IncomingWebhookRequestPartial::from(reply);
+        let mut body = CreateWebhookMessageRequest::from(reply);
         if flags.contains(MessageFlags::EPHEMERAL) {
             body = body.flags(flags.difference(MessageFlags::EPHEMERAL));
         }

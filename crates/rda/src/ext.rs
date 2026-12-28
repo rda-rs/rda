@@ -52,8 +52,8 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    BanUserFromGuildRequest, BulkBanUsersRequest, CreatePrivateChannelRequest,
-    MessageCreateRequest, MessageEditRequestPartial, MessageReferenceRequest,
+    BanUserFromGuildRequest, BulkBanUsersFromGuildRequest, CreateDmRequest, CreateMessageRequest,
+    MessageReferenceRequest, UpdateMessageRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::client::Http;
@@ -2114,7 +2114,7 @@ async fn dm_channel(http: &Http, user: UserId) -> Result<ChannelId> {
     if let Some(channel) = http.dm_channels().get(user) {
         return Ok(channel);
     }
-    let body = CreatePrivateChannelRequest::new().recipient_id(user);
+    let body = CreateDmRequest::new().recipient_id(user);
     let DmChannel::Dm(dm) = http.api().create_dm(body).await? else {
         return Err(Error::internal(
             "Discord answered a DM request with a channel that is not a DM",
@@ -2813,7 +2813,7 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         } else {
             kept
         };
-        let body = MessageEditRequestPartial::new().flags(flags);
+        let body = UpdateMessageRequest::new().flags(flags);
         let gate = Gate::of(via);
         Box::pin(async move {
             let channel = message.channel_id;
@@ -2838,10 +2838,7 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         };
         Box::pin(async move {
             check?;
-            Ok(http
-                .api()
-                .poll_expire(message.channel_id, message.id)
-                .await?)
+            Ok(http.api().end_poll(message.channel_id, message.id).await?)
         })
     }
 
@@ -2908,11 +2905,11 @@ async fn message_if_there(
 // message whose reference has type FORWARD and names the original's
 // message and channel; it carries no content of its own.
 /// The body of a message that forwards `message` from `channel`.
-fn forward_body(channel: ChannelId, message: MessageId) -> MessageCreateRequest {
+fn forward_body(channel: ChannelId, message: MessageId) -> CreateMessageRequest {
     let reference = MessageReferenceRequest::new(message)
         .channel_id(channel)
         .kind(MessageReferenceType::Forward);
-    MessageCreateRequest::new().message_reference(reference)
+    CreateMessageRequest::new().message_reference(reference)
 }
 
 pub(crate) fn edit_message(
@@ -3165,7 +3162,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// listed per channel with
     /// [`Http::public_archived_threads`](rda_http::client::Http::public_archived_threads).
     ///
-    /// Lower-level equivalent: [`Api::get_active_guild_threads`](rda_http::client::Api::get_active_guild_threads).
+    /// Lower-level equivalent: [`Api::list_active_guild_threads`](rda_http::client::Api::list_active_guild_threads).
     ///
     /// # Examples
     ///
@@ -3683,7 +3680,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Without the Message Content intent enabled for the application,
     /// Discord restricts what a search returns.
     ///
-    /// Low-level equivalent: [`Api::guild_search`](rda_http::client::Api::guild_search).
+    /// Low-level equivalent: [`Api::search_guild_messages`](rda_http::client::Api::search_guild_messages).
     ///
     /// # Examples
     ///
@@ -4345,7 +4342,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// The invite is identified by its code alone: Discord does not check
     /// that it belongs to this guild.
     ///
-    /// Low-level equivalent: [`Api::invite_revoke`](rda_http::client::Api::invite_revoke).
+    /// Low-level equivalent: [`Api::delete_invite`](rda_http::client::Api::delete_invite).
     ///
     /// # Examples
     ///
@@ -4365,7 +4362,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Fetches the webhooks of all the guild's channels. Needs the Manage
     /// Webhooks permission.
     ///
-    /// Low-level equivalent: [`Api::get_guild_webhooks`](rda_http::client::Api::get_guild_webhooks).
+    /// Low-level equivalent: [`Api::list_guild_webhooks`](rda_http::client::Api::list_guild_webhooks).
     ///
     /// # Errors
     ///
@@ -4757,7 +4754,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Fetches the guild's onboarding: its prompts, default channels,
     /// mode and whether it is on.
     ///
-    /// Low-level equivalent: [`Api::get_guilds_onboarding`](rda_http::client::Api::get_guilds_onboarding).
+    /// Low-level equivalent: [`Api::get_guild_onboarding`](rda_http::client::Api::get_guild_onboarding).
     ///
     /// # Errors
     ///
@@ -4775,7 +4772,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// through [`PromptDraft::from`]. Needs the Manage Guild and Manage
     /// Roles permissions (checked by the preflight).
     ///
-    /// Low-level equivalent: [`Api::put_guilds_onboarding`](rda_http::client::Api::put_guilds_onboarding).
+    /// Low-level equivalent: [`Api::update_guild_onboarding`](rda_http::client::Api::update_guild_onboarding).
     ///
     /// # Examples
     ///
@@ -4850,7 +4847,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Guilds have such requests when people must apply to join. Discord
     /// does not document which permission the bot needs.
     ///
-    /// Low-level equivalent: [`Api::get_guild_join_requests`](rda_http::client::Api::get_guild_join_requests).
+    /// Low-level equivalent: [`Api::list_guild_join_requests`](rda_http::client::Api::list_guild_join_requests).
     // discord: discord-api-spec openapi.json, `get_guild_join_requests`.
     fn fetch_join_requests(self, via: &impl AsHttp) -> FetchJoinRequests
     where
@@ -4861,7 +4858,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
 
     /// Approves the join request `request`, which lets the applicant in.
     ///
-    /// Low-level equivalent: [`Api::action_guild_join_request`](rda_http::client::Api::action_guild_join_request).
+    /// Low-level equivalent: [`Api::update_guild_join_request`](rda_http::client::Api::update_guild_join_request).
     ///
     /// # Errors
     ///
@@ -4881,7 +4878,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Rejects the join request `request`. Say why on the returned
     /// [`RejectJoinRequest`], then await it.
     ///
-    /// Low-level equivalent: [`Api::action_guild_join_request`](rda_http::client::Api::action_guild_join_request).
+    /// Low-level equivalent: [`Api::update_guild_join_request`](rda_http::client::Api::update_guild_join_request).
     // discord: discord-api-spec openapi.json, `action_guild_join_request`.
     fn reject_join_request(self, via: &impl AsHttp, request: JoinRequestId) -> RejectJoinRequest
     where
@@ -4950,7 +4947,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Counts the members of each role, without `@everyone`. It needs no
     /// permission and no intent.
     ///
-    /// Low-level equivalent: [`Api::guild_role_member_counts`](rda_http::client::Api::guild_role_member_counts).
+    /// Low-level equivalent: [`Api::get_guild_role_member_counts`](rda_http::client::Api::get_guild_role_member_counts).
     ///
     /// # Errors
     ///
@@ -5118,7 +5115,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Mute Members permission in the stage channel; without it, use
     /// [`request_to_speak`](Self::request_to_speak).
     ///
-    /// Low-level equivalent: [`Api::update_self_voice_state`](rda_http::client::Api::update_self_voice_state).
+    /// Low-level equivalent: [`Api::update_my_voice_state`](rda_http::client::Api::update_my_voice_state).
     ///
     /// # Errors
     ///
@@ -5137,7 +5134,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// let it speak (`true`), or lowers it again (`false`). Raising it needs
     /// the Request to Speak permission in the stage channel.
     ///
-    /// Low-level equivalent: [`Api::update_self_voice_state`](rda_http::client::Api::update_self_voice_state).
+    /// Low-level equivalent: [`Api::update_my_voice_state`](rda_http::client::Api::update_my_voice_state).
     ///
     /// # Errors
     ///
@@ -5277,7 +5274,7 @@ impl GuildIdExt for GuildId {
 
     fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>> {
         let http = via.as_http().clone();
-        Box::pin(async move { Ok(http.api().get_active_guild_threads(self).await?) })
+        Box::pin(async move { Ok(http.api().list_active_guild_threads(self).await?) })
     }
 
     fn edit_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember {
@@ -5433,7 +5430,7 @@ impl GuildIdExt for GuildId {
             // discord: developers/resources/webhook.mdx, "Get Guild
             // Webhooks" (MANAGE_WEBHOOKS).
             gate.guild(self, Permissions::MANAGE_WEBHOOKS)?;
-            Ok(http.api().get_guild_webhooks(self).await?)
+            Ok(http.api().list_guild_webhooks(self).await?)
         })
     }
 
@@ -5599,7 +5596,7 @@ impl GuildIdExt for GuildId {
         via: &impl AsHttp,
     ) -> BoxFuture<'static, Result<rda_model::guild::GuildOnboarding>> {
         let http = via.as_http().clone();
-        Box::pin(async move { Ok(http.api().get_guilds_onboarding(self).await?) })
+        Box::pin(async move { Ok(http.api().get_guild_onboarding(self).await?) })
     }
 
     fn edit_onboarding(self, via: &impl AsHttp) -> EditOnboarding {
@@ -6018,7 +6015,7 @@ impl IntoFuture for BulkBan {
             let seconds = whole_seconds(self.delete_messages);
             let mut outcome = BulkOutcome::default();
             for batch in self.users.chunks(BULK_BAN_MAX) {
-                let mut body = BulkBanUsersRequest::new(batch.iter().copied());
+                let mut body = BulkBanUsersFromGuildRequest::new(batch.iter().copied());
                 if seconds > 0 {
                     body = body.delete_message_seconds(seconds);
                 }

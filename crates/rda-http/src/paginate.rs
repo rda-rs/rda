@@ -97,7 +97,7 @@ fn user_key(user: &User) -> Key {
 impl Http {
     /// The users who voted for answer `answer` of the poll on message
     /// `message` in `channel`, as a lazy [`AnswerVoters`] pager over
-    /// [`get_answer_voters`](crate::client::Api::get_answer_voters).
+    /// [`list_poll_answer_voters`](crate::client::Api::list_poll_answer_voters).
     ///
     /// Answer IDs are numbered from 1 in the order the answers were added
     /// ([`Poll::answer`](crate::builders::poll::Poll::answer)); a
@@ -229,7 +229,7 @@ impl AnswerVoters {
         let mut request = self
             .http
             .api()
-            .get_answer_voters(self.channel, self.message, self.answer)
+            .list_poll_answer_voters(self.channel, self.message, self.answer)
             .limit(page.size.into());
         if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
             request = request.after(after);
@@ -280,7 +280,7 @@ pub struct ReactionUsers {
 impl Http {
     /// The users who reacted with `emoji` to message `message` in
     /// `channel`, as a lazy [`ReactionUsers`] pager over
-    /// [`list_message_reactions_by_emoji`](crate::client::Api::list_message_reactions_by_emoji).
+    /// [`list_message_reaction_users`](crate::client::Api::list_message_reaction_users).
     ///
     /// `emoji` is a Unicode emoji (`"👍"`), a custom emoji's
     /// [`EmojiId`](rda_model::id::EmojiId), or a custom emoji as text
@@ -425,7 +425,7 @@ impl ReactionUsers {
         let mut request = self
             .http
             .api()
-            .list_message_reactions_by_emoji(self.channel, self.message, &self.emoji)
+            .list_message_reaction_users(self.channel, self.message, &self.emoji)
             .limit(page.size.into());
         if let Some(after) = page.from.and_then(Key::id::<UserMarker>) {
             request = request.after(after);

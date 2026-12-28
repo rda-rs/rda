@@ -36,9 +36,9 @@ use rda_model::message::{MessageFlags, Nonce};
 use rda_model::str::Str;
 
 use crate::api::{
-    IncomingWebhookInteractionRequest, IncomingWebhookRequestPartial,
-    IncomingWebhookUpdateForInteractionCallbackRequestPartial, IncomingWebhookUpdateRequestPartial,
+    CreateMessageInteractionCallbackData, CreateWebhookMessageRequest,
     MessageAllowedMentionsRequest, MessageAttachmentRequest, RichEmbed,
+    UpdateMessageInteractionCallbackData, UpdateWebhookMessageRequest,
 };
 
 // discord: developers/interactions/receiving-and-responding.mdx and
@@ -361,11 +361,11 @@ impl Reply {
     /// # Examples
     ///
     /// ```
-    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::api::UpdateWebhookMessageRequest;
     /// use rda_http::builders::Reply;
     ///
     /// let reply = Reply::new().content("The chart is out of date.").clear_files();
-    /// let edit = IncomingWebhookUpdateRequestPartial::from(reply);
+    /// let edit = UpdateWebhookMessageRequest::from(reply);
     /// let json = serde_json::to_string(&edit).unwrap();
     /// assert!(json.contains(r#""attachments":[]"#));
     /// ```
@@ -741,10 +741,10 @@ impl Reply {
     /// # Examples
     ///
     /// ```
-    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::api::UpdateWebhookMessageRequest;
     /// use rda_http::builders::Reply;
     ///
-    /// let edit = IncomingWebhookUpdateRequestPartial::from(Reply::new().clear_embeds());
+    /// let edit = UpdateWebhookMessageRequest::from(Reply::new().clear_embeds());
     /// let json = serde_json::to_string(&edit).unwrap();
     /// assert!(json.contains(r#""embeds":[]"#));
     /// ```
@@ -812,11 +812,11 @@ impl Reply {
     /// # Examples
     ///
     /// ```
-    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::api::UpdateWebhookMessageRequest;
     /// use rda_http::builders::Reply;
     ///
     /// let reply = Reply::new().content("The vote has ended.").clear_components();
-    /// let edit = IncomingWebhookUpdateRequestPartial::from(reply);
+    /// let edit = UpdateWebhookMessageRequest::from(reply);
     /// let json = serde_json::to_string(&edit).unwrap();
     /// assert!(json.contains(r#""components":[]"#));
     /// ```
@@ -945,11 +945,11 @@ impl Reply {
     /// # Examples
     ///
     /// ```
-    /// use rda_http::api::IncomingWebhookUpdateRequestPartial;
+    /// use rda_http::api::UpdateWebhookMessageRequest;
     /// use rda_http::builders::{Embed, Reply};
     ///
     /// let page = Reply::new().embed(Embed::new().title("Page 2")).replace_message();
-    /// let edit = IncomingWebhookUpdateRequestPartial::from(page);
+    /// let edit = UpdateWebhookMessageRequest::from(page);
     /// let json = serde_json::to_string(&edit).unwrap();
     /// assert!(json.contains(r#""content":"""#), "the old text goes away");
     /// assert!(json.contains(r#""components":[]"#), "and so do old buttons");
@@ -1589,7 +1589,7 @@ macro_rules! fill {
     }};
 }
 
-impl From<Reply> for IncomingWebhookInteractionRequest {
+impl From<Reply> for CreateMessageInteractionCallbackData {
     /// The data of an initial message response.
     fn from(mut reply: Reply) -> Self {
         let (flags, tts, poll) = (reply.effective_flags(), reply.tts, reply.poll.take());
@@ -1607,7 +1607,7 @@ impl From<Reply> for IncomingWebhookInteractionRequest {
     }
 }
 
-impl From<Reply> for IncomingWebhookRequestPartial {
+impl From<Reply> for CreateWebhookMessageRequest {
     /// A followup message.
     fn from(mut reply: Reply) -> Self {
         let (flags, tts, poll) = (reply.effective_flags(), reply.tts, reply.poll.take());
@@ -1636,14 +1636,14 @@ impl Reply {
         mut self,
         reference: Option<crate::api::MessageReferenceRequest>,
         ping_reply: bool,
-    ) -> crate::api::MessageCreateRequest {
+    ) -> crate::api::CreateMessageRequest {
         let flags = self.effective_flags().difference(MessageFlags::EPHEMERAL);
         let tts = self.tts;
         let mentions = self.allowed_mentions();
         let poll = self.poll.take();
         let stickers = std::mem::take(&mut self.stickers);
         let nonce = self.nonce.take();
-        let mut body = fill!(crate::api::MessageCreateRequest::new(), self);
+        let mut body = fill!(crate::api::CreateMessageRequest::new(), self);
         if let Some(nonce) = nonce {
             body = body.nonce(Nonce::String(nonce)).enforce_nonce(true);
         }
@@ -1669,7 +1669,7 @@ impl Reply {
     }
 }
 
-impl From<Reply> for crate::api::BaseCreateMessageCreateRequest {
+impl From<Reply> for crate::api::ForumThreadMessageRequest {
     /// The first message of a post in a forum or media channel. Only the
     /// flags Discord accepts there are kept (suppress embeds, suppress
     /// notifications, Components V2); text-to-speech and a poll are not
@@ -1693,7 +1693,7 @@ impl From<Reply> for crate::api::BaseCreateMessageCreateRequest {
     }
 }
 
-impl From<Reply> for IncomingWebhookUpdateRequestPartial {
+impl From<Reply> for UpdateWebhookMessageRequest {
     /// An edit of an earlier response: visibility and text-to-speech cannot
     /// change, so the ephemeral flag and `tts` are left out. An edit to
     /// Components V2 clears content, embeds and poll explicitly (sends them
@@ -1723,7 +1723,7 @@ impl From<Reply> for IncomingWebhookUpdateRequestPartial {
     }
 }
 
-impl From<Reply> for crate::api::MessageEditRequestPartial {
+impl From<Reply> for crate::api::UpdateMessageRequest {
     /// An edit of a channel message (`PATCH /channels/{id}/messages/{id}`):
     /// only what the reply sets changes. Channel messages cannot be
     /// ephemeral, so that flag is left out. An edit to Components V2 clears
@@ -1747,7 +1747,7 @@ impl From<Reply> for crate::api::MessageEditRequestPartial {
     }
 }
 
-impl From<Reply> for IncomingWebhookUpdateForInteractionCallbackRequestPartial {
+impl From<Reply> for UpdateMessageInteractionCallbackData {
     /// The data of an update of the message a component is on. A poll
     /// cannot be added by an update and is left out; see
     /// [`Reply::validate_edit`]. An update to Components V2 clears content
@@ -1776,9 +1776,9 @@ mod tests {
 
     /// The edit bodies a reply can become, as JSON.
     fn edits(reply: &Reply) -> [serde_json::Value; 3] {
-        let response = IncomingWebhookUpdateRequestPartial::from(reply.clone());
-        let message = crate::api::MessageEditRequestPartial::from(reply.clone());
-        let update = IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply.clone());
+        let response = UpdateWebhookMessageRequest::from(reply.clone());
+        let message = crate::api::UpdateMessageRequest::from(reply.clone());
+        let update = UpdateMessageInteractionCallbackData::from(reply.clone());
         [
             serde_json::to_value(&response).unwrap(),
             serde_json::to_value(&message).unwrap(),
@@ -1818,7 +1818,7 @@ mod tests {
         let reply = Reply::new().content("Hi").clear_files();
         let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
         assert!(message.get("attachments").is_none());
-        let response = serde_json::to_value(IncomingWebhookInteractionRequest::from(reply));
+        let response = serde_json::to_value(CreateMessageInteractionCallbackData::from(reply));
         assert!(response.unwrap().get("attachments").is_none());
     }
 
@@ -1862,7 +1862,7 @@ mod tests {
         let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
         assert_eq!(message["nonce"], "job-1");
         assert_eq!(message["enforce_nonce"], true);
-        let response = IncomingWebhookInteractionRequest::from(reply.clone());
+        let response = CreateMessageInteractionCallbackData::from(reply.clone());
         let response = serde_json::to_value(&response).unwrap();
         for body in edits(&reply).into_iter().chain([response]) {
             assert!(body.get("nonce").is_none(), "{body}");
@@ -1877,7 +1877,7 @@ mod tests {
     #[test]
     fn an_update_to_components_v2_clears_the_old_content_and_embeds() {
         let update = |reply: Reply| {
-            let body = IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply);
+            let body = UpdateMessageInteractionCallbackData::from(reply);
             serde_json::to_value(&body).unwrap()
         };
         let v2 = update(Reply::new().component(Component::text("New")));
@@ -1895,7 +1895,7 @@ mod tests {
             .flags(MessageFlags::SUPPRESS_EMBEDS | MessageFlags::SUPPRESS_NOTIFICATIONS)
             .ephemeral()
             .tts();
-        let body = crate::api::BaseCreateMessageCreateRequest::from(reply);
+        let body = crate::api::ForumThreadMessageRequest::from(reply);
         let json = serde_json::to_value(&body).unwrap();
         let expected =
             (MessageFlags::SUPPRESS_EMBEDS | MessageFlags::SUPPRESS_NOTIFICATIONS).bits();
@@ -1910,11 +1910,11 @@ mod tests {
         let reply = Reply::new().content("Hi").sticker(sticker);
         let message = serde_json::to_value(reply.clone().into_message(None, false)).unwrap();
         assert_eq!(message["sticker_ids"], serde_json::json!(["7"]));
-        let post = crate::api::BaseCreateMessageCreateRequest::from(reply.clone());
+        let post = crate::api::ForumThreadMessageRequest::from(reply.clone());
         let post = serde_json::to_value(&post).unwrap();
         assert_eq!(post["sticker_ids"], serde_json::json!(["7"]));
         // An interaction response has no field for them.
-        let response = IncomingWebhookInteractionRequest::from(reply);
+        let response = CreateMessageInteractionCallbackData::from(reply);
         let response = serde_json::to_value(&response).unwrap();
         assert!(response.get("sticker_ids").is_none());
         // Without stickers the field is left out.
@@ -2088,7 +2088,7 @@ mod tests {
             .content("two")
             .component(Component::row([component::Button::primary("x", "x")]))
             .replace_message();
-        let json = serde_json::to_string(&IncomingWebhookUpdateRequestPartial::from(page)).unwrap();
+        let json = serde_json::to_string(&UpdateWebhookMessageRequest::from(page)).unwrap();
         assert!(json.contains(r#""content":"two""#), "{json}");
         assert!(json.contains(r#""embeds":[]"#), "{json}");
         assert!(json.contains(r#""custom_id":"x""#), "{json}");
@@ -2178,20 +2178,20 @@ mod tests {
     fn a_reply_converts_into_each_body_and_pings_nobody_by_default() {
         let reply = Reply::new().content("hi").ephemeral().tts();
         assert_eq!(
-            json(&IncomingWebhookInteractionRequest::from(reply.clone())),
+            json(&CreateMessageInteractionCallbackData::from(reply.clone())),
             r#"{"allowed_mentions":{"parse":[]},"content":"hi","flags":64,"tts":true}"#
         );
         assert_eq!(
-            json(&IncomingWebhookRequestPartial::from(reply.clone())),
+            json(&CreateWebhookMessageRequest::from(reply.clone())),
             r#"{"allowed_mentions":{"parse":[]},"content":"hi","flags":64,"tts":true}"#
         );
         assert_eq!(
-            json(&IncomingWebhookUpdateRequestPartial::from(reply.clone())),
+            json(&UpdateWebhookMessageRequest::from(reply.clone())),
             r#"{"allowed_mentions":{"parse":[]},"content":"hi"}"#,
             "an edit cannot change visibility"
         );
         assert_eq!(
-            json(&IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply)),
+            json(&UpdateMessageInteractionCallbackData::from(reply)),
             r#"{"allowed_mentions":{"parse":[]},"content":"hi"}"#
         );
     }
@@ -2208,23 +2208,23 @@ mod tests {
             .clear_embeds();
         let expected = r#"{"allowed_mentions":{"parse":[]},"components":[],"embeds":[]}"#;
         assert_eq!(
-            json(&IncomingWebhookUpdateRequestPartial::from(reply.clone())),
+            json(&UpdateWebhookMessageRequest::from(reply.clone())),
             expected
         );
         assert_eq!(
-            json(&crate::api::MessageEditRequestPartial::from(reply.clone())),
+            json(&crate::api::UpdateMessageRequest::from(reply.clone())),
             expected
         );
         assert_eq!(
-            json(&IncomingWebhookUpdateForInteractionCallbackRequestPartial::from(reply)),
+            json(&UpdateMessageInteractionCallbackData::from(reply)),
             expected
         );
 
         let replaced = Reply::new().clear_components().component(button());
-        let body = json(&IncomingWebhookUpdateRequestPartial::from(replaced));
+        let body = json(&UpdateWebhookMessageRequest::from(replaced));
         assert!(body.contains(r#""components":[{"#), "{body}");
 
-        let untouched = json(&IncomingWebhookUpdateRequestPartial::from(Reply::new()));
+        let untouched = json(&UpdateWebhookMessageRequest::from(Reply::new()));
         assert_eq!(untouched, r#"{"allowed_mentions":{"parse":[]}}"#);
     }
 
@@ -2235,14 +2235,14 @@ mod tests {
         let reply = || Reply::new().poll(Poll::new("Q").answer("A"));
         let poll = r#""poll":{"answers":[{"poll_media":{"text":"A"}}],"question":{"text":"Q"}}"#;
         for body in [
-            json(&IncomingWebhookInteractionRequest::from(reply())),
-            json(&IncomingWebhookRequestPartial::from(reply())),
+            json(&CreateMessageInteractionCallbackData::from(reply())),
+            json(&CreateWebhookMessageRequest::from(reply())),
             json(&reply().into_message(None, false)),
-            json(&IncomingWebhookUpdateRequestPartial::from(reply())),
+            json(&UpdateWebhookMessageRequest::from(reply())),
         ] {
             assert!(body.contains(poll), "{body}");
         }
-        let edit = json(&crate::api::MessageEditRequestPartial::from(reply()));
+        let edit = json(&crate::api::UpdateMessageRequest::from(reply()));
         assert!(!edit.contains("poll"), "{edit}");
         assert!(reply().validate().is_ok());
         assert_eq!(reply().validate_edit().unwrap_err().path, "poll");

@@ -7,7 +7,8 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    SoundboardCreateRequest, SoundboardPatchRequestPartial, SoundboardSoundSendRequest,
+    CreateGuildSoundboardSoundRequest, SendSoundboardSoundRequest,
+    UpdateGuildSoundboardSoundRequest,
 };
 use rda_http::client::Http;
 use rda_model::guild::SoundboardSound;
@@ -142,7 +143,7 @@ impl IntoFuture for CreateSoundboardSound {
             // Soundboard Sound" (CREATE_GUILD_EXPRESSIONS).
             self.gate
                 .guild(self.guild, Permissions::CREATE_GUILD_EXPRESSIONS)?;
-            let mut body = SoundboardCreateRequest::new(self.name, sound);
+            let mut body = CreateGuildSoundboardSoundRequest::new(self.name, sound);
             if let Some(volume) = self.volume {
                 body = body.volume(volume);
             }
@@ -257,7 +258,7 @@ impl IntoFuture for EditSoundboardSound {
     /// Discord rejects it, for example for an unknown sound.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = SoundboardPatchRequestPartial::new();
+            let mut body = UpdateGuildSoundboardSoundRequest::new();
             if let Some(name) = self.name {
                 check_name(&name)?;
                 body = body.name(name);
@@ -428,7 +429,7 @@ impl IntoFuture for SendSoundboardSound {
                 self.channel,
                 ChannelAction::Require(Permissions::SPEAK | Permissions::USE_SOUNDBOARD),
             )?;
-            let mut body = SoundboardSoundSendRequest::new(self.sound);
+            let mut body = SendSoundboardSoundRequest::new(self.sound);
             if let Some(guild) = self.source {
                 body = body.source_guild_id(guild);
             }
@@ -446,7 +447,7 @@ impl IntoFuture for SendSoundboardSound {
 /// [`ChannelIdExt::send_soundboard_sound`](super::ChannelIdExt::send_soundboard_sound)
 /// and its [`sound_id`](SoundboardSound::sound_id).
 ///
-/// Low-level equivalent: [`Api::get_soundboard_default_sounds`](rda_http::client::Api::get_soundboard_default_sounds).
+/// Low-level equivalent: [`Api::list_default_soundboard_sounds`](rda_http::client::Api::list_default_soundboard_sounds).
 ///
 /// # Errors
 ///
@@ -467,5 +468,5 @@ pub fn default_soundboard_sounds(
     via: &impl AsHttp,
 ) -> BoxFuture<'static, Result<Vec<SoundboardSound>>> {
     let http = via.as_http().clone();
-    Box::pin(async move { Ok(http.api().get_soundboard_default_sounds().await?) })
+    Box::pin(async move { Ok(http.api().list_default_soundboard_sounds().await?) })
 }

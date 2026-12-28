@@ -32,7 +32,7 @@ const SHORT_DELAY: Duration = Duration::from_secs(1);
 /// Every filter narrows the search; several values in one filter match any
 /// of them. For the filters without a method here (embed and attachment
 /// details, replies, author types), use
-/// [`Api::guild_search`](rda_http::client::Api::guild_search).
+/// [`Api::search_guild_messages`](rda_http::client::Api::search_guild_messages).
 #[must_use = "nothing is searched until it is awaited"]
 #[derive(Clone)]
 pub struct SearchMessages {
@@ -196,7 +196,7 @@ impl SearchMessages {
         let mut request = self
             .http
             .api()
-            .guild_search(self.guild)
+            .search_guild_messages(self.guild)
             .author_id(self.authors.iter().copied())
             .channel_id(self.channels.iter().copied())
             .mentions(self.mentions.iter().copied())

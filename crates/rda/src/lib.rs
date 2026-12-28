@@ -460,13 +460,13 @@ pub use rda_postgres as postgres;
 ///
 /// ```no_run
 /// # async fn run() -> rda::Result {
-/// use rda::http::api::MessageCreateRequest;
+/// use rda::http::api::CreateMessageRequest;
 /// use rda::prelude::*;
 ///
 /// let http = Http::new(Token::from_env()?);
 /// let channel = ChannelId::new(80351110224678912).unwrap();
 /// http.api()
-///     .create_message(channel, MessageCreateRequest::new().content("Deploy finished"))
+///     .create_message(channel, CreateMessageRequest::new().content("Deploy finished"))
 ///     .await?;
 /// # Ok(()) }
 /// ```

@@ -95,8 +95,8 @@ fn deprecated_items_are_marked_and_reported_at_runtime() {
     // The field: the setter is marked, and the body reports it when set.
     // Other bodies have a `sticker_ids` too; only this one is listed.
     let start = requests
-        .find("impl MessageCreateRequest {")
-        .expect("MessageCreateRequest is generated");
+        .find("impl CreateMessageRequest {")
+        .expect("CreateMessageRequest is generated");
     let message_create = &requests[start..];
     let setter = section(message_create, "pub fn sticker_ids(", 200);
     assert!(
@@ -106,7 +106,7 @@ fn deprecated_items_are_marked_and_reported_at_runtime() {
     let note = section(message_create, "pub(crate) fn note_deprecated(", 600);
     assert!(note.contains("if self.sticker_ids.is_some()"), "{note}");
     assert!(
-        note.contains("item: \"MessageCreateRequest.sticker_ids\""),
+        note.contains("item: \"CreateMessageRequest.sticker_ids\""),
         "{note}"
     );
     assert!(note.contains("replacement: None"), "{note}");

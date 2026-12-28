@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::ext::{ChannelIdExt as _, GuildIdExt as _, LobbyIdExt as _, create_lobby, invite_users};
-use rda_http::api::BulkLobbyMemberRequest;
+use rda_http::api::BulkUpdateLobbyMemberRequest;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::guild::GuildJoinRequestApplicationStatus;
@@ -468,7 +468,7 @@ async fn lobbies_are_made_filled_and_deleted() {
         discord.calls_to(Method::Patch, LOBBY)[0].json(),
         json!({"metadata": {"map": "ice"}})
     );
-    let members = (1..=30).map(|id| BulkLobbyMemberRequest::new(user(id).cast()));
+    let members = (1..=30).map(|id| BulkUpdateLobbyMemberRequest::new(user(id).cast()));
     let saved = made.id.update_lobby_members(&http, members).await.unwrap();
     assert_eq!(saved.len(), 2, "one from each of the two answers");
     let sizes: Vec<_> = discord

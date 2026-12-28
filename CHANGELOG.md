@@ -39,10 +39,10 @@ need none of it.
 - **`new` of a request body no longer asks for a value Discord fixes**:
   `BlockMessageAction::new()`,
   `ApplicationCommandStringOption::new("reason", "Why")`.
-- Lists of IDs are taken as IDs: `sku_ids` of `get_entitlements`,
+- Lists of IDs are taken as IDs: `sku_ids` of `list_entitlements`,
   `include_roles` of both prune requests, `role_ids` and `target_user_ids` of
   `CreateGuildInviteRequest`. The `description` of
-  `ApplicationUpdateFormPartial` is a text.
+  `UpdateApplicationRequest` is a text.
 - **One name for each thing.** Gone are `EditMember::nick` and `clear_nick`
   (use `nickname`), `EmbedImage::alt` (`description`),
   `MessageBuilder::push_strike`, `push_codeblock` and `quote`
@@ -88,8 +88,8 @@ need none of it.
   component. `Component::row` and `Component::text` work as before.
 - `name` and `desc` on a menu command (`user_menu`, `message_menu`) are an
   error. They were ignored.
-- `count_guild_scheduled_event_users` and `get_guild_widget_png` have setters
-  for their query parameters.
+- `get_guild_scheduled_event_user_counts` and `get_guild_widget_png` have
+  setters for their query parameters.
 - **Colors are a `Color`** instead of a number or hex text, wherever Discord
   sends one: embeds, containers, roles, users, super reactions and shared
   client themes. Remove `color_value()`, `accent_color_value()`,
@@ -169,7 +169,7 @@ need none of it.
   `name:id`.
 - Query parameters that are IDs name what they stand for, as in
   `list_messages(..).before(MessageId)`. They took the ID of anything.
-  `thread_search(..).tag(..)` takes `TagId`s.
+  `search_threads(..).tag(..)` takes `TagId`s.
 - Lists in request types take plain items instead of
   `Some(item)`: `roles`, `users`, `parse`, `available_tags`, autocomplete
   `choices` and others.
@@ -235,7 +235,7 @@ need none of it.
 - The raw requests ask for what Discord requires: `kind` is an argument of the
   body of `set_channel_permission_overwrite`, and the `username` of
   `UpdateMyUserRequest` is a setter, so changing only the avatar needs no name.
-- `CreateEntitlementRequestData::new` takes the owner's `GenericId`. Use
+- `CreateEntitlementRequest::new` takes the owner's `GenericId`. Use
   `for_guild(guild, sku)` and `for_user(user, sku)`, which set the owner's type
   too.
 - `provider_type` in the paths of the application identity endpoints is an
@@ -477,7 +477,7 @@ need none of it.
   functions of `rda::model::permissions` take the current time as a `Timestamp`
   or a `Wall`. Only code that lets the compiler find out the type, such as
   `now.into()`, has to name it.
-- `OAuthHttp::get_lobby_messages(lobby)` returns a builder with `.limit(50)`
+- `OAuthHttp::list_lobby_messages(lobby)` returns a builder with `.limit(50)`
   instead of a second argument.
 - **`new` of a request type takes its values in one order**: IDs, the kind, the
   key, the name, the title, the description, then the rest. **Check every call
@@ -496,25 +496,25 @@ need none of it.
   `GithubRepository`, `GithubIssue`, `GithubDiscussion` and `GithubCheckRun`,
   which begin with the ID, the name or the title. For all other types the
   compiler finds the calls to change, such as
-  `ModalInteractionCallbackRequestData::new(custom_id, title, components)`,
+  `ModalInteractionCallbackData::new(custom_id, title, components)`,
   `ApplicationCommandPermission::new(id, kind, permission)` and
   `CreateGuildEmojiRequest::new(name, image)`. The builders of `rda` and
   `rda::ext` stay as they were.
 - `new` of a request type also takes what Discord requires in practice, and
-  the setter is gone: the kind of a `ChannelPermissionOverwriteRequest` and of an
-  onboarding prompt, the duration of a
-  `UserCommunicationDisabledActionMetadata`, the `action` on a join request, the
-  channel of a stage or voice event and the end of an external event. An external
-  event no longer has a `channel_id` to set.
-- **Request types that no method takes are gone** from `rda::http::api`, about 50
-  of them: the types for the components of a message or form
+  the setter is gone: the kind of a `ChannelPermissionOverwriteRequest` and of
+  an onboarding prompt, the duration of a
+  `UserCommunicationDisabledActionMetadata`, the `action` on a join request,
+  the channel of a stage or voice event and the end of an external event. An
+  external event no longer has a `channel_id` to set.
+- **Request types that no method takes are gone** from `rda::http::api`, about
+  50 of them: the types for the components of a message or form
   (`ButtonComponentForMessageRequest` and so on; use the builders in
   `rda::http::builders`) and the bodies of endpoints that a bot cannot call.
 - `metadata` of `QuarantineUserAction` and `trigger_metadata` of the rules
   against spam are gone. Discord documents nothing that could be in them.
-- **A thing that had two types has one**: `Attachment` is a file of a message, too
-  (was `MessageAttachment`, and `Attachment::from` is no longer needed), a new
-  thread is a `Thread` (`CreatedThread`), the application of an invite an
+- **A thing that had two types has one**: `Attachment` is a file of a message,
+  too (was `MessageAttachment`, and `Attachment::from` is no longer needed), a
+  new thread is a `Thread` (`CreatedThread`), the application of an invite an
   `Application` (`InviteApplication`), the colors of a role in a template
   `GuildRoleColors` (`GuildTemplateRoleColors`), and a poll to send is made of
   `PollMedia` and `PollEmoji` (`PollMediaCreateRequest`,
@@ -522,6 +522,137 @@ need none of it.
 - The size of a file in bytes is a `u64`, in `Attachment::size` and
   `FileComponent::size`. The `id` in `GuildTemplateChannelTags` is a
   `PlaceholderId` instead of a number.
+- **The endpoints of `Http::api` and their request types have names of one
+  pattern**: `get_` for one thing and `list_` for several, `create_`,
+  `update_`, `delete_` and `search_`, then the thing. The body of a method is
+  its name with `Request`, such as `CreateMessageRequest` for
+  `create_message`. This changes only names, so replacing them is enough.
+  `OAuthHttp::get_lobby_messages` is `list_lobby_messages`, too. The methods
+  of `rda` and `rda::ext` keep their names.
+
+  Four variants of enums changed with the type in them: `ForumThread` and
+  `TextThreadWithoutMessage` of `CreateThreadRequest` are `Forum` and `Text`,
+  and `IncomingWebhook` and `IncomingWebhookUpdate` of `ExecuteWebhookRequest`
+  are `Create` and `Update`.
+
+  | Method before | now |
+  | --- | --- |
+  | `action_guild_join_request` | `update_guild_join_request` |
+  | `applications_get_activity_instance` | `get_application_activity_instance` |
+  | `bot_partner_sdk_token` | `create_provisional_token_as_bot` |
+  | `bot_partner_sdk_unmerge_provisional_account` | `unmerge_provisional_account_as_bot` |
+  | `bulk_remove_invite_target_users` | `bulk_delete_invite_target_users` |
+  | `count_guild_scheduled_event_users` | `get_guild_scheduled_event_user_counts` |
+  | `create_linked_lobby_guild_invite_for_self` | `create_my_lobby_guild_invite` |
+  | `create_linked_lobby_guild_invite_for_user` | `create_lobby_guild_invite` |
+  | `edit_lobby` | `update_lobby` |
+  | `edit_lobby_channel_link` | `update_lobby_channel_link` |
+  | `get_active_guild_threads` | `list_active_guild_threads` |
+  | `get_answer_voters` | `list_poll_answer_voters` |
+  | `get_entitlements` | `list_entitlements` |
+  | `get_guild_join_requests` | `list_guild_join_requests` |
+  | `get_guild_webhooks` | `list_guild_webhooks` |
+  | `get_guilds_onboarding` | `get_guild_onboarding` |
+  | `get_invite_target_users` | `list_invite_target_users` |
+  | `get_lobby_messages` | `list_lobby_messages` |
+  | `get_openid_connect_userinfo` | `get_openid_connect_user_info` |
+  | `get_public_keys` | `list_oauth2_public_keys` |
+  | `get_self_voice_state` | `get_my_voice_state` |
+  | `get_sku_subscriptions` | `list_sku_subscriptions` |
+  | `get_soundboard_default_sounds` | `list_default_soundboard_sounds` |
+  | `guild_role_member_counts` | `get_guild_role_member_counts` |
+  | `guild_search` | `search_guild_messages` |
+  | `invite_resolve` | `get_invite` |
+  | `invite_revoke` | `delete_invite` |
+  | `list_message_reactions_by_emoji` | `list_message_reaction_users` |
+  | `partner_sdk_token` | `create_provisional_token` |
+  | `partner_sdk_unmerge_provisional_account` | `unmerge_provisional_account` |
+  | `poll_expire` | `end_poll` |
+  | `preview_prune_guild` | `get_guild_prune_count` |
+  | `put_guilds_onboarding` | `update_guild_onboarding` |
+  | `remove_invite_target_user` | `delete_invite_target_user` |
+  | `thread_search` | `search_threads` |
+  | `update_self_voice_state` | `update_my_voice_state` |
+
+  | Request type before | now |
+  | --- | --- |
+  | `ActionGuildJoinRequestRequest` | `UpdateGuildJoinRequestRequest` |
+  | `ApplicationCommandAutocompleteCallbackRequest` | `AutocompleteInteractionCallbackRequest` |
+  | `ApplicationCommandCreateRequest` | `CreateApplicationCommandRequest` |
+  | `ApplicationCommandPatchRequestPartial` | `UpdateApplicationCommandRequest` |
+  | `ApplicationCommandUpdateRequest` | `BulkSetApplicationCommandRequest` |
+  | `ApplicationIdentityProfileUpdateRequest` | `UpdateApplicationIdentityProfileRequest` |
+  | `ApplicationUpdateFormPartial` | `UpdateApplicationRequest` |
+  | `BaseCreateMessageCreateRequest` | `ForumThreadMessageRequest` |
+  | `BotAccountPatchRequest` | `UpdateMyUserRequest` |
+  | `BotAddGuildMemberRequest` | `AddGuildMemberRequest` |
+  | `BotPartnerSdkTokenRequest` | `CreateProvisionalTokenAsBotRequest` |
+  | `BotPartnerSdkUnmergeProvisionalAccountRequest` | `UnmergeProvisionalAccountAsBotRequest` |
+  | `BulkBanUsersRequest` | `BulkBanUsersFromGuildRequest` |
+  | `BulkLobbyMemberRequest` | `BulkUpdateLobbyMemberRequest` |
+  | `BulkRemoveInviteTargetUsersRequest` | `BulkDeleteInviteTargetUsersRequest` |
+  | `CreateEntitlementRequestData` | `CreateEntitlementRequest` |
+  | `CreateOrUpdateThreadTagRequest` | `CreateForumTagRequest` |
+  | `CreatePrivateChannelRequest` | `CreateDmRequest` |
+  | `CreateRoleRequest` | `CreateGuildRoleRequest` |
+  | `CreateTextThreadWithMessageRequest` | `CreateThreadFromMessageRequest` |
+  | `CreateTextThreadWithoutMessageRequest` | `CreateTextThreadRequest` |
+  | `DefaultKeywordListUpsertRequest` | `CreateDefaultKeywordListRuleRequest` |
+  | `DefaultKeywordListUpsertRequestPartial` | `UpdateDefaultKeywordListRuleRequest` |
+  | `EditLobbyChannelLinkRequest` | `UpdateLobbyChannelLinkRequest` |
+  | `EditLobbyRequest` | `UpdateLobbyRequest` |
+  | `ExternalScheduledEventCreateRequest` | `CreateExternalScheduledEventRequest` |
+  | `ExternalScheduledEventPatchRequestPartial` | `UpdateExternalScheduledEventRequest` |
+  | `GuildIncidentActionsRequest` | `UpdateGuildIncidentActionsRequest` |
+  | `GuildPatchRequestPartial` | `UpdateGuildRequest` |
+  | `GuildScheduledEventExceptionCreateRequest` | `CreateGuildScheduledEventExceptionRequest` |
+  | `GuildScheduledEventExceptionPatchRequestPartial` | `UpdateGuildScheduledEventExceptionRequest` |
+  | `IncomingWebhookInteractionRequest` | `CreateMessageInteractionCallbackData` |
+  | `IncomingWebhookRequestPartial` | `CreateWebhookMessageRequest` |
+  | `IncomingWebhookUpdateForInteractionCallbackRequestPartial` | `UpdateMessageInteractionCallbackData` |
+  | `IncomingWebhookUpdateRequestPartial` | `UpdateWebhookMessageRequest` |
+  | `InteractionApplicationCommandAutocompleteCallbackIntegerData` | `AutocompleteCallbackIntegerData` |
+  | `InteractionApplicationCommandAutocompleteCallbackNumberData` | `AutocompleteCallbackNumberData` |
+  | `InteractionApplicationCommandAutocompleteCallbackStringData` | `AutocompleteCallbackStringData` |
+  | `KeywordUpsertRequest` | `CreateKeywordRuleRequest` |
+  | `KeywordUpsertRequestPartial` | `UpdateKeywordRuleRequest` |
+  | `MentionSpamUpsertRequest` | `CreateMentionSpamRuleRequest` |
+  | `MentionSpamUpsertRequestPartial` | `UpdateMentionSpamRuleRequest` |
+  | `MessageCreateRequest` | `CreateMessageRequest` |
+  | `MessageEditRequestPartial` | `UpdateMessageRequest` |
+  | `MlSpamUpsertRequest` | `CreateMlSpamRuleRequest` |
+  | `MlSpamUpsertRequestPartial` | `UpdateMlSpamRuleRequest` |
+  | `ModalInteractionCallbackRequestData` | `ModalInteractionCallbackData` |
+  | `PartnerSdkTokenRequest` | `CreateProvisionalTokenRequest` |
+  | `PartnerSdkUnmergeProvisionalAccountRequest` | `UnmergeProvisionalAccountRequest` |
+  | `PollAnswerCreateRequest` | `CreatePollAnswerRequest` |
+  | `PollCreateRequest` | `CreatePollRequest` |
+  | `SdkMessageRequest` | `CreateLobbyMessageRequest` |
+  | `SoundboardCreateRequest` | `CreateGuildSoundboardSoundRequest` |
+  | `SoundboardPatchRequestPartial` | `UpdateGuildSoundboardSoundRequest` |
+  | `SoundboardSoundSendRequest` | `SendSoundboardSoundRequest` |
+  | `StageScheduledEventCreateRequest` | `CreateStageScheduledEventRequest` |
+  | `StageScheduledEventPatchRequestPartial` | `UpdateStageScheduledEventRequest` |
+  | `UpdateDefaultReactionEmojiRequest` | `DefaultReactionEmojiRequest` |
+  | `UpdateDmRequestPartial` | `UpdateDmRequest` |
+  | `UpdateGroupDmRequestPartial` | `UpdateGroupDmRequest` |
+  | `UpdateGuildChannelRequestPartial` | `UpdateGuildChannelRequest` |
+  | `UpdateOnboardingPromptRequest` | `OnboardingPromptRequest` |
+  | `UpdateRoleRequestPartial` | `UpdateGuildRoleRequest` |
+  | `UpdateSelfVoiceStateRequestPartial` | `UpdateMyVoiceStateRequest` |
+  | `UpdateThreadRequestPartial` | `UpdateThreadRequest` |
+  | `UpdateThreadTagRequest` | `UpdateForumTagRequest` |
+  | `UpdateVoiceStateRequestPartial` | `UpdateVoiceStateRequest` |
+  | `UserProfileUpsertRequest` | `CreateUserProfileRuleRequest` |
+  | `UserProfileUpsertRequestPartial` | `UpdateUserProfileRuleRequest` |
+  | `VoiceScheduledEventCreateRequest` | `CreateVoiceScheduledEventRequest` |
+  | `VoiceScheduledEventPatchRequestPartial` | `UpdateVoiceScheduledEventRequest` |
+  | `WelcomeScreenPatchRequestPartial` | `UpdateGuildWelcomeScreenRequest` |
+
+  The type of a request that is not sent yet is named after its method, so
+  `GetEntitlements` is `ListEntitlements`.
+  The warning about a deprecated field and the `item` label of
+  `deprecated_usage_total` have the new names, too.
 
 ### Added
 
@@ -1089,7 +1220,7 @@ need none of it.
   in a moment."), in English and German, and its key `texts::VIEW_WAITS`.
 - `OAuthHttp::send` sends any request with the token of a user, also one that
   RDA has no method for. `set_guild_application_command_permissions` and
-  `get_lobby_messages` are methods of their own.
+  `list_lobby_messages` are methods of their own.
 - `Http::thread_members` (and `thread_members` on a channel ID) goes through
   all members of a thread, and `Http::subscriptions` through a user's
   subscriptions, page by page.

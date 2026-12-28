@@ -7,8 +7,8 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    CreateStageInstanceRequest, UpdateSelfVoiceStateRequestPartial, UpdateStageInstanceRequest,
-    UpdateVoiceStateRequestPartial,
+    CreateStageInstanceRequest, UpdateMyVoiceStateRequest, UpdateStageInstanceRequest,
+    UpdateVoiceStateRequest,
 };
 use rda_http::client::Http;
 use rda_model::channel::StageInstance;
@@ -287,7 +287,7 @@ pub(super) fn set_speaker(
     speaker: bool,
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
-        let body = UpdateVoiceStateRequestPartial::new().suppress(!speaker);
+        let body = UpdateVoiceStateRequest::new().suppress(!speaker);
         Ok(http.api().update_voice_state(guild, user, body).await?)
     })
 }
@@ -299,8 +299,8 @@ pub(super) fn set_my_speaker(
     speaker: bool,
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
-        let body = UpdateSelfVoiceStateRequestPartial::new().suppress(!speaker);
-        Ok(http.api().update_self_voice_state(guild, body).await?)
+        let body = UpdateMyVoiceStateRequest::new().suppress(!speaker);
+        Ok(http.api().update_my_voice_state(guild, body).await?)
     })
 }
 
@@ -312,7 +312,7 @@ pub(super) fn request_to_speak(
     request: bool,
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
-        let mut body = UpdateSelfVoiceStateRequestPartial::new();
+        let mut body = UpdateMyVoiceStateRequest::new();
         body = if request {
             let now = Timestamp::from_unix_millis(http.clock().wall().as_unix_millis())
                 .ok_or_else(|| Error::internal("the clock's time is out of range"))?;
@@ -320,6 +320,6 @@ pub(super) fn request_to_speak(
         } else {
             body.clear_request_to_speak_timestamp()
         };
-        Ok(http.api().update_self_voice_state(guild, body).await?)
+        Ok(http.api().update_my_voice_state(guild, body).await?)
     })
 }

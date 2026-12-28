@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::time::Wall;
-use rda_http::api::MessageCreateRequest;
+use rda_http::api::CreateMessageRequest;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::route::Method;
@@ -48,7 +48,7 @@ async fn queued_responses_answer_matching_requests_and_calls_are_recorded() {
 
     let message = http
         .api()
-        .create_message(channel(), MessageCreateRequest::new().content("hi"))
+        .create_message(channel(), CreateMessageRequest::new().content("hi"))
         .await
         .unwrap();
     assert_eq!(&*message.content, "hi");
@@ -84,7 +84,7 @@ async fn rate_limits_are_retried_and_queues_fall_back_to_always() {
 
     for _ in 0..2 {
         http.api()
-            .create_message(channel(), MessageCreateRequest::new().content("hi"))
+            .create_message(channel(), CreateMessageRequest::new().content("hi"))
             .await
             .unwrap();
     }
@@ -102,7 +102,7 @@ async fn transport_failures_surface_as_transport_errors() {
     let http = client(&discord);
     let error = http
         .api()
-        .create_message(channel(), MessageCreateRequest::new().content("hi"))
+        .create_message(channel(), CreateMessageRequest::new().content("hi"))
         .await
         .unwrap_err();
     assert!(matches!(error, HttpError::Transport { .. }), "{error}");
@@ -128,7 +128,7 @@ async fn with_headers_returns_the_typed_body_with_status_and_headers() {
     // A plain request.
     let response = http
         .api()
-        .create_message(channel(), MessageCreateRequest::new().content("hi"))
+        .create_message(channel(), CreateMessageRequest::new().content("hi"))
         .with_headers()
         .await
         .unwrap();

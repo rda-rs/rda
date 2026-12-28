@@ -21,12 +21,12 @@ recording only starts with a `Consent`:
 
 ```rust
 # let (http, channel_id, call): (Http, ChannelId, rda::voice::Call) = any();
-use rda::http::api::MessageCreateRequest;
+use rda::http::api::CreateMessageRequest;
 use rda::voice::receive::{Consent, Recording};
 
 let consent = Consent::announced("This channel is being recorded.", move |notice| {
     let http = http.clone();
-    let body = MessageCreateRequest::new().content(notice);
+    let body = CreateMessageRequest::new().content(notice);
     async move { http.api().create_message(channel_id, body).await.map(drop) }
 });
 let mut recording = Recording::start(&call, consent).await?;

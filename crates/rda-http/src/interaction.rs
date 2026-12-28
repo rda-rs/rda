@@ -18,10 +18,10 @@ use rda_model::interaction::InteractionCallback;
 use rda_model::message::Message;
 
 use crate::api::{
-    ApplicationCommandAutocompleteCallbackRequest, CreateMessageInteractionCallbackRequest,
-    IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial,
-    LaunchActivityInteractionCallbackRequest, ModalInteractionCallbackRequest,
-    PongInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
+    AutocompleteInteractionCallbackRequest, CreateMessageInteractionCallbackRequest,
+    CreateWebhookMessageRequest, LaunchActivityInteractionCallbackRequest,
+    ModalInteractionCallbackRequest, PongInteractionCallbackRequest,
+    UpdateMessageInteractionCallbackRequest, UpdateWebhookMessageRequest,
 };
 use crate::client::{Api, Body, RawResponse};
 use crate::error::HttpError;
@@ -49,7 +49,7 @@ pub enum InteractionResponse {
     /// An edit of the message a component is on, or a deferred one.
     Update(UpdateMessageInteractionCallbackRequest),
     /// Autocomplete choices.
-    Autocomplete(ApplicationCommandAutocompleteCallbackRequest),
+    Autocomplete(AutocompleteInteractionCallbackRequest),
     /// A modal.
     Modal(ModalInteractionCallbackRequest),
     /// Launches the app's activity.
@@ -83,7 +83,7 @@ from_body!(
     Pong(PongInteractionCallbackRequest),
     Message(CreateMessageInteractionCallbackRequest),
     Update(UpdateMessageInteractionCallbackRequest),
-    Autocomplete(ApplicationCommandAutocompleteCallbackRequest),
+    Autocomplete(AutocompleteInteractionCallbackRequest),
     Modal(ModalInteractionCallbackRequest),
     LaunchActivity(LaunchActivityInteractionCallbackRequest),
 );
@@ -276,7 +276,7 @@ impl<'a> Api<'a> {
         self,
         application: ApplicationId,
         token: &str,
-        body: IncomingWebhookUpdateRequestPartial,
+        body: UpdateWebhookMessageRequest,
     ) -> Request<'a, Message> {
         let route = route(
             Method::Patch,
@@ -334,7 +334,7 @@ impl<'a> Api<'a> {
         self,
         application: ApplicationId,
         token: &str,
-        body: IncomingWebhookRequestPartial,
+        body: CreateWebhookMessageRequest,
     ) -> Request<'a, Message> {
         let route = route(
             Method::Post,
@@ -384,7 +384,7 @@ impl<'a> Api<'a> {
         application: ApplicationId,
         token: &str,
         message: MessageId,
-        body: IncomingWebhookUpdateRequestPartial,
+        body: UpdateWebhookMessageRequest,
     ) -> Request<'a, Message> {
         let rest = join(&[&"/messages/", &message.get()]);
         let route = route(
@@ -428,14 +428,14 @@ mod tests {
     use rda_model::interaction::InteractionCallbackType;
 
     use super::*;
-    use crate::api::IncomingWebhookInteractionRequest;
+    use crate::api::CreateMessageInteractionCallbackData;
     use crate::builders::upload::Upload;
 
     fn message() -> InteractionResponse {
         CreateMessageInteractionCallbackRequest::new(
             InteractionCallbackType::ChannelMessageWithSource,
         )
-        .data(IncomingWebhookInteractionRequest::new().content("Hello"))
+        .data(CreateMessageInteractionCallbackData::new().content("Hello"))
         .into()
     }
 

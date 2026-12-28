@@ -740,7 +740,7 @@ impl Entitlements {
         let mut request = self
             .http
             .api()
-            .get_entitlements(self.application)
+            .list_entitlements(self.application)
             .after(after)
             .limit(page.size.into());
         if let Some(user) = self.user {
@@ -1018,7 +1018,7 @@ impl Subscriptions {
         let mut request = self
             .http
             .api()
-            .get_sku_subscriptions(self.sku)
+            .list_sku_subscriptions(self.sku)
             .user_id(self.user)
             .after(after)
             .limit(page.size.into());
@@ -1048,7 +1048,7 @@ impl Http {
 
     /// The subscriptions of `user` that contain the SKU `sku`, as a lazy
     /// [`Subscriptions`] pager over
-    /// [`get_sku_subscriptions`](crate::client::Api::get_sku_subscriptions).
+    /// [`list_sku_subscriptions`](crate::client::Api::list_sku_subscriptions).
     /// Discord only answers for one user at a time.
     pub fn subscriptions(&self, sku: SkuId, user: UserId) -> Subscriptions {
         Subscriptions {
@@ -1153,7 +1153,7 @@ impl Http {
 
     /// The entitlements of application `application`, oldest first, as a
     /// lazy [`Entitlements`] pager over
-    /// [`get_entitlements`](crate::client::Api::get_entitlements). Narrow it with its
+    /// [`list_entitlements`](crate::client::Api::list_entitlements). Narrow it with its
     /// filters before reading.
     pub fn entitlements(&self, application: ApplicationId) -> Entitlements {
         Entitlements {

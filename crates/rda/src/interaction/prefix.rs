@@ -1045,7 +1045,7 @@ impl MessageSource {
             // `attachments` lists every attachment kept; an empty list
             // removes the old files, new uploads are added.
             let edit = reply.clone().replace_message().clear_files();
-            let body = rda_http::api::MessageEditRequestPartial::from(edit);
+            let body = rda_http::api::UpdateMessageRequest::from(edit);
             match self
                 .http
                 .api()

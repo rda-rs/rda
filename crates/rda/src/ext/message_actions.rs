@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::api::GuildPatchRequestPartial;
+use rda_http::api::UpdateGuildRequest;
 use rda_http::client::Http;
 use rda_http::error::codes;
 use rda_model::guild::GuildFeature;
@@ -395,7 +395,7 @@ impl IntoFuture for SwitchInvites {
             if !self.enabled {
                 features.push(GuildFeature::InvitesDisabled);
             }
-            let body = GuildPatchRequestPartial::new().features(features);
+            let body = UpdateGuildRequest::new().features(features);
             let mut request = api.update_guild(self.guild, body);
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);

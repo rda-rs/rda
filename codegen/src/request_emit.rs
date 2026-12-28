@@ -71,6 +71,16 @@ pub struct Requests {
 }
 
 impl Requests {
+    /// The Rust name of every request type that is a schema of `spec`, by
+    /// the name of the schema.
+    pub fn schema_names(&self, spec: &Spec) -> BTreeMap<String, String> {
+        self.defs
+            .values()
+            .filter(|def| spec.schemas.contains_key(&def.source))
+            .map(|def| (def.source.clone(), def.name.clone()))
+            .collect()
+    }
+
     /// The Rust path of the model or request type generated for the
     /// component schema `name`, if there is one.
     pub fn type_of(&self, name: &str) -> Option<TokenStream> {
@@ -142,7 +152,7 @@ pub fn collect(
         } = schema
             && !properties.is_empty()
         {
-            let rust = naming::type_name(&name);
+            let rust = overrides.request_name(&name);
             locations.insert(
                 name.clone(),
                 Location {
@@ -188,7 +198,10 @@ pub fn collect(
                 required,
                 ..
             } if !properties.is_empty() => {
-                let rust = format!("{}Request", naming::pascal_case(&operation.id));
+                let rust = format!(
+                    "{}Request",
+                    naming::pascal_case(&overrides.method_name(operation))
+                );
                 let location = Location {
                     module: MODULE.to_owned(),
                     name: rust.clone(),
@@ -229,7 +242,10 @@ pub fn collect(
                     required,
                     ..
                 }) if !properties.is_empty() => {
-                    let rust = format!("{}RequestItem", naming::pascal_case(&operation.id));
+                    let rust = format!(
+                        "{}RequestItem",
+                        naming::pascal_case(&overrides.method_name(operation))
+                    );
                     let item = type_path(&Location {
                         module: MODULE.to_owned(),
                         name: rust.clone(),
@@ -241,7 +257,7 @@ pub fn collect(
                             source: operation.id.clone(),
                             description: Some(format!(
                                 "One entry of the `{}` request body, which is a list",
-                                operation.id
+                                overrides.method_name(operation)
                             )),
                             properties: properties.clone(),
                             required: required.clone(),
@@ -501,7 +517,7 @@ fn describe(
         let Some(BodyType::Typed(body)) = bodies.get(&operation.id) else {
             continue;
         };
-        let method = naming::value_name(&operation.id);
+        let method = naming::value_name(&overrides.method_name(operation));
         let link = if crate::endpoint_emit::has_method(operation, overrides) {
             format!("[`Api::{method}`](crate::client::Api::{method})")
         } else {
@@ -741,7 +757,9 @@ fn emit_one(
         };
         let doc = docs(text);
         let deprecated = overrides.deprecations.attribute(&item);
-        let record = overrides.deprecations.record(&item, &http);
+        let record = overrides
+            .deprecations
+            .record(&item, &format!("{}.{json}", def.name), &http);
         let fixed = overrides.request_required.get(&item).copied();
         let required = fixed.unwrap_or_else(|| def.required.iter().any(|r| r == json));
         let nullable = nullable && fixed != Some(true);

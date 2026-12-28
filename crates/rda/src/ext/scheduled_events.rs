@@ -6,8 +6,9 @@ use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::{
-    CreateGuildScheduledEventRequest, EntityMetadataExternal, ExternalScheduledEventCreateRequest,
-    RecurrenceRule, StageScheduledEventCreateRequest, VoiceScheduledEventCreateRequest,
+    CreateExternalScheduledEventRequest, CreateGuildScheduledEventRequest,
+    CreateStageScheduledEventRequest, CreateVoiceScheduledEventRequest, EntityMetadataExternal,
+    RecurrenceRule,
 };
 use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, ScheduledEventId};
@@ -459,7 +460,7 @@ impl CreateScheduledEvent {
                             | Permissions::MOVE_MEMBERS,
                     ),
                 )?;
-                fill!(with_end!(StageScheduledEventCreateRequest::new(
+                fill!(with_end!(CreateStageScheduledEventRequest::new(
                     channel, self.name, privacy, self.start,
                 )))
             }
@@ -472,7 +473,7 @@ impl CreateScheduledEvent {
                             | Permissions::CONNECT,
                     ),
                 )?;
-                fill!(with_end!(VoiceScheduledEventCreateRequest::new(
+                fill!(with_end!(CreateVoiceScheduledEventRequest::new(
                     channel, self.name, privacy, self.start,
                 )))
             }
@@ -483,7 +484,7 @@ impl CreateScheduledEvent {
                     ));
                 };
                 self.gate.guild(self.guild, Permissions::CREATE_EVENTS)?;
-                fill!(ExternalScheduledEventCreateRequest::new(
+                fill!(CreateExternalScheduledEventRequest::new(
                     self.name,
                     EntityMetadataExternal::new(location),
                     privacy,

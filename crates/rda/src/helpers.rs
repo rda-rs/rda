@@ -211,7 +211,7 @@ mod refresh {
                 .map_err(failed(false))?;
             let threads = http
                 .api()
-                .get_active_guild_threads(guild)
+                .list_active_guild_threads(guild)
                 .await
                 .map_err(failed(false))?;
             let current_member = match cache.current_user_id() {
@@ -266,7 +266,7 @@ mod refresh {
         guild: GuildId,
     ) -> Result<Option<Option<rda_model::voice::VoiceState>>, RefreshError> {
         use rda_http::error::codes::UNKNOWN_VOICE_STATE;
-        match http.api().get_self_voice_state(guild).await {
+        match http.api().get_my_voice_state(guild).await {
             Ok(state) => Ok(Some(Some(state))),
             Err(error) if error.code() == Some(UNKNOWN_VOICE_STATE) => Ok(Some(None)),
             Err(error) if is_not_a_member(&error, false) => Err(RefreshError::Gone(error)),

@@ -486,7 +486,7 @@ fn endpoint(
     output: &TokenStream,
     body: Option<&TokenStream>,
 ) -> Result<(TokenStream, Option<TokenStream>), String> {
-    let method_name = format_ident!("{}", naming::value_name(&operation.id));
+    let method_name = format_ident!("{}", naming::value_name(&overrides.method_name(operation)));
     let http_method = format_ident!("{}", naming::pascal_case(&operation.method.to_lowercase()));
     let template = &operation.path;
 
@@ -671,7 +671,10 @@ fn endpoint(
         let optional = if setters.is_empty() {
             "crate::request::Request::optional".to_owned()
         } else {
-            format!("{}::optional", naming::pascal_case(&operation.id))
+            format!(
+                "{}::optional",
+                naming::pascal_case(&overrides.method_name(operation))
+            )
         };
         write!(
             doc,
@@ -704,7 +707,10 @@ fn endpoint(
     // Runtime reports: a deprecated endpoint is reported when it is called,
     // and a body with deprecated fields reports the ones it sets.
     let http = quote! { self.http };
-    let record = overrides.deprecations.record(&operation.id, &http);
+    let record =
+        overrides
+            .deprecations
+            .record(&operation.id, &overrides.method_name(operation), &http);
     let note_body = query
         .requests
         .body_def(operation)
@@ -745,11 +751,9 @@ fn endpoint(
                 }
             }
         });
-    let builder = format_ident!("{}", naming::pascal_case(&operation.id));
-    let builder_doc = format!(
-        " The request built by [`Api::{}`](crate::client::Api::{}).",
-        operation.id, operation.id
-    );
+    let builder = format_ident!("{}", naming::pascal_case(&overrides.method_name(operation)));
+    let builder_doc =
+        format!(" The request built by [`Api::{method_name}`](crate::client::Api::{method_name}).");
     let method = quote! {
         #doc
         #deprecated

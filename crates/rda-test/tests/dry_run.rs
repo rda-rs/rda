@@ -12,7 +12,7 @@ use rda::health::{DegradedReasons, HealthState};
 use rda::interaction::ctx::Ctx;
 use rda_base::metrics::{self, Registry};
 use rda_base::time::{Clock as _, Wall};
-use rda_http::api::MessageCreateRequest;
+use rda_http::api::CreateMessageRequest;
 use rda_http::client::Http;
 use rda_http::dry_run::DryRun;
 use rda_http::error::HttpError;
@@ -72,7 +72,7 @@ async fn a_dry_run_client_reads_but_does_not_change() {
 
     let error = http
         .api()
-        .create_message(channel, MessageCreateRequest::new().content("hi"))
+        .create_message(channel, CreateMessageRequest::new().content("hi"))
         .await
         .unwrap_err();
     assert!(matches!(&error, HttpError::DryRun { route, .. } if route.contains(MESSAGES)));
@@ -157,7 +157,7 @@ async fn a_dry_run_bot_runs_on_the_real_gateway_without_changing_anything() {
                     .api()
                     .create_message(
                         message.channel_id,
-                        MessageCreateRequest::new().content("echo"),
+                        CreateMessageRequest::new().content("echo"),
                     )
                     .await;
                 let _ = sent.send(format!("{:?}", outcome.err()));

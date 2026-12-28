@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::api::{
-    BaseCreateMessageCreateRequest, BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest,
-    CreateForumThreadRequest, CreateGuildChannelRequest, CreateTextThreadWithMessageRequest,
-    CreateTextThreadWithoutMessageRequest, RichEmbed, UpdateDefaultReactionEmojiRequest,
-    UpdateGuildChannelRequestPartial, UpdateThreadRequestPartial,
+    BulkDeleteMessagesRequest, ChannelPermissionOverwriteRequest, CreateForumThreadRequest,
+    CreateGuildChannelRequest, CreateTextThreadRequest, CreateThreadFromMessageRequest,
+    DefaultReactionEmojiRequest, ForumThreadMessageRequest, RichEmbed, UpdateGuildChannelRequest,
+    UpdateThreadRequest,
 };
 use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
@@ -81,8 +81,8 @@ fn unique_tags(tags: Vec<TagId>) -> Result<Vec<TagId>> {
 /// either the ID of a custom emoji or a standard one.
 // discord: developers/resources/channel.mdx, "Default Reaction Structure"
 // ("Exactly one of `emoji_id` and `emoji_name` must be set").
-pub(super) fn default_reaction(emoji: &ReactionEmoji) -> UpdateDefaultReactionEmojiRequest {
-    let request = UpdateDefaultReactionEmojiRequest::new();
+pub(super) fn default_reaction(emoji: &ReactionEmoji) -> DefaultReactionEmojiRequest {
+    let request = DefaultReactionEmojiRequest::new();
     match emoji.id() {
         Some(id) => request.emoji_id(id),
         None => request.emoji_name(emoji.to_string()),
@@ -567,7 +567,7 @@ impl IntoFuture for CreateThread {
             // discord: developers/resources/channel.mdx, "Start Thread
             // without Message": `type` defaults to PRIVATE_THREAD, so it is
             // always sent.
-            let mut body = CreateTextThreadWithoutMessageRequest::new(self.name).kind(self.kind);
+            let mut body = CreateTextThreadRequest::new(self.name).kind(self.kind);
             if let Some(slowmode) = self.slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
             }
@@ -675,7 +675,7 @@ impl IntoFuture for CreateMessageThread {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             check_name(&self.name)?;
-            let mut body = CreateTextThreadWithMessageRequest::new(self.name);
+            let mut body = CreateThreadFromMessageRequest::new(self.name);
             if let Some(after) = self.auto_archive {
                 body = body.auto_archive_duration(after);
             }
@@ -864,7 +864,7 @@ impl IntoFuture for CreatePost {
             gate.channel(channel, ChannelAction::SendMessage)?;
             let files = message.take_files();
             let mut body =
-                CreateForumThreadRequest::new(name, BaseCreateMessageCreateRequest::from(message));
+                CreateForumThreadRequest::new(name, ForumThreadMessageRequest::from(message));
             if !tags.is_empty() {
                 body = body.applied_tags(tags);
             }
@@ -1095,7 +1095,7 @@ impl IntoFuture for EditThread {
     /// thread without unarchiving it in the same change.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = UpdateThreadRequestPartial::new();
+            let mut body = UpdateThreadRequest::new();
             if let Some(name) = &self.name {
                 check_name(name)?;
             }
@@ -1556,7 +1556,7 @@ pub struct EditChannel {
     /// Take the channel out of its category (`parent_id: null`).
     clear_parent: bool,
     /// The settings only some channel types have.
-    body: UpdateGuildChannelRequestPartial,
+    body: UpdateGuildChannelRequest,
     /// The slowmode new threads start with.
     thread_slowmode: Option<Duration>,
     require_tag: Option<bool>,
@@ -1575,7 +1575,7 @@ impl EditChannel {
             name: None,
             settings: Settings::default(),
             clear_parent: false,
-            body: UpdateGuildChannelRequestPartial::new(),
+            body: UpdateGuildChannelRequest::new(),
             thread_slowmode: None,
             require_tag: None,
             clear_overwrites: false,

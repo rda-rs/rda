@@ -571,7 +571,7 @@ impl HttpError {
     }
 
     /// Discord's answer to
-    /// [`Api::guild_search`](crate::client::Api::guild_search) when the
+    /// [`Api::search_guild_messages`](crate::client::Api::search_guild_messages) when the
     /// guild's search index is not built yet: when to try again. `None`
     /// for every other error.
     ///
