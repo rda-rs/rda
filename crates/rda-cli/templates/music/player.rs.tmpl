@@ -2,9 +2,7 @@
 //! from files members upload, and from radio stations. While somebody
 //! listens, only members in the same voice channel can change what plays.
 
-use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Mutex;
 
 use rda::http::fetch::{FetchPolicy, Fetcher};
 use rda::interaction::autocomplete::filter_by;
@@ -28,10 +26,6 @@ const STATIONS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The servers whose songs are being announced.
-#[derive(Default)]
-struct Announced(Mutex<HashSet<GuildId>>);
-
 /// Opens links, only to the hosts in its policy.
 struct Links {
     uploads: Fetcher,
@@ -41,7 +35,6 @@ struct Links {
 pub fn plugin(app: &mut App<'_>) -> Result {
     let uploads = FetchPolicy::discord_cdn().max_bytes(25 * 1024 * 1024);
     let radio = FetchPolicy::hosts(["*.somafm.com"]);
-    app.state(Announced::default());
     app.state(Links {
         uploads: Fetcher::new(uploads)?,
         radio: Fetcher::new(radio)?,
@@ -72,17 +65,17 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
         check_place(ctx, &call)?;
     }
     check_permissions(ctx, guild, channel).await?;
-    let call = voice.join(guild, channel).await.user_context(
+    let joined = voice.join_or_start(guild, channel).await.user_context(
         "I could not join your voice channel. Check that I may connect to it and that it is \
          not full.",
     )?;
-    let State(announced) = ctx.state::<Announced>()?;
-    // Two members may start the music at the same moment.
-    if announced.0.lock().unwrap().insert(guild) {
+    let call = joined.call;
+    // One member's command only, also when two start the music at once.
+    if joined.is_new {
         call.queue().set_crossfade(secs(3));
-        let (events, text, http) = (call.events(), ctx.channel_id(), ctx.http().clone());
+        let (mut events, text, http) = (call.events(), ctx.channel_id(), ctx.http().clone());
         let _ = ctx.spawn(async move {
-            let mut events = events;
+            // Ends with the call.
             while let Some(event) = events.next().await {
                 let message = match event {
                     CallEvent::SongStart { song, .. } => format!("Now playing {}.", name(&song)),
@@ -93,8 +86,6 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
                 };
                 let _ = text.send(&http, message).await;
             }
-            // The call has ended.
-            announced.0.lock().unwrap().remove(&guild);
         });
     }
     Ok(call)
