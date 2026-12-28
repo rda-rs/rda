@@ -3,10 +3,9 @@
 //! saved as a file in a log channel.
 //!
 //! The custom IDs of the buttons hold everything a ticket needs, so old
-//! panels keep working after a restart. The bot needs Create Private
-//! Threads, Send Messages in Threads and Manage Threads. To call the staff,
-//! their role must allow everyone to mention it, or the bot needs Mention
-//! Everyone.
+//! panels keep working after a restart. `/ticket-panel` names the permissions
+//! the bot lacks. To call the staff, their role must allow everyone to
+//! mention it, or the bot needs Mention Everyone.
 
 use rda::ext::transcript;
 use rda::helpers::channels::check_channel_choice;
@@ -26,14 +25,40 @@ pub fn plugin(app: &mut App<'_>) -> Result {
     guild_only,
     ephemeral,
     default_permissions = MANAGE_GUILD,
-    bot_permissions = CREATE_PRIVATE_THREADS | SEND_MESSAGES_IN_THREADS | MANAGE_THREADS,
+    // Read Message History is for the saved tickets.
+    bot_permissions = VIEW_CHANNEL
+        | SEND_MESSAGES
+        | READ_MESSAGE_HISTORY
+        | CREATE_PRIVATE_THREADS
+        | SEND_MESSAGES_IN_THREADS
+        | MANAGE_THREADS,
 )]
 async fn ticket_panel(
     ctx: Ctx,
-    #[option(desc = "Who answers the tickets")] staff: Option<RoleId>,
+    #[option(desc = "Who answers the tickets")] staff: Option<Role>,
     #[option(desc = "Where closed tickets are saved")] log: Option<TextChannel>,
     #[option(desc = "The text above the button", max_length = 1000)] text: Option<String>,
 ) -> Result {
+    // discord: developers/topics/threads.mdx, "Public & Private Threads".
+    ensure!(
+        ctx.channel().await?.kind() == ChannelType::GuildText,
+        "A ticket is a private thread, which only a text channel can have. \
+         Use the command in one."
+    );
+    // Only mentioned members see a private thread, and Discord ignores the
+    // mention of a role that does not allow it.
+    // discord: developers/resources/message.mdx, "Allowed Mentions Object".
+    if let Some(staff) = &staff {
+        let mentions_all = ctx.app_permissions().is_none_or(|may| {
+            may.intersects(Permissions::MENTION_EVERYONE | Permissions::ADMINISTRATOR)
+        });
+        ensure!(
+            staff.mentionable || mentions_all,
+            "I cannot call {} into the tickets. Allow anyone to mention this role in its \
+             settings, or give me the Mention Everyone permission here.",
+            staff.id.mention()
+        );
+    }
     if let Some(log) = &log {
         let needed = Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES;
         check_channel_choice(&ctx, log.id, needed).await?;
@@ -42,7 +67,7 @@ async fn ticket_panel(
         "Need help? Open a ticket and the team will answer you privately.".to_owned()
     });
     // `0` stands for "none" in the custom IDs.
-    let staff = staff.map_or(0, |role| role.get());
+    let staff = staff.map_or(0, |role| role.id.get());
     let log = log.map_or(0, |channel| channel.id.get());
     let button = Button::primary("Open a ticket", open_ticket::id(staff, log));
     let panel = Reply::new()

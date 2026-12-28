@@ -46,6 +46,9 @@ const MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
 const APPROVED: u64 = (1 << 15) | (1 << 19);
 const ADMINISTRATOR: u64 = 1 << 3;
 const MANAGE_ROLES: u64 = 1 << 28;
+const MENTION_EVERYONE: u64 = 1 << 17;
+/// What the bot may do where an interaction comes from: everything.
+const APP_PERMISSIONS: u64 = (1 << 51) - 1;
 /// The role of the bot in [`guild_with_bot`].
 const BOT_ROLE: u64 = 50;
 
@@ -178,7 +181,8 @@ async fn sent(discord: &MockDiscord, count: usize) -> Vec<SentMessage> {
 fn interaction(id: u64, kind: u8, permissions: u64, data: &Value, message: Option<u64>) -> String {
     let mut payload = json!({"id": id.to_string(), "application_id": "3", "type": kind,
         "token": format!("tok-{id}"), "version": 1, "guild_id": GUILD.to_string(),
-        "channel_id": TEXT.to_string(), "app_permissions": "2251799813685247",
+        "channel_id": TEXT.to_string(), "channel": {"id": TEXT.to_string(), "type": 0},
+        "app_permissions": APP_PERMISSIONS.to_string(),
         "member": {"user": {"id": "7", "username": "sam", "discriminator": "0"}, "roles": [],
             "joined_at": "2026-01-01T00:00:00Z", "deaf": false, "mute": false, "flags": 0,
             "permissions": permissions.to_string()},
@@ -905,6 +909,57 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         page.find("hello").unwrap() < page.find("bye").unwrap(),
         "{page}"
     );
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_ticket_panel_that_could_not_work_is_refused() {
+    /// The voice channel of the fixture guild.
+    const VOICE: u64 = 41_771_983_423_143_938;
+    let client = builder().plugin_fn(tickets::plugin).build().unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    accept_messages(&running.discord);
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_with_bot(&[(30, 0)]))
+        .await
+        .unwrap();
+    let mut staff = role(30, 1, 0);
+    staff["mentionable"] = json!(false);
+    let data = json!({"id": "11", "name": "ticket-panel", "type": 1,
+        "options": [{"name": "staff", "type": 8, "value": "30"}],
+        "resolved": {"roles": {"30": staff}}});
+    let command = |id: u64, channel: u64, kind: u8, permissions: u64| {
+        let mut call: Value = serde_json::from_str(&interaction(id, 2, 32, &data, None)).unwrap();
+        call["channel_id"] = json!(channel.to_string());
+        call["channel"] = json!({"id": channel.to_string(), "type": kind});
+        call["app_permissions"] = json!(permissions.to_string());
+        call.to_string()
+    };
+    let calls_nobody = APP_PERMISSIONS & !(ADMINISTRATOR | MENTION_EVERYONE);
+    for (id, (channel, kind, permissions, expected)) in (1..).zip([
+        (VOICE, 2, APP_PERMISSIONS, "only a text channel can have"),
+        (
+            TEXT,
+            0,
+            calls_nobody,
+            "I cannot call <@&30> into the tickets",
+        ),
+        // Enough for a role that not everyone may mention.
+        (
+            TEXT,
+            0,
+            calls_nobody | MENTION_EVERYONE,
+            "The panel is posted.",
+        ),
+    ]) {
+        let call = command(id, channel, kind, permissions);
+        running.interaction(&call).await;
+        let count = usize::try_from(id).unwrap();
+        let text = &running.callbacks(count).await[count - 1];
+        assert!(text.contains(expected), "{text}");
+    }
+    assert_eq!(running.discord.calls_to(Method::Post, MESSAGES).len(), 1);
     running.stop_within(support::LIMIT).await;
 }
 
