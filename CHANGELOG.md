@@ -677,6 +677,10 @@ need none of it.
 
 ### Added
 
+- `TaskCtx` and `JobCtx` have `commands`, `persistent_views`, `wait_for` and
+  `collect`, and `JobCtx` also has `shards` and `latency`, as event handlers
+  do. In a runner or worker started without a client, `persistent_views`,
+  `wait_for` and `collect` return an error that says so.
 - `#[option(choices = ["red", "blue"])]` and `choices = [1, 5, 10]`: the only
   values of a `String`, integer or `f64` option, without an enum, in commands
   and `#[derive(Args)]` structs. Slash commands show them as Discord's
@@ -1553,6 +1557,11 @@ need none of it.
 
 ### Changed
 
+- `#[command]` and the guide say that a parameter's doc comment describes its
+  option, and that the options of a `prefix_only` command can have any order.
+- `Flow::once` saves the result of a step again when the store fails for a
+  moment: up to three more tries within two seconds. The step ran a second
+  time later, with its request to Discord.
 - On Linux and macOS, a second Ctrl-C or `SIGTERM` during a graceful shutdown
   of `Client::run` ends the process at once (exit code 130 or 143). Before, it
   was ignored. A signal within half a second of the first still is. On Windows
@@ -1866,6 +1875,13 @@ need none of it.
 
 ### Fixed
 
+- Flows: a write that the store made without answering no longer counts as the
+  write of another run, which ended the flow.
+- Resolver: a guild or channel that several lookups fetched with one request
+  is no longer remembered when it changed after that request was sent.
+  Permission checks could use the old roles or overwrites for ten seconds.
+- Resolver: a remembered guild is forgotten when its emojis or stickers
+  change.
 - The log names an error handler that returned without an answer also when the
   command's own handler was named for that before.
 - `builtins::servers`: a long server name full of markdown characters no

@@ -70,7 +70,7 @@ ID carries only the record's key.
   translatable (`rda-view-expired`, `rda-component-invalid`).
 - `ctx.reply_persistent_view` makes the View the invoking user's; others
   get "This menu isn't yours.". `ctx.persistent_views()?.render(&view,
-  None)` makes one anyone may click. In an event handler,
+  None)` makes one anyone may click. In an event handler, task or job,
   `ctx.persistent_views(guild)?` does the same for a message to `guild`.
 - Changing the secret makes every open View and flow invalid at once. To
   replace it without that, [rotate it](#rotate-the-key).
