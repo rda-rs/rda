@@ -9,12 +9,17 @@ answer; a question nobody answers in time counts as "no":
 #[command(guild_only, permissions = MANAGE_MESSAGES)]
 async fn purge(ctx: Ctx) -> Result {
     if !ctx.confirm("Delete the last 50 messages?").yes("Delete").danger().await? {
+        ctx.followup("Nothing was deleted.").ephemeral().await?;
         return Ok(());
     }
-    // ... delete them ...
+    let deleted = ctx.channel_id().purge(&ctx, 50).await?;
+    ctx.followup(format!("Deleted {deleted} messages.")).ephemeral().await?;
     Ok(())
 }
 ```
+
+After a slash command, only the user sees the question. To show it to
+everyone, add `.ephemeral_if(false)`.
 
 `ctx.paginate(pages)` shows a list one page at a time, with first,
 previous, next and last buttons and a "Page 1 of 3" indicator:
@@ -32,8 +37,6 @@ A long list does not have to be read at once. `Paginator::lazy` makes each page
 when it is shown, and `jump()` lets the user type a page number:
 
 ```rust
-use rda::interaction::prompt::Paginator;
-
 /// The members with the most points, ten from `skip` on
 async fn ranks(skip: usize) -> Result<Vec<String>> {
     // SELECT .. ORDER BY points DESC LIMIT 10 OFFSET skip
@@ -52,14 +55,15 @@ ctx.paginate(pages.jump()).await?;
 opponent of a game; with `.in_dm()` the question goes to their direct
 messages.
 
-Options go on the builders: `confirm(..).no(..).timeout(..).ephemeral()`,
-and `Paginator::new(pages)` with `timeout` (time without clicks),
-`for_everyone`, `start_at` and `ephemeral`. Both also take
-`ephemeral_if(condition)`. `Paginator::lazy(count, f)`
-makes each page only when it is shown. Both answer every click, turn
-away other users' clicks with "This menu isn't yours.", and disable or
-remove their buttons when they end, also when a time limit stops the
-command while it waits. After a crash the buttons stay, and a click on them
-says "This menu expired." They work in prefix commands too; only
-`confirm(..).in_place()` needs a click to answer. See the
+More options go on the builders. `confirm(..)` takes `no(..)` and
+`timeout(..)` (one minute if you set none). `Paginator::new(pages)` takes
+`timeout` (time without clicks), `for_everyone`, `start_at` and `ephemeral`.
+
+Both answer every click. Clicks of other users get "This menu isn't yours."
+When a prompt ends, its buttons are disabled or removed, also when a time
+limit stops the command while it waits. After a crash the buttons stay, and
+a click on them says "This menu expired."
+
+Both work in prefix commands too; only `confirm(..).in_place()`, which asks
+on the message whose button was clicked, needs a click to answer. See the
 [`prompts`](../../examples/examples/prompts.rs) example.
