@@ -677,6 +677,19 @@ need none of it.
 
 ### Added
 
+- `rda-voice`: `Voice::join_or_start` joins like `Voice::join` and tells with
+  `Joined::is_new` whether the call is new, for what is done once per call,
+  such as announcing its songs.
+- `rda-voice`: `Call::prepare` starts a track with its volume, its position
+  and its pause already set, so that its first moments are not heard
+  differently.
+- `rda-lavalink`: `LoadResult::playlist_or_first` gives all tracks of a
+  playlist, or else the track or the best match of a search.
+- `rda-http`: `Reply::validate_edit_for` and `Reply::validate_response_for`,
+  the checks the library makes before it sends an edit, and an answer to an
+  interaction or a webhook message.
+- `rda-http`: `Reply::validate` checks a shared client theme: 1 to 5 colors,
+  an angle of 0 to 360 and a mix of 0 to 100.
 - `MockDiscord::unanswered` lists the requests of the bot that the test set no
   answer for, and `TestOutcome::assert_replied_with` names them when it fails:
   the 404 they got is often the reason.
@@ -1818,6 +1831,12 @@ need none of it.
 
 ### Fixed
 
+- `strict_accessibility` and the accessibility warnings count for message
+  edits, updates of a component's message and webhook edits too. Only the
+  parts an edit sets are checked.
+- An answer to an interaction or a webhook message made of stickers or a
+  shared theme alone, which cannot be sent there, is refused with the reason
+  instead of arriving at Discord empty.
 - A replay whose client cannot start or stops early fails with the client's
   error, and a request to an unknown route is reported with its path.
 - The rate limit check of a simulation keeps every 429 of a route, not only
