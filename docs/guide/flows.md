@@ -66,15 +66,18 @@ Register the flow next to the command, with the store and the signer:
 # async fn open_ticket(ctx: Ctx) -> Result { ctx.start_flow(ticket).await }
 let client = Client::from_env()?
     .store(store)
-    // At least 32 random bytes in SIGNING_SECRET (or SIGNING_SECRET_FILE).
-    .views_secret_from_env("SIGNING_SECRET")
+    // The signing key: VIEW_SECRET, or a file named by VIEW_SECRET_FILE.
+    .views_secret_from_env("VIEW_SECRET")
     .commands(open_ticket)
     .flows((ticket,))
     .build()?;
 ```
 
-Keep the signing secret the same across restarts and deploys, or every
-open flow stops working. Without the macro, build the same flow with
+Make the key with `openssl rand -base64 48`; persistent Views use
+[the same one](persistent-views.md). Keep it the same across restarts and
+deploys, or every open flow stops working.
+
+Without the macro, build the same flow with
 `FlowBuilder::new("ticket", 1).idle(mins(10)).run(async |flow: Flow| ..)`.
 
 The steps:
