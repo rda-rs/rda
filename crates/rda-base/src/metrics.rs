@@ -363,6 +363,8 @@ metrics! {
 
     // Process.
     /// Tasks of RDA that panicked and were started again, by name:
+    /// `shard` (the connection of a gateway shard, which resumes its
+    /// session on a new one),
     /// `event_lane` (runs the queued events of one key, such as a channel;
     /// a handler that panics while it runs does not end it), or the name
     /// given to an `rda_rt::tokio::Supervised` that has a sink.

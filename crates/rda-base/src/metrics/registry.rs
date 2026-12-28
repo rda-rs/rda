@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::BuildHasher;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,6 +21,13 @@ use super::{Histogram, MetricInfo, MetricKind, find, text};
 /// [`Registry`] is the implementation RDA uses; implement the trait to send
 /// RDA's metrics to another system instead. `Debug` is required so the
 /// options that hold a sink can be printed.
+///
+/// The methods run on the tasks they measure, such as the one that keeps a
+/// shard's connection alive: they must return quickly, without waiting for
+/// a network or a full queue, and must not panic. A value that cannot be
+/// delivered is best dropped. A [`Registry`] keeps the panics of the sink
+/// it [forwards](Registry#forwarding) to away from those tasks; a sink
+/// given to a lower layer directly has no such protection.
 pub trait MetricsSink: fmt::Debug + Send + Sync + 'static {
     /// Adds `by` to the counter `name`.
     fn add(&self, name: &'static str, labels: &[&str], by: u64);
@@ -81,7 +89,9 @@ pub const DEFAULT_SERIES_LIMIT: usize = 1000;
 /// value it records to another sink, such as an adapter to an external
 /// metrics system, so the same values are served on `/metrics` and
 /// exported there. The forward sink receives the label values the
-/// registry kept: past the series limit, the overflow labels.
+/// registry kept: past the series limit, the overflow labels. If it
+/// panics, that one value is not forwarded; the registry has it, and what
+/// recorded it goes on.
 pub struct Registry {
     families: Mutex<HashMap<&'static str, Family>>,
     series_limit: usize,
@@ -206,12 +216,19 @@ impl Registry {
             return;
         }
         let folded = self.update_in(&mut self.lock(), info, labels, update);
+        if folded {
+            self.pass_on(|sink| forward(sink, &[OVERFLOW_LABEL; 8][..labels.len().min(8)]));
+        } else {
+            self.pass_on(|sink| forward(sink, labels));
+        }
+    }
+
+    /// Calls `record` with the forward sink, if there is one. A panic in it
+    /// ends here (the panic hook has reported it): the sink is the
+    /// program's code, and the tasks that record values must outlive it.
+    fn pass_on(&self, record: impl FnOnce(&dyn MetricsSink)) {
         if let Some(sink) = &self.forward {
-            if folded {
-                forward(&**sink, &[OVERFLOW_LABEL; 8][..labels.len().min(8)]);
-            } else {
-                forward(&**sink, labels);
-            }
+            let _ = catch_unwind(AssertUnwindSafe(|| record(&**sink)));
         }
     }
 
@@ -312,11 +329,9 @@ impl Registry {
             }
         }
         drop(families);
-        if let Some(sink) = &self.forward {
-            for (labels, value) in &forwarded {
-                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-                sink.set(info.name, &labels, *value);
-            }
+        for (labels, value) in &forwarded {
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            self.pass_on(|sink| sink.set(info.name, &labels, *value));
         }
     }
 
@@ -663,6 +678,41 @@ mod tests {
         );
         assert!(!exported.render().contains("unknown"));
         assert!(registry.forward().is_some());
+    }
+
+    /// Panics for every value, like one that unwraps a failed send.
+    #[derive(Debug)]
+    struct Broken;
+
+    impl MetricsSink for Broken {
+        fn add(&self, _: &'static str, _: &[&str], _: u64) {
+            panic!("the metrics server is away");
+        }
+
+        fn set(&self, _: &'static str, _: &[&str], _: f64) {
+            panic!("the metrics server is away");
+        }
+
+        fn observe(&self, _: &'static str, _: &[&str], _: f64) {
+            panic!("the metrics server is away");
+        }
+    }
+
+    #[test]
+    fn a_forward_sink_that_panics_does_not_reach_who_records() {
+        let registry = Registry::new().with_forward(Arc::new(Broken));
+        registry.increment(metrics::REST_429_TOTAL, &["global"]);
+        registry.set(metrics::EXECUTOR_ACTIVE_KEYS, &[], 4.0);
+        registry.observe(metrics::GATEWAY_OUTBOUND_WAIT_SECONDS, &[], 0.5);
+        registry.replace_gauge(metrics::FATAL_STATE, [(vec!["invalid_shard"], 1.0)]);
+        let value = |name, labels: &[&str]| registry.value(name, labels);
+        assert_eq!(value(metrics::REST_429_TOTAL, &["global"]), Some(1.0));
+        assert_eq!(value(metrics::EXECUTOR_ACTIVE_KEYS, &[]), Some(4.0));
+        assert_eq!(
+            value(metrics::GATEWAY_OUTBOUND_WAIT_SECONDS, &[]),
+            Some(1.0)
+        );
+        assert_eq!(value(metrics::FATAL_STATE, &["invalid_shard"]), Some(1.0));
     }
 
     #[test]

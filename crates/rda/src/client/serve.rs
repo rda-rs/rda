@@ -25,7 +25,7 @@ use rda_store::identify::MemoryIdentifyQueue;
 use tokio::sync::mpsc;
 
 use self::sessions::Sessions;
-use self::shards::Shards;
+use self::shards::{Ending, Shards};
 use super::reshard::{Exit, Launcher};
 #[cfg(rda_worker)]
 use super::worker;
@@ -619,7 +619,8 @@ impl Client {
             // end the run because of it.
             std::future::pending::<()>().await;
         };
-        let mut source_failed: Option<String> = None;
+        // What of the client itself broke down, as a sentence.
+        let mut broken: Option<String> = None;
         let mut reloads = Box::pin(reloads);
         if first_generation > 0 {
             inner.metrics.registry.set(
@@ -651,16 +652,30 @@ impl Client {
                     () = &mut signal => break None,
                     () = cancel.cancelled() => break None,
                     event = shards.next() => {
-                        if let ControlFlow::Break(reason) = shards.handle(event) {
-                            break reason;
+                        match shards.handle(event) {
+                            ControlFlow::Continue(()) => {}
+                            ControlFlow::Break(None) => break None,
+                            ControlFlow::Break(Some(Ending::Fatal(reason))) => break Some(reason),
+                            ControlFlow::Break(Some(Ending::Broken(what))) => {
+                                tracing::error!("the client stops: {what}");
+                                broken = Some(what);
+                                break None;
+                            }
                         }
                     }
                     stopped = async { source_stopped.as_mut().expect("guarded").await },
                         if source_stopped.is_some() =>
                     {
-                        if let Ok(Err(error)) = stopped {
-                            source_failed = Some(error.to_string());
-                        }
+                        broken = match stopped {
+                            Ok(Ok(())) => None,
+                            Ok(Err(error)) => {
+                                Some(format!("the event source stopped for good: {error}"))
+                            }
+                            Err(_) => Some(
+                                "the task of the event source crashed (the log has the panic)"
+                                    .to_owned(),
+                            ),
+                        };
                         break None;
                     }
                     () = &mut reloads => break None,
@@ -672,7 +687,7 @@ impl Client {
         // The rest holds the REST client, whose task shutdown waits for.
         let (active, sessions) = shards.stop();
         drop((reloads, starts));
-        match (&fatal, &source_failed) {
+        match (&fatal, &broken) {
             (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));
                 // Also the shards that waited for a larger generation.
@@ -683,9 +698,7 @@ impl Client {
                     .health
                     .fatal(format!("a shard stopped for good: {reason}"));
             }
-            (None, Some(error)) => inner
-                .health
-                .fatal(format!("the event source stopped for good: {error}")),
+            (None, Some(what)) => inner.health.fatal(what.clone()),
             (None, None) => inner.health.draining(),
         }
         tracing::info!("shutting down: waiting for running handlers");
@@ -733,10 +746,8 @@ impl Client {
                     && inner.shard_range.is_none(),
             }));
         }
-        if let Some(error) = source_failed {
-            return Err(Error::internal(format!(
-                "the event source stopped for good: {error}"
-            )));
+        if let Some(what) = broken {
+            return Err(Error::internal(what));
         }
         stopped.map_err(|_| {
             Error::internal(format!(

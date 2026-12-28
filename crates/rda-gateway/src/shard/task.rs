@@ -5,11 +5,19 @@
 //! out with `try_send`, and a full channel replaces the connection with a
 //! resume (Discord replays what was missed) instead of blocking the socket
 //! and starving the heartbeat.
+//!
+//! A panic while a connection is served ends that connection only: the
+//! shard keeps its session and resumes it on a new one
+//! ([`Failure::Panicked`]). The event it was busy with was not handed on, so
+//! Discord sends it again; an event that brings the panic back is left out.
 
+use std::any::Any;
 use std::fmt;
 use std::future::{Future, poll_fn};
-use std::pin::Pin;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::{Pin, pin};
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -388,10 +396,59 @@ pub enum ShardExit {
         /// repeats of the stopped shard's.
         epoch: u64,
     },
+    /// The shard task panicked outside a connection, where it cannot go on
+    /// by itself (a panic within one only
+    /// [replaces the connection](Failure::Panicked)). Its session is lost.
+    Panicked,
+}
+
+/// Polls `future` behind a panic boundary; `Err` with what the panic said.
+async fn caught<F: Future>(future: F) -> Result<F::Output, String> {
+    let mut future = pin!(future);
+    poll_fn(
+        |cx| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(polled) => polled.map(Ok),
+            Err(payload) => Poll::Ready(Err(panic_text(&*payload))),
+        },
+    )
+    .await
+}
+
+/// The text of a panic, at most 500 characters of it.
+fn panic_text(payload: &(dyn Any + Send)) -> String {
+    let text = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    text.unwrap_or("no message").chars().take(500).collect()
 }
 
 /// Runs one shard until it is cancelled or fails for good.
 pub async fn run(
+    options: ShardOptions,
+    clock: Arc<dyn Clock>,
+    identify: Arc<dyn IdentifyQueue>,
+    events: mpsc::Sender<ShardEvent>,
+    cancel: Cancellation,
+) -> ShardExit {
+    let number = options.session.shard.number;
+    let filter = options.filter.clone();
+    match caught(run_shard(options, clock, identify, events, cancel)).await {
+        Ok(exit) => exit,
+        Err(panic) => {
+            tracing::error!(shard = number, %panic, "the shard panicked and stopped");
+            // The filter may be what panicked.
+            if let Some(filter) = filter
+                && catch_unwind(AssertUnwindSafe(|| filter.disconnected(number))).is_err()
+            {
+                tracing::error!(shard = number, "the frame filter panicked");
+            }
+            ShardExit::Panicked
+        }
+    }
+}
+
+async fn run_shard(
     options: ShardOptions,
     clock: Arc<dyn Clock>,
     identify: Arc<dyn IdentifyQueue>,
@@ -419,6 +476,8 @@ pub async fn run(
         max_message: options.max_message,
         budget: options.budget,
         held: None,
+        handing_on: None,
+        panicked_at: None,
         interactions: options.interactions,
         stop: options.control.as_ref().map(ShardControl::stop_signal),
         parks: options.park.is_some(),
@@ -543,9 +602,23 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         }
         // The connection watches the cancellation itself, so that it can
         // close with 4000 and leave the session resumable.
-        let (failure, code) = match shard.connection(cancel).await {
-            Ok(ended) => ended,
-            Err(exit) => return exit,
+        let (failure, code) = match caught(shard.connection(cancel)).await {
+            Ok(Ok(ended)) => ended,
+            Ok(Err(exit)) => return exit,
+            // The connection is gone with everything that belonged to it;
+            // the session, the outbox and the watermark live in the shard.
+            Err(panic) => {
+                tracing::error!(
+                    shard = shard.number,
+                    %panic,
+                    "the shard's connection panicked; the shard reconnects"
+                );
+                shard.take_back();
+                if let Some(metrics) = &shard.metrics {
+                    metrics.restarted();
+                }
+                (Failure::Panicked, None)
+            }
         };
         // Commands queued for the connection that ended are not resent on
         // the next one; their senders decide.
@@ -698,6 +771,12 @@ struct Shard {
     /// The event the budget had no room for. The session has not counted it,
     /// and nothing more is read before it was handed on.
     held: Option<Bytes>,
+    /// The event being handed on; still set after a panic that kept it from
+    /// the consumer.
+    handing_on: Option<HandingOn>,
+    /// The sequence number of the event that was being handed on when a
+    /// panic ended a connection of this session.
+    panicked_at: Option<u64>,
     interactions: Option<InteractionSender>,
     control: Option<ShardControl>,
     /// Commands waiting for the outgoing limit, and the presence slot.
@@ -724,6 +803,15 @@ struct Shard {
     stop: Option<Cancellation>,
     /// Whether the session is left for somebody when the shard is cancelled.
     parks: bool,
+}
+
+/// An event the session has counted and the consumer does not have yet.
+struct HandingOn {
+    /// Its sequence number.
+    seq: Option<u64>,
+    /// The session's last sequence number before it; `None` for the first
+    /// event of a session.
+    before: Option<u64>,
 }
 
 /// Why a shard could not send IDENTIFY.
@@ -839,6 +927,12 @@ impl ShardMetrics {
                 f64::from(level),
             );
         }
+    }
+
+    /// A panic ended a connection, and the shard goes on.
+    fn restarted(&self) {
+        self.sink
+            .increment(metrics::TASK_RESTARTS_TOTAL, &["shard"]);
     }
 
     /// A connection ended with `failure` (and Discord's close `code`), and
@@ -1030,6 +1124,33 @@ impl Shard {
             self.watermark,
             self.clock.wall(),
         ));
+    }
+
+    /// After a panic: makes the session forget the event that was being
+    /// handed on, so that the resume brings it again. Counting it as received
+    /// would lose it without a trace.
+    ///
+    /// An event that panicked before is left out instead: it would only end
+    /// the next connection too. Without its READY a session is of no use to
+    /// the consumer, so it is given up then.
+    fn take_back(&mut self) {
+        let Some(HandingOn { seq, before }) = self.handing_on.take() else {
+            return;
+        };
+        let Some(before) = before else {
+            self.session.forget();
+            return;
+        };
+        if seq.is_some() && self.panicked_at == seq {
+            tracing::error!(
+                shard = self.number,
+                seq,
+                "the same event ended the connection with a panic again; the event is left out"
+            );
+            return;
+        }
+        self.panicked_at = seq;
+        self.session.go_back_to(before);
     }
 
     /// A request while the shard is offline and about to reconnect. A
@@ -1579,6 +1700,10 @@ impl Shard {
         };
         let before = self.session.phase();
         let now = self.clock.mono();
+        self.handing_on = (envelope.op == 0).then(|| HandingOn {
+            seq: envelope.seq,
+            before: self.session.sequence(),
+        });
         let step = match self
             .session
             .on_frame(&frame, &envelope, now, fastrand::f64())
@@ -1625,6 +1750,7 @@ impl Shard {
         if step == Step::Dispatch {
             if envelope.event_name(&frame) == Some(b"READY".as_slice()) {
                 self.watermark.new_session();
+                self.panicked_at = None;
                 if let Some(id) = self.session.session_id() {
                     self.watermark.name_session(id, 0);
                 }
@@ -1632,13 +1758,15 @@ impl Shard {
             if let Some(tap) = &self.tap {
                 tap.dispatch(self.number, &frame);
             }
-            let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
             // A refused frame counts as handled: dropping its token
             // completes the sequence number, and the unused room is freed.
             let room = match &self.filter {
                 Some(filter) if !filter.admit(self.number, &frame) => Room::None,
                 _ => room,
             };
+            // After the code that may panic: a number is issued only once,
+            // and the event may have to come again.
+            let seq = envelope.seq.and_then(|seq| self.watermark.issue(seq, now));
             match room {
                 Room::Event(permit, charge) => permit.send(ShardEvent::Dispatch {
                     frame,
@@ -1654,6 +1782,7 @@ impl Shard {
                 Room::Interaction(None) | Room::None => drop(seq),
             }
         }
+        self.handing_on = None;
         Ok(step)
     }
 }

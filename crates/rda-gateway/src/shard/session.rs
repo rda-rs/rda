@@ -350,6 +350,13 @@ impl Session {
         self.seq.reset();
     }
 
+    /// Counts the events after `seq` as not received, so that a resume brings
+    /// them again.
+    pub(crate) fn go_back_to(&mut self, seq: u64) {
+        self.seq.reset();
+        let _ = self.seq.observe(seq);
+    }
+
     /// The socket opened at `now`.
     pub fn on_open(&mut self, now: Mono) {
         self.phase = Phase::AwaitingHello;
@@ -1003,6 +1010,7 @@ mod tests {
             Failure::Backpressure,
             Failure::Decompress,
             Failure::ClockJumped,
+            Failure::Panicked,
             Failure::Requested { resume: true },
         ];
         let ended = [

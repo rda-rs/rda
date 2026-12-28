@@ -111,6 +111,15 @@ pub enum Failure {
     /// is unknown, and a resume would make Discord replay the same message:
     /// the shard starts a new session instead.
     Oversized,
+    /// The code that serves the connection panicked: a bug in RDA, or in
+    /// the bot's own code that runs there (a
+    /// [`FrameTap`](super::task::FrameTap), a
+    /// [`FrameFilter`](super::overlap::FrameFilter) or a metrics sink). The
+    /// session is resumed on a new connection, and Discord sends the event
+    /// that was being handed on again; when that event panics a second time,
+    /// it is left out. A shard that goes on panicking starts a new session
+    /// and in the end pauses.
+    Panicked,
 }
 
 impl Failure {
@@ -335,7 +344,8 @@ impl Governor {
             | Failure::ClockJumped
             | Failure::Reconnect
             | Failure::Requested { .. }
-            | Failure::Oversized => resume_or_identify,
+            | Failure::Oversized
+            | Failure::Panicked => resume_or_identify,
         };
         if let CloseAction::Fatal(_) = base {
             return Plan::new(base, Duration::ZERO);
@@ -641,6 +651,29 @@ mod tests {
         ] {
             assert_eq!(failure.before_identify(), failure);
         }
+    }
+
+    #[test]
+    fn a_connection_that_keeps_panicking_gets_a_new_session_then_a_pause() {
+        let mut governor = Governor::new();
+        let plans: Vec<_> = (0..5)
+            .map(|i| governor.on_failure(Failure::Panicked, true, at(i), 0.5))
+            .collect();
+        let actions: Vec<_> = plans.iter().map(|plan| plan.action).collect();
+        assert_eq!(
+            actions,
+            [
+                CloseAction::Resume,
+                CloseAction::Resume,
+                CloseAction::Identify,
+                CloseAction::Identify,
+                CloseAction::Identify,
+            ]
+        );
+        assert!(plans[0].delay > Duration::ZERO);
+        assert!(plans[4].budget_exhausted);
+        // Also before IDENTIFY: it is no network problem that will pass.
+        assert_eq!(Failure::Panicked.before_identify(), Failure::Panicked);
     }
 
     #[test]

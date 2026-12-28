@@ -172,6 +172,141 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
     );
 }
 
+/// Panics for as many `TYPING_START`s as it holds.
+#[derive(Debug)]
+struct BrokenTap(std::sync::atomic::AtomicI32);
+
+impl task::FrameTap for BrokenTap {
+    fn dispatch(&self, _shard: u32, frame: &bytes::Bytes) {
+        let typing = frame.windows(12).any(|part| part == b"TYPING_START");
+        assert!(
+            !typing || self.0.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) <= 0,
+            "the tap broke"
+        );
+    }
+}
+
+const TYPING: &str = r#"{"op":0,"s":2,"t":"TYPING_START","d":{}}"#;
+
+/// A shard connected up to its READY, whose tap panics `panics` times.
+async fn start_with_broken_tap(
+    panics: i32,
+    registry: &Arc<rda_base::metrics::Registry>,
+) -> (Harness, Server) {
+    let mut harness = start_with(|options| {
+        options.metrics = Some(registry.clone());
+        options.tap = Some(Arc::new(BrokenTap(panics.into())));
+    })
+    .await;
+    let address = harness.listener.local_addr().unwrap();
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive_skipping_heartbeats(&mut server).await;
+    let ready = format!(
+        r#"{{"op":0,"s":1,"t":"READY","d":{{"session_id":"abc","resume_gateway_url":"ws://{address}","guilds":[]}}}}"#
+    );
+    send(&mut server, Message::text(ready)).await;
+    let event = timeout(LIMIT, harness.events.recv()).await.unwrap();
+    assert!(
+        matches!(event, Some(ShardEvent::Dispatch { .. })),
+        "{event:?}"
+    );
+    (harness, server)
+}
+
+/// Sends the event that makes the tap panic. Returns the connection the
+/// shard resumes on, and the sequence number it resumes after.
+async fn resume_after_panic(harness: &mut Harness, mut server: Server) -> (Server, u64) {
+    send(&mut server, Message::text(TYPING)).await;
+    let event = timeout(LIMIT, harness.events.recv()).await.unwrap();
+    assert!(
+        matches!(
+            event,
+            Some(ShardEvent::Disconnected {
+                code: None,
+                will_reconnect: true,
+                ..
+            })
+        ),
+        "{event:?}"
+    );
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let resume = receive_skipping_heartbeats(&mut server).await;
+    let resume: serde_json::Value = serde_json::from_str(&resume).unwrap();
+    assert_eq!(resume["op"], 6, "{resume}");
+    assert_eq!(resume["d"]["session_id"], "abc");
+    let seq = resume["d"]["seq"].as_u64().unwrap();
+    (server, seq)
+}
+
+#[tokio::test]
+async fn an_event_interrupted_by_a_panic_comes_again_on_a_new_connection() {
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let (mut harness, server) = start_with_broken_tap(1, &registry).await;
+    let (mut server, after) = resume_after_panic(&mut harness, server).await;
+    assert_eq!(after, 1, "the consumer never got event 2");
+    assert_eq!(
+        registry.value(rda_base::metrics::TASK_RESTARTS_TOTAL, &["shard"]),
+        Some(1.0)
+    );
+    send(&mut server, Message::text(TYPING)).await;
+    let event = timeout(LIMIT, harness.events.recv()).await.unwrap();
+    assert!(
+        matches!(&event, Some(ShardEvent::Dispatch { seq: Some(seq), .. }) if seq.seq() == 2),
+        "{event:?}"
+    );
+    harness.cancel.cancel();
+    assert_eq!(
+        timeout(LIMIT, harness.shard).await.unwrap().unwrap(),
+        ShardExit::Cancelled
+    );
+}
+
+#[tokio::test]
+async fn an_event_that_panics_again_is_left_out() {
+    let registry = Arc::new(rda_base::metrics::Registry::new());
+    let (mut harness, server) = start_with_broken_tap(2, &registry).await;
+    let (server, after) = resume_after_panic(&mut harness, server).await;
+    assert_eq!(after, 1);
+    let (_server, after) = resume_after_panic(&mut harness, server).await;
+    assert_eq!(after, 2, "it is not asked for a third time");
+    harness.cancel.cancel();
+}
+
+/// Panics for the first event it sees.
+#[derive(Debug)]
+struct BrokenOnce(std::sync::atomic::AtomicBool);
+
+impl task::FrameTap for BrokenOnce {
+    fn dispatch(&self, _shard: u32, _frame: &bytes::Bytes) {
+        let broken = self.0.swap(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(!broken, "the tap broke");
+    }
+}
+
+#[tokio::test]
+async fn a_session_whose_ready_was_lost_in_a_panic_is_not_resumed() {
+    let harness = start_with(|options| {
+        options.tap = Some(Arc::new(BrokenOnce(true.into())));
+    })
+    .await;
+    let address = harness.listener.local_addr().unwrap();
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    receive_skipping_heartbeats(&mut server).await;
+    let ready = format!(
+        r#"{{"op":0,"s":1,"t":"READY","d":{{"session_id":"abc","resume_gateway_url":"ws://{address}","guilds":[]}}}}"#
+    );
+    send(&mut server, Message::text(ready)).await;
+    // The consumer needs a READY, which only a new session brings.
+    let mut server = accept(&harness.listener).await;
+    send(&mut server, Message::text(HELLO)).await;
+    let identify = receive_skipping_heartbeats(&mut server).await;
+    assert!(identify.contains(r#""op":2"#), "{identify}");
+    harness.cancel.cancel();
+}
+
 #[tokio::test]
 async fn a_clock_correction_keeps_the_connection_and_a_suspend_replaces_it() {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));

@@ -54,9 +54,17 @@ use super::super::reshard::{Exit, Generation, Launcher, Preparing};
 use super::sessions::{SessionEvent, Sessions};
 use crate::config::ShardRange;
 
-/// Whether the client goes on; it stops with the reason a shard gave, if
+/// Whether the client goes on; it stops with the error that ends it, if
 /// any.
-pub(super) type Flow = ControlFlow<Option<FatalReason>>;
+pub(super) type Flow = ControlFlow<Option<Ending>>;
+
+/// The error the client stops with.
+pub(super) enum Ending {
+    /// A shard stopped for good, for this reason.
+    Fatal(FatalReason),
+    /// Something of the client itself broke down, as this text says.
+    Broken(String),
+}
 
 /// The shard range as the gateway crate counts it.
 pub(super) fn slice(range: ShardRange) -> ShardSlice {
@@ -308,6 +316,8 @@ impl Shards {
         match event {
             Event::Exit(Some((generation, shard, exit))) => self.ended(generation, shard, exit),
             Event::Exit(None) => Flow::Break(None),
+            // There is no such event without `persist`.
+            #[cfg_attr(not(feature = "persist"), allow(unreachable_code))]
             Event::Session(event) => self.session(event),
             Event::Record(action) => self.act(action),
             Event::Asked(asked) => {
@@ -359,7 +369,23 @@ impl Shards {
                 Flow::Continue(())
             }
             // A shard of the running or the preparing generation.
-            ShardExit::Fatal(reason) if generation >= current => Flow::Break(Some(reason)),
+            ShardExit::Fatal(reason) if generation >= current => {
+                Flow::Break(Some(Ending::Fatal(reason)))
+            }
+            // Only a crash does this, except while the client stops: the
+            // processing tasks may be gone before the shard sees the
+            // cancellation.
+            ShardExit::EventsClosed | ShardExit::Panicked
+                if generation >= current && !self.launcher.stop.is_cancelled() =>
+            {
+                let crashed = match exit {
+                    ShardExit::Panicked => "the task of its connection",
+                    _ => "the task that processes its events",
+                };
+                Flow::Break(Some(Ending::Broken(format!(
+                    "shard {shard} ended unexpectedly: {crashed} crashed (the log has the panic)"
+                ))))
+            }
             // Stopped because its session lease was lost: started again once
             // the lease is back.
             ShardExit::Stopped { epoch, .. } if generation == current => {
@@ -499,5 +525,5 @@ impl Shards {
 
 pub(super) fn cannot_reshard(refused: Refused) -> Flow {
     tracing::error!(error = %refused.message, "cannot reshard");
-    Flow::Break(Some(refused.reason))
+    Flow::Break(Some(Ending::Fatal(refused.reason)))
 }

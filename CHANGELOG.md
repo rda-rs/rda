@@ -1704,6 +1704,22 @@ need none of it.
 
 ### Fixed
 
+- A panic no longer takes a part of the bot down for good. A gateway shard
+  whose connection panics (a bug, or the bot's own metrics sink or recorder)
+  resumes its session on a new connection, counted in
+  `rda_task_restarts_total{task="shard"}`; before, it stayed silent while the
+  health endpoint said it was ready. The rate limiter starts over, cache
+  sweeps go on after a filter of the cache policy panicked, and a cache
+  command that panics is given up (`CommandOutcome::Panicked`) instead of
+  ending the client. A worker behind a broker starts the processing task of a
+  shard again.
+- `Client::run` returns an error, not `Ok(())`, when a part of the client
+  crashed that cannot be started again, so a service manager restarts the bot.
+- A metrics sink that panics (`ClientBuilder::metrics_sink`) loses that one
+  value and nothing else.
+- A server whose cached data cannot be repaired, such as one a member model
+  panics for, is fetched again more and more rarely, up to once a minute,
+  instead of every second.
 - Ogg Opus made of several streams, one after the other, plays to its end:
   files put together with `cat`, and live stations that start a new stream for
   each title. A file ended after its first part, and a live source went on in
