@@ -390,6 +390,29 @@ impl Player {
     /// rest wait. The result describes the first track; nothing happens for no
     /// tracks (the result is then `Queued` at the place after the last).
     ///
+    /// # Examples
+    ///
+    /// The whole playlist for a link to one, otherwise one track. Not
+    /// [`LoadResult::tracks`](crate::model::LoadResult::tracks) for
+    /// everything: those of a search are the matches, of which a member wants
+    /// one.
+    ///
+    /// ```no_run
+    /// # async fn run(lavalink: rda_lavalink::Lavalink, player: rda_lavalink::Player, query: &str)
+    /// # -> Result<(), rda_lavalink::Error> {
+    /// use rda_lavalink::model::LoadResult;
+    ///
+    /// match lavalink.load(query).await? {
+    ///     LoadResult::Playlist(playlist) => {
+    ///         player.enqueue_all(playlist.tracks).await?;
+    ///     }
+    ///     found => {
+    ///         player.enqueue_all(found.first().cloned()).await?;
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`enqueue`](Self::enqueue); when the first track fails to start,

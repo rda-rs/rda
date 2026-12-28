@@ -59,6 +59,10 @@ impl Rest {
     /// prefix such as `ytsearch:` or `scsearch:` (which prefixes work
     /// depends on the node's sources and plugins).
     ///
+    /// The node opens the URL. When members choose it, leave the `http` source
+    /// of the node off: it opens any address the node can reach, also those
+    /// inside your network.
+    ///
     /// Nothing found is [`LoadResult::Empty`], and a source failure is
     /// [`LoadResult::Error`]: neither is an `Err`.
     ///

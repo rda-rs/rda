@@ -786,6 +786,13 @@ impl Lavalink {
     /// Loads the tracks of `identifier` (a URL or a prefixed search such as
     /// `ytsearch:...`) on the least loaded connected node.
     ///
+    /// The node opens the URL, not the bot. When members choose it, leave the
+    /// `http` source of the node off: with it a member can make the node open
+    /// addresses inside your network, such as `http://localhost:8080`.
+    ///
+    /// Nothing found and a source that fails are no `Err`, but
+    /// [`LoadResult::Empty`] and [`LoadResult::Error`].
+    ///
     /// # Errors
     ///
     /// [`Error::NoNodes`] when no node is connected, or the request's error.
