@@ -66,7 +66,7 @@ pub(super) fn check_startup(gate: &SessionStartGate, identifying: u32) -> Result
 /// Why the proxy stops after a shard ended with `exit`: a used-up session
 /// start limit is worth retrying after its reset, any other fatal close
 /// is a setting that will not fix itself, and a shard that ended without
-/// a fatal close is a failure.
+/// a fatal close is a failure, which names the task that crashed if one did.
 pub(super) fn stopped_by(exit: Option<ShardExit>) -> Stopped {
     match exit {
         Some(ShardExit::Fatal(reason @ FatalReason::SessionStartsExhausted { .. })) => {
@@ -79,6 +79,15 @@ pub(super) fn stopped_by(exit: Option<ShardExit>) -> Stopped {
             "a shard stopped for good: {reason} (see {})",
             reason.docs_url()
         )),
+        Some(exit @ (ShardExit::Panicked | ShardExit::EventsClosed)) => {
+            let crashed = match exit {
+                ShardExit::Panicked => "the task of its connection",
+                _ => "the task that publishes its events",
+            };
+            Stopped::Failed(format!(
+                "a shard ended unexpectedly: {crashed} crashed (the log has the panic)"
+            ))
+        }
         _ => Stopped::Failed("a shard stopped unexpectedly".to_owned()),
     }
 }
@@ -169,5 +178,22 @@ mod tests {
         let intents = ShardExit::Fatal(FatalReason::DisallowedIntents);
         assert!(matches!(stopped_by(Some(intents)), Stopped::Config(_)));
         assert!(matches!(stopped_by(None), Stopped::Failed(_)));
+    }
+
+    #[test]
+    fn a_crash_is_named() {
+        for (exit, crashed) in [
+            (ShardExit::Panicked, "the task of its connection crashed"),
+            (
+                ShardExit::EventsClosed,
+                "the task that publishes its events crashed",
+            ),
+        ] {
+            let Stopped::Failed(message) = stopped_by(Some(exit)) else {
+                panic!("a crash is a failure");
+            };
+            assert!(message.contains(crashed), "{message}");
+            assert!(message.contains("the log has the panic"), "{message}");
+        }
     }
 }
