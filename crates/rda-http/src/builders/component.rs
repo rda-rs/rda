@@ -1002,13 +1002,46 @@ impl Button {
     /// Checks the fields Discord allows for the button's style.
     // discord: developers/components/reference.mdx, "Button Structure":
     // labels of up to 80 characters, URLs of up to 512; premium buttons
-    // have no custom_id, label, url or emoji.
+    // have no custom_id, label, url or emoji. "Button Styles": a link
+    // needs a url, a premium button a sku_id, the others a custom_id.
     fn check(&self, path: &str) -> Result<(), ValidationError> {
         if self.style == ButtonStyleType::Premium && (self.label.is_some() || self.emoji.is_some())
         {
             return Err(ValidationError::invalid(
                 path,
                 "a premium button shows the SKU's own label; remove its label and emoji",
+            ));
+        }
+        let (has, needs) = match self.style {
+            ButtonStyleType::Link => (
+                self.url.is_some(),
+                "a link button needs a URL; make it with `Button::link`",
+            ),
+            ButtonStyleType::Premium => (
+                self.sku_id.is_some(),
+                "a premium button needs a SKU; make it with `Button::premium`",
+            ),
+            ButtonStyleType::Primary
+            | ButtonStyleType::Secondary
+            | ButtonStyleType::Success
+            | ButtonStyleType::Danger => (
+                self.custom_id.is_some(),
+                "a button with a color sends a custom ID; make it with `Button::primary` or one of \
+                 the others",
+            ),
+            // A style of a newer Discord.
+            _ => (true, ""),
+        };
+        if !has {
+            return Err(ValidationError::invalid(path, needs));
+        }
+        if self.style != ButtonStyleType::Premium
+            && self.emoji.is_none()
+            && self.label.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(ValidationError::invalid(
+                path,
+                "a button needs a label or an emoji",
             ));
         }
         if let Some(label) = &self.label {
@@ -2290,6 +2323,22 @@ mod tests {
             r#"{"type":2,"style":5,"label":"Go","url":"https://x.y","emoji":{"id":"9","name":"_"}}"#
         );
         assert!(validate(&[Component::row([Button::premium(sku).emoji("x")])]).is_err());
+        for wrong in [
+            Button::primary("", "p"),
+            Button::link("", "https://x.y"),
+            Button::primary("Open", "p").style(ButtonStyleType::Link),
+            Button::primary("Buy", "p").style(ButtonStyleType::Premium),
+            Button::link("Go", "https://x.y").style(ButtonStyleType::Success),
+        ] {
+            assert!(
+                validate(&[Component::row([wrong.clone()])]).is_err(),
+                "{wrong:?}"
+            );
+        }
+        let icon_only = Button::primary("", "p")
+            .emoji("x")
+            .style(ButtonStyleType::Danger);
+        assert!(validate(&[Component::row([icon_only])]).is_ok());
 
         let gallery = MediaGallery::new([
             MediaItem::new("https://x.y/a.png").description("A cat"),
