@@ -324,6 +324,8 @@ need none of it.
   `with_leases` and `with_queues` take one role from another store, such as
   jobs in Redis and everything else in Postgres. Everything needed to write a
   store is in `rda::store`, with its tests in `rda::store::conformance`.
+- `Broker::redis_with` takes a `RedisStore::builder(..)`, so a worker can reach
+  a Redis whose certificate comes from an authority of your own.
 - Types that had no path in `rda`: `rda::store::StoreError`,
   `rda::rt::TaskHandle` (what `ctx.spawn` returns) and `BoxFuture`,
   `rda::skew::ClockSkew` and `SkewWarning`, and

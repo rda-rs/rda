@@ -119,11 +119,11 @@ use rda_gateway::source::{Deliveries, SourceError, is_passing};
 #[cfg(feature = "broker")]
 use rda_http::proxy::{ProxySecret, ProxyTls};
 #[cfg(feature = "broker")]
-use rda_redis::RedisStore;
-#[cfg(feature = "broker")]
 use rda_redis::broker::claims::{ClaimHolder, ClaimOutcome, DeferRegistry};
 #[cfg(feature = "broker")]
 use rda_redis::broker::{DEFAULT_PARTITIONS, InteractionClaims, RedisBroker};
+#[cfg(feature = "broker")]
+use rda_redis::{RedisStore, RedisStoreBuilder};
 #[cfg(feature = "broker")]
 use rda_rt::tokio::{Cancellation, RealClock};
 
@@ -192,11 +192,36 @@ impl Broker {
     /// reached, the worker keeps retrying and receives no events. When trying
     /// again cannot help, as with a wrong password, the client's `run` ends
     /// with the error.
+    ///
+    /// For a server with a certificate of your own, see
+    /// [`redis_with`](Self::redis_with).
     #[cfg(feature = "broker")]
     pub fn redis(url: &str) -> RedisSource {
+        Self::redis_with(RedisStore::builder(url))
+    }
+
+    /// The Redis broker with the connection settings of `store`, such as a
+    /// private certificate authority; otherwise like [`redis`](Self::redis).
+    ///
+    /// The key prefix of `store` counts, unless
+    /// [`RedisSource::prefix`] changes it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::broker::{Broker, RedisSource};
+    /// use rda::redis::RedisStore;
+    /// use rda::tls::TrustRoots;
+    ///
+    /// fn events(ca: TrustRoots) -> RedisSource {
+    ///     let redis = RedisStore::builder("rediss://redis.internal:6380").tls_roots(ca);
+    ///     Broker::redis_with(redis).group("bot")
+    /// }
+    /// ```
+    #[cfg(feature = "broker")]
+    pub fn redis_with(store: RedisStoreBuilder) -> RedisSource {
         RedisSource {
-            url: url.into(),
-            prefix: "rda:".into(),
+            store,
             group: "bot".into(),
             partitions: DEFAULT_PARTITIONS,
             keys: None,
@@ -220,8 +245,7 @@ impl Broker {
 #[derive(Clone)]
 #[must_use = "a source does nothing until it is given to `ClientBuilder::source`"]
 pub struct RedisSource {
-    url: String,
-    prefix: String,
+    store: RedisStoreBuilder,
     group: String,
     partitions: u32,
     keys: Option<EnvelopeKeys>,
@@ -291,11 +315,7 @@ impl RedisSource {
     ///
     /// Panics when `prefix` contains `{` or `}`.
     pub fn prefix(mut self, prefix: &str) -> Self {
-        assert!(
-            !prefix.contains(['{', '}']),
-            "a Redis key prefix must not contain `{{` or `}}`; got `{prefix}`"
-        );
-        self.prefix = prefix.into();
+        self.store = self.store.prefix(prefix);
         self
     }
 
@@ -374,9 +394,8 @@ impl RedisSource {
 #[cfg(feature = "broker")]
 impl fmt::Debug for RedisSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The URL may hold a password.
         f.debug_struct("RedisSource")
-            .field("prefix", &self.prefix)
+            .field("store", &self.store)
             .field("group", &self.group)
             .field("partitions", &self.partitions)
             .field("signed", &self.keys.is_some())
@@ -406,9 +425,7 @@ impl EventSource for RedisSource {
                 .clone()
                 .unwrap_or_else(|| Arc::new(RealClock::new()));
             let store = loop {
-                let connecting = RedisStore::builder(&self.url)
-                    .prefix(&self.prefix)
-                    .connect();
+                let connecting = self.store.clone().connect();
                 let connected = tokio::select! {
                     () = cancel.cancelled() => return Ok(()),
                     connected = connecting => connected,
@@ -808,5 +825,25 @@ impl CommandSink for LazyCommands {
                 None => Err(GatewayCommandError::ShardStopped),
             }
         })
+    }
+}
+
+#[cfg(all(test, feature = "broker"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redis_source_keeps_the_settings_of_its_store() {
+        let store = RedisStore::builder("redis://user:secret@localhost").prefix("shop:");
+        let source = Broker::redis_with(store).group("bot");
+        let debug = format!("{source:?}");
+        assert!(debug.contains("shop:"), "{debug}");
+        assert!(!debug.contains("secret"), "{debug}");
+
+        let debug = format!("{:?}", source.prefix("other:"));
+        assert!(
+            debug.contains("other:") && !debug.contains("shop:"),
+            "{debug}"
+        );
     }
 }

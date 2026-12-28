@@ -408,6 +408,7 @@ impl fmt::Debug for RedisStore {
 }
 
 /// Settings of a [`RedisStore`], from [`RedisStore::builder`].
+#[derive(Clone)]
 #[must_use = "a builder does nothing until `connect` is awaited"]
 pub struct RedisStoreBuilder {
     target: Target,
@@ -601,6 +602,7 @@ fn certificates(
 }
 
 /// Where a builder connects to.
+#[derive(Clone)]
 enum Target {
     /// One server.
     Single(String),

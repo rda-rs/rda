@@ -111,8 +111,9 @@ uses TLS (`rediss://`), call `rda::tls::TlsBackend::install_default()`
 first in `main`.
 
 NATS and Redis take their own certificates the same way:
-`NatsLog::builder(url).tls_roots(..)` and `RedisStore::builder(url).tls_roots(..)`
-in the workers, `--nats-ca-file` and `--redis-ca-file` for the proxy.
+`NatsLog::builder(url).tls_roots(..)` for `Broker::nats_with` and
+`RedisStore::builder(url).tls_roots(..)` for `Broker::redis_with` and
+`Store::from_redis` in the workers, `--nats-ca-file` and `--redis-ca-file` for the proxy.
 `tls_identity` (`--nats-cert-file` with `--nats-key-file`, and the same for
 Redis) shows a certificate to a server that asks for one.
 
