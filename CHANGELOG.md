@@ -1619,6 +1619,8 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- `LocalStore` works again after the disk was full or failed for a moment. Every
+  later operation failed until the bot was restarted.
 - A shard that starts a new session while the bot's event queues are full keeps
   the session. It gave up on it after two seconds and tried again each minute,
   which could use up the day's session starts.

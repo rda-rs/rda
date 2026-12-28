@@ -3,7 +3,8 @@
 use std::fmt;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, Runtime};
@@ -53,6 +54,11 @@ use crate::queue::{
 /// throughput in the hundreds to low thousands per second depending on the
 /// disk; reads are much cheaper.
 ///
+/// When the disk fails, for example because it is full, the operation fails
+/// with [`Unavailable`](crate::StoreErrorKind::Unavailable), and the next one
+/// opens the file again. So the store works again once the disk does, without
+/// a restart of the bot.
+///
 /// # Blocking
 ///
 /// File I/O runs on the [`Runtime`]'s blocking thread pool, never on the
@@ -91,7 +97,13 @@ use crate::queue::{
 pub struct LocalStore(Arc<Inner>);
 
 struct Inner {
-    db: Database,
+    /// `None` while the file could not be opened again after a failure. An
+    /// operation holds the read lock until its transaction is over, so
+    /// whoever has the write lock may close the file.
+    db: RwLock<Option<Database>>,
+    /// Whether reading or writing the file failed. redb then refuses every
+    /// later operation until the file is closed and opened again.
+    failed: AtomicBool,
     path: PathBuf,
     clock: Arc<dyn Clock>,
     runtime: Arc<dyn Runtime>,
@@ -133,13 +145,24 @@ impl LocalStore {
             engine::check_format(&mut tables, &format!("the store file {}", path.display()))?;
         }
         txn.commit().map_err(|error| backend(error, &path))?;
-        Ok(Self(Arc::new(Inner {
-            db,
+        Ok(Self::with_database(db, path, clock, runtime))
+    }
+
+    /// The store in `db`, which is the file at `path`.
+    fn with_database(
+        db: Database,
+        path: PathBuf,
+        clock: Arc<dyn Clock>,
+        runtime: Arc<dyn Runtime>,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            db: RwLock::new(Some(db)),
+            failed: AtomicBool::new(false),
             path,
             clock,
             runtime,
             signals: QueueSignals::new(),
-        })))
+        }))
     }
 
     /// The path of the database file.
@@ -160,32 +183,89 @@ impl LocalStore {
         // the last handle is dropped after an awaited operation, the file is
         // closed and can be opened again at once.
         blocking::run(&self.0.runtime, move || {
-            let txn = inner
-                .db
-                .begin_write()
-                .map_err(|error| backend(error, &inner.path))?;
-            // Read the time only once this transaction holds the write lock:
-            // an operation queued behind others (or behind a slow fsync)
-            // then acts at the time it applies, never at a time earlier than
-            // an operation applied before it. Otherwise a claim could see a
-            // heartbeat's renewal as already lapsed, or a TTL would start
-            // before the write happened.
-            let now = inner.clock.wall();
-            let mut tables = RedbTxn::new(&txn);
-            let result = op(&mut tables, now);
-            let dirty = tables.dirty;
-            match result {
-                Ok(value) if dirty => {
-                    txn.commit().map_err(|error| backend(error, &inner.path))?;
-                    Ok(value)
-                }
-                other => {
-                    txn.abort().map_err(|error| backend(error, &inner.path))?;
-                    other
-                }
+            let result = inner.transact(op);
+            if let Err(error) = &result
+                && is_io(error)
+            {
+                inner.failed.store(true, Ordering::Release);
             }
+            result
         })
     }
+}
+
+impl Inner {
+    fn transact<T, F>(&self, op: F) -> Result<T, StoreError>
+    where
+        F: FnOnce(&mut dyn Txn, Wall) -> Result<T, StoreError>,
+    {
+        if self.failed.load(Ordering::Acquire) {
+            self.reopen()?;
+        }
+        let guard = self.db.read().unwrap_or_else(PoisonError::into_inner);
+        let Some(db) = &*guard else {
+            return Err(StoreError::unavailable(format!(
+                "the store file `{}` is closed after a failure of the disk",
+                self.path.display()
+            )));
+        };
+        let txn = db
+            .begin_write()
+            .map_err(|error| backend(error, &self.path))?;
+        // Read the time only once this transaction holds the write lock:
+        // an operation queued behind others (or behind a slow fsync)
+        // then acts at the time it applies, never at a time earlier than
+        // an operation applied before it. Otherwise a claim could see a
+        // heartbeat's renewal as already lapsed, or a TTL would start
+        // before the write happened.
+        let now = self.clock.wall();
+        let mut tables = RedbTxn::new(&txn);
+        let result = op(&mut tables, now);
+        let dirty = tables.dirty;
+        match result {
+            Ok(value) if dirty => {
+                txn.commit().map_err(|error| backend(error, &self.path))?;
+                Ok(value)
+            }
+            Ok(value) => {
+                txn.abort().map_err(|error| backend(error, &self.path))?;
+                Ok(value)
+            }
+            // The first error says more than one that follows from it.
+            Err(error) => {
+                let _ = txn.abort();
+                Err(error)
+            }
+        }
+    }
+
+    /// Closes the file after a failure and opens it again, which recovers
+    /// the last committed state. Fails as long as the disk does.
+    fn reopen(&self) -> Result<(), StoreError> {
+        let mut db = self.db.write().unwrap_or_else(PoisonError::into_inner);
+        // Another operation may have done it meanwhile.
+        if !self.failed.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        // The file is locked while it is open.
+        *db = None;
+        // Not `create`: an empty file in place of a missing one would look
+        // like a store that lost everything.
+        *db = Some(Database::open(&self.path).map_err(|error| backend(error, &self.path))?);
+        self.failed.store(false, Ordering::Release);
+        tracing::warn!(
+            path = %self.path.display(),
+            "opened the store file again after a failure of the disk"
+        );
+        Ok(())
+    }
+}
+
+/// Whether `error` comes from the disk, after which redb must reopen the file.
+fn is_io(error: &StoreError) -> bool {
+    std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<redb::Error>())
+        .is_some_and(|error| matches!(error, redb::Error::Io(_) | redb::Error::PreviousIo))
 }
 
 impl fmt::Debug for LocalStore {
@@ -613,12 +693,15 @@ impl QueueStore for LocalStore {
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Bound;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use rda_base::time::Wall;
     use rda_rt::test::TestClock;
     use rda_rt::tokio::{TaskTracker, TokioRuntime};
+    use redb::backends::FileBackend;
+    use redb::{BackendError, StorageBackend};
 
     use super::LocalStore;
     use crate::engine::queue;
@@ -659,6 +742,105 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// A file on a disk that can be made to fail.
+    #[derive(Debug)]
+    struct Disk {
+        file: FileBackend,
+        full: Arc<AtomicBool>,
+    }
+
+    impl Disk {
+        fn check(&self) -> Result<(), BackendError> {
+            if self.full.load(Ordering::Acquire) {
+                return Err(BackendError::Io(std::io::ErrorKind::StorageFull.into()));
+            }
+            Ok(())
+        }
+    }
+
+    impl StorageBackend for Disk {
+        fn len(&self) -> Result<u64, BackendError> {
+            self.file.len()
+        }
+        fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
+            self.file.read(offset, out)
+        }
+        fn set_len(&self, len: u64) -> Result<(), BackendError> {
+            self.check()?;
+            self.file.set_len(len)
+        }
+        fn sync_data(&self) -> Result<(), BackendError> {
+            self.check()?;
+            self.file.sync_data()
+        }
+        fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
+            self.check()?;
+            self.file.write(offset, data)
+        }
+        fn close(&self) -> Result<(), BackendError> {
+            self.file.close()
+        }
+        fn try_lock_range(&self, a: Bound<u64>, b: Bound<u64>) -> Result<bool, BackendError> {
+            self.file.try_lock_range(a, b)
+        }
+        fn try_lock_shared_range(
+            &self,
+            a: Bound<u64>,
+            b: Bound<u64>,
+        ) -> Result<bool, BackendError> {
+            self.file.try_lock_shared_range(a, b)
+        }
+        fn lock_range(&self, a: Bound<u64>, b: Bound<u64>) -> Result<(), BackendError> {
+            self.file.lock_range(a, b)
+        }
+        fn lock_shared_range(&self, a: Bound<u64>, b: Bound<u64>) -> Result<(), BackendError> {
+            self.file.lock_shared_range(a, b)
+        }
+        fn unlock_range(&self, a: Bound<u64>, b: Bound<u64>) -> Result<(), BackendError> {
+            self.file.unlock_range(a, b)
+        }
+        fn query_lock_range(&self, a: Bound<u64>, b: Bound<u64>) -> Result<bool, BackendError> {
+            self.file.query_lock_range(a, b)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_store_works_again_once_the_disk_does() {
+        use crate::StoreErrorKind;
+        use crate::kv::{Expect, Kv};
+
+        let dir = scratch();
+        let path = dir.join("store.redb");
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(1_700_000_000_000)));
+        let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
+        drop(LocalStore::open(&path, clock.clone(), runtime.clone()).unwrap());
+        let full = Arc::new(AtomicBool::new(false));
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let disk = Disk {
+            file: FileBackend::new(file),
+            full: Arc::clone(&full),
+        };
+        let db = redb::Builder::new().create_with_backend(disk).unwrap();
+        let store = LocalStore::with_database(db, path, clock, runtime);
+        let put = |value: &str| store.put("key", value.into(), None, Expect::Any);
+        put("before").await.unwrap();
+
+        full.store(true, Ordering::Release);
+        let error = put("lost").await.unwrap_err();
+        assert_eq!(error.kind(), StoreErrorKind::Unavailable, "{error}");
+        // The file itself is fine, and is opened without the broken disk.
+        let entry = store.get("key").await.unwrap().unwrap();
+        assert_eq!(entry.value, b"before");
+        put("after").await.unwrap();
+        assert_eq!(store.get("key").await.unwrap().unwrap().value, b"after");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Opens `path`, writes a key-value entry, leaves the file as format
