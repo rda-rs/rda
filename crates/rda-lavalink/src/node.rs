@@ -219,6 +219,9 @@ pub(crate) enum Signal {
     /// The grace period after the `down`-th drop of node `node` ended
     /// (sent by the client to itself).
     GraceOver { node: usize, down: u64 },
+    /// Everything sent before this one is handled (from `testing`).
+    #[cfg(feature = "test-util")]
+    Handled(tokio::sync::oneshot::Sender<()>),
 }
 
 #[derive(Default)]
@@ -264,6 +267,15 @@ impl Node {
             stats: shared.stats.clone(),
             penalty: penalty(shared.stats.as_ref()),
         }
+    }
+
+    /// Connects the node with `session`, or disconnects it, without a
+    /// websocket.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn pretend(&self, session: Option<String>) {
+        let mut shared = self.shared();
+        shared.connected = session.is_some();
+        shared.session = session;
     }
 
     /// Records a stats report (from the websocket).

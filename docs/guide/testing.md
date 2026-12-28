@@ -118,4 +118,16 @@ fake.kick(100); // a moderator disconnects the bot
 `fail`, `play_for`, `move_to`, `lose_connection` and `refuse_joins` play the
 other things that can happen.
 
+A bot that plays through Lavalink gets the same from the feature `lavalink`:
+
+```rust,ignore
+let fake = rda_test::lavalink::FakeLavalink::new();
+let bot = TestBot::new(|router| router.register(play).state(fake.lavalink()));
+fake.serve("ytsearch:noise", []); // this search finds nothing
+
+bot.slash("play").option("song", "Ode to Joy").send().await;
+assert_eq!(fake.next_track(100).await.info.title, "Ode to Joy");
+fake.go_down().await; // the server is gone; `come_back` starts it again
+```
+
 To test how your bot behaves when Discord fails, [simulate it](test-simulation.md).

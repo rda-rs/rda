@@ -37,6 +37,9 @@ flows = ["gateway", "rda/flows", "rda-rt/crypto"]
 # Voice channels without a voice server (`rda_test::voice`), for bots that
 # play audio. Builds libopus, as `voice` of `rda` does.
 voice = ["gateway", "rda/voice"]
+# A Lavalink server without a server (`rda_test::lavalink`), for bots that
+# play music through Lavalink.
+lavalink = ["gateway", "rda/lavalink"]
 # Replay recordings of production bots (`rda_test::replay`). It drives the
 # client through the unstable event source internally, but no type of that
 # API appears in `rda_test::replay`, so the feature keeps a stable name.

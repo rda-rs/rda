@@ -15,6 +15,8 @@
 //!   Discord gateway.
 //! - `voice::FakeVoice` (`voice` feature): voice channels without a voice
 //!   server.
+//! - `lavalink::FakeLavalink` (`lavalink` feature): a Lavalink server that
+//!   plays nothing and needs no time.
 //! - [`web::MockWeb`]: answers a `Fetcher` in place of the internet.
 //! - [`sim::Sim`]: a deterministic simulation harness that injects seeded
 //!   faults and records a replayable trace.
@@ -44,6 +46,55 @@ pub mod flow;
 mod form;
 #[cfg(feature = "gateway")]
 pub mod gateway;
+#[cfg(feature = "lavalink")]
+pub mod lavalink {
+    //! A Lavalink server for a bot under test, without a server and without
+    //! Discord.
+    //!
+    //! Give [`FakeLavalink::lavalink`] to the bot where it expects its
+    //! `State<Lavalink>`. Tracks play until the test says that they have
+    //! ended.
+    //!
+    //! ```
+    //! use rda::lavalink::Lavalink;
+    //! use rda::prelude::*;
+    //! use rda_test::bot::TestBot;
+    //! use rda_test::lavalink::FakeLavalink;
+    //!
+    //! /// Plays a song
+    //! #[command]
+    //! async fn play(ctx: Ctx, song: String, State(lavalink): State<Lavalink>) -> Result {
+    //!     let (guild, channel) = (GuildId::new(1).unwrap(), ChannelId::new(2).unwrap());
+    //!     let player = lavalink.join(guild, channel).await?;
+    //!     let found = lavalink.load(&format!("ytsearch:{song}")).await?;
+    //!     let Some(track) = found.first() else {
+    //!         ctx.reply("Nothing found.").await?;
+    //!         return Ok(());
+    //!     };
+    //!     player.enqueue(track.clone()).await?;
+    //!     ctx.reply(format!("Added {}.", track.info.title)).await?;
+    //!     Ok(())
+    //! }
+    //!
+    //! # #[tokio::main(flavor = "current_thread")]
+    //! # async fn main() {
+    //! let fake = FakeLavalink::new();
+    //! let bot = TestBot::new(|router| router.register(play).state(fake.lavalink()));
+    //! let answer = bot.slash("play").option("song", "Ode to Joy").send().await;
+    //! answer.assert_replied_with("Added Ode to Joy.");
+    //!
+    //! assert_eq!(fake.next_track(1).await.info.title, "Ode to Joy");
+    //! fake.finish(1).await;
+    //! assert!(fake.player(1).unwrap().track.is_none());
+    //!
+    //! fake.serve("ytsearch:noise", []);
+    //! let answer = bot.slash("play").option("song", "noise").send().await;
+    //! answer.assert_replied_with("Nothing found.");
+    //! # }
+    //! ```
+
+    pub use rda::lavalink::testing::FakeLavalink;
+}
 pub mod mock;
 #[cfg(feature = "replay")]
 pub mod replay;

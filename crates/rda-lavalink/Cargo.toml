@@ -18,6 +18,9 @@ default = ["tls-aws-lc"]
 # compiler, or ring. aws-lc-rs wins when both are on. One is required.
 tls-aws-lc = ["rda-rt/tls-aws-lc", "rda-http/tls-aws-lc", "tokio-websockets/aws_lc_rs"]
 tls-ring = ["rda-rt/tls-ring", "rda-http/tls-ring", "tokio-websockets/ring"]
+# A Lavalink server without a server, for the tests of a bot (the `testing`
+# module).
+test-util = []
 
 [dependencies]
 bytes = { workspace = true }

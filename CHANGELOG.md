@@ -364,6 +364,13 @@ need none of it.
 
 ### Added
 
+- **A Lavalink server for tests: `rda_test::lavalink::FakeLavalink`**
+  (feature `lavalink` of `rda-test`). Give `fake.lavalink()` to the bot where
+  it expects its `State<Lavalink>`: loads, joins, the queue, volumes and
+  events work as with a real server, without one. A track plays until the test
+  calls `finish`, `fail` or `play_for`; `serve` decides what a search finds,
+  `next_track` gives what started, and `go_down` and `come_back` restart the
+  server.
 - **Stores of your own do what Redis and Postgres do.**
   `Store::with_identify_queue` says that the bot's processes share the store:
   they then share session starts and reshard together. `with_kv`,

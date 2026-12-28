@@ -19,6 +19,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_websockets::{Message, ServerBuilder};
 
+use crate::fake_rest::{apply, decode, error, new_player};
 use crate::model::fixtures::track_json;
 
 /// The password every fake node expects.
@@ -219,7 +220,9 @@ impl FakeNode {
                     .players
                     .entry((*guild).to_owned())
                     .or_insert_with(|| new_player(guild));
-                apply(player, &body);
+                apply(player, &body, |track| {
+                    track_json(track.trim_start_matches("enc-"))
+                });
                 (StatusCode::OK, player.clone())
             }
             (&Method::DELETE, ["", "v4", "sessions", _, "players", guild]) => {
@@ -231,46 +234,11 @@ impl FakeNode {
     }
 }
 
-fn error(status: u16, message: &str) -> Value {
-    json!({"timestamp": 0, "status": status, "error": message, "message": message, "path": "/"})
-}
-
 /// The track of an encoded form, which begins with `enc-` here.
 fn decoded(encoded: &str) -> (StatusCode, Value) {
     match encoded.strip_prefix("enc-") {
         Some(title) => (StatusCode::OK, track_json(title)),
         None => (StatusCode::BAD_REQUEST, error(400, "Not a track")),
-    }
-}
-
-fn new_player(guild: &str) -> Value {
-    json!({"guildId": guild, "track": null, "volume": 100, "paused": false,
-           "state": {"time": 0, "position": 0, "connected": false, "ping": -1},
-           "voice": {"token": "", "endpoint": "", "sessionId": ""}, "filters": {}})
-}
-
-/// Applies a player update the way Lavalink does.
-fn apply(player: &mut Value, update: &Value) {
-    if let Some(track) = update.get("track") {
-        player["track"] = match (track.get("encoded"), track.get("identifier")) {
-            (Some(Value::String(encoded)), _) => {
-                let mut track = track_json(encoded.trim_start_matches("enc-"));
-                if let Some(data) = update["track"].get("userData") {
-                    track["userData"] = data.clone();
-                }
-                track
-            }
-            (_, Some(Value::String(identifier))) => track_json(identifier),
-            _ => Value::Null,
-        };
-    }
-    for key in ["volume", "paused", "filters", "voice"] {
-        if let Some(value) = update.get(key) {
-            player[key] = value.clone();
-        }
-    }
-    if let Some(position) = update.get("position") {
-        player["state"]["position"] = position.clone();
     }
 }
 
@@ -286,22 +254,6 @@ fn load(identifier: &str) -> Value {
     } else {
         json!({"loadType": "track", "data": track_json(identifier)})
     }
-}
-
-fn decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            out.push(u8::from_str_radix(&value[i + 1..i + 3], 16).unwrap());
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).unwrap()
 }
 
 /// Waits until `condition` holds, for at most five seconds.

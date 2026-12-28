@@ -58,6 +58,13 @@
 //!   ([`node::penalty`]).
 //! - Parsing tolerates newer servers and plugins: unknown fields, load
 //!   types, messages and events never cause errors.
+//!
+//! # Features
+//!
+//! - `tls-aws-lc` (default) or `tls-ring`: the TLS backend.
+//! - `test-util`: a Lavalink server without a server, for tests (the
+//!   [`testing`] module).
+#![cfg_attr(not(feature = "test-util"), doc = "\n[`testing`]: crate")]
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"
@@ -71,9 +78,13 @@ pub mod node;
 pub mod player;
 pub mod queue;
 pub mod rest;
+#[cfg(feature = "test-util")]
+pub mod testing;
 
 #[cfg(test)]
 mod fake;
+#[cfg(any(test, feature = "test-util"))]
+mod fake_rest;
 #[cfg(test)]
 mod tests;
 

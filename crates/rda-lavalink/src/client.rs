@@ -113,6 +113,7 @@ pub struct LavalinkBuilder {
     join_timeout: Duration,
     self_deaf: bool,
     client_name: String,
+    fake: bool,
 }
 
 impl fmt::Debug for LavalinkBuilder {
@@ -169,6 +170,13 @@ impl LavalinkBuilder {
         self
     }
 
+    /// For the only node to be the one of `testing`.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn fake(mut self) -> Self {
+        self.fake = true;
+        self
+    }
+
     /// Builds the client. Nodes connect once the bot's user ID is known
     /// and a Tokio runtime runs.
     ///
@@ -209,6 +217,7 @@ impl LavalinkBuilder {
                 join_timeout: self.join_timeout,
                 self_deaf: self.self_deaf,
                 client_name: self.client_name,
+                fake: self.fake,
                 events,
                 signal_sender,
                 cancel: Cancellation::new(),
@@ -595,6 +604,9 @@ pub(crate) struct Inner {
     join_timeout: Duration,
     self_deaf: bool,
     client_name: String,
+    /// Whether the node is the one of `testing`, which has no connection and
+    /// answers the voice states itself.
+    fake: bool,
     events: broadcast::Sender<LavalinkEvent>,
     signal_sender: mpsc::UnboundedSender<Signal>,
     cancel: Cancellation,
@@ -656,6 +668,7 @@ impl Lavalink {
             join_timeout: Duration::from_secs(10),
             client_name: format!("rda-lavalink/{}", env!("CARGO_PKG_VERSION")),
             self_deaf: true,
+            fake: false,
         }
     }
 
@@ -1041,6 +1054,10 @@ impl Lavalink {
             };
             (user_id, signals)
         };
+        tokio::spawn(handle_signals(Arc::downgrade(&self.inner), signals));
+        if self.inner.fake {
+            return;
+        }
         let identity = Identity {
             user_id: user_id.to_string(),
             client_name: self.inner.client_name.clone(),
@@ -1054,7 +1071,6 @@ impl Lavalink {
                 self.inner.cancel.clone(),
             ));
         }
-        tokio::spawn(handle_signals(Arc::downgrade(&self.inner), signals));
     }
 
     /// Stops the node connections. Players keep playing on the nodes until
@@ -1390,6 +1406,10 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
         };
         let client = Lavalink { inner };
         match signal {
+            #[cfg(feature = "test-util")]
+            Signal::Handled(done) => {
+                let _ = done.send(());
+            }
             Signal::Ready { node, resumed } => {
                 let left_behind: Vec<GuildId> = {
                     let mut state = client.state();
@@ -1653,8 +1673,52 @@ impl Lavalink {
     }
 }
 
+/// For `testing`, which stands in for the only node and for Discord.
+#[cfg(feature = "test-util")]
+impl Lavalink {
+    /// Sends the voice states to `sender`, whatever is attached later.
+    pub(crate) fn pretend(&self, sender: Arc<dyn VoiceShardSender>) {
+        self.state().sender = Some(sender);
+    }
+
+    /// Reports what the node's connection would, and waits until it is
+    /// handled.
+    pub(crate) async fn report(&self, signals: impl IntoIterator<Item = Signal>) {
+        self.start();
+        for signal in signals {
+            let _ = self.inner.signal_sender.send(signal);
+        }
+        let (done, handled) = tokio::sync::oneshot::channel();
+        let _ = self.inner.signal_sender.send(Signal::Handled(done));
+        let _ = handled.await;
+    }
+
+    /// The node starts a session, or its connection is gone.
+    pub(crate) async fn pretend_session(&self, session: Option<String>) {
+        let signal = match session {
+            Some(_) => Signal::Ready {
+                node: 0,
+                resumed: false,
+            },
+            None => Signal::Down { node: 0 },
+        };
+        self.inner.nodes[0].pretend(session);
+        self.report([signal]).await;
+    }
+
+    /// As [`pretend_session`](Self::pretend_session) with a session, before
+    /// the client has started.
+    pub(crate) fn pretend_connected(&self, session: String) {
+        self.inner.nodes[0].pretend(Some(session));
+    }
+}
+
 impl VoiceConnector for Lavalink {
     fn attach(&self, sender: Arc<dyn VoiceShardSender>) {
+        if self.inner.fake {
+            // Joins are answered without Discord.
+            return;
+        }
         self.state().sender = Some(sender);
         self.start();
     }
@@ -1757,6 +1821,9 @@ impl VoiceConnector for Lavalink {
     }
 
     fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
+        if self.inner.fake {
+            return;
+        }
         let user_id = match change {
             ShardSessionChange::Reidentified { user_id } => user_id,
             ShardSessionChange::Resumed => return self.ask_again(shard),
