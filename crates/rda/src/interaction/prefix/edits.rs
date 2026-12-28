@@ -62,8 +62,10 @@ impl EditTracking {
         self
     }
 
-    /// Deletes the bot's answer when the user deletes the invoking message
-    /// within the window.
+    /// Deletes the bot's answer when the invoking message is deleted within
+    /// the window: by its user, by a moderator, or by a bot that clears the
+    /// channel in bulk. The answers to messages deleted in bulk go in one
+    /// request when the bot has Manage Messages, else one by one.
     pub fn track_deletion(self) -> Self {
         self.track_deletion_if(true)
     }

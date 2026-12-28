@@ -48,6 +48,6 @@ async fn add(ctx: Ctx, a: i32, b: i32) -> Result {
 - The waits, prompts and Views of the run before end: only a click on the new
   answer counts.
 - `track_deletion` deletes the answer when the invocation is deleted
-  within the window.
+  within the window, alone or in bulk by a purge.
 - The re-run passes the same checks, cooldowns and middleware as any
   use; a cooldown can therefore refuse it.

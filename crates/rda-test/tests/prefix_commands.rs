@@ -1564,6 +1564,59 @@ async fn edited_invocations_run_again_and_edit_the_answer() {
 }
 
 #[tokio::test]
+async fn invocations_deleted_in_bulk_take_their_answers_along() {
+    use rda::interaction::prefix::EditTracking;
+
+    const BULK: &str = "/channels/{channel_id}/messages/bulk-delete";
+
+    for allowed in [true, false] {
+        let tracking = EditTracking::new(std::time::Duration::from_secs(60)).track_deletion();
+        let config = PrefixConfig::new().prefix("!").edit_tracking(tracking);
+        let mut running = start_client(builder(config).build().unwrap()).await;
+        running
+            .discord
+            .respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+        let bulk = if allowed {
+            MockResponse::no_content()
+        } else {
+            let body = r#"{"code": 50013, "message": "Missing Permissions"}"#;
+            MockResponse::json(403, body.to_owned())
+        };
+        running.discord.respond_always(Method::Post, BULK, bulk);
+        for id in [901_u64, 902, 903] {
+            let sent = MockResponse::json(200, message(id, &user(1), "sent", ""));
+            running.discord.respond(Method::Post, MESSAGES, sent);
+            send(&mut running, id - 800, 40, "!roll", "").await;
+            posted(&running, usize::try_from(id - 900).unwrap()).await;
+        }
+        // 903, the answer to 103, was deleted with the invocations.
+        let ids = r#"["101", "102", "103", "903", "99"]"#;
+        running
+            .connection
+            .dispatch(
+                "MESSAGE_DELETE_BULK",
+                &format!(r#"{{"ids": {ids}, "channel_id": "{TEXT}"}}"#),
+            )
+            .await
+            .unwrap();
+        let requests = calls(&running, Method::Post, BULK, 1).await;
+        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+        assert_eq!(body["messages"], serde_json::json!(["901", "902"]));
+        if !allowed {
+            // Its own messages the bot may delete, one by one.
+            let deletes = calls(&running, Method::Delete, MESSAGE, 2).await;
+            let paths = deletes.iter().map(|call| call.path_and_query.as_str());
+            for (path, id) in paths.zip(["/messages/901", "/messages/902"]) {
+                assert!(path.ends_with(id), "{path}");
+            }
+        }
+        let single = running.discord.calls_to(Method::Delete, MESSAGE).len();
+        assert_eq!(single, if allowed { 0 } else { 2 });
+        running.stop_within(LIMIT).await;
+    }
+}
+
+#[tokio::test]
 async fn prefix_help_lists_and_explains_prefix_commands() {
     let client = builder(PrefixConfig::new().prefix("?"))
         .commands((

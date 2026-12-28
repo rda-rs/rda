@@ -2746,7 +2746,13 @@ fn add_prefix_dispatch(
         let on_delete = Arc::clone(&dispatch);
         events.add(
             move |delete: crate::event::MessageDelete, ctx: crate::event::EventCtx| {
-                on_delete.deleted(&delete, &ctx)
+                on_delete.deleted(&[delete.id], &ctx)
+            },
+        );
+        let on_bulk_delete = Arc::clone(&dispatch);
+        events.add(
+            move |delete: crate::event::MessageDeleteBulk, ctx: crate::event::EventCtx| {
+                on_bulk_delete.deleted(&delete.ids, &ctx)
             },
         );
     }

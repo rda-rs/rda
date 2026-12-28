@@ -395,32 +395,33 @@ impl PrefixDispatch {
         }
     }
 
-    /// Forgets a deleted invocation and, with
+    /// Forgets the deleted invocations among `messages` and, with
     /// [`EditTracking::track_deletion`](super::EditTracking::track_deletion),
-    /// deletes the bot's answer.
+    /// deletes the bot's answers.
     #[cfg(feature = "gateway")]
     pub(crate) fn deleted(
         &self,
-        delete: &rda_model::gateway::MessageDelete,
+        messages: &[rda_model::id::MessageId],
         event: &EventCtx,
     ) -> BoxFuture<'static, Result> {
-        let answer = self
-            .tracker
-            .as_ref()
-            .and_then(|tracker| tracker.deleted(delete.id, self.clock.mono()));
-        let Some((channel, message)) = answer else {
+        let mut answers = Vec::new();
+        if let Some(tracker) = &self.tracker {
+            let now = self.clock.mono();
+            for message in messages {
+                // A purge often takes the answer along.
+                answers.extend(
+                    tracker
+                        .deleted(*message, now)
+                        .filter(|(_, answer)| !messages.contains(answer)),
+                );
+            }
+        }
+        if answers.is_empty() {
             return Box::pin(async { Ok(()) });
-        };
+        }
         let http = event.http().clone();
         Box::pin(async move {
-            // Deleted by hand meanwhile is fine; other failures are only
-            // logged, the invocation is gone either way.
-            if let Err(error) = http.api().delete_message(channel, message).await {
-                let error = Error::from(error);
-                if !error.is_not_found() {
-                    tracing::debug!(%error, "the answer to a deleted command could not be deleted");
-                }
-            }
+            delete_answers(&http, answers).await;
             Ok(())
         })
     }
@@ -743,6 +744,40 @@ fn resolve_path(
         rest = after.trim_start();
     }
     Ok((path, rest.to_owned()))
+}
+
+/// Deletes the bot's `answers` to deleted messages. One that was deleted by
+/// hand meanwhile is fine; other failures are only logged, the invocations
+/// are gone either way.
+#[cfg(feature = "gateway")]
+async fn delete_answers(
+    http: &rda_http::client::Http,
+    answers: Vec<(rda_model::id::ChannelId, rda_model::id::MessageId)>,
+) {
+    // Messages deleted in bulk are of one channel, and so are the answers.
+    // One request for all of them needs Manage Messages, which deleting the
+    // bot's own messages one by one does not.
+    if let [(channel, _), _, ..] = answers[..]
+        && answers.len() <= rda_model::limits::BULK_DELETE_MESSAGES
+        && answers.iter().all(|(other, _)| *other == channel)
+    {
+        let messages = answers.iter().map(|(_, message)| *message);
+        let body = rda_http::api::BulkDeleteMessagesRequest::new(messages);
+        match http.api().bulk_delete_messages(channel, body).await {
+            Ok(_) => return,
+            Err(error) => {
+                tracing::debug!(%error, "the answers to deleted commands are deleted one by one");
+            }
+        }
+    }
+    for (channel, message) in answers {
+        if let Err(error) = http.api().delete_message(channel, message).await {
+            let error = Error::from(error);
+            if !error.is_not_found() {
+                tracing::debug!(%error, "the answer to a deleted command could not be deleted");
+            }
+        }
+    }
 }
 
 /// The text for permissions that cannot be checked right now.

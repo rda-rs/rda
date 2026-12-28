@@ -1688,6 +1688,9 @@ need none of it.
 
 ### Fixed
 
+- `EditTracking::track_deletion` also deletes the bot's answers when the
+  invoking messages are deleted in bulk, as purge commands and moderation bots
+  do. Until now only a message deleted on its own took its answer along.
 - **Prefix commands take ordinary text.** A command with a flag refused more
   than 64 words and any quote that is never closed (`'tis the season`), and an
   `Option<T>` or `greedy` option before a free text did the same with the
