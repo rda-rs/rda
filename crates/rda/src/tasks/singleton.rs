@@ -4,18 +4,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rda_base::time::{Boot, Clock, ClockEpoch};
+use rda_base::time::{Clock, ClockEpoch};
 use rda_rt::tokio::Cancellation;
-use rda_store::{Lease, LeaseStore};
+use rda_store::{Hold, LeaseStore, Renewal};
 
 use super::Entry;
 use super::ctx::TaskCtx;
 use super::runner::{Common, jitter, schedule};
-
-/// The share of the TTL after which a holder that could not renew stops
-/// on its own: before the lease expires in the store and another process
-/// can take it.
-const SELF_FENCE: f64 = 0.6;
 
 /// The lease key of task `name`.
 pub(super) fn key(name: &str) -> String {
@@ -34,26 +29,21 @@ pub(crate) struct Held {
     lost: AtomicBool,
 }
 
-/// The lease as last renewed, and when the request was sent (boot time,
-/// which counts a suspend) and in which clock epoch: the lease lasts at
-/// least its time to live from then, however late the answer came.
+/// The lease as last renewed, and in which clock epoch it was asked for.
 struct Renewed {
-    lease: Lease,
-    at: Boot,
+    hold: Hold,
     epoch: ClockEpoch,
 }
 
 impl Held {
     fn new(
-        lease: Lease,
+        state: Renewed,
         leases: Arc<dyn LeaseStore>,
         common: &Common,
         ttl: Duration,
-        (at, epoch): (Boot, ClockEpoch),
         stop: Cancellation,
     ) -> Self {
         let clock = Arc::clone(&common.clock);
-        let state = Renewed { lease, at, epoch };
         Self {
             leases,
             clock,
@@ -69,7 +59,7 @@ impl Held {
     }
 
     pub(super) fn fence(&self) -> u64 {
-        self.state().lease.fence
+        self.state().hold.lease().fence
     }
 
     pub(super) fn is_lost(&self) -> bool {
@@ -84,24 +74,20 @@ impl Held {
         self.stop.cancel();
     }
 
-    /// How long ago the lease was last renewed, counting a suspend.
-    fn since_renewal(&self) -> Duration {
-        self.clock.boot().saturating_duration_since(self.state().at)
-    }
-
-    /// Whether the lease is still held. One that was not renewed for
-    /// [`SELF_FENCE`] of its time counts as lost; otherwise the store is
-    /// asked only when the clock jumped since the last renewal, since the
+    /// Whether the lease is still held. One that was not renewed until its
+    /// [fence](Hold::fence_at) counts as lost; otherwise the store is asked
+    /// only when the clock jumped since the last renewal, since the
     /// renewal loop asks it every third of that time anyway.
     pub(super) async fn check(&self) -> bool {
         if self.is_lost() {
             return false;
         }
-        let (lease, epoch) = {
+        let (hold, epoch) = {
             let state = self.state();
-            (state.lease.clone(), state.epoch)
+            (state.hold.clone(), state.epoch)
         };
-        if self.since_renewal() >= self.ttl.mul_f64(SELF_FENCE) {
+        let lease = hold.lease();
+        if !hold.is_live(self.clock.boot()) {
             self.lose(&lease.key, "the singleton lease was not renewed in time");
             return false;
         }
@@ -130,12 +116,12 @@ impl Held {
     /// to stop, must have ended by then.
     async fn keep(&self, name: &str) {
         let mut jumps = self.clock.subscribe_jumps();
-        let fence_after = self.ttl.mul_f64(SELF_FENCE);
         let mut next = self.clock.mono() + self.ttl / 3;
         let mut stopping = false;
         loop {
             if self.is_lost() {
-                return self.clock.sleep(self.ttl.saturating_sub(fence_after)).await;
+                // From the fence to the end of the lease.
+                return self.clock.sleep(self.ttl / 5 * 2).await;
             }
             tokio::select! {
                 () = self.clock.sleep_until(next) => {}
@@ -149,31 +135,32 @@ impl Held {
                 Some(_) = jumps.next() => {}
             }
             // Stop on our own before the store lets another process in.
-            let left = fence_after.saturating_sub(self.since_renewal());
-            if left.is_zero() {
+            let mut hold = self.state().hold.clone();
+            if !hold.is_live(self.clock.boot()) {
                 self.lose(name, "the singleton lease was not renewed in time");
                 continue;
             }
-            let lease = self.state().lease.clone();
-            let (at, epoch) = (self.clock.boot(), self.clock.epoch());
-            let renewed = tokio::select! {
-                renewed = self.leases.renew(&lease, self.ttl) => Some(renewed),
-                () = self.clock.sleep(left) => None,
+            let (asked, epoch) = (self.clock.boot(), self.clock.epoch());
+            let answer = tokio::select! {
+                answer = self.leases.renew(hold.lease(), self.ttl) => Some(answer),
+                () = hold.fenced(&*self.clock) => None,
             };
-            match renewed {
-                Some(Ok(lease)) => {
-                    let mut state = self.state();
-                    *state = Renewed { lease, at, epoch };
+            let Some(answer) = answer else {
+                self.lose(name, "the singleton lease was not renewed in time");
+                continue;
+            };
+            match hold.renewed(asked, self.ttl, answer) {
+                Renewal::Held => {
+                    *self.state() = Renewed { hold, epoch };
                     next = self.clock.mono() + self.ttl / 3;
                 }
-                Some(Err(error)) if error.is_conflict() => {
+                Renewal::Lost(_) => {
                     self.lose(name, "another process holds the singleton lease");
                 }
-                Some(Err(error)) => {
+                Renewal::Failed(error) => {
                     tracing::warn!(task = %name, %error, "could not renew the singleton lease");
                     next = self.clock.mono() + Duration::from_secs(1).min(self.ttl / 6);
                 }
-                None => self.lose(name, "the singleton lease was not renewed in time"),
             }
         }
     }
@@ -196,25 +183,23 @@ pub(super) async fn run(
     );
     let mut attempt = 0u64;
     while !stop.is_cancelled() && !entry.control.is_finished() {
-        let sent = (clock.boot(), clock.epoch());
-        match leases.acquire(&key, &owner, ttl).await {
+        let (asked, epoch) = (clock.boot(), clock.epoch());
+        let taken = leases.acquire(&key, &owner, ttl).await;
+        match taken.map(|lease| lease.map(|lease| Hold::new(lease, asked, ttl))) {
             // The answer took so long that the lease may lapse any moment.
-            Ok(Some(lease))
-                if clock.boot().saturating_duration_since(sent.0) >= ttl.mul_f64(SELF_FENCE) =>
-            {
+            Ok(Some(hold)) if !hold.is_live(clock.boot()) => {
                 tracing::warn!(task = %entry.name, "the store took too long to hand out the singleton lease; giving it back");
-                if let Err(error) = leases.release(&lease).await {
+                if let Err(error) = leases.release(hold.lease()).await {
                     tracing::warn!(task = %entry.name, %error, "could not give up the singleton lease");
                 }
             }
-            Ok(Some(lease)) => {
-                tracing::info!(task = %entry.name, fence = lease.fence, "took the singleton lease");
+            Ok(Some(hold)) => {
+                tracing::info!(task = %entry.name, fence = hold.lease().fence, "took the singleton lease");
                 let held = Arc::new(Held::new(
-                    lease,
+                    Renewed { hold, epoch },
                     Arc::clone(&leases),
                     &common,
                     ttl,
-                    sent,
                     stop.child(),
                 ));
                 let make = |run, run_stop| {
@@ -235,7 +220,7 @@ pub(super) async fn run(
                     }
                 }
                 if !held.is_lost() {
-                    let lease = held.state().lease.clone();
+                    let lease = held.state().hold.lease().clone();
                     match leases.release(&lease).await {
                         Ok(()) => tracing::info!(task = %entry.name, "gave up the singleton lease"),
                         Err(error) => {
@@ -278,8 +263,7 @@ mod tests {
             leases,
             ttl,
             state: Mutex::new(Renewed {
-                lease,
-                at: clock.boot(),
+                hold: Hold::new(lease, clock.boot(), ttl),
                 epoch: clock.epoch(),
             }),
             clock: Arc::clone(&clock),
