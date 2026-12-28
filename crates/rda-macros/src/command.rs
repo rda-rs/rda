@@ -576,7 +576,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     // Parameters: the interaction first, options after.
     let mut inputs = function.sig.inputs.iter_mut();
     let interaction_ty = match inputs.next() {
-        Some(FnArg::Typed(first)) => Some(first.ty.clone()),
+        Some(FnArg::Typed(first)) => {
+            take_doc_description(&mut first.attrs);
+            Some(first.ty.clone())
+        }
         Some(FnArg::Receiver(receiver)) => {
             errors.at(receiver.span(), "a command cannot take `self`");
             None
@@ -592,6 +595,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     let mut options = Vec::new();
     for (index, input) in inputs.enumerate() {
         let FnArg::Typed(param) = input else { continue };
+        let doc = take_doc_description(&mut param.attrs);
         let Pat::Ident(pat) = &*param.pat else {
             // A pattern such as `State(db): State<Db>` is an extractor.
             for attr in param
@@ -611,6 +615,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             continue;
         };
         let mut option = OptionParam::new(pat.ident.clone(), (*param.ty).clone(), param.span());
+        // `#[option(desc = ..)]` replaces it.
+        if let Some(doc) = doc {
+            option.desc = doc;
+        }
         param.attrs.retain(|attr| {
             if !attr.path().is_ident("option") {
                 return true;
@@ -1527,6 +1535,15 @@ pub(crate) fn doc_description(attrs: &[Attribute]) -> Option<String> {
     (!paragraph.is_empty()).then(|| paragraph.join(" "))
 }
 
+/// The first paragraph of a parameter's doc comment, which is taken off the
+/// parameter: Rust allows no documentation there, and the compiler looks
+/// only at what the macro leaves.
+fn take_doc_description(attrs: &mut Vec<Attribute>) -> Option<String> {
+    let description = doc_description(attrs);
+    attrs.retain(|attr| !attr.path().is_ident("doc"));
+    description
+}
+
 /// Discord's slash name rule, applied per character: lowercasing the whole
 /// string can turn one capital letter (such as U+0130) into two code points
 /// and compare wrongly.
@@ -1823,6 +1840,49 @@ mod tests {
             doc_description(&function.attrs).as_deref(),
             Some("Rolls a die")
         );
+    }
+
+    #[test]
+    fn a_doc_comment_describes_an_option() {
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Bans a member
+                async fn ban(
+                    /// Where the command was used
+                    ctx: Ctx,
+                    /// Who to
+                    /// ban
+                    ///
+                    /// Never the owner.
+                    user: User,
+                    /// The text for the log
+                    #[option(desc = "Why")]
+                    reason: Option<String>,
+                    /// Where bans are kept
+                    State(db): State<Db>,
+                    days: Option<u8>,
+                ) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(!output.contains("compile_error"), "{output}");
+        for option in [
+            r#"param_options ("user" , "Who to ban")"#,
+            r#"param_options ("reason" , "Why")"#,
+            r#"param_options ("days" , "days")"#,
+        ] {
+            assert!(output.contains(option), "{option}: {output}");
+        }
+        // The compiler refuses a doc comment left on a parameter.
+        for text in [
+            "Where the command was used",
+            "Never the owner",
+            "The text for the log",
+            "Where bans are kept",
+        ] {
+            assert!(!output.contains(text), "{text}: {output}");
+        }
     }
 
     #[test]
