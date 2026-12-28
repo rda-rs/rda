@@ -41,6 +41,8 @@ spec:
       terminationGracePeriodSeconds: {{ .Values.restProxy.terminationGracePeriodSeconds }}
       # No `RDA_..` variables for Services with such a name.
       enableServiceLinks: false
+      # Nothing here calls the Kubernetes API.
+      automountServiceAccountToken: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -95,7 +97,7 @@ spec:
           volumeMounts:
             {{- include "rda.secretMount" . | nindent 12 }}
       volumes:
-        {{- include "rda.secretVolume" . | nindent 8 }}
+        {{- include "rda.secretVolume" (dict "root" . "component" "rest") | nindent 8 }}
       {{- with .Values.restProxy.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

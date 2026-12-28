@@ -22,6 +22,7 @@ fullnameOverride: ""
 #     --from-file=token=./bot-token \
 #     --from-file=proxy-secret=./proxy-secret \
 #     --from-file=snapshot-secret=./snapshot-secret
+# Keep these files outside your repository and delete them afterwards.
 # The Secret is mounted read-only at `mountPath`; programs get file paths
 # (`RDA_TOKEN_FILE` and friends), never the values themselves, because
 # environment values show in `kubectl describe` and `/proc/<pid>/environ`.
@@ -49,6 +50,17 @@ secrets:
   # -- Key of the NATS or Kafka URL, used when
   # `gatewayProxy.broker.urlFromSecret` is on (for a URL with a password).
   brokerUrlKey: broker-url
+  # Each pod gets only the files its component reads. Further keys of the
+  # Secret that the `env` entries of yours name go here.
+  extraKeys:
+    # -- Further files of the bot pods, such as `[database-url]`.
+    bot: []
+    # -- Further files of the worker pods.
+    workers: []
+    # -- Further files of the gateway proxy.
+    gatewayProxy: []
+    # -- Further files of the REST proxy.
+    restProxy: []
 
 # Redis: shared store of the bot pods (session leases, identify pacing),
 # broker and cache projection of the gateway proxy and workers, shared

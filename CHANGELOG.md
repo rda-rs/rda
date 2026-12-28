@@ -1464,6 +1464,13 @@ need none of it.
 
 ### Changed
 
+- Helm chart: each pod gets only the files of the Secret that its component
+  reads, and no token for the Kubernetes API. Keys that `env` entries of your
+  own name go into `secrets.extraKeys`. `networkPolicy.metricsFrom` opens the
+  management ports only, no longer the REST proxy's data port.
+- `rda new` ignores files called `*-token` and `*-secret` in Git and Docker,
+  and `.env` in every template. The Kubernetes example reads the token from
+  the input instead of a file in the project.
 - Template `community`: only administrators can turn on `/server-log`. It
   reports the deleted and edited messages of every channel the bot sees, and
   Manage Server alone does not let a member see those.

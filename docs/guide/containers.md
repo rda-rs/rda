@@ -60,6 +60,7 @@ kubectl create secret generic rda-secrets \
   --from-file=token=./bot-token \
   --from-file=proxy-secret=./proxy-secret \
   --from-file=snapshot-secret=./snapshot-secret
+rm bot-token proxy-secret snapshot-secret   # never commit them
 helm install my-bot deploy/helm/rda -f my-values.yaml
 ```
 

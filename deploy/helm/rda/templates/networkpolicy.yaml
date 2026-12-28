@@ -4,8 +4,9 @@
 {{- $on := dict "bot" $.Values.bot.enabled "worker" $.Values.workers.enabled "gateway" $.Values.gatewayProxy.enabled "rest" $.Values.restProxy.enabled }}
 {{- if get $on $component }}
 ---
-# Only pods of this release (and `networkPolicy.metricsFrom`) reach the
-# {{ $component }} pods; their outgoing traffic is not restricted.
+# Only pods of this release reach the {{ $component }} pods, and
+# `networkPolicy.metricsFrom` their management port; their outgoing traffic
+# is not restricted.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -23,13 +24,16 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ include "rda.name" $ }}
               app.kubernetes.io/instance: {{ $.Release.Name }}
-        {{- with $.Values.networkPolicy.metricsFrom }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
       ports:
         {{- range $ports }}
         - port: {{ . }}
         {{- end }}
+    {{- with $.Values.networkPolicy.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: {{ last $ports }}
+    {{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

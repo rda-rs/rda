@@ -56,12 +56,54 @@ to assume; pass a dict with "name" (its section in the values) and "image".
 {{- printf "%s:%s" .image.repository (default .root.Chart.AppVersion .image.tag) }}
 {{- end }}
 
-{{/* The Secret volume every pod mounts. */}}
+{{/* The keys of the Secret a component reads, as JSON; pass a dict with
+     "root" and "component". */}}
+{{- define "rda.secretKeys" -}}
+{{- $secrets := .root.Values.secrets }}
+{{- $broker := .root.Values.gatewayProxy.broker }}
+{{- $keys := list $secrets.tokenKey }}
+{{- $extra := list }}
+{{- if eq .component "bot" }}
+{{- $extra = $secrets.extraKeys.bot }}
+{{- else if eq .component "worker" }}
+{{- $extra = $secrets.extraKeys.workers }}
+{{- else if eq .component "gateway" }}
+{{- $extra = $secrets.extraKeys.gatewayProxy }}
+{{- else }}
+{{- $extra = $secrets.extraKeys.restProxy }}
+{{- end }}
+{{- if or (eq .component "rest") (and .root.Values.restProxy.enabled (ne .component "gateway")) }}
+{{- $keys = append $keys $secrets.proxySecretKey }}
+{{- end }}
+{{- if or (eq .component "gateway") (and .root.Values.gatewayProxy.enabled (eq .component "worker")) }}
+{{- $keys = append $keys $secrets.snapshotSecretKey }}
+{{- end }}
+{{- if or (eq .component "gateway") (eq .component "worker") }}
+{{- if .root.Values.gatewayProxy.signEnvelopes }}
+{{- $keys = append $keys $secrets.macKeyKey }}
+{{- end }}
+{{- if and (ne $broker.kind "redis") $broker.urlFromSecret }}
+{{- $keys = append $keys $secrets.brokerUrlKey }}
+{{- end }}
+{{- end }}
+{{- if .root.Values.redis.urlFromSecret }}
+{{- $keys = append $keys $secrets.redisUrlKey }}
+{{- end }}
+{{- concat $keys (default (list) $extra) | uniq | toJson }}
+{{- end }}
+
+{{/* The Secret volume of a pod, with only the files its component reads;
+     pass a dict with "root" and "component". */}}
 {{- define "rda.secretVolume" -}}
 - name: secrets
   secret:
-    secretName: {{ required "secrets.name must name an existing Secret" .Values.secrets.name }}
+    secretName: {{ required "secrets.name must name an existing Secret" .root.Values.secrets.name }}
     defaultMode: 0440
+    items:
+      {{- range fromJsonArray (include "rda.secretKeys" .) }}
+      - key: {{ . | quote }}
+        path: {{ . | quote }}
+      {{- end }}
 {{- end }}
 
 {{/* The Secret volume mount every container uses. */}}

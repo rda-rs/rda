@@ -40,6 +40,8 @@ spec:
       terminationGracePeriodSeconds: {{ .Values.bot.terminationGracePeriodSeconds }}
       # No `RDA_..` variables for Services with such a name.
       enableServiceLinks: false
+      # Nothing here calls the Kubernetes API.
+      automountServiceAccountToken: false
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -89,7 +91,7 @@ spec:
               mountPath: {{ .Values.bot.persistence.mountPath }}
             {{- end }}
       volumes:
-        {{- include "rda.secretVolume" . | nindent 8 }}
+        {{- include "rda.secretVolume" (dict "root" . "component" "bot") | nindent 8 }}
         - name: tmp
           emptyDir: {}
       {{- with .Values.bot.nodeSelector }}

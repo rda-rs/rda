@@ -3,10 +3,11 @@
 # BOT_SHARD_TOTAL. Set `replicas` to BOT_SHARD_TOTAL / BOT_SHARDS_PER_POD
 # rounded up, and BOT_SHARD_TOTAL to the shard count Discord recommends
 # (GET /gateway/bot). Create the secret first; the token never goes into
-# this file:
+# this file. The command reads it from your input: paste it, then press
+# Enter and Ctrl-D.
 #
 #   kubectl create secret generic {{slug}} \
-#     --from-file=token=./bot-token --from-literal=redis-url=redis://redis:6379
+#     --from-file=token=/dev/stdin --from-literal=redis-url=redis://redis:6379
 #   kubectl apply -f k8s/statefulset.yaml
 apiVersion: apps/v1
 kind: StatefulSet
@@ -31,6 +32,8 @@ spec:
       # Without this, a Service named `rda-..` would add `RDA_..` variables
       # to the pods, which look like settings of the bot.
       enableServiceLinks: false
+      # The bot does not call the Kubernetes API.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

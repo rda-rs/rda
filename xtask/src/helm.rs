@@ -271,6 +271,7 @@ fn pods_get_no_variables_for_the_services_around_them() {
     // would add `RDA_..` variables to every pod.
     let production = workspace().join("crates/rda-cli/templates/production/statefulset.yaml.tmpl");
     let mut pods = 0;
+    // Nor do they get a token for the Kubernetes API, which nothing calls.
     for (path, text) in templates()
         .into_iter()
         .chain([(production.clone(), read(&production))])
@@ -279,6 +280,13 @@ fn pods_get_no_variables_for_the_services_around_them() {
         pods += containers;
         assert_eq!(
             text.matches("\n      enableServiceLinks: false\n").count(),
+            containers,
+            "{}",
+            path.display()
+        );
+        assert_eq!(
+            text.matches("\n      automountServiceAccountToken: false\n")
+                .count(),
             containers,
             "{}",
             path.display()
