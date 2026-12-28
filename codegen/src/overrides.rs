@@ -43,6 +43,11 @@ pub struct Overrides {
     /// is generated for them.
     #[serde(default)]
     pub hand_written_endpoints: Vec<String>,
+    /// Request schemas that hand-written code of `rda-http` takes. Of the
+    /// others, only those that the body of a generated method holds are
+    /// generated.
+    #[serde(default)]
+    pub request_used: Vec<String>,
     /// Modules for unions that should not live with their first variant, by
     /// union name.
     #[serde(default)]

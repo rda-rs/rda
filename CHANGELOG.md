@@ -506,6 +506,12 @@ need none of it.
   `UserCommunicationDisabledActionMetadata`, the `action` on a join request, the
   channel of a stage or voice event and the end of an external event. An external
   event no longer has a `channel_id` to set.
+- **Request types that no method takes are gone** from `rda::http::api`, about 50
+  of them: the types for the components of a message or form
+  (`ButtonComponentForMessageRequest` and so on; use the builders in
+  `rda::http::builders`) and the bodies of endpoints that a bot cannot call.
+- `metadata` of `QuarantineUserAction` and `trigger_metadata` of the rules
+  against spam are gone. Discord documents nothing that could be in them.
 
 ### Added
 

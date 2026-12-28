@@ -286,13 +286,186 @@ pub fn collect(
             }
         }
     }
-    describe(&mut defs, &locations, &bodies, &unions, spec, overrides);
-    Ok(Requests {
+    let mut requests = Requests {
         defs,
         bodies,
         unions,
         locations,
-    })
+    };
+    requests.keep_reachable(&objects, spec, overrides)?;
+    let Requests {
+        defs,
+        bodies,
+        unions,
+        locations,
+    } = &mut requests;
+    describe(defs, locations, bodies, unions, spec, overrides);
+    Ok(requests)
+}
+
+impl Requests {
+    /// Checks that every doc of a field is one of a generated type, so that
+    /// none stays behind when its type goes.
+    ///
+    /// # Errors
+    ///
+    /// Names the docs that are not.
+    pub fn check_docs(&self, overrides: &Overrides) -> Result<(), String> {
+        let sources: BTreeSet<&str> = self.defs.values().map(|def| def.source.as_str()).collect();
+        let unused: Vec<&str> = overrides
+            .field_doc
+            .keys()
+            .filter(|key| {
+                let owner = key.split_once('.').map_or(key.as_str(), |(owner, _)| owner);
+                !self.locations.contains_key(owner) && !sources.contains(owner)
+            })
+            .map(String::as_str)
+            .collect();
+        if unused.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "[field_doc] these fields are of types that are not generated; remove their docs: {}",
+            unused.join(", ")
+        ))
+    }
+
+    /// Drops the request types nothing can send: those that no body of a
+    /// generated method leads to, nor a schema of `request_used`. A union
+    /// that a hand-written builder stands in for ends the search, because
+    /// the builder writes the JSON of its variants itself.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an entry of `request_used` that is no request schema or is
+    /// reached without it.
+    fn keep_reachable(
+        &mut self,
+        objects: &BTreeMap<String, Location>,
+        spec: &Spec,
+        overrides: &Overrides,
+    ) -> Result<(), String> {
+        let mut search = Reachable {
+            requests: self,
+            objects,
+            spec,
+            overrides,
+            sources: BTreeSet::new(),
+            unions: BTreeSet::new(),
+        };
+        for operation in &spec.operations {
+            if crate::endpoint_emit::has_method(operation, overrides)
+                && let Some(body) = json_body(operation)
+            {
+                search.operation(&operation.id, body);
+            }
+        }
+        for name in &overrides.request_used {
+            if !objects.contains_key(name) {
+                return Err(format!("[request_used] `{name}` is no request schema"));
+            }
+            if !search.schema(name) {
+                return Err(format!(
+                    "[request_used] `{name}` is part of a generated method's body; remove the \
+                     entry"
+                ));
+            }
+        }
+        let Reachable {
+            sources, unions, ..
+        } = search;
+        self.defs.retain(|_, def| sources.contains(&def.source));
+        self.unions
+            .retain(|members, union| union.hand_written() || unions.contains(members));
+        self.locations.retain(|name, location| {
+            location.module != MODULE || !objects.contains_key(name) || sources.contains(name)
+        });
+        Ok(())
+    }
+}
+
+/// The search for the request types a request can hold.
+struct Reachable<'a> {
+    requests: &'a Requests,
+    objects: &'a BTreeMap<String, Location>,
+    spec: &'a Spec,
+    overrides: &'a Overrides,
+    /// The schemas reached, and the operations with an inline body.
+    sources: BTreeSet<String>,
+    /// The generated unions reached, by their variant schema names.
+    unions: BTreeSet<Vec<String>>,
+}
+
+impl Reachable<'_> {
+    /// Follows the request body of the operation `id`.
+    fn operation(&mut self, id: &str, body: &Schema) {
+        self.sources.insert(id.to_owned());
+        self.follow(body);
+    }
+
+    /// Follows the component schema `name`; `false` when it was reached
+    /// before.
+    fn schema(&mut self, name: &str) -> bool {
+        if !self.sources.insert(name.to_owned()) {
+            return false;
+        }
+        let spec = self.spec;
+        match spec.schemas.get(name) {
+            // A model type, which is not generated here.
+            Some(Schema::Object { properties, .. })
+                if !properties.is_empty() && !self.objects.contains_key(name) => {}
+            Some(Schema::Object { properties, .. }) => {
+                for (json, property) in properties {
+                    let item = format!("{name}.{json}");
+                    if !self.overrides.request_ignored.contains_key(&item) {
+                        self.follow(property);
+                    }
+                }
+            }
+            Some(other) => self.follow(other),
+            None => {}
+        }
+        true
+    }
+
+    /// Follows what `schema` refers to.
+    fn follow(&mut self, schema: &Schema) {
+        if let Some(members) = unions::union_members(schema, self.objects)
+            && let Some(union) = self.requests.unions.get(&members)
+        {
+            if union.hand_written() || !self.unions.insert(members.clone()) {
+                return;
+            }
+            for member in &members {
+                self.schema(member);
+            }
+            return;
+        }
+        match schema {
+            Schema::Ref(name) => {
+                self.schema(name);
+            }
+            Schema::Object {
+                properties,
+                additional,
+                ..
+            } => {
+                for (_, property) in properties {
+                    self.follow(property);
+                }
+                if let Some(additional) = additional {
+                    self.follow(additional);
+                }
+            }
+            Schema::Array(items) | Schema::Fixed { inner: items, .. } => self.follow(items),
+            Schema::OneOf(items) | Schema::AnyOf(items) | Schema::AllOf(items) => {
+                for item in items {
+                    self.follow(item);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The body of an endpoint whose schema names no properties: a map when the
@@ -1260,6 +1433,67 @@ pub(crate) mod tests {
             })
             .collect();
         assert!(places.is_sorted(), "{new}");
+    }
+
+    #[test]
+    fn only_what_a_method_takes_is_generated() {
+        let object = |field: &str, schema: Schema| Schema::Object {
+            properties: vec![(field.to_owned(), schema)],
+            required: Vec::new(),
+            additional: None,
+        };
+        let reference = |name: &str| Schema::Ref(name.to_owned());
+        let mut spec = shape_spec_with(&[("part", reference("Part"))]);
+        spec.schemas = [
+            ("Part", object("inner", reference("Inner"))),
+            ("Inner", object("text", text(false))),
+            ("Used", object("text", text(false))),
+            ("Unused", object("text", text(false))),
+        ]
+        .into_iter()
+        .map(|(name, schema)| (name.to_owned(), schema))
+        .collect();
+        // An operation without a bot token gets no method.
+        let mut other = spec.operations[0].clone();
+        other.id = "other".to_owned();
+        other.security = Vec::new();
+        other.request = vec![object(
+            "list",
+            Schema::Array(Box::new(Schema::OneOf(vec![reference("Used")]))),
+        )];
+        let mut more = other.clone();
+        more.id = "more".to_owned();
+        more.request = vec![reference("Unused")];
+        spec.operations.extend([other, more]);
+
+        let names = |tables: &str| -> Result<Vec<String>, String> {
+            let overrides: Overrides = toml::from_str(tables).unwrap();
+            let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides)?;
+            Ok(requests.defs.into_keys().collect())
+        };
+        assert_eq!(names("").unwrap(), ["Inner", "Part", "UpdateShapeRequest"]);
+        assert_eq!(
+            names("request_used = [\"Used\"]").unwrap(),
+            ["Inner", "Part", "UpdateShapeRequest", "Used"]
+        );
+        // A field no setter offers needs no type either.
+        assert_eq!(
+            names("[request_ignored]\n\"Part.inner\" = \"ignored\"").unwrap(),
+            ["Part", "UpdateShapeRequest"]
+        );
+        let error = names("request_used = [\"Inner\"]").unwrap_err();
+        assert!(error.contains("remove the entry"), "{error}");
+        let error = names("request_used = [\"Missing\"]").unwrap_err();
+        assert!(error.contains("no request schema"), "{error}");
+
+        let docs = |field: &str| {
+            let overrides = documented(&["Part.inner", "update_shape.name", field], "");
+            let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
+            requests.check_docs(&overrides)
+        };
+        assert_eq!(docs("Inner.text"), Ok(()));
+        let error = docs("Unused.text").unwrap_err();
+        assert!(error.contains("remove their docs: Unused.text"), "{error}");
     }
 
     #[test]

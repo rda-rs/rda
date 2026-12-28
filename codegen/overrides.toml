@@ -308,6 +308,18 @@ hand_written_endpoints = [
     "upload_application_attachment",
 ]
 
+# Request schemas that hand-written code of rda-http takes: the shapes of
+# `InteractionResponse`. Other request types are generated only when the body
+# of a generated method holds them, so that none is left that nothing takes.
+request_used = [
+    "ApplicationCommandAutocompleteCallbackRequest",
+    "CreateMessageInteractionCallbackRequest",
+    "LaunchActivityInteractionCallbackRequest",
+    "ModalInteractionCallbackRequest",
+    "PongInteractionCallbackRequest",
+    "UpdateMessageInteractionCallbackRequest",
+]
+
 # Type names the automatic cleanup gets wrong. The cleanup strips a `Response` or
 # `Enum` suffix, turns a `Types` suffix into `Type` and writes acronyms as words
 # (`GuildMFALevel` becomes `GuildMfaLevel`); plural names are fixed here.
@@ -800,9 +812,6 @@ nonce = "message::Nonce"
 "AuditLogObjectChangeResponse.new_value" = "its type depends on the change's key"
 "AuditLogObjectChangeResponse.old_value" = "its type depends on the change's key"
 "GithubIssue.pull_request" = "only whether it is there matters"
-"MLSpamUpsertRequest.trigger_metadata" = "an object without fields"
-"MLSpamUpsertRequestPartial.trigger_metadata" = "an object without fields"
-"QuarantineUserAction.metadata" = "an object without fields"
 execute_slack_compatible_webhook = "answers with the text `ok`"
 get_guild_widget_png = "an image"
 get_invite_target_users = "a CSV file"
@@ -853,9 +862,14 @@ guild_role_member_counts = "Role"
 # discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
 # "Field Requirements By Entity Type" (`entity_metadata` is null for stage and
 # voice events, `channel_id` for external ones; an edit that makes an event
-# external still has to clear its channel).
+# external still has to clear its channel). developers/resources/
+# auto-moderation.mdx, "Trigger Metadata" and "Action Metadata" name no
+# fields for the spam trigger and for quarantining a member.
 [request_ignored]
 "ExternalScheduledEventCreateRequest.channel_id" = "external events have no channel"
+"MLSpamUpsertRequest.trigger_metadata" = "an object without fields"
+"MLSpamUpsertRequestPartial.trigger_metadata" = "an object without fields"
+"QuarantineUserAction.metadata" = "an object without fields"
 "StageScheduledEventCreateRequest.entity_metadata" = "stage events have none"
 "StageScheduledEventPatchRequestPartial.entity_metadata" = "stage events have none"
 "VoiceScheduledEventCreateRequest.entity_metadata" = "voice events have none"

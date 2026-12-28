@@ -289,6 +289,7 @@ pub fn generate(
         .map(|operation| naming::pascal_case(&operation.id))
         .collect();
     let requests = crate::request_emit::collect(spec, &locations, &taken, overrides)?;
+    requests.check_docs(overrides)?;
     let endpoints = crate::endpoint_emit::emit(spec, overrides, &requests, &response_type)?;
     let api = endpoints.tokens;
     let mut api_header = format!("{header}\n// Operations without a generated method:");
