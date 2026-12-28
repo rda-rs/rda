@@ -53,6 +53,9 @@ A `Guild`, fetched or from the cache, tells what is going on:
 `guild.invites_paused(now)`, `guild.dms_paused(now)` and
 `guild.raid_detected_at()`.
 
+`guild.disable_invites(&ctx)` turns invites off until `enable_invites`, with
+no time limit. It needs Manage Server too.
+
 ## Announcements and voice status
 
 ```rust

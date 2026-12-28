@@ -77,6 +77,8 @@ let helper = guild
     .await?;
 guild.set_role_position(&ctx, helper.id, Placement::Below(moderator)).await?;
 guild.add_role(&ctx, member, helper.id).await?;
+// Several changes in one step: gives the first roles, takes the second.
+guild.change_roles(&ctx, member, [moderator], [helper.id]).await?;
 
 guild.edit_role(&ctx, helper.id).mentionable(true).await?;
 guild.delete_role(&ctx, helper.id).reason("No longer used").await?;

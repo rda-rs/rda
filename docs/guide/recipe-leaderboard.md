@@ -94,6 +94,8 @@ Notes:
   a [database](database.md) one at a time.
 - For a message that stays, such as a board in its own channel, use
   [buttons that survive a restart](persistent-views.md).
+  `Component::page_buttons` makes the row of buttons for a `#[component]`
+  of your own.
 - Members who left the server still show, by their mention. Messages of
   other bots are not counted; the bot's own messages never reach its
   handlers.

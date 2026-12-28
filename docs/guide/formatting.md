@@ -36,6 +36,7 @@ let text = format!(
 | `isolate` | A user name kept from reordering the text around it when it is written right to left |
 | `safe` | Both at once, for a name or a reason in your own text |
 | `truncate(text, limit)` | Text cut to a limit, with `…` at the end |
+| `join_fitting(items, separator, limit, more)` | As many items of a list as fit, then for example "and 12 more" |
 | `duration(length)` | A length such as `1d12h`, which a `Duration` option reads |
 | `split_message(text, limit)` | Long text cut into messages, keeping code blocks intact in every part |
 

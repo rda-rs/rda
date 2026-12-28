@@ -85,8 +85,9 @@ interaction. The purchase arrives as an entitlement.
 
 ## Checking entitlements in a handler
 
-For finer checks than a whole-command gate, read the interaction's
-entitlements with `ctx.entitlements()`. It returns the invoking user's
+`ctx.has_sku(PRO)` tells a handler whether the user or the server has a
+product now, for example to allow more in one command. For anything finer,
+read the interaction's entitlements with `ctx.entitlements()`. It returns the invoking user's
 and, in a server, the server's entitlements, ended and consumed ones
 included. Check each with `is_active`:
 
