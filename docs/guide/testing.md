@@ -130,4 +130,17 @@ assert_eq!(fake.next_track(100).await.info.title, "Ode to Joy");
 fake.go_down().await; // the server is gone; `come_back` starts it again
 ```
 
+## HTTP endpoints
+
+`HttpBot` (feature `http-mode`) and `WebhookEvents` (feature
+`webhook-events`) refuse requests that Discord did not sign. In a test,
+`RequestSigner` signs them: build the bot with its key, and send its headers
+with each body:
+
+```rust,ignore
+let signer = rda_test::signed::RequestSigner::new();
+let bot = HttpBot::builder(signer.public_key()).commands(ping).build()?;
+let headers = signer.headers(RealClock::new().wall(), body);
+```
+
 To test how your bot behaves when Discord fails, [simulate it](test-simulation.md).

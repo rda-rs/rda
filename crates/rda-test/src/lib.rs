@@ -17,6 +17,8 @@
 //!   server.
 //! - `lavalink::FakeLavalink` (`lavalink` feature): a Lavalink server that
 //!   plays nothing and needs no time.
+//! - `signed::RequestSigner` (`signed-requests` feature): signs requests to
+//!   an `HttpBot` or `WebhookEvents` as Discord does.
 //! - [`web::MockWeb`]: answers a `Fetcher` in place of the internet.
 //! - [`sim::Sim`]: a deterministic simulation harness that injects seeded
 //!   faults and records a replayable trace.
@@ -101,6 +103,65 @@ pub mod replay;
 pub mod sent;
 #[cfg(feature = "gateway")]
 mod servers;
+#[cfg(feature = "signed-requests")]
+pub mod signed {
+    //! Requests to a bot behind an HTTP endpoint, signed as Discord signs
+    //! them.
+    //!
+    //! `HttpBot` and `WebhookEvents` refuse a request without a valid
+    //! signature. In a test, build them with the
+    //! [`public_key`](RequestSigner::public_key) of a [`RequestSigner`]
+    //! instead of the one from the Developer Portal, and send the
+    //! [`headers`](RequestSigner::headers) it makes for each body.
+    //!
+    //! # Interactions
+    //!
+    //! ```
+    //! use rda::http_mode::{HttpBot, InteractionRequest};
+    //! use rda::prelude::*;
+    //! use rda::time::{Clock, RealClock};
+    //! use rda_test::signed::RequestSigner;
+    //!
+    //! # #[tokio::main(flavor = "current_thread")]
+    //! # async fn main() -> Result<()> {
+    //! let signer = RequestSigner::new();
+    //! let bot = HttpBot::builder(signer.public_key()).build()?;
+    //! let handler = bot.into_handler(Http::new(Token::new("bot-token")?));
+    //!
+    //! // Discord sends a ping when the address is entered in the portal.
+    //! let body = r#"{"type":1,"id":"1","application_id":"2","token":"t","version":1}"#;
+    //! let mut request = InteractionRequest::new("POST", body, handler.now());
+    //! for (name, value) in signer.headers(RealClock::new().wall(), body.as_bytes()) {
+    //!     request = request.header(name, value);
+    //! }
+    //! assert_eq!(handler.handle(request).await.status(), 200);
+    //!
+    //! let unsigned = InteractionRequest::new("POST", body, handler.now());
+    //! assert_eq!(handler.handle(unsigned).await.status(), 401);
+    //! # Ok(()) }
+    //! ```
+    //!
+    //! # Webhook events
+    //!
+    //! ```
+    //! use rda::time::{Clock, RealClock};
+    //! use rda::webhook_events::WebhookEvents;
+    //! use rda_test::signed::RequestSigner;
+    //!
+    //! # #[tokio::main(flavor = "current_thread")]
+    //! # async fn main() {
+    //! let signer = RequestSigner::new();
+    //! let events = WebhookEvents::new(signer.public_key()).into_handler();
+    //!
+    //! let body = br#"{"version":1,"application_id":"2","type":0}"#;
+    //! let [(_, signature), (_, timestamp)] = signer.headers(RealClock::new().wall(), body);
+    //! assert_eq!(events.handle(&signature, &timestamp, body), 204);
+    //! assert_eq!(events.handle(&signature, &timestamp, b"{}"), 401);
+    //! # }
+    //! ```
+
+    pub use rda_rt::crypto::RequestSigner;
+}
 pub mod sim;
 #[cfg(feature = "voice")]
 pub mod voice {

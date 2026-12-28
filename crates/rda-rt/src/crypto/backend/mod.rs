@@ -47,3 +47,19 @@ pub(super) use aws_lc::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verif
 pub(super) use ring_lib::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verify_ed25519};
 #[cfg(target_arch = "wasm32")]
 pub(super) use rust::{HmacKey, constant_time_eq, verify_ed25519};
+
+#[cfg(all(
+    feature = "test-util",
+    not(target_arch = "wasm32"),
+    feature = "tls-aws-lc"
+))]
+pub(super) use aws_lc::sign_ed25519;
+#[cfg(all(
+    feature = "test-util",
+    not(target_arch = "wasm32"),
+    feature = "tls-ring",
+    not(feature = "tls-aws-lc")
+))]
+pub(super) use ring_lib::sign_ed25519;
+#[cfg(all(feature = "test-util", target_arch = "wasm32"))]
+pub(super) use rust::sign_ed25519;

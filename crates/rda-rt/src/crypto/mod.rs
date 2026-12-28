@@ -13,6 +13,8 @@
 //!   HTTP interaction and every webhook event, together with a replay window
 //!   on the signed timestamp. An HTTP endpoint calls it before it parses the
 //!   body and answers `401 Unauthorized` when it fails.
+//!   With the feature `test-util`, `RequestSigner` signs requests as Discord
+//!   does, for the tests of such an endpoint.
 //! - [`CustomIdSigner`] signs component custom IDs with HMAC-SHA256 and an
 //!   optional expiry, so a click can prove the ID came from the bot and is
 //!   still valid. It supports key rotation and fits Discord's 100-character
@@ -32,6 +34,8 @@ mod aead;
 mod backend;
 mod ed25519;
 mod hex;
+#[cfg(feature = "test-util")]
+mod request_signer;
 mod signed_id;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,7 +46,8 @@ pub use ed25519::{
     DEFAULT_TIMESTAMP_WINDOW, PublicKey, PublicKeyError, RequestVerifier, SIGNATURE_HEADER,
     TIMESTAMP_HEADER, VerifyError,
 };
-
+#[cfg(feature = "test-util")]
+pub use request_signer::RequestSigner;
 pub use signed_id::{
     CustomIdSigner, EXPIRY_LEN, MAX_BODY_LEN, MAX_BODY_LEN_WITH_EXPIRY, MAX_CUSTOM_ID_LEN,
     MIN_SECRET_LEN, SIGNATURE_LEN, SignError, SignedIdError, SigningKey, SigningKeyError,

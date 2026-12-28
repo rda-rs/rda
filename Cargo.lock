@@ -3190,7 +3190,6 @@ version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-lock",
- "aws-lc-rs",
  "bytes",
  "croner",
  "event-listener",

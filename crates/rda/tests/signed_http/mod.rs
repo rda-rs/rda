@@ -7,53 +7,34 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
-use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use rda_base::time::Clock;
-use rda_rt::crypto::PublicKey;
+use rda_rt::crypto::{PublicKey, RequestSigner};
 use rda_rt::tokio::RealClock;
 
-/// Signs request bodies with a fixed Ed25519 key pair.
-pub(crate) struct Signer {
-    pair: Ed25519KeyPair,
-}
+/// Signs request bodies with the fixed test key.
+pub(crate) struct Signer(RequestSigner);
 
 impl Signer {
     pub(crate) fn new() -> Self {
-        Self {
-            pair: Ed25519KeyPair::from_seed_unchecked(&[42; 32]).unwrap(),
-        }
+        Self(RequestSigner::new())
     }
 
     /// The public key requests are checked against.
     pub(crate) fn public_key(&self) -> PublicKey {
-        PublicKey::from_bytes(self.pair.public_key().as_ref().try_into().unwrap())
+        self.0.public_key()
     }
 
     /// The hex signature of `body` signed at `timestamp` (Unix seconds).
     pub(crate) fn sign(&self, timestamp: &str, body: &str) -> String {
-        let mut message = timestamp.as_bytes().to_vec();
-        message.extend_from_slice(body.as_bytes());
-        self.pair
-            .sign(&message)
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        self.0.sign(timestamp, body.as_bytes())
     }
 
     /// The signature and timestamp headers for `body`, signed now.
     pub(crate) fn headers(&self, body: &str) -> String {
-        let timestamp = (RealClock::new().wall().as_unix_millis() / 1000).to_string();
-        let mut message = timestamp.clone().into_bytes();
-        message.extend_from_slice(body.as_bytes());
-        let signature: String = self
-            .pair
-            .sign(&message)
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        format!("X-Signature-Ed25519: {signature}\r\nX-Signature-Timestamp: {timestamp}\r\n")
+        let headers = self.0.headers(RealClock::new().wall(), body.as_bytes());
+        headers
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .concat()
     }
 }
 

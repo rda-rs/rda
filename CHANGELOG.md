@@ -364,6 +364,11 @@ need none of it.
 
 ### Added
 
+- **Signed requests for the tests of an HTTP endpoint**:
+  `rda_test::signed::RequestSigner` signs a body as Discord does. Build the
+  `HttpBot` or `WebhookEvents` with its `public_key()` and send the `headers`
+  it makes. It is `RequestSigner` in `rda::crypto` as well, with the feature
+  `test-util`.
 - **A Lavalink server for tests: `rda_test::lavalink::FakeLavalink`**
   (feature `lavalink` of `rda-test`). Give `fake.lavalink()` to the bot where
   it expects its `State<Lavalink>`: loads, joins, the queue, volumes and

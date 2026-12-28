@@ -559,6 +559,9 @@ pub mod crypto {
         CustomIdSigner, MIN_SECRET_LEN, PublicKey, PublicKeyError, SignError, SignedIdError,
         SigningKey, SigningKeyError,
     };
+
+    #[cfg(feature = "test-util")]
+    pub use rda_rt::crypto::RequestSigner;
 }
 
 /// Message, component, embed and modal builders (from `rda-http`).

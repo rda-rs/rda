@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use rda_base::time::{JumpKind, Wall, secs};
-use rda_rt::crypto::{PublicKey, RequestVerifier, VerifyError};
+use rda_rt::crypto::{PublicKey, RequestSigner, RequestVerifier, VerifyError};
 use rda_rt::test::TestClock;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -107,6 +107,21 @@ impl Fixture {
             .sign(&[timestamp.as_bytes(), body].concat())
             .as_ref())
     }
+}
+
+/// What `RequestSigner` makes is what aws-lc makes, with both of its own keys.
+#[test]
+fn the_signer_for_tests_signs_like_discord() {
+    let f = fixture();
+    let signer = RequestSigner::from_seed([7; 32]);
+    let now = Wall::from_unix_millis(NOW_SECS * 1000 + 999);
+    let ts = NOW_SECS.to_string();
+    let [(signature_name, signature), (timestamp_name, timestamp)] = signer.headers(now, BODY);
+    assert_eq!((signature, timestamp), (f.sign(&ts, BODY), ts));
+    assert_eq!(signature_name, rda_rt::crypto::SIGNATURE_HEADER);
+    assert_eq!(timestamp_name, rda_rt::crypto::TIMESTAMP_HEADER);
+    assert_eq!(signer.public_key(), *f.verifier.public_key());
+    assert_ne!(RequestSigner::new().public_key(), signer.public_key());
 }
 
 #[tokio::test(start_paused = true)]

@@ -24,6 +24,15 @@ pub(in crate::crypto) fn verify_ed25519(
         .is_ok()
 }
 
+/// The public key of the key pair with the secret `seed`, and the signature
+/// of `message` with it.
+#[cfg(any(feature = "test-util", test))]
+pub(in crate::crypto) fn sign_ed25519(seed: &[u8; 32], message: &[u8]) -> ([u8; 32], [u8; 64]) {
+    use ed25519_dalek::{Signer as _, SigningKey};
+    let key = SigningKey::from_bytes(seed);
+    (key.verifying_key().to_bytes(), key.sign(message).to_bytes())
+}
+
 /// Whether `a` and `b` are equal, in time that does not depend on their
 /// contents.
 pub(in crate::crypto) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -150,6 +159,7 @@ mod tests {
         let message = br#"1700000000{"type":1}"#;
         let signature: [u8; 64] = pair.sign(message).as_ref().try_into().unwrap();
         assert!(verify_ed25519(&key, message, &signature));
+        assert_eq!(sign_ed25519(&[7; 32], message), (key, signature));
         assert!(!verify_ed25519(
             &key,
             br#"1700000001{"type":1}"#,

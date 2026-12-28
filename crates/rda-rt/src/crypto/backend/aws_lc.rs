@@ -18,6 +18,19 @@ pub(in crate::crypto) fn verify_ed25519(
         .is_ok()
 }
 
+/// The public key of the key pair with the secret `seed`, and the signature
+/// of `message` with it.
+#[cfg(feature = "test-util")]
+pub(in crate::crypto) fn sign_ed25519(seed: &[u8; 32], message: &[u8]) -> ([u8; 32], [u8; 64]) {
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
+    let pair = Ed25519KeyPair::from_seed_unchecked(seed).expect("a seed is 32 bytes of any value");
+    let mut key = [0; 32];
+    key.copy_from_slice(pair.public_key().as_ref());
+    let mut signature = [0; 64];
+    signature.copy_from_slice(pair.sign(message).as_ref());
+    (key, signature)
+}
+
 /// Whether `a` and `b` are equal, in time that does not depend on their
 /// contents.
 pub(in crate::crypto) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
