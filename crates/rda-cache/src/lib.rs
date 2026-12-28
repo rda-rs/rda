@@ -473,7 +473,7 @@ impl Cache {
         let Some(member) = current_user.and_then(|user| cache.member(user)) else {
             return ChannelPermissions::Unknown(UnknownReason::MemberMissing);
         };
-        // The voice channel the bot is in counts as visible to it.
+        // The voice channel the bot is in may be visible to it regardless.
         let voice = current_user
             .and_then(|user| cache.voice_state(user))
             .and_then(|state| state.channel_id);

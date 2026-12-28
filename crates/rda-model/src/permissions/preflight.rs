@@ -747,6 +747,9 @@ impl fmt::Display for UnknownReason {
             Self::ParentMissing => "the thread's parent channel is not known",
             Self::RolesMissing => "a needed role is not known",
             Self::ThreadMembershipMissing => "membership of the private thread is not known",
+            Self::HiddenButConnected => {
+                "the member is connected to a voice channel they lack View Channel in"
+            }
             Self::MemberMissing => "the member is not known",
             Self::GuildNotReady => "the server's data is incomplete or out of date",
         })

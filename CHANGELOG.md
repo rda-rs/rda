@@ -1672,6 +1672,10 @@ need none of it.
 
 ### Fixed
 
+- - `create_channel(..).require_tag(true)` works: Discord ignores the flags of
+  a new channel, so they are set with a second request.
+- - Permissions in a voice channel that the bot or a member is connected to
+  without View Channel are unknown, not empty, so requests there are sent.
 - - A bot without `persist_sessions` ends its gateway sessions when it stops,
   so Discord shows it offline at once.
 - - `check_target` asks Discord for the server when a member has a role that

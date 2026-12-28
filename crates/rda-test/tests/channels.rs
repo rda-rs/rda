@@ -13,6 +13,7 @@ use rda_http::builders::{Embed, Reply};
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_model::channel::{ForumLayout, ThreadAutoArchiveDuration, ThreadSortOrder};
+use rda_model::flags::ChannelFlags;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, RoleId, TagId, UserId};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -845,9 +846,10 @@ async fn a_forum_is_created_with_its_settings() {
         GUILD_CHANNELS,
         MockResponse::json(201, text_channel_json()),
     );
+    discord.respond(Method::Patch, CHANNEL, channel_with(json!([]), 1 << 4));
     let http = client(&discord);
 
-    GuildId::new(9)
+    let forum = GuildId::new(9)
         .unwrap()
         .create_channel(&http, "support")
         .forum()
@@ -866,13 +868,16 @@ async fn a_forum_is_created_with_its_settings() {
     assert_eq!(
         body(&discord.calls()[0]),
         json!({
-            "name": "support", "type": 15, "flags": 16,
+            "name": "support", "type": 15,
             "available_tags": [{"name": "Question"}, {"name": "Solved", "moderated": true}],
             "default_reaction_emoji": {"emoji_name": "👍"},
             "default_sort_order": 1, "default_forum_layout": 1,
             "default_auto_archive_duration": 10080, "default_thread_rate_limit_per_user": 5
         })
     );
+    // Discord takes no flags in the first request.
+    assert_eq!(body(&discord.calls()[1]), json!({"flags": 16}));
+    assert!(forum.flags.contains(ChannelFlags::REQUIRE_TAG));
 }
 
 /// The channel of [`text_channel_json`] with overwrites and flags.

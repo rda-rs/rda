@@ -129,7 +129,8 @@ impl Cache {
     /// [`guild_of_channel`](Self::guild_of_channel); a channel the cache
     /// does not have gives `Unknown(ChannelMissing)`. `now` is the current
     /// wall time, which decides whether the bot's timeout is over. The
-    /// voice channel the bot is connected to counts as visible to it.
+    /// voice channel the bot is connected to may be visible to it without View
+    /// Channel, which gives `Unknown(HiddenButConnected)`.
     pub fn preflight_channel(
         &self,
         guild: Option<GuildId>,

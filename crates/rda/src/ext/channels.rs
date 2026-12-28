@@ -1198,6 +1198,8 @@ pub struct CreateChannel {
     settings: Settings,
     /// The settings only some channel types have.
     body: CreateGuildChannelRequest,
+    /// Set once the channel exists.
+    flags: ChannelFlags,
     /// The slowmode new threads start with.
     thread_slowmode: Option<Duration>,
     overwrites: Vec<(OverwriteTarget, OverwriteEdit)>,
@@ -1211,6 +1213,7 @@ impl CreateChannel {
             gate,
             guild,
             body: CreateGuildChannelRequest::new(name.clone()),
+            flags: ChannelFlags::empty(),
             name,
             kind: ChannelType::GuildText,
             settings: Settings::default(),
@@ -1358,15 +1361,12 @@ impl CreateChannel {
     }
 
     /// Whether every post of a forum or media channel must have a tag.
+    /// Discord takes this for a channel that exists only, so it is set with
+    /// a second request; when that one fails, a warning is logged.
     // discord: developers/resources/channel.mdx, "Channel Flags"
     // (REQUIRE_TAG).
     pub fn require_tag(mut self, required: bool) -> Self {
-        let flags = if required {
-            ChannelFlags::REQUIRE_TAG
-        } else {
-            ChannelFlags::empty()
-        };
-        self.body = self.body.flags(flags);
+        self.flags.set(ChannelFlags::REQUIRE_TAG, required);
         self
     }
 
@@ -1550,8 +1550,36 @@ impl IntoFuture for CreateChannel {
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
-            Ok(request.await?)
+            let created = request.await?;
+            Ok(with_flags(&self.http, created, self.flags, self.reason.as_deref()).await)
         })
+    }
+}
+
+/// Sets `flags` on `channel`, which was just created: Discord ignores the
+/// flags in the request that creates one (tried against the API). A failure
+/// is logged, since an error would hide that the channel exists.
+pub(super) async fn with_flags(
+    http: &Http,
+    channel: GuildChannel,
+    flags: ChannelFlags,
+    reason: Option<&str>,
+) -> GuildChannel {
+    if channel.flags.contains(flags) {
+        return channel;
+    }
+    let body = UpdateGuildChannelRequest::new().flags(channel.flags | flags);
+    let mut request = http.api().update_channel(channel.id, body.into());
+    if let Some(reason) = reason {
+        request = request.reason(reason);
+    }
+    match request.await {
+        Ok(Channel::Guild(changed)) => changed,
+        Ok(_) => channel,
+        Err(error) => {
+            tracing::warn!(channel = %channel.id, %error, "a new channel did not get its flags");
+            channel
+        }
     }
 }
 

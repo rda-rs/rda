@@ -20,7 +20,7 @@ use rda_model::permissions::preflight::ChannelAction;
 
 use super::ForumTagDraft;
 use super::Gate;
-use super::channels::{check_name, default_reaction};
+use super::channels::{check_name, default_reaction, with_flags};
 use crate::error::{Error, Result};
 
 /// A copy of a channel, from
@@ -190,24 +190,7 @@ impl IntoFuture for CloneChannel {
             }
             let copy = request.await?;
             let flags = original.flags & COPIED_FLAGS;
-            if flags.is_empty() {
-                return Ok(copy);
-            }
-            // The endpoint that creates a channel takes no flags.
-            let body = UpdateGuildChannelRequest::new().flags(copy.flags | flags);
-            let mut request = self.http.api().update_channel(copy.id, body.into());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            match request.await {
-                Ok(Channel::Guild(changed)) => Ok(changed),
-                Ok(_) => Ok(copy),
-                // An error would hide that the copy exists.
-                Err(error) => {
-                    tracing::warn!(channel = %copy.id, %error, "a copied channel did not get the flags of the original");
-                    Ok(copy)
-                }
-            }
+            Ok(with_flags(&self.http, copy, flags, self.reason.as_deref()).await)
         })
     }
 }

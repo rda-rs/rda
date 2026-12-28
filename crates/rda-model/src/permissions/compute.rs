@@ -125,6 +125,11 @@ pub enum UnknownReason {
     /// The channel is a private thread, the member lacks `MANAGE_THREADS`,
     /// and whether the member joined the thread is not known.
     ThreadMembershipMissing,
+    /// The member lacks `VIEW_CHANNEL` in the voice channel they are
+    /// connected to, after somebody moved them there. Being connected makes
+    /// the channel visible to them, but Discord does not say which other
+    /// permissions count then.
+    HiddenButConnected,
     /// The member is not known. Not produced by [`permissions_in`]; for
     /// callers that look the member up first.
     MemberMissing,
@@ -481,7 +486,11 @@ fn compute(
 
     // Implicit rules.
     if !permissions.contains(Permissions::VIEW_CHANNEL) {
-        return Ok(Permissions::empty());
+        // discord: developers/topics/permissions.mdx, "Channel Visibility"
+        return match member.voice_channel {
+            Some(connected) if connected == channel_id => Err(UnknownReason::HiddenButConnected),
+            _ => Ok(Permissions::empty()),
+        };
     }
     let kind = if thread {
         overwrites_from.kind
@@ -993,6 +1002,16 @@ mod tests {
         assert!(!connected.contains(Permissions::MANAGE_CHANNELS));
         let elsewhere = member.in_voice(Some(id(STAGE_CHANNEL)));
         assert!(!known(&guild, &elsewhere, VOICE_CHANNEL).contains(status));
+
+        // Moved into a channel they do not see.
+        guild
+            .roles
+            .insert(GUILD, everyone() - Permissions::VIEW_CHANNEL);
+        assert!(known(&guild, &member, VOICE_CHANNEL).is_empty());
+        assert_eq!(
+            permissions_in(&guild, &inside, id(VOICE_CHANNEL), NOW),
+            ChannelPermissions::Unknown(UnknownReason::HiddenButConnected)
+        );
     }
 
     #[test]
