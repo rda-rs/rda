@@ -677,6 +677,9 @@ need none of it.
 
 ### Added
 
+- `AsHttp` is implemented for references and for `Arc<T>`, so
+  `channel.send(&self.http, ..)` works for an `Arc` of anything that reaches
+  Discord, and generic helpers take `&&ctx`.
 - `Error::into_boxed` turns an RDA error into a `Box<dyn std::error::Error +
   Send + Sync>`, for functions that return one and for the cause in an error
   type of your own. Converted back with `?` it is the same error again, so a

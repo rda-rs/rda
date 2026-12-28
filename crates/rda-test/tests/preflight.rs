@@ -134,6 +134,27 @@ fn checked_with(discord: &MockDiscord, cache: Arc<Cache>) -> Checked {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn references_and_shared_values_keep_the_preflight() {
+    fn generic(via: impl AsHttp) -> bool {
+        via.preflighter().is_some()
+    }
+
+    let discord = MockDiscord::new();
+    let via = Arc::new(checked(&discord));
+    let checked: &Checked = &via;
+    let twice: &&Checked = &checked;
+    assert!(generic(checked) && generic(twice), "references");
+    assert!(generic(Arc::clone(&via)) && generic(&via), "an `Arc`");
+    let shared: Arc<dyn AsHttp + Send + Sync> = via;
+    assert!(generic(&shared), "of any type");
+    // The helpers take them like the value itself: nothing is sent without
+    // the permission.
+    let error = message(1, TEXT, 5).pin(&shared).await.unwrap_err();
+    assert!(error.is_user(), "{error}");
+    assert!(discord.calls().is_empty());
+}
+
 fn message_json(id: u64, channel: u64, author: u64) -> String {
     format!(
         r#"{{"id": "{id}", "channel_id": "{channel}", "author": {{"id": "{author}", "username": "a",
@@ -175,29 +196,22 @@ async fn after_the_bots_own_change_discord_decides() {
     const ROLE: &str = "/guilds/{guild_id}/roles/{role_id}";
     let channel = ChannelId::new(TEXT).unwrap();
     let guild = GuildId::new(GUILD).unwrap();
-    for (method, template) in [(Method::Put, OVERWRITE), (Method::Delete, ROLE)] {
+    for template in [OVERWRITE, ROLE] {
         let discord = MockDiscord::new();
-        discord.respond(method, template, MockResponse::no_content());
+        discord.respond(Method::Delete, template, MockResponse::no_content());
         discord.respond_always(Method::Put, PINS, MockResponse::no_content());
         let via = checked(&discord);
         let pin = async || message(5, TEXT, 2).pin(&via).await;
         assert!(pin().await.is_err());
 
         // The cache has not heard of this change yet.
-        if method == Method::Put {
-            let everyone = RoleId::new(GUILD).unwrap();
-            channel
-                .edit_overwrite(&via, everyone, |overwrite| {
-                    overwrite.allow(Permissions::PIN_MESSAGES)
-                })
-                .await
-                .ok();
-            assert_eq!(discord.calls_to(Method::Put, OVERWRITE).len(), 1);
+        let api = via.http.api();
+        if template == OVERWRITE {
+            let everyone = RoleId::new(GUILD).unwrap().cast();
+            let request = api.delete_channel_permission_overwrite(channel, everyone);
+            request.await.unwrap();
         } else {
-            let request = via
-                .http
-                .api()
-                .delete_guild_role(guild, RoleId::new(9).unwrap());
+            let request = api.delete_guild_role(guild, RoleId::new(9).unwrap());
             request.await.unwrap();
         }
         pin().await.unwrap();

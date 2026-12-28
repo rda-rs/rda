@@ -48,6 +48,7 @@
 
 use std::fmt;
 use std::future::IntoFuture;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -60,7 +61,7 @@ use rda_http::client::Http;
 use rda_http::error::codes;
 use rda_http::paginate::{AnswerVoters, ChannelMessages, GuildBans, ScheduledEventUsers};
 use rda_model::automod::AutoModerationRule;
-use rda_model::channel::{Channel, DmChannel, StageInstance, Thread, Threads};
+use rda_model::channel::{Channel, ChannelType, DmChannel, StageInstance, Threads};
 use rda_model::guild::{
     Emoji, GuildBan, GuildChannel, GuildJoinRequest, GuildMember, GuildPreview, GuildRole,
     GuildSticker, GuildTemplate, GuildWelcomeScreen, GuildWithCounts, Integration, SoundboardSound,
@@ -259,8 +260,9 @@ impl PermissionsExt for Permissions {
 /// client.
 ///
 /// Implement it for a type of your own that wraps a context, forwarding
-/// both methods to the context, so that messages sent through your type
-/// still pass the client's outgoing middleware.
+/// every method to the context, so that messages sent through your type
+/// still pass the client's outgoing middleware. A reference to such a value
+/// and an [`Arc`] of it can be used in its place.
 pub trait AsHttp {
     /// The REST client.
     fn as_http(&self) -> &Http;
@@ -295,6 +297,40 @@ pub trait AsHttp {
 impl AsHttp for Http {
     fn as_http(&self) -> &Http {
         self
+    }
+}
+
+/// A reference reaches Discord as what it refers to does, so a generic
+/// helper may be given `&ctx` or `&&ctx`.
+impl<T: AsHttp + ?Sized> AsHttp for &T {
+    fn as_http(&self) -> &Http {
+        T::as_http(self)
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        T::outgoing_middleware(self)
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        T::preflighter(self)
+    }
+}
+
+/// A shared value reaches Discord as the value itself does, so a struct of
+/// your own that several tasks hold in an `Arc` needs no `&*`.
+impl<T: AsHttp + ?Sized> AsHttp for Arc<T> {
+    fn as_http(&self) -> &Http {
+        T::as_http(self)
+    }
+
+    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+        T::outgoing_middleware(self)
+    }
+
+    #[cfg(feature = "cache")]
+    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+        T::preflighter(self)
     }
 }
 
