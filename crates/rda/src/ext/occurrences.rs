@@ -72,13 +72,13 @@ impl EditOccurrence {
     }
 
     /// Moves the start of this occurrence.
-    pub fn start(mut self, start: Timestamp) -> Self {
+    pub fn start_time(mut self, start: Timestamp) -> Self {
         self.start = Some(start);
         self
     }
 
     /// Moves the end of this occurrence.
-    pub fn end(mut self, end: Timestamp) -> Self {
+    pub fn end_time(mut self, end: Timestamp) -> Self {
         self.end = Some(end);
         self
     }

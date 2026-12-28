@@ -191,7 +191,7 @@ pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
     /// async fn archive(ctx: Ctx) -> Result {
     ///     ctx.defer().await?;
     ///     let channel = ctx.channel_id();
-    ///     let transcript = rda::ext::transcript(channel, &ctx).limit(500).await?;
+    ///     let transcript = rda::ext::transcript(&ctx, channel).limit(500).await?;
     ///     let name = format!("transcripts/{channel}.html");
     ///     ctx.blobs()?.put(&name, transcript.to_html()).await?;
     ///     ctx.reply("Saved.").await?;

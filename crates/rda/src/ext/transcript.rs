@@ -39,15 +39,15 @@ const DEFAULT_LIMIT: usize = 1000;
 /// # async fn run(ctx: rda::interaction::ctx::Ctx, log: rda::model::id::ChannelId) -> rda::Result {
 /// use rda::prelude::*;
 ///
-/// let transcript = rda::ext::transcript(ctx.channel_id(), &ctx).limit(500).await?;
+/// let transcript = rda::ext::transcript(&ctx, ctx.channel_id()).limit(500).await?;
 /// let file = transcript.html_file("ticket.html");
 /// log.send(&ctx, Reply::new().content("Ticket closed").file(file)).await?;
 /// # Ok(()) }
 /// ```
-pub fn transcript(channel: ChannelId, via: &impl AsHttp) -> FetchTranscript {
+pub fn transcript(via: &impl AsHttp, channel: impl Into<ChannelId>) -> FetchTranscript {
     FetchTranscript {
         http: via.as_http().clone(),
-        channel,
+        channel: channel.into(),
         limit: DEFAULT_LIMIT,
     }
 }

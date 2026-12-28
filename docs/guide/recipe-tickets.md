@@ -134,7 +134,7 @@ Notes:
 
 ```rust
 # async fn save(ctx: Ctx, thread: ChannelId, log: ChannelId) -> Result {
-let transcript = rda::ext::transcript(thread, &ctx).limit(500).await?;
+let transcript = rda::ext::transcript(&ctx, thread).limit(500).await?;
 log.send(&ctx, Reply::new().file(transcript.html_file("ticket.html")))
     .await?;
 # Ok(())

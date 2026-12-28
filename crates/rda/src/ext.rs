@@ -1080,7 +1080,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// Threads for a private thread).
     ///
     /// To start a thread from a message, use
-    /// [`MessageExt::start_thread`]; for a post in a forum or media
+    /// [`MessageExt::create_thread`]; for a post in a forum or media
     /// channel, use [`create_post`](Self::create_post).
     ///
     /// # Examples
@@ -1593,11 +1593,16 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// ```
     // discord: developers/resources/channel.mdx, "Follow Announcement
     // Channel".
-    fn follow(self, via: &impl AsHttp, target: ChannelId) -> FollowChannel
+    fn follow(self, via: &impl AsHttp, target: impl Into<ChannelId>) -> FollowChannel
     where
         Self: Sized + Into<ChannelId>,
     {
-        FollowChannel::new(via.as_http().clone(), Gate::of(via), self.into(), target)
+        FollowChannel::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self.into(),
+            target.into(),
+        )
     }
 
     /// Sets the status shown under this voice channel's name, such as the
@@ -2489,25 +2494,22 @@ pub trait MessageExt: AsMessage {
     /// mention it or that it sent. Otherwise an error when Discord rejects
     /// the forward: a kind of message that cannot be forwarded, or missing
     /// permissions.
-    fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>>;
-
-    /// Starts a thread named `name` from the message (1 to 100 characters).
-    /// Returns the new thread. To choose when it archives itself, or for a
-    /// slowmode or an audit log reason, use
-    /// [`create_thread`](Self::create_thread).
-    ///
-    /// # Errors
-    ///
-    /// A user error, before anything is sent, for a name that is empty or
-    /// longer than 100 characters; otherwise when Discord rejects it: the
-    /// message already has a thread, or the Create Public Threads permission
-    /// is missing.
-    fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>>;
+    fn forward(
+        &self,
+        via: &impl AsHttp,
+        to: impl Into<ChannelId>,
+    ) -> BoxFuture<'static, Result<Message>>;
 
     /// Starts a thread named `name` (1 to 100 characters) from the message.
     /// Set its options and an audit log reason on the returned
     /// [`CreateMessageThread`], then await it for the thread. Needs the
     /// Create Public Threads permission.
+    ///
+    /// # Errors
+    ///
+    /// When awaited: a user error, before anything is sent, for a name that
+    /// is empty or longer than 100 characters; otherwise when Discord rejects
+    /// it: the message already has a thread, or the permission is missing.
     ///
     /// # Examples
     ///
@@ -2788,17 +2790,18 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
         })
     }
 
-    fn forward(&self, via: &impl AsHttp, to: ChannelId) -> BoxFuture<'static, Result<Message>> {
+    fn forward(
+        &self,
+        via: &impl AsHttp,
+        to: impl Into<ChannelId>,
+    ) -> BoxFuture<'static, Result<Message>> {
+        let to = to.into();
         let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
         let body = forward_body(message.channel_id, message.id);
         Box::pin(async move {
             gate.channel(to, ChannelAction::SendMessage)?;
             Ok(http.api().create_message(to, body).await?)
         })
-    }
-
-    fn start_thread(&self, via: &impl AsHttp, name: &str) -> BoxFuture<'static, Result<Thread>> {
-        self.create_thread(via, name).into_future()
     }
 
     fn suppress_embeds(
@@ -3174,7 +3177,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// # async fn run(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
     /// use rda::prelude::*;
     ///
-    /// let active = ctx.guild_id()?.active_threads(&ctx).await?;
+    /// let active = ctx.guild_id()?.fetch_active_threads(&ctx).await?;
     /// ctx.reply(format!("{} threads are active.", active.threads.len())).await?;
     /// # Ok(()) }
     /// ```
@@ -3184,7 +3187,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// When Discord rejects the request, for example when the bot is not
     /// in the guild.
     // discord: developers/resources/guild.mdx, "List Active Guild Threads".
-    fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>>;
+    fn fetch_active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>>;
 
     /// Moves member `user` to voice or stage channel `channel`; they must
     /// be in a voice channel already. Needs the Move Members permission
@@ -3416,7 +3419,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
         self,
         via: &impl AsHttp,
         users: impl IntoIterator<Item = UserId>,
-        channel: ChannelId,
+        channel: impl Into<ChannelId>,
     ) -> MoveMembers
     where
         Self: Sized + Into<GuildId>,
@@ -3427,7 +3430,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
             Gate::of(via),
             self.into(),
             users,
-            channel,
+            channel.into(),
         )
     }
 
@@ -3451,7 +3454,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
 
     /// Fetches the guild's channels from Discord, past the cache, in no
     /// particular order. Threads are not among them; see
-    /// [`active_threads`](Self::active_threads).
+    /// [`fetch_active_threads`](Self::fetch_active_threads).
     ///
     /// With the feature `cache`, the guild's cached structure has the
     /// channels without a request, also sorted as the client shows them.
@@ -3519,11 +3522,15 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// When Discord rejects the request: `404` (error code 10011) for a role
     /// the guild does not have.
     // discord: developers/resources/guild.mdx, "Get Guild Role".
-    fn fetch_role(self, via: &impl AsHttp, role: RoleId) -> BoxFuture<'static, Result<GuildRole>>
+    fn fetch_role(
+        self,
+        via: &impl AsHttp,
+        role: impl Into<RoleId>,
+    ) -> BoxFuture<'static, Result<GuildRole>>
     where
         Self: Sized + Into<GuildId>,
     {
-        let (http, guild) = (via.as_http().clone(), self.into());
+        let (http, guild, role) = (via.as_http().clone(), self.into(), role.into());
         Box::pin(async move { Ok(http.api().get_guild_role(guild, role).await?) })
     }
 
@@ -3630,7 +3637,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     ///
     /// When either request fails, for example when the bot is not in the
     /// guild.
-    fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>>;
+    fn fetch_me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>>;
 
     /// Prunes the guild: removes the members who have not been seen for a
     /// number of days (7 unless set with [`Prune::days`]) and have no
@@ -4034,7 +4041,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn set_role_position(
         self,
         via: &impl AsHttp,
-        role: rda_model::id::RoleId,
+        role: impl Into<RoleId>,
         placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
     ) -> SetRolePosition;
 
@@ -4135,7 +4142,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// # Ok(()) }
     /// ```
     // discord: developers/resources/guild.mdx, "Modify Guild Role".
-    fn edit_role(self, via: &impl AsHttp, role: RoleId) -> EditRole;
+    fn edit_role(self, via: &impl AsHttp, role: impl Into<RoleId>) -> EditRole;
 
     /// Deletes the role `role`; its members lose it. Needs the Manage
     /// Roles permission, and the role must be below the bot's highest
@@ -4159,7 +4166,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// # Ok(()) }
     /// ```
     // discord: developers/resources/guild.mdx, "Delete Guild Role".
-    fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole;
+    fn delete_role(self, via: &impl AsHttp, role: impl Into<RoleId>) -> DeleteRole;
 
     /// Fetches the guild's custom emojis. Each emoji's
     /// [`user`](Emoji::user), who uploaded it, is filled in only when the
@@ -4404,7 +4411,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// description, cover image, recurrence and audit log reason on the
     /// returned [`CreateScheduledEvent`], then await it for the event.
     ///
-    /// An external event needs an [`end`](CreateScheduledEvent::end) time.
+    /// An external event needs an [`end_time`](CreateScheduledEvent::end_time).
     /// Creating the event needs Create Events, plus Manage Channels, Mute
     /// Members and Move Members in a stage channel, or View Channel and
     /// Connect in a voice channel; with the permission preflight on, these
@@ -4424,7 +4431,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// let event = ctx
     ///     .guild_id()?
     ///     .create_scheduled_event(&ctx, "Meetup", start, EventLocation::external("Town hall"))
-    ///     .end(end)
+    ///     .end_time(end)
     ///     .description("Snacks provided")
     ///     .await?;
     /// # let _ = event;
@@ -5276,7 +5283,7 @@ impl GuildIdExt for GuildId {
         Moderation::new(via, self, Act::MyNickname(nick.map(str::to_owned)))
     }
 
-    fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>> {
+    fn fetch_active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>> {
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().list_guild_active_threads(self).await?) })
     }
@@ -5348,7 +5355,7 @@ impl GuildIdExt for GuildId {
         })
     }
 
-    fn me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
+    fn fetch_me(self, via: &impl AsHttp) -> BoxFuture<'static, Result<GuildMember>> {
         let http = via.as_http().clone();
         Box::pin(async move {
             let bot = http.api().get_my_user().await?.id;
@@ -5371,10 +5378,16 @@ impl GuildIdExt for GuildId {
     fn set_role_position(
         self,
         via: &impl AsHttp,
-        role: rda_model::id::RoleId,
+        role: impl Into<RoleId>,
         placement: crate::helpers::positions::Placement<rda_model::id::marker::RoleMarker>,
     ) -> SetRolePosition {
-        SetRolePosition::new(via.as_http().clone(), Gate::of(via), self, role, placement)
+        SetRolePosition::new(
+            via.as_http().clone(),
+            Gate::of(via),
+            self,
+            role.into(),
+            placement,
+        )
     }
 
     fn create_channel(self, via: &impl AsHttp, name: impl Into<String>) -> CreateChannel {
@@ -5385,12 +5398,12 @@ impl GuildIdExt for GuildId {
         CreateRole::new(via.as_http().clone(), Gate::of(via), self, name.into())
     }
 
-    fn edit_role(self, via: &impl AsHttp, role: RoleId) -> EditRole {
-        EditRole::new(via.as_http().clone(), Gate::of(via), self, role)
+    fn edit_role(self, via: &impl AsHttp, role: impl Into<RoleId>) -> EditRole {
+        EditRole::new(via.as_http().clone(), Gate::of(via), self, role.into())
     }
 
-    fn delete_role(self, via: &impl AsHttp, role: RoleId) -> DeleteRole {
-        DeleteRole::new(via.as_http().clone(), Gate::of(via), self, role)
+    fn delete_role(self, via: &impl AsHttp, role: impl Into<RoleId>) -> DeleteRole {
+        DeleteRole::new(via.as_http().clone(), Gate::of(via), self, role.into())
     }
 
     fn fetch_emojis(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Emoji>>> {

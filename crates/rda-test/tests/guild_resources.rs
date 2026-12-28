@@ -462,7 +462,7 @@ async fn invites_are_created_listed_and_deleted() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn webhooks_are_edited_and_deleted() {
+async fn webhooks_are_fetched_edited_and_deleted() {
     const WEBHOOK: &str = "/webhooks/{webhook_id}";
     let discord = MockDiscord::new();
     discord.respond(
@@ -471,6 +471,7 @@ async fn webhooks_are_edited_and_deleted() {
         MockResponse::json(200, WEBHOOK_JSON),
     );
     discord.respond(Method::Delete, WEBHOOK, MockResponse::json(204, ""));
+    discord.respond(Method::Get, WEBHOOK, MockResponse::json(200, WEBHOOK_JSON));
     let http = client(&discord);
     let webhook = WebhookId::new(7).unwrap();
 
@@ -486,11 +487,13 @@ async fn webhooks_are_edited_and_deleted() {
         matches!(edited, Webhook::GuildIncoming(edited) if edited.name.as_deref() == Some("Alerts"))
     );
     webhook.delete(&http).reason("Leaked").await.unwrap();
+    let fetched = webhook.fetch(&http).await.unwrap();
+    assert!(matches!(fetched, Webhook::GuildIncoming(_)));
     let refused = webhook.edit(&http).name("discord").await.unwrap_err();
     assert!(refused.is_user(), "{refused}");
 
     let calls = discord.calls();
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
     assert_eq!(calls[0].path_and_query, "/api/v10/webhooks/7");
     assert_eq!(
         body(&calls[0]),

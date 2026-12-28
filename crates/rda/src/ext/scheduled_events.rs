@@ -340,7 +340,7 @@ impl CreateScheduledEvent {
 
     /// When the event is planned to end. Required for an
     /// [external](EventLocation::External) event; optional otherwise.
-    pub fn end(mut self, end: Timestamp) -> Self {
+    pub fn end_time(mut self, end: Timestamp) -> Self {
         self.end = Some(end);
         self
     }

@@ -113,7 +113,7 @@ async fn one_occurrence_is_canceled_moved_and_restored() {
     guild()
         .edit_event_occurrence(&http, event, &change)
         .canceled(false)
-        .start(at(1_800_003_600))
+        .start_time(at(1_800_003_600))
         .await
         .unwrap();
     guild()
@@ -122,8 +122,8 @@ async fn one_occurrence_is_canceled_moved_and_restored() {
         .unwrap();
     let backwards = guild()
         .edit_event_occurrence(&http, event, &change)
-        .start(at(20))
-        .end(at(10));
+        .start_time(at(20))
+        .end_time(at(10));
     assert!(backwards.await.is_err());
 
     let made = discord.calls_to(Method::Post, ALL)[0].json();

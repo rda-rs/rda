@@ -61,7 +61,7 @@ async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
         .map_or("member", |user| &user.username);
     // Usernames are unique, so the name says whose ticket it is.
     let name = format!("ticket-{username}");
-    let open = ctx.guild_id()?.active_threads(&ctx).await?;
+    let open = ctx.guild_id()?.fetch_active_threads(&ctx).await?;
     if let Some(ticket) = open
         .threads
         .iter()
@@ -134,7 +134,7 @@ async fn close_ticket(ctx: ComponentCtx, opener: UserId, staff: u64, log: u64) -
 
 /// Sends the conversation to `log` as a file.
 async fn save(ctx: &ComponentCtx, thread: ChannelId, log: ChannelId, opener: UserId) -> Result {
-    let messages = transcript(thread, ctx).limit(2000).await?;
+    let messages = transcript(ctx, thread).limit(2000).await?;
     let text = format!(
         "{} opened by {}, closed by {}",
         thread.mention(),

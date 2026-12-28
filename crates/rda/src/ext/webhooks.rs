@@ -162,7 +162,7 @@ impl IntoFuture for CreateWebhook {
     }
 }
 
-/// Edits and deletes a webhook through its ID, with the bot's token.
+/// Fetches, edits and deletes a webhook through its ID, with the bot's token.
 ///
 /// The [prelude](crate::prelude) brings it into scope. A webhook whose
 /// token you have can post messages through
@@ -170,6 +170,19 @@ impl IntoFuture for CreateWebhook {
 ///
 /// Only RDA implements this trait.
 pub trait WebhookIdExt: crate::sealed::Sealed {
+    /// Fetches the webhook: its name, channel and who made it, and its token
+    /// when the bot's application made it. Needs the Manage Webhooks
+    /// permission.
+    ///
+    /// Low-level equivalent: [`Api::get_webhook`](rda_http::client::Api::get_webhook).
+    ///
+    /// # Errors
+    ///
+    /// When Discord rejects the request: `404` (error code 10015) for a
+    /// webhook that is gone, or the permission is missing.
+    // discord: developers/resources/webhook.mdx, "Get Webhook".
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Webhook>>;
+
     /// Changes the webhook: set its name, avatar or channel on the returned
     /// [`EditWebhook`], then await it for the webhook as it is afterwards.
     /// Needs the Manage Webhooks permission.
@@ -208,6 +221,11 @@ pub trait WebhookIdExt: crate::sealed::Sealed {
 }
 
 impl WebhookIdExt for WebhookId {
+    fn fetch(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Webhook>> {
+        let http = via.as_http().clone();
+        Box::pin(async move { Ok(http.api().get_webhook(self).await?) })
+    }
+
     fn edit(self, via: &impl AsHttp) -> EditWebhook {
         EditWebhook {
             http: via.as_http().clone(),

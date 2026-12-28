@@ -321,7 +321,7 @@ async fn the_guild_helpers_find_the_owner_and_the_bot_and_leave() {
     let guild = GuildId::new(9).unwrap();
 
     guild.fetch_owner(&http).await.unwrap();
-    guild.me(&http).await.unwrap();
+    guild.fetch_me(&http).await.unwrap();
     let members = discord.calls_to(Method::Get, MEMBER);
     assert!(
         members[0]

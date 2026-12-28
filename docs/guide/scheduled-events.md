@@ -26,14 +26,14 @@ An external event needs a place and an end time:
 # let (ctx, guild, start, end): (Ctx, GuildId, Timestamp, Timestamp) = any();
 guild
     .create_scheduled_event(&ctx, "Meetup", start, EventLocation::external("Town hall"))
-    .end(end)
+    .end_time(end)
     .image(std::fs::read("assets/meetup.png")?)
     .await?;
 ```
 
 | Builder | Methods |
 |---|---|
-| `create_scheduled_event(name, start, location)` | `end`, `description`, `image` (PNG, JPEG, GIF, WebP or AVIF bytes), `recurrence`, `reason` |
+| `create_scheduled_event(name, start, location)` | `end_time`, `description`, `image` (PNG, JPEG, GIF, WebP or AVIF bytes), `recurrence`, `reason` |
 | `edit_scheduled_event(event)` | `name`, `description`, `clear_description`, `start_time`, `end_time`, `location`, `image`, `recurrence`, `clear_recurrence`, `start`, `complete`, `cancel`, `reason` |
 
 The status only moves forward: a scheduled event can be **started** or
@@ -81,7 +81,7 @@ the time it would start:
 ```rust
 # let (ctx, guild, event_id): (Ctx, GuildId, rda::model::id::ScheduledEventId) = any();
 # let (friday, saturday): (Timestamp, Timestamp) = any();
-let change = guild.edit_event_occurrence(&ctx, event_id, friday).start(saturday).await?;
+let change = guild.edit_event_occurrence(&ctx, event_id, friday).start_time(saturday).await?;
 // Back to the usual time.
 guild.restore_event_occurrence(&ctx, event_id, change.event_exception_id).await?;
 ```

@@ -643,7 +643,7 @@ impl Walker {
         let thread = walk
             .check("rest.thread.create", async {
                 let thread = message
-                    .start_thread(http, "rda-contract-check")
+                    .create_thread(http, "rda-contract-check")
                     .await
                     .map_err(|e| e.to_string())?;
                 // discord: developers/resources/channel.mdx, "Start Thread

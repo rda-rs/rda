@@ -486,7 +486,7 @@ async fn an_external_scheduled_event_needs_create_events() {
             start,
             rda::ext::EventLocation::external("Town hall"),
         )
-        .end(start)
+        .end_time(start)
         .await
         .unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::MissingPermissions { .. }));

@@ -194,7 +194,7 @@ async fn a_thread_from_a_message_checks_its_name() {
     let message = MessageRef::new(ChannelId::new(10).unwrap(), snowflake(1));
 
     for name in [String::new(), "x".repeat(101)] {
-        let error = message.start_thread(&http, &name).await.unwrap_err();
+        let error = message.create_thread(&http, &name).await.unwrap_err();
         assert!(error.is_user(), "{error}");
     }
     assert!(discord.calls().is_empty(), "nothing was sent");
@@ -655,7 +655,7 @@ async fn the_bot_joins_and_leaves_threads_and_lists_active_ones() {
     thread.leave_thread(&http).await.unwrap();
     let active = GuildId::new(9)
         .unwrap()
-        .active_threads(&http)
+        .fetch_active_threads(&http)
         .await
         .unwrap();
     assert_eq!(active.threads.len(), 1);

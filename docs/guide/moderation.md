@@ -35,7 +35,7 @@ A banned user is no member any more, so the option of an `/unban` command is a
 `User`, not a `Member`.
 
 The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
-`guild.me(&ctx)` (the bot's own member, with its roles and timeout).
+`guild.fetch_me(&ctx)` (the bot's own member, with its roles and timeout).
 
 A timeout of zero or longer than 28 days, and a nickname of more than
 32 characters, is a user error, so a value the user typed can be passed

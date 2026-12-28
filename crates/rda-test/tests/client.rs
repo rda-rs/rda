@@ -1354,7 +1354,7 @@ async fn message_helpers_pin_crosspost_clear_and_bulk_delete() {
                 notice.unreact(&ctx, "👍").await?;
                 notice.clear_reaction(&ctx, "party:42").await?;
                 notice.clear_reactions(&ctx).await?;
-                notice.start_thread(&ctx, "Discussion").await?;
+                notice.create_thread(&ctx, "Discussion").await?;
                 notice.suppress_embeds(&ctx, true).await?;
                 let ids = (1..=102).chain([5]).map(|id| MessageId::new(id).unwrap());
                 ChannelId::new(20).unwrap().bulk_delete(&ctx, ids).await?;

@@ -40,7 +40,7 @@ handler for them.
 use rda::model::channel::ThreadAutoArchiveDuration;
 
 // A thread from a message.
-let thread = message.start_thread(&ctx, "Discussion").await?;
+let thread = message.create_thread(&ctx, "Discussion").await?;
 
 // A thread without a starter message, here a private one.
 let ticket = channel
@@ -57,8 +57,8 @@ ticket.id.send(&ctx, "A moderator will be with you shortly.").await?;
 ticket.id.archive(&ctx).locked(true).reason("Ticket closed").await?;
 ```
 
-`message.create_thread(&ctx, "Discussion")` is `start_thread` with options:
-`auto_archive`, `slowmode` and `reason`. The other way round,
+A thread from a message takes `auto_archive`, `slowmode` and `reason` too.
+The other way round,
 `thread.id.starter_message(&ctx)` finds the message a thread began with.
 
 A thread is a channel, so `send`, `messages` and the other channel
@@ -68,12 +68,12 @@ auto-archive time and a forum post's tags; `archive`, `lock` and
 100 characters.
 
 The bot joins and leaves threads with `join_thread` and `leave_thread`,
-and `guild.active_threads(&ctx)` lists a guild's active threads with the
+and `guild.fetch_active_threads(&ctx)` lists a guild's active threads with the
 bot's memberships in them:
 
 ```rust
 # let (ctx, guild): (Ctx, GuildId) = any();
-let active = guild.active_threads(&ctx).await?;
+let active = guild.fetch_active_threads(&ctx).await?;
 for thread in &active.threads {
     thread.id.join_thread(&ctx).await?;
 }

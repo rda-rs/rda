@@ -660,6 +660,18 @@ need none of it.
   `GetEntitlements` is `ListEntitlements`.
   The warning about a deprecated field and the `item` label of
   `deprecated_usage_total` have the new names, too.
+- **Helpers of `rda::ext` follow one pattern.** What asks Discord starts with
+  `fetch_`, an ID argument also takes what has that ID (a role, a channel),
+  and the context comes first:
+
+  | Before | now |
+  | --- | --- |
+  | `message.start_thread(&ctx, name)` | `message.create_thread(&ctx, name)` |
+  | `guild.active_threads(&ctx)` | `guild.fetch_active_threads(&ctx)` |
+  | `guild.me(&ctx)` | `guild.fetch_me(&ctx)` |
+  | `rda::ext::transcript(channel, &ctx)` | `rda::ext::transcript(&ctx, channel)` |
+  | `CreateScheduledEvent::end` | `CreateScheduledEvent::end_time` |
+  | `EditOccurrence::start`, `end` | `EditOccurrence::start_time`, `end_time` |
 - `action_type` of the `GuildAuditLogEntryCreate` event is an `Option`, as in
   the audit log itself, so an entry without one no longer costs the event.
 
@@ -1397,6 +1409,7 @@ need none of it.
   `metrics`, `dry_run`, `invalid_request_limit`, `base_url`, `transport` and
   `user_agent_suffix`. `OAuthBuilder::build_default` builds without a runtime
   and a clock, as `HttpBuilder::build_default` does.
+- `WebhookIdExt::fetch` fetches a webhook by its ID.
 
 ### Changed
 

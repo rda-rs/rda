@@ -88,7 +88,7 @@ async fn scheduled_events_are_created_for_each_location() {
 
     guild
         .create_scheduled_event(&http, "Meetup", start, EventLocation::external("Town hall"))
-        .end(end)
+        .end_time(end)
         .description("Snacks provided")
         .image(PNG)
         .reason("Monthly")
@@ -100,7 +100,7 @@ async fn scheduled_events_are_created_for_each_location() {
         .unwrap();
     guild
         .create_scheduled_event(&http, "Games", start, EventLocation::Voice(voice))
-        .end(end)
+        .end_time(end)
         .await
         .unwrap();
 
@@ -149,23 +149,23 @@ async fn bad_scheduled_events_are_refused_before_sending() {
             .unwrap_err(),
         guild
             .create_scheduled_event(&http, "", start, place())
-            .end(start)
+            .end_time(start)
             .await
             .unwrap_err(),
         guild
             .create_scheduled_event(&http, "Meetup", start, EventLocation::external(""))
-            .end(start)
+            .end_time(start)
             .await
             .unwrap_err(),
         guild
             .create_scheduled_event(&http, "Meetup", start, place())
-            .end(start)
+            .end_time(start)
             .description("x".repeat(1001))
             .await
             .unwrap_err(),
         guild
             .create_scheduled_event(&http, "Meetup", start, place())
-            .end(start)
+            .end_time(start)
             .image(b"plain text".to_vec())
             .await
             .unwrap_err(),
@@ -206,7 +206,7 @@ async fn recurrence_rules_are_checked_against_what_discord_accepts() {
     let create = |rule: RecurrenceRule| {
         guild
             .create_scheduled_event(&http, "Meetup", start, EventLocation::external("Hall"))
-            .end(start)
+            .end_time(start)
             .recurrence(rule)
     };
 
@@ -268,7 +268,12 @@ async fn recurrence_rules_are_checked_against_what_discord_accepts() {
     assert_eq!(edits.len(), 1);
     assert_eq!(
         body(&edits[0])["recurrence_rule"],
-        json!({"by_weekday": [4], "frequency": 2, "start": "2027-01-01T18:00:00.000+00:00"})
+        json!({
+            "by_weekday": [4],
+            "frequency": 2,
+            "interval": 1,
+            "start": "2027-01-01T18:00:00.000+00:00"
+        })
     );
 }
 

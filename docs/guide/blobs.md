@@ -26,7 +26,7 @@ thread's ID:
 ```rust
 /// Saves the conversation of a ticket.
 async fn save_ticket(ctx: &impl Context, guild: GuildId, thread: ChannelId) -> Result {
-    let transcript = rda::ext::transcript(thread, ctx).limit(2000).await?;
+    let transcript = rda::ext::transcript(ctx, thread).limit(2000).await?;
     let name = format!("transcripts/{guild}/{thread}.html");
     ctx.blobs()?.put(&name, transcript.to_html()).await?;
     Ok(())

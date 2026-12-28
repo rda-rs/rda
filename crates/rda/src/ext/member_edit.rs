@@ -177,8 +177,8 @@ impl EditMember {
     /// Moves the member to voice or stage channel `channel`. The member
     /// must be in a voice channel already. Replaces an earlier
     /// [`disconnect`](Self::disconnect).
-    pub fn move_to(mut self, channel: ChannelId) -> Self {
-        self.channel = Some(Some(channel));
+    pub fn move_to(mut self, channel: impl Into<ChannelId>) -> Self {
+        self.channel = Some(Some(channel.into()));
         self
     }
 
