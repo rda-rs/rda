@@ -49,7 +49,7 @@
 //! plain `async fn`. Register each flow with
 //! [`ClientBuilder::flows`](crate::client::ClientBuilder::flows) or
 //! [`flows`](crate::client::ClientBuilder::flows) (or
-//! [`Router::flow`](crate::interaction::router::Router::flow)); the client
+//! [`Router::flows`](crate::interaction::router::Router::flows)); the client
 //! also needs a [`Store`](crate::store::Store) to keep the flows in and a
 //! [`CustomIdSigner`](rda_rt::crypto::CustomIdSigner) to sign their
 //! components.

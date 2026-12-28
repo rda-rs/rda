@@ -302,6 +302,7 @@ need none of it.
   `ConfirmAnswer`; `Answer` is the one of a flow.
 - `LocalTime::weekday` is a `Weekday` (`Weekday::Monday`) instead of a number;
   `weekday.number()` gives that.
+- `Router::flows` replaces `Router::flow`, as on the client.
 - **One trait for the parameters of every handler**: a type of your own that
   implements `FromContext` is a parameter of commands (also with a prefix form),
   components, forms, events, tasks, jobs and flows. `Extract` and

@@ -130,7 +130,7 @@ async fn later_turns_link_to_the_start_and_mark_replayed_steps() {
     let spans = Spans::default();
     let _default =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(spans.clone()));
-    let mut harness = FlowHarness::new(|router| router.flow(ticket()).register(open_ticket));
+    let mut harness = FlowHarness::new(|router| router.flows(ticket()).register(open_ticket));
 
     let started = harness.start("open_ticket").send().await;
     let (start, steps) = turn(spans.take());

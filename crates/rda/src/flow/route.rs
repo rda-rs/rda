@@ -9,7 +9,7 @@ use rda_rt::crypto::{CustomIdSigner, SignedIdError};
 
 use super::record::{Record, Status, StepKind};
 use super::turn::{FlowRegistry, MIN_IDLE, Turn, append, context, drive, record_key};
-use super::{FLOW_PREFIX, IntoFlow};
+use super::{FLOW_PREFIX, FlowDef, IntoFlows};
 use crate::error::Result;
 use crate::interaction::IncomingInteraction;
 use crate::interaction::command::{Defer, ResponseSettings};
@@ -29,9 +29,10 @@ const NOT_YOURS: &str = "This menu isn't yours.";
 const NOT_AVAILABLE: &str = "This isn't available right now.";
 
 impl Router {
-    /// Registers `flow`: [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow)
-    /// can start it, and the answers to its prompts reach it, also after
-    /// a restart. See [`flow`](mod@crate::flow). The client also needs a
+    /// Registers one flow or a tuple of them:
+    /// [`Ctx::start_flow`](crate::interaction::ctx::Ctx::start_flow)
+    /// can start them, and the answers to their prompts reach them, also
+    /// after a restart. See [`flow`](mod@crate::flow). The client also needs a
     /// store and a custom ID signer.
     ///
     /// Flow components are never deferred automatically: the flow answers
@@ -39,12 +40,16 @@ impl Router {
     ///
     /// # Panics
     ///
-    /// When the flow's name is invalid (see [`FlowBuilder::new`]), its
+    /// When a flow's name is invalid (see [`FlowBuilder::new`]), its
     /// version is 0, or another flow has the same name.
     ///
     /// [`FlowBuilder::new`]: super::FlowBuilder::new
-    pub fn flow(mut self, flow: impl IntoFlow) -> Self {
-        let flow = flow.into_flow();
+    pub fn flows(self, flows: impl IntoFlows) -> Self {
+        let flows = flows.into_flows();
+        flows.into_iter().fold(self, Self::add_flow)
+    }
+
+    fn add_flow(mut self, flow: FlowDef) -> Self {
         let name = flow.name();
         assert!(
             (1..=32).contains(&name.len())

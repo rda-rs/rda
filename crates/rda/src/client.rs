@@ -528,7 +528,7 @@ impl ClientBuilder {
 
     /// Registers flows: one or a tuple of them, such as `#[flow]` functions.
     /// Handlers can then start them and the answers to their prompts reach
-    /// them, also after a restart; see [`Router::flow`] and
+    /// them, also after a restart; see [`Router::flows`] and
     /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "flows")]
@@ -2808,7 +2808,7 @@ impl ClientBuilder {
     pub(crate) fn add_flow(&mut self, flow: crate::flow::FlowDef) {
         let owner = self.router.owner();
         if self.registered.claim(What::Flow, flow.name(), owner) {
-            self.change_router(|router| router.flow(flow));
+            self.change_router(|router| router.flows(flow));
         }
     }
 

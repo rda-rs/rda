@@ -99,8 +99,7 @@ fn harness() -> (FlowHarness, Arc<Effects>) {
     let harness = FlowHarness::new(move |router: Router| {
         router
             .state(Arc::clone(&shared))
-            .flow(ticket())
-            .flow(survey)
+            .flows((ticket(), survey))
             .register(open_ticket)
             .register(start_survey)
     });
@@ -307,14 +306,14 @@ async fn a_flow_of_a_newer_build_waits_for_a_process_that_knows_it() {
     async fn setup(ctx: Ctx) -> rda::Result {
         ctx.start_flow(&asking(2)).await
     }
-    let mut harness = FlowHarness::new(|router: Router| router.flow(asking(2)).register(setup));
+    let mut harness = FlowHarness::new(|router: Router| router.flows(asking(2)).register(setup));
     let started = harness.start("setup").send().await;
 
     // The older build, still running beside it, and one without the flow.
     for old in [true, false] {
         harness.restart_with(move |router: Router| {
-            let router = router.flow(ticket()).register(setup);
-            if old { router.flow(asking(1)) } else { router }
+            let router = router.flows(ticket()).register(setup);
+            if old { router.flows(asking(1)) } else { router }
         });
         let answer = harness.click(&started, "Yes").send().await;
         assert_eq!(
@@ -326,12 +325,12 @@ async fn a_flow_of_a_newer_build_waits_for_a_process_that_knows_it() {
         assert_eq!(state.status, FlowStatus::Running, "old = {old}");
     }
 
-    harness.restart_with(|router: Router| router.flow(asking(2)).register(setup));
+    harness.restart_with(|router: Router| router.flows(asking(2)).register(setup));
     let answer = harness.click(&started, "Yes").send().await;
     answer.assert_replied_with("sure: true");
     // A flow of an older version ends: its steps may not fit any more.
     let started = harness.start("setup").send().await;
-    harness.restart_with(|router: Router| router.flow(asking(3)).register(setup));
+    harness.restart_with(|router: Router| router.flows(asking(3)).register(setup));
     let answer = harness.click(&started, "Yes").send().await;
     // The prompt loses its buttons, and the user is told.
     assert_eq!(answer.responses().len(), 2);
@@ -402,8 +401,7 @@ fn form_flow() -> FlowDef {
 fn size_harness() -> FlowHarness {
     FlowHarness::new(|router: Router| {
         router
-            .flow(sizes())
-            .flow(form_flow())
+            .flows((sizes(), form_flow()))
             .register(pick_size)
             .register(form_first)
     })
@@ -518,7 +516,7 @@ async fn invite(ctx: Ctx) -> rda::Result {
 
 #[tokio::test(start_paused = true)]
 async fn the_end_of_a_flow_leaves_nothing_of_the_last_prompt() {
-    let harness = FlowHarness::new(|router: Router| router.flow(invitation()).register(invite));
+    let harness = FlowHarness::new(|router: Router| router.flows(invitation()).register(invite));
     let started = harness.start("invite").send().await;
     let done = harness.click(&started, "yes").send().await;
     let message = done.reply().unwrap().message().unwrap();

@@ -43,7 +43,7 @@
 //! }
 //!
 //! # async fn example() {
-//! let mut harness = FlowHarness::new(|router| router.flow(survey()).register(start_survey));
+//! let mut harness = FlowHarness::new(|router| router.flows(survey()).register(start_survey));
 //! let prompt = harness.start("start_survey").send().await;
 //! assert_eq!(prompt.reply().unwrap().content(), Some("Are you happy?"));
 //! // A new process answers the prompt from the saved record.

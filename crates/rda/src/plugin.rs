@@ -594,7 +594,7 @@ impl App<'_> {
     /// # Panics
     ///
     /// When a flow's name is invalid or its version is 0 (see
-    /// [`Router::flow`](crate::interaction::router::Router::flow)).
+    /// [`Router::flows`](crate::interaction::router::Router::flows)).
     #[cfg(feature = "flows")]
     pub fn flows(&mut self, flows: impl crate::flow::IntoFlows) -> &mut Self {
         for flow in flows.into_flows() {

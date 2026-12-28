@@ -110,7 +110,7 @@ fn routes(
         router
             .state(Arc::clone(&effects))
             .state(Current(flow.clone()))
-            .flow(flow.clone())
+            .flows(flow.clone())
             .register(start_order)
     }
 }
