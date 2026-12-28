@@ -297,6 +297,20 @@ fn a_request_inside_retry_after_is_reported() {
         &format!("520ms http {route} -> 200 after 0ms"),
     ]);
     assert_eq!(patient.check_rate_limits_respected(), Ok(()));
+
+    // Both were sent before either limit was known.
+    let two = |sent: u64| {
+        trace(&[
+            &format!("0ms http {route} -> 429 injected, retry after 500ms after 20ms"),
+            &format!("10ms http {route} -> 429 injected, retry after 300ms after 90ms"),
+            &format!("{sent}ms http {route} -> 200 after 0ms"),
+        ])
+    };
+    let failure = two(50).check_rate_limits_respected().unwrap_err();
+    assert!(failure.message().contains("470ms before"), "{failure}");
+    let failure = two(150).check_rate_limits_respected().unwrap_err();
+    assert!(failure.message().contains("250ms before"), "{failure}");
+    assert_eq!(two(400).check_rate_limits_respected(), Ok(()));
 }
 
 #[test]

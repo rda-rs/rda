@@ -257,29 +257,37 @@ impl Trace {
     /// After an injected `429` arrives, nothing is sent to the same route
     /// (method and path) until its `retry_after` has passed. Requests sent
     /// before the `429` arrived are fine: the client could not know yet.
-    /// Times are whole milliseconds, as in the trace.
+    /// When several requests to a route were on their way at once and more
+    /// than one was limited, the `429` that arrived last counts. Times are
+    /// whole milliseconds, as in the trace.
     ///
     /// # Errors
     ///
     /// The first request sent inside a route's `retry_after` window.
     pub fn check_rate_limits_respected(&self) -> Result<(), OracleFailure> {
-        // Per route: when its 429 arrived, and when it may be used again.
-        let mut limited: HashMap<(&str, &str), (Duration, Duration, &TraceEntry)> = HashMap::new();
+        // Per route: when each of its 429s arrived, and when the route may be
+        // used again. One that is still on its way does not end the wait of
+        // an earlier one.
+        type Limit<'a> = (Duration, Duration, &'a TraceEntry);
+        let mut limited: HashMap<(&str, &str), Vec<Limit<'_>>> = HashMap::new();
         for entry in self.entries() {
             let Some(request) = request(entry) else {
                 continue;
             };
             let route = (request.method, request.path);
-            if let Some(&(arrived, until, limit)) = limited.get(&route)
-                && entry.at() >= arrived
-                && entry.at() < until
+            let known = limited.get(&route).into_iter().flatten();
+            let newest = known
+                .filter(|(arrived, ..)| entry.at() >= *arrived)
+                .max_by_key(|(arrived, ..)| *arrived);
+            if let Some((_, until, limit)) = newest
+                && entry.at() < *until
             {
                 return Err(OracleFailure::new(
                     "rate limits respected",
                     Some(entry),
                     format!(
                         "sent {}ms before the retry_after of `{limit}` ran out",
-                        (until - entry.at()).as_millis()
+                        (*until - entry.at()).as_millis()
                     ),
                 ));
             }
@@ -290,7 +298,8 @@ impl Trace {
             if let Some(retry_after) = retry_after {
                 let arrived = entry.at() + request.latency;
                 let until = arrived + Duration::from_millis(retry_after);
-                limited.insert(route, (arrived, until, entry));
+                let limits = limited.entry(route).or_default();
+                limits.push((arrived, until, entry));
             }
         }
         Ok(())
