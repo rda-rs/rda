@@ -5,7 +5,9 @@ use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_cache::ExternalStoreError;
 use rda_http::transport::{Transport, TransportError};
+use rda_model::channel::ChannelType;
 use rda_model::gateway::{DispatchEvent, EventKind};
+use rda_model::guild::{GuildMember, MemberData};
 
 use super::*;
 
