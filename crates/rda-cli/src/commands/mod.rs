@@ -328,12 +328,21 @@ async fn compare_and_sync(
             EXIT_DRIFT
         }
         Ok(_) => EXIT_OK,
-        Err(error @ (SyncError::MassDelete { .. } | SyncError::EmptyLocal { .. })) => {
-            let hint = match error {
-                SyncError::MassDelete { .. } => " (pass --allow-delete if this is intended)",
-                _ => "",
-            };
-            let _ = writeln!(streams.err, "error: {error}{hint}");
+        Err(error @ SyncError::MassDelete { .. }) => {
+            let _ = writeln!(
+                streams.err,
+                "error: {error} (pass --allow-delete if this is intended)"
+            );
+            EXIT_FAILED
+        }
+        Err(SyncError::EmptyLocal { registered, .. }) => {
+            let _ = writeln!(
+                streams.err,
+                "error: refusing to remove every registered command ({registered}): the bot has \
+                 none here. Check that its code adds them, such as with `.commands(..)` on the \
+                 client. This tool does not remove all commands; to do that on purpose, call \
+                 `Http::clear_commands` in the bot"
+            );
             EXIT_FAILED
         }
         Err(error) => {

@@ -24,15 +24,25 @@ fn options(args: &[&str]) -> Options {
     parse(&args).unwrap().unwrap()
 }
 
-/// Runs `compare_and_sync` against `discord`; returns the exit code,
-/// stdout and stderr.
+/// Runs `compare_and_sync` with the commands of [`MANIFEST`] against
+/// `discord`; returns the exit code, stdout and stderr.
 fn run_against(discord: &MockDiscord, args: &[&str], place: Place) -> (u8, String, String) {
+    let local = manifest::parse(MANIFEST).unwrap().at(place, None);
+    sync_against(discord, args, place, &local)
+}
+
+/// [`run_against`] with the commands `local`.
+fn sync_against(
+    discord: &MockDiscord,
+    args: &[&str],
+    place: Place,
+    local: &[NormalizedCommand],
+) -> (u8, String, String) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     let options = options(args);
-    let local = manifest::parse(MANIFEST).unwrap().at(place, None);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = runtime.block_on(async {
         let (http, _limiter) = Http::builder(Token::new("abc.def").unwrap())
@@ -47,7 +57,7 @@ fn run_against(discord: &MockDiscord, args: &[&str], place: Place) -> (u8, Strin
             err: &mut err,
         };
         let application = ApplicationId::new(1).unwrap();
-        compare_and_sync(&http, application, place, &local, &options, &mut streams).await
+        compare_and_sync(&http, application, place, local, &options, &mut streams).await
     });
     (
         code,
@@ -147,6 +157,19 @@ fn refused_syncs_explain_the_flag() {
     assert_eq!(code, EXIT_FAILED);
     assert!(err.contains("refusing to remove 10 of 10"), "{err}");
     assert!(err.contains("--allow-delete"), "{err}");
+    assert!(discord.calls_to(Method::Put, GUILD).is_empty());
+}
+
+#[test]
+fn a_bot_without_commands_removes_none() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
+    let guild = Place::Guild(GuildId::new(5).unwrap());
+    let args = ["sync", "--apply", "--allow-delete"];
+    let (code, _, err) = sync_against(&discord, &args, guild, &[]);
+    assert_eq!(code, EXIT_FAILED);
+    assert!(err.contains("every registered command (2)"), "{err}");
+    assert!(err.contains("Check that its code adds them"), "{err}");
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
 
