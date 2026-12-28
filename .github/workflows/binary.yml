@@ -1,0 +1,120 @@
+name: Binary
+
+# Builds the `rda` command-line tool for one system and, with a tag, attaches
+# it to that release; called by the Binaries workflow. The job that builds
+# runs the build scripts of every dependency, so it cannot write to the
+# repository. The one that can runs nothing but the upload.
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Target triple to build for
+        type: string
+        required: true
+      os:
+        description: The machine to build on
+        type: string
+        required: true
+      tag:
+        description: Tag of the release to attach the program to; empty to only build
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  build:
+    name: Build
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ inputs.target }}
+      TAG: ${{ inputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the tag
+        if: inputs.tag != ''
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::not a release tag"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - name: Install the C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+      # No cache: what people download is built from nothing but the sources.
+      - run: cargo +stable build --release --locked -p rda-cli --target "$TARGET"
+      - name: Try it
+        run: |
+          rda="$PWD/target/$TARGET/release/rda"
+          "$rda" --version
+          if [ -n "$TAG" ] && [ "$("$rda" --version)" != "rda ${TAG#v}" ]; then
+            echo "::error::the program is not of version ${TAG#v}"
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          "$rda" new try-bot
+          test -f try-bot/Cargo.toml
+      - name: Pack it
+        run: |
+          mkdir -p out/pack
+          cp LICENSE-APACHE LICENSE-MIT out/pack/
+          cp crates/rda-cli/README.md out/pack/
+          cd out/pack
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "../../target/$TARGET/release/rda.exe" .
+            archive="rda-cli-$TARGET.zip"
+            7z a -bso0 "../$archive" .
+          else
+            cp "../../target/$TARGET/release/rda" .
+            archive="rda-cli-$TARGET.tar.gz"
+            tar -czf "../$archive" ./*
+          fi
+          cd ..
+          rm -r pack
+          if command -v sha256sum > /dev/null; then
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          cat "$archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rda-cli-${{ inputs.target }}
+          path: out/
+          if-no-files-found: error
+
+  attach:
+    name: Attach to the release
+    if: inputs.tag != ''
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rda-cli-${{ inputs.target }}
+          path: out
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
