@@ -145,9 +145,11 @@ impl Locales {
     }
 
     /// Loads `dir/<locale>/*.ftl` for every locale folder in `dir`, with
-    /// `default` as the fallback locale. Files are read in name order;
-    /// other files and folders are errors, so a misnamed folder is not
-    /// silently ignored.
+    /// `default` as the fallback locale. Files are read in name order. A
+    /// folder that is not named after a locale is an error; files that do not
+    /// end in `.ftl` are left out, and so is every file in `dir` itself, with
+    /// a warning for an `.ftl` file, which belongs in the folder of its
+    /// locale.
     ///
     /// # Errors
     ///
@@ -159,6 +161,16 @@ impl Locales {
         let mut locales = Self::new(default)?;
         for folder in sorted_entries(dir)? {
             if !folder.is_dir() {
+                if folder
+                    .extension()
+                    .is_some_and(|extension| extension == "ftl")
+                {
+                    tracing::warn!(
+                        file = %folder.display(),
+                        "this translation is not read: put it into a folder named after its \
+                         locale, such as `de/bot.ftl`"
+                    );
+                }
                 continue;
             }
             let name = folder.file_name().and_then(|name| name.to_str());

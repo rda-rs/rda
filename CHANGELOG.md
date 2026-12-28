@@ -1731,6 +1731,8 @@ need none of it.
 
 ### Fixed
 
+- `Locales::from_dir` warns about a `.ftl` file next to the language folders,
+  which it leaves out; its docs called that an error.
 - `rda commands diff` and `sync` know the commands that belong to servers
   (`guild_commands`): a server is compared with its own ones, and the dev
   guild with all of them. Before, they were shown as commands to remove.
