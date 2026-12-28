@@ -919,6 +919,9 @@ struct Inner {
     /// [`Views::new`] may be called without.
     #[cfg(not(target_arch = "wasm32"))]
     timers: std::sync::OnceLock<rda_rt::timer::TimerService>,
+    /// Whether the log said what an in-memory View cannot do there.
+    #[cfg(target_arch = "wasm32")]
+    warned: AtomicBool,
 }
 
 impl fmt::Debug for Views {
@@ -940,6 +943,8 @@ impl Views {
                 timeout,
                 #[cfg(not(target_arch = "wasm32"))]
                 timers: std::sync::OnceLock::new(),
+                #[cfg(target_arch = "wasm32")]
+                warned: AtomicBool::new(false),
             }),
             opener: None,
         }
@@ -1028,6 +1033,14 @@ impl Views {
             timer: Mutex::new(None),
         });
         self.slots().insert(id, Arc::clone(&slot));
+        #[cfg(target_arch = "wasm32")]
+        if !self.inner.warned.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                "a View lives in the memory of this request or isolate: on a serverless platform \
+                 its clicks usually arrive elsewhere and are answered with \"This menu expired.\"; \
+                 use `#[component]` handlers there"
+            );
+        }
         self.expire_later(id, slot);
         Ok((id, reply))
     }

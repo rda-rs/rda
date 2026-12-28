@@ -77,7 +77,9 @@ async fn counter(ctx: Ctx) -> Result {
   to try again. Set a short `timeout` on such a wait.
 - `ui.embed(..)` puts an embed above the buttons.
 - A View is kept in memory: it closes after five minutes without clicks
-  and with the process, and later clicks get "This menu expired.". The time
+  and with the process, and later clicks get "This menu expired.". So do
+  clicks that reach another process, as with several replicas of an HTTP
+  bot or on Cloudflare Workers. The time
   starts again when an action ends, but not for a click that `#[check]`
   refused.
 

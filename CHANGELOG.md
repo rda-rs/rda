@@ -1721,6 +1721,9 @@ need none of it.
 
 ### Fixed
 
+- The docs say that cooldowns, concurrency limits and in-memory Views do
+  nothing useful on Cloudflare Workers, where a bot lives as long as one
+  request. Opening a View there logs a warning.
 - An HTTP bot with persistent Views or flows but no signing key, or with flows
   and no store, fails at `build` instead of at the first use, as a client
   does.

@@ -52,6 +52,8 @@ telemetry::shutdown(); // send what is left before the process exits
 variables accept `otlp` (the default) or `none`, which turns that
 signal's export off; any other value (`console`, `zipkin`,
 `prometheus`, ...) makes `init` fail with an error naming the variable.
+A hosted collector asks for an API key: put it into
+`OTEL_EXPORTER_OTLP_HEADERS`, as `name=value`.
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on

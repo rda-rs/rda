@@ -203,7 +203,9 @@ impl Telemetry {
     /// [span](Self::otlp_traces), [metric](Self::otlp_metrics) and
     /// [log export](Self::otlp_logs) on or off, and
     /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sets the
-    /// [logs URL](Self::otlp_logs_endpoint).
+    /// [logs URL](Self::otlp_logs_endpoint). The exporter itself reads
+    /// `OTEL_EXPORTER_OTLP_HEADERS`, `name=value` pairs separated by commas:
+    /// the API key of a hosted collector goes there.
     ///
     /// # Errors
     ///

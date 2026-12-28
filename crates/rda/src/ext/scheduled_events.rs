@@ -479,7 +479,7 @@ impl CreateScheduledEvent {
             EventLocation::External(location) => {
                 let Some(end) = self.end else {
                     return Err(Error::user(
-                        "An external scheduled event needs an end time; set it with `end`.",
+                        "An event outside Discord needs an end time; set it with `end_time`.",
                     ));
                 };
                 self.gate.guild(self.guild, Permissions::CREATE_EVENTS)?;

@@ -185,8 +185,15 @@
 //!   [Cron Triggers](#cron-triggers).
 //! - The clock is the JavaScript clock, which on Workers advances only
 //!   across I/O, not while code runs: durations measured around pure
-//!   computation read zero. Cooldowns, deadlines and the automatic defer,
-//!   which span I/O, are not affected.
+//!   computation read zero. Deadlines and the automatic defer, which span
+//!   I/O, are not affected.
+//! - What a bot keeps in memory lasts as long as the bot, which [`handle`]
+//!   builds for every request: cooldowns and concurrency limits never stop
+//!   anyone there, and the clicks on an in-memory
+//!   [View](crate::interaction::view) are answered with "This menu
+//!   expired.". Limit expensive work with a counter of your own (D1, a
+//!   Durable Object, a Workers rate limiting binding), and use
+//!   `#[component]` handlers for menus.
 //! - There is no gateway: no cache, no events, no collectors, no
 //!   `Ctx::modal`; those APIs do not exist in this build.
 //! - A panic aborts the Worker invocation (wasm32 has no unwinding); the

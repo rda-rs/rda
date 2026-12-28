@@ -4,7 +4,8 @@ A bot that only answers slash commands, buttons and modals does not need a
 gateway connection: with an *Interactions Endpoint URL*, Discord sends each
 interaction as a signed HTTP request. That makes serverless platforms such
 as Cloudflare Workers a good fit. Your `#[command]`, `#[component]` and
-`#[modal]` handlers, middleware, checks and cooldowns run there unchanged.
+`#[modal]` handlers, middleware and checks run there unchanged; for what
+does not, see [What is different](#what-is-different-from-a-server).
 
 ## Start a project
 
@@ -100,6 +101,10 @@ pub fn commands() -> impl rda::http_mode::IntoCommands {
 }
 ```
 
+A bot with [translations](translations.md) calls
+`export_commands_with(my_bot::commands(), &locales)` there (feature `i18n`);
+otherwise the commands are registered in one language only.
+
 Then [`rda commands`](cli.md) works as for any bot: `diff` shows what would
 change, `sync --apply` changes it, and `check` compares with
 `commands.lock` in CI.
@@ -151,14 +156,19 @@ the `InteractionHandler` from `HttpBot::into_handler` (for example in a
 - **Time stands still while your code runs.** On Workers, `Date.now()`
   and `performance.now()` advance only across I/O, not during
   computation. `WasmClock` reports what the platform gives it, so a busy
-  loop looks like it took no time. Deadlines, cooldowns and the automatic
-  defer span I/O and work as usual; timers (`setTimeout`) fire.
+  loop looks like it took no time. Deadlines and the automatic defer
+  span I/O and work as usual; timers (`setTimeout`) fire.
 - **Nothing is shared between requests.** `handle` builds the bot for
   every request, so on its own it refuses replays within one request
   only, and each request has its own rate limiter. Add a
   [D1 replay store](workers-limits.md#refusing-replays-across-requests) to refuse replays
   across requests and isolates, and
   [shared rate limits](workers-limits.md#shared-rate-limits) to share Discord's limits.
+- **Cooldowns, concurrency limits and Views do not work.** They live in the
+  bot's memory, which ends with the request: a `cooldown = ...` stops
+  nobody, and the first click on a [View](views.md) gets "This menu
+  expired.". Count the uses of something expensive yourself (in D1 or a
+  Durable Object), and use `#[component]` handlers for buttons.
 - **No gateway.** There is no cache, no gateway events, no collectors and
   no `Ctx::modal`: in this build those APIs do not exist, so using them is
   a compile error. Use routed components and modals instead.
