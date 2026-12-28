@@ -221,7 +221,8 @@ pub trait PlaybackControl: MaybeSend + MaybeSync {
     fn set_volume(&self, percent: u16) -> impl Future<Output = Result<()>> + MaybeSend;
 
     /// What plays right now, or `None` when nothing does: the local track
-    /// has ended, or the Lavalink player has no track or was destroyed.
+    /// has ended, the queue has no song, or the Lavalink player has no track
+    /// or was destroyed.
     /// Answers from local state, without a request.
     fn state(&self) -> Option<PlaybackState>;
 }
@@ -290,6 +291,9 @@ impl PlaybackControl for rda_voice::TrackHandle {
 
 /// Controls the queue's current song. `stop` empties the queue, and the
 /// volume holds for the next songs too.
+///
+/// A song that is still being loaded, or that waits because the queue is
+/// paused, has a state as well: at its beginning. It cannot be sought yet.
 #[cfg(feature = "voice")]
 impl PlaybackControl for rda_voice::Queue {
     async fn pause(&self) -> Result<()> {
@@ -320,7 +324,17 @@ impl PlaybackControl for rda_voice::Queue {
     }
 
     fn state(&self) -> Option<PlaybackState> {
-        PlaybackControl::state(&self.track()?)
+        if let Some(track) = self.track() {
+            return PlaybackControl::state(&track);
+        }
+        if self.current().is_none() && self.is_empty() {
+            return None;
+        }
+        Some(PlaybackState {
+            paused: self.is_paused(),
+            position: Duration::ZERO,
+            volume: percent(self.volume()),
+        })
     }
 }
 
@@ -395,6 +409,8 @@ mod tests {
         fn assert_control<P: PlaybackControl>() {}
         #[cfg(feature = "voice")]
         assert_control::<rda_voice::TrackHandle>();
+        #[cfg(feature = "voice")]
+        assert_control::<rda_voice::Queue>();
         #[cfg(feature = "lavalink")]
         assert_control::<rda_lavalink::Player>();
         // The shared maximum is Lavalink's.
@@ -459,6 +475,39 @@ mod tests {
                 Ok("Paused.")
             }
         }
+    }
+
+    #[cfg(all(feature = "voice", feature = "test-util"))]
+    #[tokio::test]
+    async fn a_queue_can_be_paused_before_its_song_plays() {
+        use rda_model::id::{ChannelId, GuildId};
+        use rda_voice::queue::Song;
+        use rda_voice::testing::FakeVoice;
+
+        let fake = FakeVoice::new();
+        let (guild, channel) = (GuildId::new(1).unwrap(), ChannelId::new(2).unwrap());
+        let queue = fake.voice().join(guild, channel).await.unwrap().queue();
+        assert_eq!(toggle_pause(&queue).await.unwrap(), "Nothing is playing.");
+        queue.set_volume(0.5);
+        // It never finishes loading.
+        queue.push(Song::new("a", std::future::pending));
+        let waiting = PlaybackState::new(Duration::ZERO).volume(50);
+        for looked in [false, true] {
+            assert_eq!(PlaybackControl::state(&queue), Some(waiting));
+            assert_eq!(toggle_pause(&queue).await.unwrap(), "Paused.");
+            let paused = waiting.paused(true);
+            assert_eq!(PlaybackControl::state(&queue), Some(paused));
+            assert_eq!(toggle_pause(&queue).await.unwrap(), "Resumed.");
+            // Now the queue has started to load the song.
+            while !looked && queue.current().is_none() {
+                tokio::task::yield_now().await;
+            }
+        }
+        queue.stop();
+        while queue.current().is_some() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(PlaybackControl::state(&queue), None);
     }
 
     #[tokio::test]
