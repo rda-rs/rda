@@ -26,7 +26,8 @@ Lavalink::builder()
   audible). If the node comes back with its session, the moved players are
   removed from it so nothing plays twice. A node that restarted gets its
   remaining players back.
-- `lavalink.nodes()` shows each node's state and load.
+- `lavalink.nodes()` shows each node's state and load. The bot's
+  [metrics](metrics-list.md) have them too (`rda_lavalink_*`).
 
 ## Encrypted connections
 

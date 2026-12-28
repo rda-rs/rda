@@ -373,6 +373,13 @@ need none of it.
 
 ### Added
 
+- Metrics for Lavalink: `rda_lavalink_node_up`,
+  `rda_lavalink_node_failures_total`, `rda_lavalink_node_playing_players`,
+  `rda_lavalink_node_penalty`, `rda_lavalink_players_moved_total` and
+  `rda_lavalink_track_failures_total`, each per node. A client given to
+  `ClientBuilder::lavalink` reports to the bot's registry;
+  `LavalinkBuilder::metrics` and `Lavalink::attach_metrics` name another
+  sink.
 - A Lavalink node behind a certificate from a private authority:
   `NodeConfig::tls_roots` takes the CA and `NodeConfig::tls_identity` a client
   certificate, for the websocket and the REST API of that node.

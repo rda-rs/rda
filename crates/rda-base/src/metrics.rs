@@ -127,12 +127,14 @@ pub mod label {
     pub const TYPE: &str = "type";
     /// The JSON name of a field of a model type, such as `content`.
     pub const FIELD: &str = "field";
+    /// The name of a Lavalink node, as the bot's configuration gives it.
+    pub const NODE: &str = "node";
 
     /// Every label name above.
     pub const ALL: &[&str] = &[
         SHARD, STATE, CODE, KIND, SCOPE, EVENT, REASON, HANDLER, TASK, MODE, VERSION, FEATURES,
         RESOURCE, DIRECTION, ROUTE, METHOD, STATUS, PRIORITY, CLASS, ITEM, OUTCOME, QUEUE, TYPE,
-        FIELD,
+        FIELD, NODE,
     ];
 }
 
@@ -562,6 +564,29 @@ metrics! {
     /// Voice connections refused because the channel requires DAVE and the
     /// bot was built without it (close code 4017).
     VOICE_DAVE_REQUIRED_TOTAL = "voice_dave_required_total", Counter, [];
+
+    // Lavalink.
+    /// Whether the bot is connected to a Lavalink node (1) or not (0). New
+    /// players go to connected nodes only. Worth an alert when it stays 0.
+    LAVALINK_NODE_UP = "lavalink_node_up", Gauge, ["node"];
+    /// Connections to a Lavalink node that failed, by kind: `connect_fail`
+    /// (it could not be opened) or `closed` (it ended, or the node sent
+    /// nothing for too long). The client connects again each time.
+    LAVALINK_NODE_FAILURES_TOTAL = "lavalink_node_failures_total", Counter, ["node", "kind"];
+    /// Players that play a track on a Lavalink node, of all its clients, as
+    /// the node reports it once a minute.
+    LAVALINK_NODE_PLAYING_PLAYERS = "lavalink_node_playing_players", Gauge, ["node"];
+    /// The load score of a Lavalink node, from what it reports once a
+    /// minute: the playing players, plus penalties for processor load and for
+    /// missing audio frames. New players go to the node with the lowest one.
+    LAVALINK_NODE_PENALTY = "lavalink_node_penalty", Gauge, ["node"];
+    /// Players moved away from a Lavalink node (the `node` label) because it
+    /// was down.
+    LAVALINK_PLAYERS_MOVED_TOTAL = "lavalink_players_moved_total", Counter, ["node"];
+    /// Tracks that went wrong on a Lavalink node, by kind: `exception`
+    /// (loading or decoding failed) or `stuck` (no audio came for too long;
+    /// it may still go on).
+    LAVALINK_TRACK_FAILURES_TOTAL = "lavalink_track_failures_total", Counter, ["node", "kind"];
 
     // Proxy. `rda-proxy` serves these on its own `/metrics` (and exports
     // them over OTLP); a bot never reports them. Their text is the help

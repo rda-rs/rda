@@ -28,7 +28,7 @@ What the bot exports, and where each value comes from:
 | | `rda_runtime_stall_seconds` | each time the async runtime was blocked for more than two seconds, how long: a handler does blocking work, which also delays heartbeats and answers. The log has a warning. Move the work into `tokio::task::spawn_blocking`. On Windows, waking up from standby counts too |
 | | `rda_memory_pressure_level` | on each scrape, on Linux: `1` when some task of the container or service waited for memory for at least 10% of the last ten seconds, `2` when all of them did at once, else `0`. Read from the kernel's pressure stall information; without it there is no series |
 | | `rda_task_restarts_total{task}` | per task of RDA that panicked and was started again, such as `event_lane`, which runs the events of one channel. A panic in a handler is in `rda_handler_panics_total` instead |
-| | `rda_dns_failures_total`, `rda_tls_failures_total{kind}` | per failed name lookup and TLS handshake, of REST requests, the gateway and voice servers together. The kinds are `certificate` (not accepted: expired, wrong name, unknown issuer), `alert` (the server refused), `incompatible` (no common version or cipher), `protocol` (the answer was not TLS, as from a proxy in between), `setup` and `other` |
+| | `rda_dns_failures_total`, `rda_tls_failures_total{kind}` | per failed name lookup and TLS handshake, of REST requests, the gateway, voice servers and Lavalink nodes together. The kinds are `certificate` (not accepted: expired, wrong name, unknown issuer), `alert` (the server refused), `incompatible` (no common version or cipher), `protocol` (the answer was not TLS, as from a proxy in between), `setup` and `other` |
 | REST | `rda_rest_requests_total{route,method,status}`, `rda_rest_request_duration_seconds{route}`, `rda_rest_ratelimit_wait_seconds{priority}`, `rda_rest_429_total{scope}`, `rda_cloudflare_ban_total`, `rda_rest_retries_total`, `rda_rest_timeouts_total` | per request |
 | | `rda_rest_invalid_requests_window` | on each scrape |
 | | `rda_rest_auth_mismatch_total{route}` | per request that Discord answered with 401 although the bot token works: the route needs other credentials, such as a user's OAuth2 token |
@@ -58,6 +58,10 @@ What the bot exports, and where each value comes from:
 | | `rda_jobs_catch_up{queue}` | `1` while a worker of the queue is behind and catching up at a paced rate, `0` once it has caught up |
 | Tasks | `rda_task_runs_total{task,outcome}`, `rda_task_overruns_total{task}` | per run or tick |
 | Voice | `rda_voice_dave_transitions_total`, `rda_voice_dave_failures_total{kind}`, `rda_voice_dave_required_total` | per DAVE transition executed; per failure (`encrypt`, `decrypt`, `commit`, `transition`, `recovery`); per connection refused with close code 4017 |
+| Lavalink | `rda_lavalink_node_up{node}`, `rda_lavalink_node_failures_total{node,kind}` | `1` while the bot is connected to the [node](lavalink-nodes.md), else `0`; per connection that could not be opened (`connect_fail`) or ended (`closed`) |
+| | `rda_lavalink_node_playing_players{node}`, `rda_lavalink_node_penalty{node}` | from the node, once a minute: the players that play a track, and the load score that decides where new players go (lower is better) |
+| | `rda_lavalink_players_moved_total{node}` | per player moved away from a node that was down |
+| | `rda_lavalink_track_failures_total{node,kind}` | per track the node could not play (`exception`) or that sent no audio for too long (`stuck`) |
 | Cache | `rda_cache_entities{resource}`; with the `memstats` feature `rda_cache_bytes_estimate{resource}` | on each scrape |
 | | `rda_cache_guilds{state}` | on each scrape: the cached guilds in each [state](cache-states.md#cache-states-and-repairs) (`loading`, `ready`, `stale`, `suspect`, `unavailable`, `partial`) |
 | | `rda_channel_visibility_changes_total{direction}` | per channel the bot can see again (`revealed`) or no longer (`hidden`) |

@@ -73,6 +73,7 @@
 
 mod client;
 pub mod error;
+mod metrics;
 pub mod model;
 pub mod node;
 pub mod player;

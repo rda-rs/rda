@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use rda_base::metrics::{self, MetricsSink};
 use rda_base::time::{Clock, Mono};
 use rda_http::transport::{ReqwestTransport, Transport, TransportConfig};
 use rda_model::gateway::VoiceServerUpdate;
@@ -18,6 +19,7 @@ use rda_rt::tokio::{Cancellation, RealClock};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 
 use crate::error::Error;
+use crate::metrics::Metrics;
 use crate::model::filters::Filters;
 use crate::model::message::{Event, Incoming, PlayerState, TrackEndReason};
 use crate::model::player::{PlayerInfo, PlayerUpdate, TrackUpdate, VoiceServer};
@@ -113,6 +115,7 @@ pub struct LavalinkBuilder {
     join_timeout: Duration,
     self_deaf: bool,
     client_name: String,
+    metrics: Option<Arc<dyn MetricsSink>>,
     fake: bool,
 }
 
@@ -171,6 +174,15 @@ impl LavalinkBuilder {
         self
     }
 
+    /// Reports the client's metrics (`rda_lavalink_*`, see
+    /// [`rda_base::metrics`]) to `sink`. Default: none, unless the `rda`
+    /// client the Lavalink client is given to attaches its own registry (see
+    /// [`Lavalink::attach_metrics`]).
+    pub fn metrics(mut self, sink: Arc<dyn MetricsSink>) -> Self {
+        self.metrics = Some(sink);
+        self
+    }
+
     /// For the only node to be the one of `testing`.
     #[cfg(feature = "test-util")]
     pub(crate) fn fake(mut self) -> Self {
@@ -196,6 +208,7 @@ impl LavalinkBuilder {
             Some(transport) => transport,
             None => Arc::new(ReqwestTransport::new(&settings)?),
         };
+        let metrics = Arc::new(Metrics::default());
         let mut nodes = Vec::with_capacity(self.nodes.len());
         for (index, config) in self.nodes.into_iter().enumerate() {
             let transport: Arc<dyn Transport> = match config.rest_tls() {
@@ -206,14 +219,20 @@ impl LavalinkBuilder {
             };
             let rest =
                 crate::rest::Rest::new(config.rest_base(), config.password().to_owned(), transport);
-            nodes.push(Arc::new(Node::new(index, config, rest)));
+            nodes.push(Arc::new(Node::new(
+                index,
+                config,
+                rest,
+                Arc::clone(&metrics),
+            )));
         }
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (signal_sender, signals) = mpsc::unbounded_channel();
         let count = nodes.len();
-        Ok(Lavalink {
+        let lavalink = Lavalink {
             inner: Arc::new(Inner {
                 nodes,
+                metrics,
                 clock: self
                     .clock
                     .unwrap_or_else(|| Arc::new(RealClock::new()) as Arc<dyn Clock>),
@@ -232,7 +251,11 @@ impl LavalinkBuilder {
                     ..State::default()
                 }),
             }),
-        })
+        };
+        if let Some(sink) = self.metrics {
+            lavalink.attach_metrics(sink);
+        }
+        Ok(lavalink)
     }
 }
 
@@ -603,6 +626,7 @@ struct State {
 
 pub(crate) struct Inner {
     pub(crate) nodes: Vec<Arc<Node>>,
+    metrics: Arc<Metrics>,
     pub(crate) clock: Arc<dyn Clock>,
     join_timeout: Duration,
     self_deaf: bool,
@@ -667,6 +691,7 @@ impl Lavalink {
             nodes: Vec::new(),
             user_id: None,
             transport: None,
+            metrics: None,
             clock: None,
             join_timeout: Duration::from_secs(10),
             client_name: format!("rda-lavalink/{}", env!("CARGO_PKG_VERSION")),
@@ -685,6 +710,25 @@ impl Lavalink {
     /// The nodes and their state, in the order they were added.
     pub fn nodes(&self) -> Vec<NodeStatus> {
         self.inner.nodes.iter().map(|node| node.status()).collect()
+    }
+
+    /// Reports the client's metrics (`rda_lavalink_*`, see
+    /// [`rda_base::metrics`]) to `sink` if it has no sink yet; returns
+    /// whether `sink` is now the client's. A sink, once set, stays for the
+    /// life of the client. The state of each node is reported at once, so a
+    /// node that never connects shows as down.
+    ///
+    /// The `rda` client calls this with its own registry when it runs, so a
+    /// Lavalink client given to it reports to the bot's `/metrics` endpoint
+    /// unless [`LavalinkBuilder::metrics`] set a sink of its own.
+    pub fn attach_metrics(&self, sink: Arc<dyn MetricsSink>) -> bool {
+        let attached = self.inner.metrics.attach(sink);
+        if attached {
+            for node in &self.inner.nodes {
+                self.inner.metrics.node(&node.status());
+            }
+        }
+        attached
     }
 
     /// A stream of the events from now on. Each call makes its own stream.
@@ -1190,6 +1234,10 @@ impl Lavalink {
         tokio::spawn(async move {
             let moved = || {
                 if from != to {
+                    client.inner.metrics.increment(
+                        metrics::LAVALINK_PLAYERS_MOVED_TOTAL,
+                        &[client.node_name(from)],
+                    );
                     let _ = client.inner.events.send(LavalinkEvent::PlayerMoved {
                         guild_id: guild,
                         from: client.node_name(from).to_owned(),
@@ -1566,6 +1614,17 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                     };
                     if let (Some(next), Some(guild)) = (next, event.guild_id()) {
                         client.play_next(guild, next);
+                    }
+                    let failure = match &event {
+                        Event::TrackException { .. } => Some("exception"),
+                        Event::TrackStuck { .. } => Some("stuck"),
+                        _ => None,
+                    };
+                    if let Some(kind) = failure {
+                        client.inner.metrics.increment(
+                            metrics::LAVALINK_TRACK_FAILURES_TOTAL,
+                            &[client.node_name(node), kind],
+                        );
                     }
                     if let Event::WebSocketClosed { guild_id, code, .. } = &event {
                         client.reconnect_voice(*guild_id, node, *code);

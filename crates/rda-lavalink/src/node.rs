@@ -17,6 +17,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use futures_sink::Sink;
 use http::{HeaderName, HeaderValue};
+use rda_base::metrics;
 use rda_base::time::Clock;
 use rda_http::proxy::ProxyTls;
 use rda_rt::tls::{self, TrustRoots};
@@ -27,6 +28,7 @@ use tokio_websockets::{
     ClientBuilder, CloseCode, Connector, Limits, MaybeTlsStream, Message, WebSocketStream,
 };
 
+use crate::metrics::Metrics;
 use crate::model::message::{Incoming, Stats};
 use crate::rest::Rest;
 
@@ -306,15 +308,17 @@ pub(crate) struct Node {
     pub(crate) index: usize,
     pub(crate) config: NodeConfig,
     pub(crate) rest: Rest,
+    pub(crate) metrics: Arc<Metrics>,
     shared: Mutex<Shared>,
 }
 
 impl Node {
-    pub(crate) fn new(index: usize, config: NodeConfig, rest: Rest) -> Self {
+    pub(crate) fn new(index: usize, config: NodeConfig, rest: Rest, metrics: Arc<Metrics>) -> Self {
         Self {
             index,
             config,
             rest,
+            metrics,
             shared: Mutex::new(Shared::default()),
         }
     }
@@ -343,14 +347,18 @@ impl Node {
     /// websocket.
     #[cfg(feature = "test-util")]
     pub(crate) fn pretend(&self, session: Option<String>) {
-        let mut shared = self.shared();
-        shared.connected = session.is_some();
-        shared.session = session;
+        {
+            let mut shared = self.shared();
+            shared.connected = session.is_some();
+            shared.session = session;
+        }
+        self.metrics.node(&self.status());
     }
 
     /// Records a stats report (from the websocket).
     pub(crate) fn set_stats(&self, stats: Stats) {
         self.shared().stats = Some(stats);
+        self.metrics.node(&self.status());
     }
 }
 
@@ -408,6 +416,12 @@ pub(crate) async fn run(
             Ok(mut socket) => {
                 let closed = read(&node, &mut socket, &*clock, &signals, &cancel).await;
                 let was_ready = std::mem::replace(&mut node.shared().connected, false);
+                node.metrics.node(&node.status());
+                if closed {
+                    let labels = [node.config.name(), "closed"];
+                    node.metrics
+                        .increment(metrics::LAVALINK_NODE_FAILURES_TOTAL, &labels);
+                }
                 // Only a session that got as far as Ready resets the
                 // backoff: a node that accepts the upgrade and then drops
                 // the connection at once is retried ever more slowly.
@@ -432,6 +446,7 @@ pub(crate) async fn run(
                 );
             }
             Err(error) => {
+                node.metrics.connect_failed(node.config.name(), &error);
                 tracing::warn!(
                     node = node.config.name,
                     %error,
@@ -539,6 +554,7 @@ async fn read(
                     shared.session = Some(ready.session_id.clone());
                     shared.connected = true;
                 }
+                node.metrics.node(&node.status());
                 tracing::info!(
                     node = node.config.name,
                     resumed = ready.resumed,
@@ -605,7 +621,7 @@ mod tests {
             PASSWORD,
             Arc::clone(&net) as Arc<dyn Transport>,
         );
-        let node = Arc::new(Node::new(0, config, rest));
+        let node = Arc::new(Node::new(0, config, rest, Arc::default()));
         let (signals, mut received) = mpsc::unbounded_channel();
         let cancel = Cancellation::new();
         let task = tokio::spawn(run(

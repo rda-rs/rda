@@ -1707,7 +1707,9 @@ impl ClientBuilder {
     /// Plays music through Lavalink (feature `lavalink`): connects
     /// `lavalink` as the [voice backend](Self::voice_connector) and
     /// provides it to handlers as `State<Lavalink>`. Its nodes connect
-    /// once the first shard is ready. See the
+    /// once the first shard is ready. It reports its
+    /// [metrics](crate::lavalink::Lavalink::attach_metrics) to the bot's
+    /// registry unless it has a sink of its own. See the
     /// [`lavalink`](crate::lavalink) crate for joining channels and
     /// playing tracks.
     #[cfg(feature = "lavalink")]
@@ -3989,6 +3991,10 @@ impl Client {
         #[cfg(feature = "voice")]
         if let Ok(voice) = self.inner.router.states().get::<crate::voice::Voice>() {
             voice.attach_metrics(Arc::clone(&registry));
+        }
+        #[cfg(feature = "lavalink")]
+        if let Ok(lavalink) = (self.inner.router.states()).get::<crate::lavalink::Lavalink>() {
+            lavalink.attach_metrics(Arc::clone(&registry));
         }
         http.attach_metrics(registry);
         self.inner.metrics.start(&http);

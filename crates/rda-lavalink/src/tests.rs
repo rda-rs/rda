@@ -220,6 +220,57 @@ async fn players_move_when_their_node_goes_down() {
     assert_eq!(player_on(&setup.nodes[other]).unwrap()["paused"], true);
 }
 
+#[tokio::test]
+async fn nodes_players_and_tracks_are_counted() {
+    use rda_base::metrics::{self, Registry};
+
+    let setup = setup(2).await;
+    let player = join(&setup).await;
+    let first = (setup.nodes.iter())
+        .position(|node| player_on(node).is_some())
+        .unwrap();
+    let node = format!("node-{first}");
+    let registry = Arc::new(Registry::new());
+    assert!(setup.lavalink.attach_metrics(registry.clone()));
+    assert!(
+        !setup.lavalink.attach_metrics(Arc::new(Registry::new())),
+        "only the first sink is attached"
+    );
+    let value = |name, labels: &[&str]| registry.value(name, labels);
+    let up = metrics::LAVALINK_NODE_UP;
+    assert_eq!(value(up, &[&node]), Some(1.0), "connected before");
+
+    let fake = &setup.nodes[first];
+    fake.push(
+        &json!({"op": "stats", "players": 3, "playingPlayers": 2, "uptime": 5,
+        "memory": {}, "cpu": {"cores": 2, "systemLoad": 0.0, "lavalinkLoad": 0.0}}),
+    );
+    fake.push(
+        &json!({"op": "event", "type": "TrackStuckEvent", "guildId": "7",
+        "track": crate::model::fixtures::track_json("Song"), "thresholdMs": 10_000}),
+    );
+    let failures = metrics::LAVALINK_TRACK_FAILURES_TOTAL;
+    until("the stuck track", || {
+        value(failures, &[&node, "stuck"]) == Some(1.0)
+    })
+    .await;
+    let playing = metrics::LAVALINK_NODE_PLAYING_PLAYERS;
+    assert_eq!(value(playing, &[&node]), Some(2.0));
+    assert_eq!(value(metrics::LAVALINK_NODE_PENALTY, &[&node]), Some(2.0));
+
+    fake.kill();
+    let moved = metrics::LAVALINK_PLAYERS_MOVED_TOTAL;
+    until("the move", || value(moved, &[&node]) == Some(1.0)).await;
+    assert_eq!(value(up, &[&node]), Some(0.0));
+    let failures = metrics::LAVALINK_NODE_FAILURES_TOTAL;
+    assert_eq!(value(failures, &[&node, "closed"]), Some(1.0));
+    until("a failed attempt", || {
+        value(failures, &[&node, "connect_fail"]).is_some()
+    })
+    .await;
+    drop(player);
+}
+
 /// The next player event, other events skipped.
 async fn next_player_event(events: &mut crate::Events) -> Event {
     loop {
