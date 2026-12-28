@@ -166,8 +166,8 @@ pub(crate) async fn connect(config: &Config, tls: &Tls) -> Result<Client, StoreE
     }
 }
 
-/// A failed connection attempt as a store error; an account that may not use
-/// the database is `Invalid`, as for a statement.
+/// A failed connection attempt as a store error; a refused login and a
+/// database that does not exist are `Invalid`, as a refused statement is.
 fn connect_error(source: tokio_postgres::Error) -> StoreError {
     let message = format!("postgres: cannot connect: {}", describe(&source));
     StoreError::new(kind(source.code()), message).with_source(source)

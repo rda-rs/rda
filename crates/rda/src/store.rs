@@ -460,9 +460,10 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`]: `Invalid` when the URL is invalid or the account may
-    /// not create the tables, `Unavailable` when the server cannot be reached
-    /// or refuses the login. The message never contains the password.
+    /// [`StoreError`]: `Invalid` when the URL is invalid, the server refuses
+    /// the login or has no such database, or the account may not create the
+    /// tables, `Unavailable` when the server cannot be reached. The message
+    /// never contains the password.
     ///
     /// # Examples
     ///

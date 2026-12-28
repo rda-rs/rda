@@ -80,9 +80,16 @@
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
 //!   fail with `Unavailable`. Calls the server refuses because the account
-//!   lacks a right or a table is missing fail with `Invalid`: they fail
-//!   until somebody grants the right or creates the tables, so trying again
-//!   does not help.
+//!   lacks a right or a table is missing fail with `Invalid`, and so does
+//!   connecting when it refuses the login or has no such database: they
+//!   fail until somebody changes that, so trying again does not help.
+//! - The server checks the password when a connection opens. When it is
+//!   changed while a bot runs, the open connections go on working, and
+//!   calls fail with `Invalid` as soon as one has to be replaced (after a
+//!   restart of the server, for example). The store keeps the URL it was
+//!   given, so restart the bot with the new password. Until then job
+//!   workers log an error and try again, and an event source that keeps
+//!   its leases in this store stops with the error.
 //!
 //! # Requirements
 //!
@@ -230,10 +237,11 @@ impl PostgresStore {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
-    /// without a TLS feature, or the account may not create the tables;
-    /// (`Unavailable`) when the server cannot be reached or refuses the
-    /// login; (`Corrupt`) when the schema was written by a newer version
-    /// of this crate. The message never contains the password.
+    /// without a TLS feature, the server refuses the login or has no such
+    /// database, or the account may not create the tables; (`Unavailable`)
+    /// when the server cannot be reached; (`Corrupt`) when the schema was
+    /// written by a newer version of this crate. The message never contains
+    /// the password.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
     }
@@ -522,12 +530,12 @@ impl PostgresStoreBuilder {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
-    /// without a TLS feature, the account may not create the tables, or
-    /// they are missing or of an older version and
-    /// [`migrate`](Self::migrate) is off; (`Unavailable`) when the server
-    /// cannot be reached or refuses the login; (`Corrupt`) when the schema
-    /// was written by a newer version of this crate. The message never
-    /// contains the password.
+    /// without a TLS feature, the server refuses the login or has no such
+    /// database, the account may not create the tables, or they are missing
+    /// or of an older version and [`migrate`](Self::migrate) is off;
+    /// (`Unavailable`) when the server cannot be reached; (`Corrupt`) when
+    /// the schema was written by a newer version of this crate. The message
+    /// never contains the password.
     pub async fn connect(self) -> Result<PostgresStore, StoreError> {
         let mut config: tokio_postgres::Config = self.url.parse().map_err(|source| {
             StoreError::invalid(format!(
@@ -727,6 +735,9 @@ fn error(source: tokio_postgres::Error) -> StoreError {
 /// - class 22, a value it does not take, such as a NUL character in a key;
 /// - class 42, a right the account lacks (`42501`) or a table, column or
 ///   function that does not exist;
+/// - class 28, a login it refuses: a wrong password, an unknown account or
+///   one that may not connect from here;
+/// - class 3D, a database that does not exist;
 /// - class 3F, a schema that does not exist.
 ///
 /// `Unavailable` for the rest: a server that starts, stops, is overloaded or
@@ -734,7 +745,7 @@ fn error(source: tokio_postgres::Error) -> StoreError {
 fn kind(code: Option<&SqlState>) -> StoreErrorKind {
     let class = code.and_then(|code| code.code().get(..2));
     match class {
-        Some("22" | "42" | "3F") => StoreErrorKind::Invalid,
+        Some("22" | "28" | "3D" | "3F" | "42") => StoreErrorKind::Invalid,
         _ => StoreErrorKind::Unavailable,
     }
 }
@@ -782,6 +793,9 @@ mod tests {
             SqlState::UNDEFINED_COLUMN,
             SqlState::UNDEFINED_FUNCTION,
             SqlState::INVALID_SCHEMA_NAME,
+            SqlState::INVALID_PASSWORD,
+            SqlState::INVALID_AUTHORIZATION_SPECIFICATION,
+            SqlState::INVALID_CATALOG_NAME,
             SqlState::CHARACTER_NOT_IN_REPERTOIRE,
         ] {
             assert_eq!(kind(Some(&code)), StoreErrorKind::Invalid, "{code:?}");

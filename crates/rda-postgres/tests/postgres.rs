@@ -425,7 +425,7 @@ async fn a_wrong_password_fails_without_showing_it() {
     let error = PostgresStore::connect(&format!("{scheme}://{user}:hunter2@{rest}"))
         .await
         .unwrap_err();
-    assert_eq!(error.kind(), StoreErrorKind::Unavailable);
+    assert_eq!(error.kind(), StoreErrorKind::Invalid);
     assert!(!error.to_string().contains("hunter2"), "{error}");
 }
 

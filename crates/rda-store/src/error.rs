@@ -28,8 +28,9 @@ pub enum StoreErrorKind {
     /// is not allowed (see [`blob::check_name`](crate::blob::check_name)),
     /// a blob writer used after one of its writes failed, or a role the
     /// store was not given. Also a backend set up wrong for it: tables that
-    /// are missing, or an account that may not use them. Retrying does not
-    /// help; the message says what to change.
+    /// are missing, a login the server refuses, or an account that may not do
+    /// what the call needs. Retrying does not help; the message says what to
+    /// change.
     Invalid,
     /// This store cannot do what was asked: an optional method that a store of
     /// your own does not implement, for example. Retrying does not help; use
