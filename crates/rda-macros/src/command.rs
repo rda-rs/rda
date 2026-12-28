@@ -1593,8 +1593,18 @@ pub(crate) fn slash_name_problem(name: &str) -> Option<&'static str> {
 
 pub(crate) fn check_slash_name(name: &str, span: Span, errors: &mut Errors) {
     if let Some(problem) = slash_name_problem(name) {
-        errors.at(span, format!("invalid name `{name}`: {problem}"));
+        let instead = allowed_name(name)
+            .map(|name| format!("; write `{name}`"))
+            .unwrap_or_default();
+        errors.at(span, format!("invalid name `{name}`: {problem}{instead}"));
     }
+}
+
+/// `name` in lowercase and with `-` for spaces, if Discord takes that.
+fn allowed_name(name: &str) -> Option<String> {
+    let name = name.to_lowercase();
+    let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+    slash_name_problem(&name).is_none().then_some(name)
 }
 
 /// The keys an attribute has given, to refuse one given twice: the last
@@ -1840,6 +1850,24 @@ mod tests {
             doc_description(&function.attrs).as_deref(),
             Some("Rolls a die")
         );
+    }
+
+    #[test]
+    fn a_refused_name_comes_with_an_allowed_one() {
+        assert_eq!(allowed_name("Ban"), Some("ban".to_owned()));
+        assert_eq!(allowed_name(" Ban  Member"), Some("ban-member".to_owned()));
+        assert_eq!(allowed_name("what?"), None);
+        assert_eq!(allowed_name(""), None);
+
+        let mut errors = Errors::default();
+        check_slash_name("Ban Member", Span::call_site(), &mut errors);
+        let error = errors.0.expect("a space is refused").to_string();
+        assert!(error.ends_with("; write `ban-member`"), "{error}");
+
+        let mut errors = Errors::default();
+        check_slash_name("what?", Span::call_site(), &mut errors);
+        let error = errors.0.expect("a question mark is refused").to_string();
+        assert!(error.ends_with("'-' and '_'"), "{error}");
     }
 
     #[test]
