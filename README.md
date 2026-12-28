@@ -22,8 +22,8 @@ restart-safe components and a test kit for bots.
 - **Easy to start.** Slash commands, buttons, modals and events with little
   boilerplate, and compile-time checks for what Discord would reject.
 - **Reliable by default.** Rate limits are respected before requests are sent,
-  gateway sessions are protected from reconnect storms, and interactions are
-  always acknowledged in time.
+  gateway sessions are protected from reconnect storms, and interactions
+  that take long are deferred before Discord gives up on them.
 - **Generated from the source.** Types and endpoints are generated from
   Discord's official OpenAPI schema, so they track the API closely.
 - **Testable.** Bots can be tested without a real Discord connection.
