@@ -30,6 +30,8 @@ pub(crate) enum Call {
     Stats(String, Wall),
     NextDue(String),
     ForgetDeadCheckpoint(String, JobId),
+    Replace(String, NewJob),
+    FindUnique(String, String),
 }
 
 /// The answer to a [`Call`].
@@ -43,6 +45,7 @@ pub(crate) enum Reply {
     Count(u64),
     Stats(QueueStats),
     Due(Option<Wall>),
+    Found(Option<JobId>),
 }
 
 impl Call {
@@ -58,21 +61,26 @@ impl Call {
             | Self::PurgeDead(queue, _)
             | Self::Stats(queue, _)
             | Self::NextDue(queue)
-            | Self::ForgetDeadCheckpoint(queue, _) => queue,
+            | Self::ForgetDeadCheckpoint(queue, _)
+            | Self::Replace(queue, _)
+            | Self::FindUnique(queue, _) => queue,
         }
+    }
+
+    /// Whether the call can put a job on the queue, which may then be due
+    /// sooner than every other.
+    pub(crate) fn adds_job(&self) -> bool {
+        matches!(
+            self,
+            Self::Enqueue(..) | Self::Replace(..) | Self::RetryDead(..)
+        )
     }
 
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = Out::default();
         out.u8(FORMAT);
         match self {
-            Self::Enqueue(queue, job) => {
-                out.u8(1).text(queue).bytes(&job.payload);
-                out.opt_wall(job.run_at).opt_text(job.unique_key.as_deref());
-                out.u8(job.priority.level());
-                let trace = job.trace.map(|trace| trace.traceparent());
-                out.opt_text(trace.as_deref());
-            }
+            Self::Enqueue(queue, job) => _ = out.u8(1).text(queue).job(job),
             Self::Remove(queue, id) => _ = out.u8(2).text(queue).u64(id.0),
             Self::List(queue, after, limit) => {
                 out.u8(3)
@@ -92,6 +100,8 @@ impl Call {
             Self::Stats(queue, now) => _ = out.u8(8).text(queue).wall(*now),
             Self::NextDue(queue) => _ = out.u8(9).text(queue),
             Self::ForgetDeadCheckpoint(queue, id) => _ = out.u8(10).text(queue).u64(id.0),
+            Self::Replace(queue, job) => _ = out.u8(11).text(queue).job(job),
+            Self::FindUnique(queue, key) => _ = out.u8(12).text(queue).text(key),
         }
         out.0
     }
@@ -101,16 +111,7 @@ impl Call {
         let op = input.u8()?;
         let queue = input.text()?;
         let call = match op {
-            1 => {
-                let mut job = NewJob::new(input.bytes()?);
-                job.run_at = input.opt_wall()?;
-                job.unique_key = input.opt_text()?.map(Into::into);
-                job.priority = input.priority()?;
-                job.trace = input
-                    .opt_text()?
-                    .and_then(|text| rda_base::trace::TraceContext::from_traceparent(&text));
-                Self::Enqueue(queue, job)
-            }
+            1 => Self::Enqueue(queue, input.job()?),
             2 => Self::Remove(queue, JobId(input.u64()?)),
             3 => Self::List(queue, input.opt_u64()?.map(JobId), input.u32()?),
             4 => Self::Dead(queue, input.opt_u64()?.map(JobId), input.u32()?),
@@ -120,6 +121,8 @@ impl Call {
             8 => Self::Stats(queue, input.wall()?),
             9 => Self::NextDue(queue),
             10 => Self::ForgetDeadCheckpoint(queue, JobId(input.u64()?)),
+            11 => Self::Replace(queue, input.job()?),
+            12 => Self::FindUnique(queue, input.text()?),
             _ => return Err(malformed()),
         };
         input.end()?;
@@ -147,6 +150,8 @@ pub(crate) async fn execute(store: &dyn QueueStore, call: Call) -> Result<Reply,
         Call::ForgetDeadCheckpoint(queue, id) => {
             Reply::Flag(store.forget_dead_checkpoint(&queue, id).await?)
         }
+        Call::Replace(queue, job) => Reply::Enqueued(store.replace(&queue, job).await?),
+        Call::FindUnique(queue, key) => Reply::Found(store.find_unique(&queue, &key).await?),
     })
 }
 
@@ -220,6 +225,7 @@ pub(crate) fn encode_reply(reply: &Result<Reply, StoreError>) -> Vec<u8> {
             out.u64(stats.dead).opt_wall(stats.oldest_due);
         }
         Reply::Due(due) => _ = out.u8(7).opt_wall(*due),
+        Reply::Found(id) => _ = out.u8(8).opt_u64(id.map(|id| id.0)),
     }
     out.0
 }
@@ -302,6 +308,7 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Reply, StoreError> {
             Reply::Stats(stats)
         }
         7 => Reply::Due(input.opt_wall()?),
+        8 => Reply::Found(input.opt_u64()?.map(JobId)),
         _ => return Err(malformed()),
     };
     input.end()?;
@@ -370,8 +377,20 @@ impl Out {
         self.opt_bytes(value.map(str::as_bytes))
     }
     fn enqueued(&mut self, value: Enqueued) -> &mut Self {
-        let tag = u8::from(matches!(value, Enqueued::Existing(_)));
-        self.u8(tag).u64(value.id().0)
+        match value {
+            Enqueued::Existing(id) => self.u8(1).u64(id.0),
+            Enqueued::Replaced { id, old, .. } => self.u8(2).u64(id.0).u64(old.0),
+            // `Created`, and whatever else says that a job was added.
+            added => self.u8(0).u64(added.id().0),
+        }
+    }
+    fn job(&mut self, job: &NewJob) -> &mut Self {
+        let trace = job.trace.map(|trace| trace.traceparent());
+        self.bytes(&job.payload)
+            .opt_wall(job.run_at)
+            .opt_text(job.unique_key.as_deref())
+            .u8(job.priority.level())
+            .opt_text(trace.as_deref())
     }
     fn errors(&mut self, errors: &[AttemptError]) -> &mut Self {
         self.len(errors.len());
@@ -472,13 +491,24 @@ impl<'a> In<'a> {
         JobPriority::from_level(self.u8()?).ok_or_else(malformed)
     }
     fn enqueued(&mut self) -> Result<Enqueued, StoreError> {
-        let existing = self.present()?;
+        let tag = self.u8()?;
         let id = JobId(self.u64()?);
-        Ok(if existing {
-            Enqueued::Existing(id)
-        } else {
-            Enqueued::Created(id)
+        Ok(match tag {
+            0 => Enqueued::Created(id),
+            1 => Enqueued::Existing(id),
+            2 => Enqueued::replaced(id, JobId(self.u64()?)),
+            _ => return Err(malformed()),
         })
+    }
+    fn job(&mut self) -> Result<NewJob, StoreError> {
+        let mut job = NewJob::new(self.bytes()?);
+        job.run_at = self.opt_wall()?;
+        job.unique_key = self.opt_text()?.map(Into::into);
+        job.priority = self.priority()?;
+        job.trace = self
+            .opt_text()?
+            .and_then(|text| rda_base::trace::TraceContext::from_traceparent(&text));
+        Ok(job)
     }
     fn errors(&mut self) -> Result<Vec<AttemptError>, StoreError> {
         let mut errors = Vec::new();
@@ -509,7 +539,9 @@ mod tests {
                 "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
             ));
         let calls = [
-            Call::Enqueue("rda:jobs".into(), job),
+            Call::Enqueue("rda:jobs".into(), job.clone()),
+            Call::Replace("rda:jobs".into(), job),
+            Call::FindUnique("q".into(), "remind:1".into()),
             Call::Enqueue("q".into(), NewJob::new(Vec::new())),
             Call::Remove("q".into(), JobId(7)),
             Call::List("q".into(), Some(JobId(3)), 50),
@@ -551,6 +583,7 @@ mod tests {
         let replies = [
             Reply::Enqueued(Enqueued::Created(JobId(4))),
             Reply::Enqueued(Enqueued::Existing(JobId(5))),
+            Reply::Enqueued(Enqueued::replaced(JobId(6), JobId(5))),
             Reply::Flag(true),
             Reply::Flag(false),
             Reply::Jobs(vec![waiting, claimed]),
@@ -562,6 +595,8 @@ mod tests {
             Reply::Stats(QueueStats::default()),
             Reply::Due(Some(at(7))),
             Reply::Due(None),
+            Reply::Found(Some(JobId(8))),
+            Reply::Found(None),
         ];
         for reply in replies {
             let bytes = encode_reply(&Ok(reply.clone()));
@@ -654,6 +689,35 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.is_conflict());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_job_is_replaced_and_found_by_its_key() {
+        use std::sync::Arc;
+
+        use rda_rt::test::TestClock;
+
+        let now = at(1_800_000_000_000);
+        let store = rda_store::Memory::new(Arc::new(TestClock::new(now)));
+        let find = || Call::FindUnique("q".into(), "k".into());
+        assert_eq!(through(&store, find()).await.unwrap(), Reply::Found(None));
+
+        let job = NewJob::new(b"1".to_vec()).unique("k");
+        let first = Call::Replace("q".into(), job.clone());
+        assert!(first.adds_job() && !find().adds_job());
+        let first = through(&store, first).await;
+        let Ok(Reply::Enqueued(Enqueued::Created(old))) = first else {
+            panic!("not created: {first:?}");
+        };
+        let second = through(&store, Call::Replace("q".into(), job)).await;
+        let Ok(Reply::Enqueued(second)) = second else {
+            panic!("not replaced: {second:?}");
+        };
+        assert_eq!(second, Enqueued::replaced(second.id(), old));
+        assert_ne!(second.id(), old);
+        let found = through(&store, find()).await.unwrap();
+        assert_eq!(found, Reply::Found(Some(second.id())));
+        assert_eq!(store.list("q", 10).await.unwrap().len(), 1);
     }
 
     #[test]

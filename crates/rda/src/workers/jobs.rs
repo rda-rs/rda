@@ -196,6 +196,29 @@ impl QueueStore for RemoteQueue {
         })
     }
 
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, std::result::Result<Option<JobId>, StoreError>> {
+        let call = Call::FindUnique(queue.into(), key.into());
+        self.ask(call, |reply| match reply {
+            Reply::Found(id) => Some(id),
+            _ => None,
+        })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, std::result::Result<Enqueued, StoreError>> {
+        self.ask(Call::Replace(queue.into(), job), |reply| match reply {
+            Reply::Enqueued(enqueued) => Some(enqueued),
+            _ => None,
+        })
+    }
+
     fn claim<'a>(
         &'a self,
         _queue: &'a str,
@@ -524,7 +547,7 @@ impl JobQueue {
             Err(error) => return worker::Response::error(error.to_string(), 400),
         };
         let queue = call.queue().to_owned();
-        let wakes = matches!(call, Call::Enqueue(..) | Call::RetryDead(..));
+        let wakes = call.adds_job();
         let reply = execute(&inner.store, call).await;
         if wakes && reply.is_ok() {
             self.wake(inner, &queue).await?;
