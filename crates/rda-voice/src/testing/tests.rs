@@ -392,3 +392,36 @@ async fn a_song_that_starts_near_its_end_blends_in_shortly() {
     assert_eq!(queue.current().unwrap().title(), "b");
     assert!(first.end().is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_call_is_silent_until_it_goes_on_or_stops() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    let call = voice.join(guild(), channel(1)).await.unwrap();
+    let step = Duration::from_millis(200);
+    assert!(!call.is_paused());
+    call.pause();
+    // Every handle of the call knows it.
+    assert!(voice.call(guild()).unwrap().is_paused());
+    let track = call.play(silence(50));
+    fake.play_for(GUILD, step).await;
+    assert_eq!(track.position(), Duration::ZERO);
+    assert!(!track.is_paused(), "only the call is");
+    call.resume();
+    assert!(!call.is_paused());
+    fake.play_for(GUILD, step).await;
+    assert_eq!(track.position(), step);
+
+    // What starts after a stop, or in place of the others, is heard.
+    call.pause();
+    call.stop();
+    assert!(!call.is_paused());
+    let track = call.play(silence(50));
+    fake.play_for(GUILD, step).await;
+    assert_eq!(track.position(), step);
+    call.pause();
+    let track = call.play_only(silence(50));
+    assert!(!call.is_paused());
+    fake.play_for(GUILD, step).await;
+    assert_eq!(track.position(), step);
+}

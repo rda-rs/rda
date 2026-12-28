@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Mono};
@@ -232,6 +232,9 @@ pub(crate) struct Own {
     latency: AtomicU64,
     /// Whether the voice server was asked over UDP and has not answered.
     awaiting_udp: AtomicBool,
+    /// Whether the whole call is paused. Held while the mixer is told, so
+    /// that two handles cannot leave it in the other state.
+    paused: Mutex<bool>,
 }
 
 impl Own {
@@ -545,7 +548,7 @@ impl Call {
         if let Some(queue) = self.queue.get() {
             queue.interrupt();
         }
-        let _ = self.audio.mixer.send(mixer::Command::Pause(false));
+        self.set_paused(false);
         let start = Start {
             only: true,
             ..Start::default()
@@ -584,12 +587,16 @@ impl Call {
 
     /// Stops every track ([`TrackEnd::Stopped`]) and empties the
     /// [`queue`](Self::queue); five frames of silence end the audio
-    /// cleanly.
+    /// cleanly. A paused call is no longer paused, so what comes next is
+    /// heard.
     pub fn stop(&self) {
         if let Some(queue) = self.queue.get() {
             queue.stop();
         }
         let _ = self.audio.mixer.send(mixer::Command::StopAll);
+        // After the tracks have ended, so that none of them goes on for a
+        // moment.
+        self.set_paused(false);
     }
 
     /// Encodes the call's audio with `bits` per second from the next frame
@@ -617,15 +624,48 @@ impl Call {
     }
 
     /// Pauses the whole call: no track advances until
-    /// [`resume`](Self::resume). Tracks paused on their own stay paused
-    /// after it.
+    /// [`resume`](Self::resume), also none that starts meanwhile.
+    /// [`stop`](Self::stop) and [`play_only`](Self::play_only) end the pause
+    /// too. Tracks paused on their own stay paused after it.
     pub fn pause(&self) {
-        let _ = self.audio.mixer.send(mixer::Command::Pause(true));
+        self.set_paused(true);
     }
 
     /// Resumes a paused call.
     pub fn resume(&self) {
-        let _ = self.audio.mixer.send(mixer::Command::Pause(false));
+        self.set_paused(false);
+    }
+
+    /// Whether the whole call is paused by [`pause`](Self::pause). A track or
+    /// a [`queue`](Self::queue) paused on its own does not count; ask it
+    /// ([`TrackHandle::is_paused`], [`Queue::is_paused`]).
+    ///
+    /// # Examples
+    ///
+    /// One button for both:
+    ///
+    /// ```no_run
+    /// # fn example(call: rda_voice::Call) {
+    /// if call.is_paused() {
+    ///     call.resume();
+    /// } else {
+    ///     call.pause();
+    /// }
+    /// # }
+    /// ```
+    pub fn is_paused(&self) -> bool {
+        *self.paused()
+    }
+
+    fn paused(&self) -> MutexGuard<'_, bool> {
+        let paused = self.own.paused.lock();
+        paused.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_paused(&self, paused: bool) {
+        let mut now = self.paused();
+        *now = paused;
+        let _ = self.audio.mixer.send(mixer::Command::Pause(paused));
     }
 
     /// Leaves the voice channel and ends the call
