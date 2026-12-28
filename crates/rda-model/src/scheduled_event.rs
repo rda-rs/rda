@@ -5,6 +5,7 @@
 pub use crate::generated::scheduled_event::*;
 
 use crate::cdn::CdnUrl;
+use crate::format::scheduled_event_link;
 use crate::id::{ChannelId, GuildId, ScheduledEventId, UserId};
 use crate::timestamp::Timestamp;
 
@@ -13,6 +14,12 @@ impl ScheduledEvent {
     pub fn cover_url(&self) -> Option<CdnUrl> {
         let hash = self.image.as_ref()?;
         Some(CdnUrl::scheduled_event_cover(self.id, hash))
+    }
+
+    /// The link to the event. In a message, Discord shows the event itself
+    /// under it, with a button to say that one is interested.
+    pub fn url(&self) -> String {
+        scheduled_event_link(self.guild_id, self.id)
     }
 }
 
@@ -80,6 +87,22 @@ impl AnyScheduledEvent {
             Self::Voice(event) => event.channel_id,
             Self::Unknown { raw, .. } => raw.get("channel_id")?.to_typed().ok(),
         }
+    }
+
+    /// Where an event that is not in a channel takes place, such as an address
+    /// or a link; `None` for one in a voice or stage channel, which
+    /// [`channel_id`](Self::channel_id) gives.
+    pub fn location(&self) -> Option<&str> {
+        match self {
+            Self::External(event) => Some(&event.entity_metadata.location),
+            Self::StageInstance(_) | Self::Voice(_) => None,
+            Self::Unknown { raw, .. } => raw.get("entity_metadata")?.get("location")?.as_str(),
+        }
+    }
+
+    /// The link to the event; see [`ScheduledEvent::url`].
+    pub fn url(&self) -> Option<String> {
+        Some(scheduled_event_link(self.guild_id()?, self.id()?))
     }
 
     /// Who created the event; `None` for very old events.
@@ -165,6 +188,8 @@ mod tests {
             assert_eq!(event.status(), Some(GuildScheduledEventStatus::Scheduled));
             assert!(event.scheduled_start_time().is_some());
             assert!(event.channel_id().is_none() && event.cover_url().is_none());
+            assert_eq!(event.location(), (kind == 3).then_some("Park"));
+            assert_eq!(event.url().unwrap(), "https://discord.com/events/8/7");
         }
     }
 }
