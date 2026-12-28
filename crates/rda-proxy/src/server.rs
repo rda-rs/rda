@@ -5,7 +5,8 @@
 //! The data port refuses a request without the secret or a known bot token
 //! before it reads the body. Both read whole request bodies up to a limit
 //! (`413` beyond it), give a client [`HEADER_TIMEOUT`] to send a request
-//! head, and serve at most [`MAX_CONNECTIONS`] connections at once; further
+//! head, close the connection of one that takes nothing of an answer for
+//! [`WRITE_TIMEOUT`], and serve at most [`MAX_CONNECTIONS`] connections at once; further
 //! ones are closed at once. On shutdown they stop accepting, let requests in flight finish
 //! and close idle keep-alive connections. With [`ServerTls`] a connection
 //! starts with a TLS handshake, which also has [`HEADER_TIMEOUT`]; a
@@ -13,8 +14,10 @@
 //! [`ClientCertified`] in its extensions.
 
 use std::convert::Infallible;
-use std::pin::pin;
+use std::io;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -23,11 +26,12 @@ use http::request::Parts;
 use http::{Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body as _, Incoming};
+use hyper::rt::ReadBufCursor;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Sleep};
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -44,6 +48,12 @@ pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 /// must for the largest upload, or not at all, holds its connection this
 /// long.
 pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a write to a client may make no progress. A client that sends
+/// requests and never reads the answers would otherwise keep its connection
+/// for as long as it likes: the limits on reading do not run while an answer
+/// waits to be written.
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How many connections a server serves at once.
 pub(crate) const MAX_CONNECTIONS: usize = 1024;
@@ -189,6 +199,7 @@ async fn connection<I>(
 ) where
     I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
+    let write_clock = Arc::clone(&clock);
     let service = service_fn(move |mut request: Request<Incoming>| {
         let handler = Arc::clone(&handler);
         if certified {
@@ -201,7 +212,7 @@ async fn connection<I>(
     builder
         .timer(TokioTimer::new())
         .header_read_timeout(HEADER_TIMEOUT);
-    let connection = builder.serve_connection(io, service);
+    let connection = builder.serve_connection(WriteLimit::new(io, write_clock), service);
     let mut connection = pin!(connection);
     let finished = tokio::select! {
         result = connection.as_mut() => Some(result),
@@ -217,6 +228,91 @@ async fn connection<I>(
     };
     if let Err(error) = result {
         tracing::debug!(%error, "a connection ended with an error");
+    }
+}
+
+/// A connection whose writes fail once they made no progress for
+/// [`WRITE_TIMEOUT`].
+struct WriteLimit<I> {
+    io: I,
+    clock: Arc<dyn Clock>,
+    /// Runs while a write waits for the client.
+    stalled: Option<Sleep>,
+}
+
+impl<I> WriteLimit<I> {
+    fn new(io: I, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            io,
+            clock,
+            stalled: None,
+        }
+    }
+
+    /// Passes on `written`, or an error if the client took nothing for too
+    /// long.
+    fn limit<T>(
+        &mut self,
+        cx: &mut Context<'_>,
+        written: Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
+        if written.is_ready() {
+            self.stalled = None;
+            return written;
+        }
+        let clock = &self.clock;
+        let stalled = self
+            .stalled
+            .get_or_insert_with(|| clock.sleep(WRITE_TIMEOUT));
+        ready!(Pin::new(stalled).poll(cx));
+        Poll::Ready(Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the client does not read its answer",
+        )))
+    }
+}
+
+impl<I: hyper::rt::Read + Unpin> hyper::rt::Read for WriteLimit<I> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: ReadBufCursor<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl<I: hyper::rt::Write + Unpin> hyper::rt::Write for WriteLimit<I> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let written = Pin::new(&mut self.io).poll_write(cx, buf);
+        self.limit(cx, written)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let flushed = Pin::new(&mut self.io).poll_flush(cx);
+        self.limit(cx, flushed)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let closed = Pin::new(&mut self.io).poll_shutdown(cx);
+        self.limit(cx, closed)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.io.is_write_vectored()
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let written = Pin::new(&mut self.io).poll_write_vectored(cx, bufs);
+        self.limit(cx, written)
     }
 }
 
@@ -290,5 +386,65 @@ pub(crate) async fn shutdown_signal() {
             tracing::warn!(%error, "cannot listen for ctrl-c; stop the process another way");
             std::future::pending::<()>().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rda_base::time::Wall;
+    use rda_rt::test::TestClock;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// Answers with more than the connection of the test holds.
+    struct Large;
+
+    impl Handler for Large {
+        fn call(self: Arc<Self>, _: Request<Bytes>) -> BoxFuture<'static, Response<Bytes>> {
+            Box::pin(async { Response::new(Bytes::from(vec![b'x'; 4096])) })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_never_reads_loses_its_connection() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let serve = |io| {
+            let clock: Arc<dyn Clock> = Arc::new(clock.clone());
+            let stop = Cancellation::new();
+            tokio::spawn(connection(
+                TokioIo::new(io),
+                Arc::new(Large),
+                1024,
+                stop,
+                clock,
+                false,
+            ))
+        };
+        let request = b"GET / HTTP/1.1\r\nhost: proxy\r\n\r\n";
+
+        let (mut client, server) = tokio::io::duplex(256);
+        let served = serve(server);
+        client.write_all(request).await.unwrap();
+        for _ in 0..WRITE_TIMEOUT.as_secs() - 1 {
+            clock.advance(Duration::from_secs(1)).await;
+        }
+        assert!(!served.is_finished(), "it still has time");
+        for _ in 0..2 {
+            clock.advance(Duration::from_secs(1)).await;
+        }
+        served.await.unwrap();
+
+        // One that reads slowly keeps it.
+        let (mut client, server) = tokio::io::duplex(256);
+        let served = serve(server);
+        client.write_all(request).await.unwrap();
+        let mut read = 0;
+        while read < 4096 {
+            clock.advance(WRITE_TIMEOUT / 2).await;
+            let mut part = [0; 256];
+            read += client.read(&mut part).await.unwrap();
+        }
+        assert!(!served.is_finished());
     }
 }

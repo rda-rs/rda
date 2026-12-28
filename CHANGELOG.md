@@ -1724,6 +1724,9 @@ need none of it.
 
 ### Fixed
 
+- `rda-proxy` closes the connection of a client that takes nothing of an
+  answer for 30 seconds. One that never read could keep its place, and 1,024
+  of them kept everybody else out.
 - Recordings no longer keep the join secrets of an activity, a bot token
   written as `TOKEN=...` or inside Markdown, and the texts of member and
   message searches, which stayed in although the docs said that secrets and
