@@ -108,7 +108,9 @@ pub enum LoadResult {
 
 impl LoadResult {
     /// The tracks of the result, in order: one for a track, all for a
-    /// playlist or search, none otherwise.
+    /// playlist or search, none otherwise. To add what a member asked for to
+    /// a queue, use [`playlist_or_first`](Self::playlist_or_first), which
+    /// takes only one match of a search.
     pub fn tracks(&self) -> &[Track] {
         match self {
             Self::Track(track) => std::slice::from_ref(&**track),
@@ -124,6 +126,38 @@ impl LoadResult {
         match self {
             Self::Playlist(playlist) => playlist.selected().or(playlist.tracks.first()),
             other => other.tracks().first(),
+        }
+    }
+
+    /// What a member who asked for this wants to hear: the whole playlist, or
+    /// else the track or the best search match alone. Empty when nothing was
+    /// found.
+    ///
+    /// A playlist starts at its beginning, also when the link pointed at one
+    /// of its tracks ([`Playlist::selected`]).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(lavalink: rda_lavalink::Lavalink, player: rda_lavalink::Player, query: &str)
+    /// # -> Result<(), rda_lavalink::Error> {
+    /// let found = lavalink.load(query).await?;
+    /// match found.playlist_or_first() {
+    ///     [] => println!("nothing found"),
+    ///     tracks => {
+    ///         player.enqueue_all(tracks.to_vec()).await?;
+    ///         println!("added {} tracks", tracks.len());
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn playlist_or_first(&self) -> &[Track] {
+        match self {
+            Self::Playlist(playlist) => &playlist.tracks,
+            other => {
+                let first = other.first().map(std::slice::from_ref);
+                first.unwrap_or_default()
+            }
         }
     }
 }
@@ -273,6 +307,7 @@ mod tests {
         let track: LoadResult =
             serde_json::from_value(json!({"loadType": "track", "data": track_json("a")})).unwrap();
         assert_eq!(track.first().unwrap().info.length, Duration::from_secs(215));
+        assert_eq!(track.playlist_or_first(), track.tracks());
 
         let playlist: LoadResult = serde_json::from_value(json!({"loadType": "playlist", "data": {
             "info": {"name": "Mix", "selectedTrack": 1},
@@ -281,21 +316,24 @@ mod tests {
         }}))
         .unwrap();
         assert_eq!(playlist.tracks().len(), 2);
+        assert_eq!(playlist.playlist_or_first(), playlist.tracks());
         assert_eq!(
             playlist.first().unwrap().info.title,
             "b",
             "the selected track"
         );
 
-        let search: LoadResult =
-            serde_json::from_value(json!({"loadType": "search", "data": [track_json("c")]}))
-                .unwrap();
+        let search: LoadResult = serde_json::from_value(json!({"loadType": "search", "data": [
+            track_json("c"), track_json("d")
+        ]}))
+        .unwrap();
         assert_eq!(search.first().unwrap().info.title, "c");
+        assert_eq!(search.playlist_or_first(), &search.tracks()[..1]);
 
         let empty: LoadResult =
             serde_json::from_value(json!({"loadType": "empty", "data": {}})).unwrap();
         assert_eq!(empty, LoadResult::Empty);
-        assert!(empty.first().is_none());
+        assert!(empty.first().is_none() && empty.playlist_or_first().is_empty());
 
         let error: LoadResult = serde_json::from_value(json!({"loadType": "error", "data": {
             "message": "Video unavailable", "severity": "common", "cause": "Exception"

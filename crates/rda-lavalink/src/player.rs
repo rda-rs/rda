@@ -392,24 +392,14 @@ impl Player {
     ///
     /// # Examples
     ///
-    /// The whole playlist for a link to one, otherwise one track. Not
-    /// [`LoadResult::tracks`](crate::model::LoadResult::tracks) for
-    /// everything: those of a search are the matches, of which a member wants
-    /// one.
+    /// The whole playlist for a link to one, otherwise one track:
+    /// [`LoadResult::playlist_or_first`](crate::model::LoadResult::playlist_or_first).
     ///
     /// ```no_run
     /// # async fn run(lavalink: rda_lavalink::Lavalink, player: rda_lavalink::Player, query: &str)
     /// # -> Result<(), rda_lavalink::Error> {
-    /// use rda_lavalink::model::LoadResult;
-    ///
-    /// match lavalink.load(query).await? {
-    ///     LoadResult::Playlist(playlist) => {
-    ///         player.enqueue_all(playlist.tracks).await?;
-    ///     }
-    ///     found => {
-    ///         player.enqueue_all(found.first().cloned()).await?;
-    ///     }
-    /// }
+    /// let found = lavalink.load(query).await?;
+    /// player.enqueue_all(found.playlist_or_first().to_vec()).await?;
     /// # Ok(()) }
     /// ```
     ///
