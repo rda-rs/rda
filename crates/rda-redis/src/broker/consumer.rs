@@ -75,16 +75,26 @@ return redis.call('ZRANGE', KEYS[1], 0, -1)
     )
 });
 
+/// What a task that renews a partition's lease returns: the partition, when
+/// it asked, and the answer of the store.
+type Renewed = (u32, Boot, Result<Lease, StoreError>);
+
 /// How long a stopping consumer waits for the acknowledgements of events
 /// still being handled.
 const ACK_GRACE: Duration = Duration::from_secs(10);
+/// How long a stopping consumer waits for Redis to take one lease back, or a
+/// group of acknowledgements.
+const STORE_GRACE: Duration = Duration::from_secs(2);
+/// How long a stopping consumer takes at most to give up its partitions and to
+/// leave the group.
+const LEAVE_GRACE: Duration = Duration::from_secs(5);
 /// How long to wait before retrying after Redis failed.
 const RETRY: Duration = Duration::from_secs(1);
 /// How often a stopping consumer looks whether every token was dropped.
 const SETTLE: Duration = Duration::from_millis(20);
 /// Acknowledgements sent in one round trip at most.
 const ACK_BATCH: usize = 256;
-/// How many leases are renewed at once.
+/// How many leases are renewed or given back at once.
 const RENEWALS: usize = 32;
 /// The longest a read waits for new events (the upper bound of
 /// [`RedisConsumer::poll`]).
@@ -273,7 +283,8 @@ pub struct RedisConsumer {
     hooks: Option<Arc<dyn PartitionHooks>>,
     /// The partitions held now, for the command sink's reply routing.
     owned: Owned,
-    /// Acknowledgement round trips still to fail, to test the recovery.
+    /// Acknowledgement round trips still to fail, to test the recovery;
+    /// `u32::MAX` when none is answered.
     #[cfg(test)]
     fail_acks: Arc<std::sync::atomic::AtomicU32>,
     /// Whether lease renewals fail, to test self-fencing.
@@ -282,6 +293,9 @@ pub struct RedisConsumer {
     /// How many milliseconds late a taken lease is answered.
     #[cfg(test)]
     late_leases: Arc<AtomicU64>,
+    /// Whether giving a lease back never returns, to test leaving the group.
+    #[cfg(test)]
+    stuck_releases: Arc<std::sync::atomic::AtomicBool>,
     /// Holds a read back before it is sent, to test reads that are still
     /// outstanding when partitions move.
     #[cfg(test)]
@@ -330,6 +344,8 @@ impl RedisConsumer {
             fail_renewals: Arc::default(),
             #[cfg(test)]
             late_leases: Arc::default(),
+            #[cfg(test)]
+            stuck_releases: Arc::default(),
             #[cfg(test)]
             read_gate: Arc::default(),
         }
@@ -1036,11 +1052,7 @@ impl Run {
     /// Takes note of what a renewal said about the lease of a partition, and
     /// keeps the first failure in `failed`: one partition that cannot be
     /// renewed does not keep the others from it.
-    fn renewed(
-        &self,
-        done: Option<Result<(u32, Boot, Result<Lease, StoreError>), JoinError>>,
-        failed: &mut Option<StoreError>,
-    ) {
+    fn renewed(&self, done: Option<Result<Renewed, JoinError>>, failed: &mut Option<StoreError>) {
         let Some(Ok((partition, asked, answer))) = done else {
             return;
         };
@@ -2089,7 +2101,24 @@ impl Run {
                 }
             }
             for attempt in 1..=3 {
-                let sent = self.send_acks(&batch).await;
+                // Without a limit while the consumer runs: the store's own
+                // connection waits for Redis to come back.
+                let sent = tokio::select! {
+                    biased;
+                    sent = self.send_acks(&batch) => Some(sent),
+                    () = async {
+                        cancel.cancelled().await;
+                        self.clock.sleep(STORE_GRACE).await;
+                    } => None,
+                };
+                let Some(sent) = sent else {
+                    tracing::warn!(
+                        events = batch.len(),
+                        "Redis did not take the acknowledgements before the consumer stopped; \
+                         the events will be read again"
+                    );
+                    return;
+                };
                 // Trying again does not help against a missing right.
                 let last = attempt == 3 || sent.as_ref().is_err_and(|error| !is_passing(error));
                 if sent.is_ok() || last {
@@ -2140,6 +2169,9 @@ impl Run {
         {
             let fail = &self.config.fail_acks;
             let mut left = fail.load(Ordering::Acquire);
+            if left == u32::MAX {
+                std::future::pending::<()>().await;
+            }
             while left > 0 {
                 match fail.compare_exchange_weak(
                     left,
@@ -2182,31 +2214,58 @@ impl Run {
         Ok(())
     }
 
-    /// Gives up every partition and leaves the group.
+    /// Gives up every partition and leaves the group, within [`LEAVE_GRACE`]:
+    /// what Redis does not answer by then ends with its TTL.
     async fn leave(&self) {
         let store = &self.config.broker.store;
+        // The leases are over after their TTL anyway.
+        let grace = self.config.lease_ttl.min(LEAVE_GRACE);
+        let until = self.clock.mono().saturating_add(grace);
         let leases: Vec<Lease> = std::mem::take(&mut *self.held())
             .into_values()
             .map(|held| held.hold.lease().clone())
             .collect();
+        // Side by side: one that hangs does not use up the time of the others.
+        let mut releasing = JoinSet::new();
         for lease in leases {
-            if let Err(error) = store.release(&lease).await {
-                tracing::warn!(%error, "cannot release a broker partition; it moves after its TTL");
+            while releasing.len() >= RENEWALS {
+                let _ = releasing.join_next().await;
             }
+            let store = store.clone();
+            let clock = Arc::clone(&self.clock);
+            #[cfg(test)]
+            let stuck = self.config.stuck_releases.load(Ordering::Acquire);
+            let _ = releasing.spawn(async move {
+                let until = until.min(clock.mono().saturating_add(STORE_GRACE));
+                let release = async {
+                    #[cfg(test)]
+                    if stuck {
+                        std::future::pending::<()>().await;
+                    }
+                    store.release(&lease).await
+                };
+                if let Err(error) = within(&*clock, until, release).await {
+                    tracing::warn!(%error, "cannot release a broker partition; it moves after its TTL");
+                }
+            });
         }
+        while releasing.join_next().await.is_some() {}
         self.config.stats.partitions.store(0, Ordering::Relaxed);
         self.config
             .owned
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
-        let left: Result<(), _> = redis::cmd("ZREM")
-            .arg(self.members_key())
-            .arg(&self.name)
-            .query_async(&mut store.connection())
-            .await;
-        if left.is_err() {
-            tracing::warn!("cannot leave the broker group; the membership ends after its TTL");
+        let left = async {
+            redis::cmd("ZREM")
+                .arg(self.members_key())
+                .arg(&self.name)
+                .query_async::<()>(&mut store.connection())
+                .await
+                .map_err(unavailable)
+        };
+        if let Err(error) = within(&*self.clock, until, left).await {
+            tracing::warn!(%error, "cannot leave the broker group; the membership ends after its TTL");
         }
         tracing::info!(consumer = %self.name, "left the broker");
     }
@@ -3079,6 +3138,56 @@ mod tests {
         assert_eq!(stats.quarantined(), 1);
         drop(second);
         running.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_consumer_leaves_although_its_leases_cannot_be_released() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-stuck-release").await;
+        let broker = RedisBroker::new(store.clone()).partitions(8);
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let stuck = Arc::clone(&consumer.stuck_releases);
+        let running = start(consumer);
+        eventually(|| stats.partitions() == 8).await;
+        stuck.store(true, Ordering::Release);
+        // Two seconds for all of them, not for each.
+        timeout(Duration::from_secs(8), running.stop())
+            .await
+            .expect("the consumer does not wait for the releases");
+        assert_eq!(stats.partitions(), 0);
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_consumer_stops_although_an_acknowledgement_is_not_answered() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-stuck-ack").await;
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        consumer.fail_acks.store(u32::MAX, Ordering::Release);
+        let mut running = start(consumer);
+        eventually(|| stats.partitions() == 1).await;
+        let raw = Bytes::from_static(br#"{"op":0,"s":1,"t":"TYPING_START","d":{}}"#);
+        let envelope = EventEnvelope::new(0, "s", 1, 1, 0, "TYPING_START", raw, Wall::UNIX_EPOCH);
+        broker.publish(&[envelope]).await.unwrap();
+        drop(timeout(LIMIT, running.received.recv()).await.unwrap());
+        timeout(Duration::from_secs(8), running.stop())
+            .await
+            .expect("the consumer does not wait for the acknowledgement");
+        assert_eq!(stats.acknowledged(), 0);
         delete(&store, &prefix).await;
     }
 
