@@ -1731,6 +1731,9 @@ need none of it.
 
 ### Fixed
 
+- The starboard of the community template shows messages from an
+  age-restricted channel only on a board that is age-restricted too, and posts
+  a message whose copy was lost when the bot stopped half-way.
 - `rda-proxy` closes the connection of a client that takes nothing of an
   answer for 30 seconds. One that never read could keep its place, and 1,024
   of them kept everybody else out.

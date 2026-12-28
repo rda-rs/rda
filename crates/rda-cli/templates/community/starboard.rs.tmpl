@@ -1,6 +1,7 @@
 //! A starboard: messages with enough ⭐ reactions are copied to a channel.
 //! Each server sets it up with `/starboard`. Only messages from channels
-//! that everyone can see are shown.
+//! that everyone can see are shown, and those from an age-restricted channel
+//! only on a board that is age-restricted too.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,8 @@ const STAR: &str = "⭐";
 const STARS: u32 = 3;
 /// How many copies are kept up to date.
 const REMEMBERED: usize = 500;
+/// How long posting a copy may take, in milliseconds.
+const POSTING: i64 = 60_000;
 
 /// What a server chose, and the messages on its board.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -32,6 +35,16 @@ struct Copied {
     message: MessageId,
     /// Where the copy is; `None` while it is being posted.
     copy: Option<(ChannelId, MessageId)>,
+    /// When posting it began, in milliseconds.
+    #[serde(default)]
+    begun: i64,
+}
+
+impl Copied {
+    /// Whether the bot stopped before the copy was posted.
+    fn is_lost(&self, now: i64) -> bool {
+        self.copy.is_none() && now - self.begun > POSTING
+    }
 }
 
 impl ConfigSection for Board {
@@ -191,7 +204,9 @@ async fn update(
     let Some(place) = board.channel.filter(|place| *place != channel) else {
         return Ok(());
     };
-    if !everyone_sees(ctx, cache, guild, channel) {
+    if !everyone_sees(ctx, cache, guild, channel)
+        || (is_age_restricted(cache, guild, channel) && !is_age_restricted(cache, guild, place))
+    {
         return Ok(());
     }
     let message = channel.message(ctx, id).await?;
@@ -206,12 +221,17 @@ async fn update(
         "{STAR} **{stars}** · {}",
         message_link(Some(guild), channel, id)
     );
-    let known = board.copies.iter().find(|one| one.message == id).cloned();
+    let now = ctx.http().clock().wall().as_unix_millis();
+    let known = board.copies.iter().find(|one| one.message == id);
+    let known = known.filter(|one| !one.is_lost(now)).cloned();
     match known {
         None if enough => {
             // Noted first, so that the next star does not post it again.
             let new = board
                 .update(|board| {
+                    board
+                        .copies
+                        .retain(|one| one.message != id || !one.is_lost(now));
                     let new = board.copies.iter().all(|one| one.message != id);
                     if new {
                         let old = (board.copies.len() + 1).saturating_sub(REMEMBERED);
@@ -219,6 +239,7 @@ async fn update(
                         board.copies.push(Copied {
                             message: id,
                             copy: None,
+                            begun: now,
                         });
                     }
                     new
@@ -274,6 +295,17 @@ fn everyone_sees(ctx: &EventCtx, cache: &Cache, guild: GuildId, channel: Channel
     let now = ctx.http().clock().wall();
     let everyone = cache.permissions_in(guild, &MemberView::new(nobody, &[]), channel, now);
     !is_thread && everyone.contains(Permissions::VIEW_CHANNEL) == Some(true)
+}
+
+/// Whether `channel` is known to be for adults only.
+fn is_age_restricted(cache: &Cache, guild: GuildId, channel: ChannelId) -> bool {
+    let found = cache
+        .guild(guild)
+        .and_then(|cached| cached.channel(channel));
+    found.is_some_and(|channel| {
+        let nsfw = channel.visible().and_then(|channel| channel.nsfw);
+        nsfw == Some(true)
+    })
 }
 
 /// The copy shown on the board.

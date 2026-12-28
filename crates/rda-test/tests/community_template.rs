@@ -448,7 +448,7 @@ async fn new_members_get_their_role_when_the_greeting_cannot_be_sent() {
 }
 
 #[tokio::test]
-async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
+async fn popular_messages_reach_the_starboard_once_and_hidden_ones_never() {
     let mut settings = starboard::Board::default();
     settings.channel = Some(board());
     settings.stars = Some(2);
@@ -483,12 +483,17 @@ async fn popular_messages_reach_the_starboard_once_and_private_ones_never() {
     let private = json!({"id": "20", "guild_id": GUILD.to_string(), "type": 0, "name": "staff",
         "position": 2, "flags": 0, "permission_overwrites":
         [{"id": GUILD.to_string(), "type": 0, "allow": "0", "deny": "1024"}]});
+    // One for adults, while the board is for everyone.
+    let adults = json!({"id": "21", "guild_id": GUILD.to_string(), "type": 0, "name": "adults",
+        "position": 3, "flags": 0, "nsfw": true, "permission_overwrites": []});
     let add = "MESSAGE_REACTION_ADD";
     discord.respond_always(Method::Get, MESSAGE, starred(2));
     for (event, data) in [
         ("GUILD_CREATE", guild_create()),
         ("CHANNEL_CREATE", private.to_string()),
+        ("CHANNEL_CREATE", adults.to_string()),
         (add, reaction(20, "⭐")),
+        (add, reaction(21, "⭐")),
         (add, reaction(TEXT, "👍")),
     ] {
         running.connection.dispatch(event, &data).await.unwrap();
