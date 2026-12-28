@@ -16,10 +16,10 @@ use rda::helpers::moderation::check_target;
 use rda::model::format::{escape_markdown, escape_mentions};
 use rda::prelude::*;
 
-/// The member's name as plain text: people choose it themselves, and in a
+/// Someone's name as plain text: people choose it themselves, and in a
 /// message of the bot it could look like a link or a mention.
-fn name(member: &Member) -> String {
-    escape_mentions(&escape_markdown(member.display_name()))
+fn plain(name: &str) -> String {
+    escape_mentions(&escape_markdown(name))
 }
 
 /// The audit log reason: who did it, and why.
@@ -28,28 +28,32 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
     format!("{} ({}): {reason}", ctx.user().username, ctx.user_id())
 }
 
-/// Bans a member
+/// Bans someone, also after they left the server
 #[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
-    #[option(desc = "Who to ban")] member: Member,
+    #[option(desc = "Who to ban")] user: UserOrMember,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
     #[option(desc = "Delete their messages of the last days", min = 0, max = 7)]
     delete_days: Option<u8>,
 ) -> Result {
-    check_target(&ctx, &member, ModerationAction::Ban).await?;
-    let question = format!("Ban {}?", name(&member));
+    // Who is not in the server has no place in the role hierarchy.
+    if let Some(member) = &user.member {
+        check_target(&ctx, member, ModerationAction::Ban).await?;
+    }
+    let question = format!("Ban {}?", plain(user.display_name()));
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
         return Ok(());
     }
     let delete = days(delete_days.unwrap_or(0).into());
     ctx.guild_id()?
-        .ban(&ctx, member.id())
+        .ban(&ctx, user.id())
         .delete_messages(delete)
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Banned {}.", name(&member))).await?;
+    ctx.followup(format!("Banned {}.", plain(user.display_name())))
+        .await?;
     Ok(())
 }
 
@@ -61,7 +65,7 @@ async fn kick(
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
     check_target(&ctx, &member, ModerationAction::Kick).await?;
-    let question = format!("Kick {}?", name(&member));
+    let question = format!("Kick {}?", plain(member.display_name()));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
         return Ok(());
@@ -70,7 +74,8 @@ async fn kick(
         .kick(&ctx, member.id())
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Kicked {}.", name(&member))).await?;
+    ctx.followup(format!("Kicked {}.", plain(member.display_name())))
+        .await?;
     Ok(())
 }
 
@@ -90,7 +95,7 @@ async fn timeout(
     check_target(&ctx, &member, ModerationAction::Timeout).await?;
     // Shown as "in 2 hours", in each reader's language and kept current.
     let ends = (ctx.now() + duration).relative();
-    let question = format!("Time out {}? It ends {ends}.", name(&member));
+    let question = format!("Time out {}? It ends {ends}.", plain(member.display_name()));
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
@@ -99,8 +104,11 @@ async fn timeout(
         .timeout(&ctx, member.id(), duration)
         .reason(audit_reason(&ctx, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Timed out {}; it ends {ends}.", name(&member)))
-        .await?;
+    ctx.followup(format!(
+        "Timed out {}; it ends {ends}.",
+        plain(member.display_name())
+    ))
+    .await?;
     Ok(())
 }
 
@@ -136,5 +144,6 @@ Notes:
   everyone in the channel sees.
 - RDA cuts audit log reasons to Discord's 512 characters. A ban can delete
   up to 7 days of the member's messages.
-- `Member` options only accept members of the server. To ban someone who
-  already left, take a `UserId` option and skip the role check.
+- `/ban` takes a `UserOrMember`: a member, or any other user by their ID,
+  such as a spammer who already left. A `Member` option, as in `/kick` and
+  `/timeout`, only accepts members of the server.
