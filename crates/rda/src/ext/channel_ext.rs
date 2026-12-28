@@ -15,12 +15,14 @@ use rda_model::permissions::preflight::ChannelAction;
 use rda_model::webhook::Webhook;
 
 use super::channel_actions::{DeleteOverwrite, FollowChannel, SetVoiceStatus};
-use super::channels::{CreatePost, CreateThread, DeleteChannel, EditChannel, EditThread, Purge};
+use super::channels::{DeleteChannel, EditChannel};
 use super::clone_channel::{CloneChannel, SyncOverwrites};
 use super::invites::CreateInvite;
 use super::message_actions::BulkDelete;
+use super::purge::Purge;
 use super::soundboard::SendSoundboardSound;
 use super::stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
+use super::threads::{CreatePost, CreateThread, EditThread};
 use super::webhooks::CreateWebhook;
 use super::{AsHttp, Gate, SendMessage, To, message_if_there};
 use crate::error::{Error, Result};
@@ -37,7 +39,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     ///
     /// Sent through a context, the message passes the client's outgoing
     /// middleware first (as [`OutgoingKind::ChannelMessage`]); see the
-    /// [module docs](self).
+    /// [module docs](super).
     ///
     /// # Errors
     ///
@@ -50,6 +52,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// the request waits for the REST circuit breakers to close (within
     /// its `max_wait`, at most 30 seconds) before failing with
     /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
+    ///
+    /// [`OutgoingKind::ChannelMessage`]: crate::middleware::OutgoingKind::ChannelMessage
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage;
 
     /// Fetches the channel or thread from Discord, past the cache: for a
@@ -97,7 +101,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// clock) are deleted one at a time first. Each costs a request: leave
     /// them out when you only want the recent ones gone.
     ///
-    /// With the [preflight](self#permission-preflight) on, more than one
+    /// With the [preflight](super#permission-preflight) on, more than one
     /// message is not deleted when the bot is known to lack Manage
     /// Messages.
     ///
@@ -383,6 +387,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// thread.id.add_thread_member(&ctx, ctx.user_id()).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// [`MessageExt::create_thread`]: super::MessageExt::create_thread
     // discord: developers/resources/channel.mdx, "Start Thread without
     // Message".
     fn create_thread(self, via: &impl AsHttp, name: impl Into<String>) -> CreateThread;
@@ -420,6 +426,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// ctx.reply(format!("Posted: <#{}>", post.id)).ephemeral().await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// [`OutgoingKind::ChannelMessage`]: crate::middleware::OutgoingKind::ChannelMessage
     // discord: developers/resources/channel.mdx, "Start Thread in Forum or
     // Media Channel".
     fn create_post(self, via: &impl AsHttp, name: impl Into<String>) -> CreatePost;
@@ -632,6 +640,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// ctx.reply(format!("This channel has {} invites.", invites.len())).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// [`GuildIdExt::fetch_invites`]: super::GuildIdExt::fetch_invites
     // discord: developers/resources/channel.mdx, "Get Channel Invites".
     fn fetch_invites(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Vec<Invite>>>
     where
@@ -815,6 +825,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// voice.send_soundboard_sound(&ctx, sound).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// [`default_soundboard_sounds`]: super::default_soundboard_sounds
     // discord: developers/resources/soundboard.mdx, "Send Soundboard
     // Sound".
     fn send_soundboard_sound(

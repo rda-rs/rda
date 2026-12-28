@@ -12,9 +12,9 @@ use rda_model::message::{Message, MessageFlags, MessageReferenceType, ReactionEm
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::channels::CreateMessageThread;
 use super::message_actions::{DeleteMessage, PinMessage};
 use super::message_ref::{AsMessage, PollState, Reference};
+use super::threads::CreateMessageThread;
 use super::{AsHttp, Gate, SendMessage, To, outgoing_of, run_outgoing};
 use crate::error::{Error, Result};
 use crate::middleware::{Chain, OutgoingKind, point};
@@ -28,6 +28,9 @@ use crate::middleware::{Chain, OutgoingKind, point};
 /// whatever the message type; in an event handler, take an `EventCtx`
 /// next to the [`MessageCreate`] event and pass that.
 ///
+///
+/// [`ChannelIdExt::send`]: super::ChannelIdExt::send
+/// [`MessageRef`]: super::MessageRef
 #[cfg_attr(
     feature = "gateway",
     doc = "[`MessageCreate`]: crate::event::MessageCreate"
@@ -37,7 +40,7 @@ use crate::middleware::{Chain, OutgoingKind, point};
     doc = "[`MessageCreate`]: rda_model::gateway::MessageCreate"
 )]
 ///
-/// With the [preflight](self#permission-preflight) on, the methods that
+/// With the [preflight](super#permission-preflight) on, the methods that
 /// need a permission check it first (deleting, suppressing embeds or
 /// crossposting another user's message: Manage Messages; clearing
 /// reactions: Manage Messages; reacting: Read Message History; pinning and
@@ -57,7 +60,7 @@ pub trait MessageExt: AsMessage {
     ///
     /// Through a context, the edit passes the client's outgoing middleware
     /// first (as [`OutgoingKind::MessageEdit`]); see the
-    /// [module docs](self).
+    /// [module docs](super).
     ///
     /// # Errors
     ///
@@ -110,6 +113,9 @@ pub trait MessageExt: AsMessage {
     /// Awaiting it fails as for [`ChannelIdExt::send`]; the bot also needs
     /// the Read Message History permission in a server. Discord does not
     /// allow replies to system messages, such as "a user joined".
+    ///
+    /// [`MessageRef`]: super::MessageRef
+    /// [`ChannelIdExt::send`]: super::ChannelIdExt::send
     fn reply_to(&self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage
     where
         Self: AsMessage,
@@ -203,6 +209,9 @@ pub trait MessageExt: AsMessage {
     /// the request waits for the REST circuit breakers to close (within
     /// its `max_wait`, at most 30 seconds) before failing with
     /// [`HttpError::CircuitOpen`](crate::http::error::HttpError::CircuitOpen).
+    ///
+    /// [`Emoji`]: rda_model::guild::Emoji
+    /// [`EmojiId`]: rda_model::id::EmojiId
     fn react(
         &self,
         via: &impl AsHttp,
@@ -530,6 +539,8 @@ pub trait MessageExt: AsMessage {
     /// When a request fails; for a message in a channel the bot cannot
     /// read (a crosspost's source in another guild, for example), Discord
     /// answers `403`.
+    ///
+    /// [`MessageRef`]: super::MessageRef
     // discord: developers/resources/message.mdx, "Message Object", note
     // [4] on `referenced_message` (sent for types 19, 21 and 23; null when
     // the message was deleted, absent when not loaded).

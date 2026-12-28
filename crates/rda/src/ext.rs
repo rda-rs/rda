@@ -29,6 +29,8 @@
 //! The check runs when the returned future is first polled. See
 //! [`helpers::preflight`].
 //!
+//!
+//! [`Http`]: rda_http::client::Http
 #![cfg_attr(
     all(feature = "gateway", feature = "cache"),
     doc = "[`ClientBuilder::preflight`]: crate::client::ClientBuilder::preflight"
@@ -78,6 +80,7 @@ mod occurrences;
 mod onboarding;
 mod permissions_ext;
 mod profile;
+mod purge;
 mod roles;
 mod scheduled_events;
 mod send;
@@ -85,6 +88,7 @@ mod soundboard;
 mod stage;
 mod stickers;
 mod templates;
+mod threads;
 mod transcript;
 mod user_ext;
 mod via;
@@ -102,10 +106,7 @@ pub use automod::{
 pub use channel_actions::{DeleteOverwrite, FollowChannel, SetVoiceStatus};
 pub use channel_ext::ChannelIdExt;
 use channel_ext::{BULK_DELETE_MAX, bulk_delete_cutoff, whole_seconds};
-pub use channels::{
-    CreateChannel, CreateMessageThread, CreatePost, CreateThread, DeleteChannel, EditChannel,
-    EditThread, Purge,
-};
+pub use channels::{CreateChannel, DeleteChannel, EditChannel};
 pub use clone_channel::{CloneChannel, SyncOverwrites};
 pub use emojis::{CreateEmoji, DeleteEmoji, EditEmoji};
 pub use forum_tags::ForumTagDraft;
@@ -134,6 +135,7 @@ pub use onboarding::{
 };
 pub use permissions_ext::PermissionsExt;
 pub use profile::{EditGuildProfile, EditProfile, edit_profile};
+pub use purge::Purge;
 pub use roles::{CreateRole, DeleteRole, EditRole};
 pub use scheduled_events::{
     CreateScheduledEvent, EditScheduledEvent, EventLocation, FetchScheduledEvent,
@@ -149,6 +151,7 @@ pub use soundboard::{
 pub use stage::{CreateStageInstance, DeleteStageInstance, EditStageInstance};
 pub use stickers::{CreateSticker, DeleteSticker, EditSticker, fetch_sticker_packs};
 pub use templates::{CreateTemplate, EditTemplate, fetch_template};
+pub use threads::{CreateMessageThread, CreatePost, CreateThread, EditThread};
 pub use transcript::{FetchTranscript, Transcript, transcript};
 pub use user_ext::UserIdExt;
 pub use via::AsHttp;

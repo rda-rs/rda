@@ -1,6 +1,7 @@
 //! Actions on messages, voice members and invites that take a reason:
 //! deleting and pinning messages, moving members, turning invites off.
 
+use super::purge;
 use std::fmt;
 use std::future::IntoFuture;
 
@@ -13,9 +14,7 @@ use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::{
-    BULK_DELETE_MAX, BulkOutcome, EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff, channels,
-};
+use super::{BULK_DELETE_MAX, BulkOutcome, EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff};
 use crate::error::{Error, Result};
 
 /// The deletion of a message, from
@@ -263,7 +262,7 @@ impl BulkDelete {
         let mut outcome = BulkOutcome::default();
         let mut batches = old.chunks(1).chain(recent.chunks(BULK_DELETE_MAX));
         while let Some(batch) = batches.next() {
-            match channels::delete_batch(http, channel, batch, reason).await {
+            match purge::delete_batch(http, channel, batch, reason).await {
                 Ok(true) => outcome.ok.extend_from_slice(batch),
                 Ok(false) => {}
                 Err(error) => {
