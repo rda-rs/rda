@@ -186,7 +186,7 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 29] = [
+        const KNOWN: [&str; 36] = [
             "String",
             "i8",
             "i16",
@@ -216,6 +216,13 @@ impl OptionParam {
             "ForumChannel",
             "CategoryChannel",
             "TimeZone",
+            "Duration",
+            "Timestamp",
+            "Color",
+            "EmojiId",
+            "AnyEmoji",
+            "MessageLink",
+            "InviteCode",
         ];
         self.is_single()
             || self.optional
@@ -587,6 +594,16 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         let FnArg::Typed(param) = input else { continue };
         let Pat::Ident(pat) = &*param.pat else {
             // A pattern such as `State(db): State<Db>` is an extractor.
+            for attr in param
+                .attrs
+                .extract_if(.., |attr| attr.path().is_ident("option"))
+            {
+                errors.at(
+                    attr.span(),
+                    "`#[option]` goes on an option, and a parameter with a pattern is not one; \
+                     name the parameter to make it an option",
+                );
+            }
             let binding = format_ident!("__param{}", index);
             let mut option = OptionParam::new(binding, (*param.ty).clone(), param.span());
             option.extractor_only = true;
@@ -2060,6 +2077,48 @@ mod tests {
         assert!(!output.contains("compile_error"), "{output}");
         let plain = expand(quote!(owners_only), item()).to_string();
         assert!(!plain.contains("fn is_hidden"), "{plain}");
+    }
+
+    #[test]
+    fn the_order_is_checked_for_every_option_type() {
+        for ty in ["Duration", "Timestamp", "Color", "AnyEmoji", "InviteCode"] {
+            let ty = syn::Ident::new(ty, proc_macro2::Span::call_site());
+            let output = expand(
+                quote!(),
+                quote! {
+                    /// Waits
+                    async fn wait(
+                        ctx: Ctx,
+                        #[option(desc = "Why")] why: Option<String>,
+                        #[option(desc = "What")] what: #ty,
+                    ) -> R { Ok(()) }
+                },
+            )
+            .to_string();
+            assert!(
+                output.contains("required options must come before"),
+                "{output}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_option_attribute_on_a_pattern_says_what_is_wrong() {
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Counts
+                async fn count(ctx: Ctx, #[option(desc = "Store")] State(db): State<Db>) -> R {
+                    Ok(())
+                }
+            },
+        )
+        .to_string();
+        assert!(
+            output.contains("a parameter with a pattern is not one"),
+            "{output}"
+        );
+        assert!(!output.contains("# [option"), "{output}");
     }
 
     #[test]
