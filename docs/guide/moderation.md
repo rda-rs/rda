@@ -96,36 +96,26 @@ nothing is sent.
 Before acting, a moderation command should ask two questions: may the
 *bot* do it (otherwise Discord refuses), and may the *moderator* who
 used the command (Discord does not check that, so without it a
-moderator could use the bot on someone above them). `ModerationExt`, in
-the prelude, answers both for any member type from the cache:
+moderator could use the bot on someone above them). `check_target` asks
+both, and tells the moderator why when the answer is no:
 
 ```rust
-use std::sync::Arc;
-
-use rda::model::format::escape_markdown;
+use rda::helpers::moderation::check_target;
 
 /// Bans a member
 #[command(guild_only, default_permissions = BAN_MEMBERS)]
-async fn ban(ctx: Ctx, cache: Arc<Cache>, target: Member) -> Result {
-    // People choose their names: show them as plain text.
-    let name = escape_markdown(target.display_name());
-    // The moderator: `None`, or the first rule in the way.
-    if let Some(block) =
-        target.moderation_block_by(&ctx, &cache, ctx.member()?, ModerationAction::Ban)?
-    {
-        bail!("You can't ban {name}: {block}.");
-    }
-    // The bot, as a bool.
-    ensure!(target.bannable(&ctx, &cache)?, "I can't ban {name}.");
+async fn ban(ctx: Ctx, target: Member) -> Result {
+    check_target(&ctx, &target, ModerationAction::Ban).await?;
     ctx.guild_id()?.ban(&ctx, target.id()).await?;
     Ok(())
 }
 ```
 
-`bannable`, `kickable`, `moderatable` (timeouts) and `manageable`
-(nickname and roles) answer for the bot; `moderation_block` and
-`moderation_block_by` return the reason as a `ModerationBlock`, so you
-can word your own message:
+Its texts can be translated under the keys `rda-target-..`. For answers of
+your own, every member type has `target.bannable(&ctx)?`, `kickable`,
+`moderatable` (timeouts) and `manageable` (nickname and roles) for the bot;
+`moderation_block` and `moderation_block_by` (for the moderator) return the
+reason as a `ModerationBlock`:
 
 | `ModerationBlock` | When |
 |---|---|
@@ -142,9 +132,9 @@ The owner outranks everyone; Administrator does not lift anyone above
 the hierarchy. `manageable` checks only the owner and the hierarchy;
 check `MANAGE_NICKNAMES` or `MANAGE_ROLES` for the change itself.
 
-The answers come from the cache: when it lacks the guild, the bot's
-membership or a role, the methods fail with
-`ErrorKind::PermissionsUnknown` rather than guess. Passed on with `?`,
+`check_target` asks Discord for what the cache lacks. The methods answer
+from the cache alone: without the guild, the bot's membership or a role,
+they fail with `ErrorKind::PermissionsUnknown`. Passed on with `?`,
 that error asks the user to try again in a moment ("The server is not
 loaded yet; try again in a moment.", also in German, translatable under
 `rda-permissions-unknown`): the cache usually fills within seconds of

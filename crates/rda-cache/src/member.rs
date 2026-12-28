@@ -105,6 +105,13 @@ impl rda_model::guild::MemberData for CachedMember {
     }
 }
 
+impl From<&CachedMember> for UserId {
+    /// The ID of the member's user.
+    fn from(member: &CachedMember) -> Self {
+        member.user_id
+    }
+}
+
 impl Mentionable for CachedMember {
     fn to_mention(&self) -> Mention {
         self.mention()

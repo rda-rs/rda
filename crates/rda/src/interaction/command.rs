@@ -36,7 +36,7 @@ use std::sync::Arc;
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::Wall;
 use rda_model::command::{CommandOption, CommandSpec, OptionKind};
-use rda_model::id::{AttachmentId, ChannelId, GenericId, Id, RoleId, SkuId, UserId};
+use rda_model::id::{AttachmentId, ChannelId, GenericId, GuildId, Id, RoleId, SkuId, UserId};
 use rda_model::interaction::{CommandData, CommandDataOption, Parsed};
 use rda_model::permissions::Permissions;
 use rda_model::raw::RawValue;
@@ -1523,21 +1523,18 @@ impl<'a> Options<'a> {
     /// The options of `interaction` (none for other interaction types).
     /// If a subcommand was used, these are the subcommand's options.
     pub fn of(interaction: &'a IncomingInteraction) -> Self {
-        Self::from_data(
-            interaction.data().as_command(),
-            interaction.core.guild_id.is_some(),
-        )
+        Self::from_data(interaction.data().as_command(), interaction.core.guild_id)
     }
 
     /// No options, for a use without interaction data (a prefix
     /// command).
     pub(crate) fn empty() -> Self {
-        Self::from_data(None, false)
+        Self::from_data(None, None)
     }
 
-    /// The options of the command data `data`, used in a server when
-    /// `in_guild` is true.
-    pub fn from_data(data: Option<&'a CommandData>, in_guild: bool) -> Self {
+    /// The options of the command data `data`, used in the server
+    /// `guild`; `None` for a use in a direct message.
+    pub fn from_data(data: Option<&'a CommandData>, guild: Option<GuildId>) -> Self {
         Self {
             data,
             subcommand: data.map(CommandData::subcommand_path).unwrap_or_default(),
@@ -1545,7 +1542,7 @@ impl<'a> Options<'a> {
             // discord: developers/interactions/receiving-and-responding.mdx,
             // "Application Command Data Structure": `resolved` sits next to
             // the top-level `options`, also when a subcommand was used.
-            resolved: Resolved::new(data.map(|data| &data.resolved), in_guild),
+            resolved: Resolved::new(data.map(|data| &data.resolved), guild),
         }
     }
 
@@ -1709,7 +1706,7 @@ mod tests {
             " https://ptb.discord.com/channels/81384788765712384/381880193700069377/806164913558781963 "},
             {"name": "bad", "type": 3, "value": "https://discord.com/channels/1/2/3"}]}"#,
         );
-        let options = Options::from_data(Some(&used), false);
+        let options = Options::from_data(Some(&used), None);
         let link = options.get::<MessageLink>("link").unwrap();
         assert_eq!(link.message_id().get(), 806_164_913_558_781_963);
         let error = options.get::<MessageLink>("bad").unwrap_err();
@@ -1727,7 +1724,7 @@ mod tests {
             r#"{"name": "roll", "options": [{"name": "sides", "type": 4, "value": 20},
             {"name": "label", "type": 3, "value": "d20"}, {"name": "who", "type": 6, "value": "42"}]}"#,
         );
-        let options = Options::from_data(Some(&plain), false);
+        let options = Options::from_data(Some(&plain), None);
         assert_eq!(options.get::<i64>("sides").unwrap(), 20);
         assert_eq!(options.get::<f64>("sides").unwrap(), 20.0);
         assert_eq!(options.get::<String>("label").unwrap(), "d20");
@@ -1749,7 +1746,7 @@ mod tests {
             r#"{"name": "settings", "options": [{"name": "config", "type": 2, "options": [
             {"name": "set", "type": 1, "options": [{"name": "key", "type": 3, "value": "lang"}]}]}]}"#,
         );
-        let options = Options::from_data(Some(&nested), false);
+        let options = Options::from_data(Some(&nested), None);
         assert_eq!(options.subcommand(), ["config", "set"]);
         assert_eq!(options.get::<String>("key").unwrap(), "lang");
     }
@@ -1760,7 +1757,7 @@ mod tests {
             r#"{"name": "info", "options": [{"name": "who", "type": 6, "value": "42"}],
             "resolved": {"users": {"42": {"id": "42", "username": "ada", "discriminator": "0"}}}}"#,
         );
-        let in_dm = Options::from_data(Some(&payload), false);
+        let in_dm = Options::from_data(Some(&payload), None);
         let user: rda_model::user::User = in_dm.get("who").unwrap();
         assert_eq!(user.username.as_str(), "ada");
         let error = in_dm
@@ -1775,7 +1772,7 @@ mod tests {
                 .is_none()
         );
 
-        let in_guild = Options::from_data(Some(&payload), true);
+        let in_guild = Options::from_data(Some(&payload), GuildId::new(5));
         let error = in_guild
             .get::<super::super::resolved::Member>("who")
             .unwrap_err();

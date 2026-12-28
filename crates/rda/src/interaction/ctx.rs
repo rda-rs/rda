@@ -314,12 +314,14 @@ impl Ctx {
         let message = &source.message;
         // discord: developers/resources/message.mdx, "Message Create": a
         // guild message carries the author's `member` without its user.
-        let member = message.member.as_ref().and_then(|member| {
+        let member = message.guild_id.zip(message.member.as_ref());
+        let member = member.and_then(|(guild_id, member)| {
             // The same fields as an interaction's membership, so it reads
             // as one; `None` (no membership) if that ever fails.
             let mut json = rda_model::json::to_vec(member).ok()?;
             let member = rda_model::json::from_slice(&mut json).ok()?;
             Some(super::resolved::Member {
+                guild_id,
                 user: message.author.clone(),
                 member,
                 permissions: None,
@@ -2245,9 +2247,10 @@ impl Extract for Target<super::resolved::Member> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         // The error for a message menu or a slash command is the user's.
         let user = Target::<rda_model::user::User>::extract(ctx).await?.0;
-        ctx.guild_id()?;
+        let guild = ctx.guild_id()?;
         let resolved = ctx.command_data().map(|data| &data.resolved);
-        super::resolved::Member::find(user.id, &super::resolved::Resolved::new(resolved, true))
+        let resolved = super::resolved::Resolved::new(resolved, Some(guild));
+        super::resolved::Member::find(user.id, &resolved)
             .map_err(|error| Error::internal(error.to_string()))?
             .map(Target)
             .ok_or_else(|| {
@@ -2303,6 +2306,13 @@ impl Author {
     /// The user.
     pub fn into_inner(self) -> rda_model::user::User {
         self.0
+    }
+}
+
+impl From<&Author> for rda_model::id::UserId {
+    /// The ID of the user who used the command.
+    fn from(author: &Author) -> Self {
+        author.0.id
     }
 }
 
@@ -2589,11 +2599,8 @@ impl<'a, V> ReplyView<'a, V> {
 
     /// Lets `user` click instead of the invoking user: others get "This
     /// menu isn't yours.".
-    pub fn user(
-        mut self,
-        user: impl rda_model::id::ToId<rda_model::id::marker::UserMarker>,
-    ) -> Self {
-        self.owner = Some(user.to_id());
+    pub fn user(mut self, user: impl Into<rda_model::id::UserId>) -> Self {
+        self.owner = Some(user.into());
         self
     }
 

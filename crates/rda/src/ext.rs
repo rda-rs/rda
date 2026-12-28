@@ -1208,7 +1208,11 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// cannot send in the thread; otherwise when Discord rejects it.
     // discord: developers/resources/channel.mdx, "Add Thread Member";
     // developers/topics/threads.mdx, "Active & Archived Threads".
-    fn add_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
+    fn add_thread_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result>;
 
     /// Removes `user` from the thread. Needs the Manage Threads permission,
     /// unless the bot created the private thread. An archived thread stays
@@ -1218,7 +1222,11 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     ///
     /// When Discord rejects it, for example without that permission.
     // discord: developers/resources/channel.mdx, "Remove Thread Member".
-    fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
+    fn remove_thread_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result>;
 
     /// Makes the bot join the thread, so it receives the thread's member
     /// events and shows in its member list. Joining a thread twice changes
@@ -1794,7 +1802,12 @@ impl ChannelIdExt for ChannelId {
         EditThread::new(via.as_http().clone(), Gate::of(via), self)
     }
 
-    fn add_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
+    fn add_thread_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result> {
+        let user = user.into();
         let (http, gate) = (via.as_http().clone(), Gate::of(via));
         Box::pin(async move {
             gate.channel(self, ChannelAction::SendMessage)?;
@@ -1802,7 +1815,12 @@ impl ChannelIdExt for ChannelId {
         })
     }
 
-    fn remove_thread_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
+    fn remove_thread_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result> {
+        let user = user.into();
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().delete_thread_member(self, user).await?) })
     }
@@ -2344,11 +2362,12 @@ pub trait MessageExt: AsMessage {
         &self,
         via: &impl AsHttp,
         emoji: impl Into<ReactionEmoji>,
-        user: UserId,
+        user: impl Into<UserId>,
     ) -> BoxFuture<'static, Result>
     where
         Self: AsMessage,
     {
+        let user = user.into();
         let (http, gate, message) = (via.as_http().clone(), Gate::of(via), self.message_ref());
         let emoji = emoji.into().to_string();
         Box::pin(async move {
@@ -2969,18 +2988,18 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     ///     .await?;
     /// # Ok(()) }
     /// ```
-    fn ban(self, via: &impl AsHttp, user: UserId) -> Ban;
+    fn ban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Ban;
 
     /// Lifts `user`'s ban, so they can join again with an invite. Needs
     /// the Ban Members permission. Set an audit log reason on the returned
     /// [`Moderation`], then await it.
-    fn unban(self, via: &impl AsHttp, user: UserId) -> Moderation;
+    fn unban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation;
 
     /// Kicks member `user` from the guild; they can join again with an
     /// invite. Needs the Kick Members permission and a highest role above
     /// theirs. Set an audit log reason on the returned [`Moderation`],
     /// then await it.
-    fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation;
+    fn kick(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation;
 
     /// Times member `user` out for `duration` (more than zero, at most 28
     /// days): they cannot send messages, react or speak until it ends.
@@ -2991,7 +3010,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
 
     /// Ends member `user`'s timeout now. Needs the Timeout Members
     /// permission.
-    fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation;
+    fn remove_timeout(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation;
 
     /// Gives member `user` the role `role`. Needs the Manage Roles
     /// permission, and the role must be below the bot's highest role.
@@ -3021,7 +3040,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     // discord: developers/resources/guild.mdx, "Add Guild Member Role"
     // (MANAGE_ROLES, X-Audit-Log-Reason); developers/topics/permissions.mdx,
     // "Permission Hierarchy".
-    fn add_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation;
+    fn add_role(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        role: impl Into<RoleId>,
+    ) -> Moderation;
 
     /// Takes the role `role` from member `user`. Needs the Manage Roles
     /// permission, and the role must be below the bot's highest role.
@@ -3045,7 +3069,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// ```
     // discord: developers/resources/guild.mdx, "Remove Guild Member Role"
     // (MANAGE_ROLES, X-Audit-Log-Reason).
-    fn remove_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation;
+    fn remove_role(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        role: impl Into<RoleId>,
+    ) -> Moderation;
 
     /// Sets member `user`'s server nickname to `nick` (1 to 32
     /// characters), or removes it with `None` (an empty `nick` also
@@ -3074,7 +3103,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     // discord: developers/resources/guild.mdx, "Modify Guild Member" (nick:
     // MANAGE_NICKNAMES); developers/resources/user.mdx, "Usernames and
     // Nicknames" (1 to 32 characters).
-    fn set_nickname(self, via: &impl AsHttp, user: UserId, nick: Option<&str>) -> Moderation;
+    fn set_nickname(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        nick: Option<&str>,
+    ) -> Moderation;
 
     /// Sets the bot's own nickname in the guild to `nick` (1 to 32
     /// characters), or removes it with `None` (or an empty `nick`). Needs
@@ -3123,7 +3157,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// ctx.reply(format!("They have {} roles now.", updated.roles.len())).await?;
     /// # Ok(()) }
     /// ```
-    fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
+    fn edit_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember;
 
     /// Lists the guild's active threads, public and private, newest
     /// first, with the bot's thread membership for each thread it has
@@ -3167,24 +3201,29 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// ctx.guild_id()?.move_member(&ctx, user, stage).reason("Event starts").await?;
     /// # Ok(()) }
     /// ```
-    fn move_member(self, via: &impl AsHttp, user: UserId, channel: ChannelId) -> EditMember;
+    fn move_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        channel: impl Into<ChannelId>,
+    ) -> EditMember;
 
     /// Disconnects member `user` from voice. Needs the Move Members
     /// permission. A shortcut for
     /// [`edit_member`](Self::edit_member)`(..).disconnect()`.
-    fn disconnect_member(self, via: &impl AsHttp, user: UserId) -> EditMember;
+    fn disconnect_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember;
 
     /// Server-mutes member `user` in voice (`true`) or lifts it
     /// (`false`); they must be in a voice channel. Needs the Mute Members
     /// permission. A shortcut for
     /// [`edit_member`](Self::edit_member)`(..).mute(mute)`.
-    fn server_mute(self, via: &impl AsHttp, user: UserId, mute: bool) -> EditMember;
+    fn server_mute(self, via: &impl AsHttp, user: impl Into<UserId>, mute: bool) -> EditMember;
 
     /// Server-deafens member `user` in voice (`true`) or lifts it
     /// (`false`); they must be in a voice channel. Needs the Deafen
     /// Members permission. A shortcut for
     /// [`edit_member`](Self::edit_member)`(..).deafen(deafen)`.
-    fn server_deafen(self, via: &impl AsHttp, user: UserId, deafen: bool) -> EditMember;
+    fn server_deafen(self, via: &impl AsHttp, user: impl Into<UserId>, deafen: bool) -> EditMember;
 
     /// Replaces all of member `user`'s roles with `roles`, in one
     /// request. Needs the Manage Roles permission, and every role added
@@ -3194,7 +3233,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn set_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> EditMember;
 
@@ -3221,7 +3260,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn add_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> AddRoles;
 
@@ -3254,12 +3293,13 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn add_member(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         token: &rda_http::oauth::AccessToken,
     ) -> AddMember
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         let http = via.as_http().clone();
         AddMember::new(http, Gate::of(via), self.into(), user, token.clone())
     }
@@ -3283,12 +3323,13 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn remove_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> RemoveRoles
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         RemoveRoles::new(
             via.as_http().clone(),
             Gate::of(via),
@@ -3333,13 +3374,14 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn change_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         add: impl IntoIterator<Item = RoleId>,
         remove: impl IntoIterator<Item = RoleId>,
     ) -> ChangeRoles
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         let http = via.as_http().clone();
         ChangeRoles::new(http, Gate::of(via), self.into(), user, add, remove)
     }
@@ -3511,11 +3553,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn fetch_member(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
     ) -> BoxFuture<'static, Result<Option<GuildMember>>>
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         let http = via.as_http().clone();
         let guild = self.into();
         Box::pin(async move {
@@ -3754,11 +3797,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn fetch_ban(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
     ) -> BoxFuture<'static, Result<Option<GuildBan>>>
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         let http = via.as_http().clone();
         let guild = self.into();
         Box::pin(async move {
@@ -5058,12 +5102,13 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     fn set_stage_speaker(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         speaker: bool,
     ) -> BoxFuture<'static, Result>
     where
         Self: Sized + Into<GuildId>,
     {
+        let user = user.into();
         stage::set_speaker(via.as_http().clone(), self.into(), user, speaker)
     }
 
@@ -5156,7 +5201,8 @@ impl GuildIdExt for GuildId {
         }
     }
 
-    fn ban(self, via: &impl AsHttp, user: UserId) -> Ban {
+    fn ban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Ban {
+        let user = user.into();
         Ban {
             http: via.as_http().clone(),
             gate: Gate::of(via),
@@ -5167,11 +5213,13 @@ impl GuildIdExt for GuildId {
         }
     }
 
-    fn unban(self, via: &impl AsHttp, user: UserId) -> Moderation {
+    fn unban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation {
+        let user = user.into();
         Moderation::new(via, self, Act::Unban(user))
     }
 
-    fn kick(self, via: &impl AsHttp, user: UserId) -> Moderation {
+    fn kick(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation {
+        let user = user.into();
         Moderation::new(via, self, Act::Kick(user))
     }
 
@@ -5180,19 +5228,38 @@ impl GuildIdExt for GuildId {
         Moderation::new(via, self, Act::Timeout(user, Some(duration)))
     }
 
-    fn remove_timeout(self, via: &impl AsHttp, user: UserId) -> Moderation {
+    fn remove_timeout(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation {
+        let user = user.into();
         Moderation::new(via, self, Act::Timeout(user, None))
     }
 
-    fn add_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation {
+    fn add_role(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        role: impl Into<RoleId>,
+    ) -> Moderation {
+        let (user, role) = (user.into(), role.into());
         Moderation::new(via, self, Act::AddRole(user, role))
     }
 
-    fn remove_role(self, via: &impl AsHttp, user: UserId, role: RoleId) -> Moderation {
+    fn remove_role(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        role: impl Into<RoleId>,
+    ) -> Moderation {
+        let (user, role) = (user.into(), role.into());
         Moderation::new(via, self, Act::RemoveRole(user, role))
     }
 
-    fn set_nickname(self, via: &impl AsHttp, user: UserId, nick: Option<&str>) -> Moderation {
+    fn set_nickname(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        nick: Option<&str>,
+    ) -> Moderation {
+        let user = user.into();
         let nick = nick.map(str::to_owned);
         let mut moderation = Moderation::new(via, self, Act::Nickname(user, None));
         // The bot's own nickname has its own endpoint and permission.
@@ -5213,41 +5280,53 @@ impl GuildIdExt for GuildId {
         Box::pin(async move { Ok(http.api().get_active_guild_threads(self).await?) })
     }
 
-    fn edit_member(self, via: &impl AsHttp, user: UserId) -> EditMember {
+    fn edit_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember {
+        let user = user.into();
         EditMember::new(via.as_http().clone(), Gate::of(via), self, user)
     }
 
-    fn move_member(self, via: &impl AsHttp, user: UserId, channel: ChannelId) -> EditMember {
+    fn move_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+        channel: impl Into<ChannelId>,
+    ) -> EditMember {
+        let (user, channel) = (user.into(), channel.into());
         self.edit_member(via, user).move_to(channel)
     }
 
-    fn disconnect_member(self, via: &impl AsHttp, user: UserId) -> EditMember {
+    fn disconnect_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember {
+        let user = user.into();
         self.edit_member(via, user).disconnect()
     }
 
-    fn server_mute(self, via: &impl AsHttp, user: UserId, mute: bool) -> EditMember {
+    fn server_mute(self, via: &impl AsHttp, user: impl Into<UserId>, mute: bool) -> EditMember {
+        let user = user.into();
         self.edit_member(via, user).mute(mute)
     }
 
-    fn server_deafen(self, via: &impl AsHttp, user: UserId, deafen: bool) -> EditMember {
+    fn server_deafen(self, via: &impl AsHttp, user: impl Into<UserId>, deafen: bool) -> EditMember {
+        let user = user.into();
         self.edit_member(via, user).deafen(deafen)
     }
 
     fn set_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> EditMember {
+        let user = user.into();
         self.edit_member(via, user).roles(roles)
     }
 
     fn add_roles(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
         roles: impl IntoIterator<Item = RoleId>,
     ) -> AddRoles {
+        let user = user.into();
         AddRoles::new(via.as_http().clone(), Gate::of(via), self, user, roles)
     }
 

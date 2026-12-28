@@ -48,8 +48,9 @@ use rda_model::guild::{
     Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker, MemberData,
 };
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
+use rda_model::permissions::moderation::{ModerationAction, ModerationBlock, check_moderation};
 use rda_model::permissions::{
-    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, UnknownReason,
+    ChannelPermissions, ChannelView, GuildView, MemberView, Permissions, RoleView, UnknownReason,
     VisibleChannel, guild_permissions,
 };
 use rda_model::user::User;
@@ -173,11 +174,6 @@ pub enum AnyMember {
     Fetched(Box<GuildMember>),
 }
 
-/// The former name of [`AnyMember`], which was easy to confuse with the
-/// interaction's `rda::model::interaction::ResolvedMember`.
-#[deprecated(note = "renamed to `AnyMember`")]
-pub type ResolvedMember = AnyMember;
-
 impl AnyMember {
     /// The member's user ID.
     pub fn id(&self) -> UserId {
@@ -281,6 +277,13 @@ impl MemberData for AnyMember {
             Self::Cached(member) => member.pending,
             Self::Fetched(member) => member.pending,
         }
+    }
+}
+
+impl From<&AnyMember> for UserId {
+    /// The ID of the member's user.
+    fn from(member: &AnyMember) -> Self {
+        member.id()
     }
 }
 
@@ -960,6 +963,81 @@ impl Resolver {
         .await
     }
 
+    /// Whether `actor` may do `action` to `target` in `guild`: `None` if
+    /// nothing stands in the way, otherwise the first [`ModerationBlock`]. For
+    /// the moderator who used a command, whom Discord does not check;
+    /// [`check_target`](crate::helpers::moderation::check_target) asks this
+    /// and [`moderation_block_for_bot`](Self::moderation_block_for_bot) and
+    /// words the answer.
+    ///
+    /// The cache answers when it has the guild ([`Cache::moderation_by`]),
+    /// else the external store or Discord.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`guild`](Self::guild), and an internal error when Discord's
+    /// data lacks the `@everyone` role.
+    pub async fn moderation_block_for(
+        &self,
+        guild: GuildId,
+        actor: &(impl MemberData + ?Sized),
+        target: &(impl MemberData + ?Sized),
+        action: ModerationAction,
+    ) -> Result<Option<ModerationBlock>> {
+        let (actor, target) = (member_view(actor), member_view(target));
+        let now = self.http.clock().wall();
+        if let Some(cache) = &self.cache
+            && let Ok(found) = cache.moderation_by(guild, &actor, &target, action, now)
+        {
+            return Ok(found);
+        }
+        self.fetched_moderation(guild, &actor, &target, action, now)
+            .await
+    }
+
+    /// Whether the bot may do `action` to `target` in `guild`: as
+    /// [`moderation_block_for`](Self::moderation_block_for) for its own
+    /// membership.
+    ///
+    /// The cache answers when it has the guild and the bot's membership
+    /// ([`Cache::moderation_by_bot`]), else the external store or Discord.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`guild`](Self::guild) and [`member`](Self::member), and an
+    /// internal error when Discord's data lacks the `@everyone` role.
+    pub async fn moderation_block_for_bot(
+        &self,
+        guild: GuildId,
+        target: &(impl MemberData + ?Sized),
+        action: ModerationAction,
+    ) -> Result<Option<ModerationBlock>> {
+        let target = member_view(target);
+        let now = self.http.clock().wall();
+        if let Some(cache) = &self.cache
+            && let Ok(found) = cache.moderation_by_bot(guild, &target, action, now)
+        {
+            return Ok(found);
+        }
+        let bot = self.member(guild, self.bot_id().await?).await?;
+        self.fetched_moderation(guild, &member_view(&bot), &target, action, now)
+            .await
+    }
+
+    /// The moderation rules with `guild` from the store, the memo or Discord.
+    async fn fetched_moderation(
+        &self,
+        guild: GuildId,
+        actor: &MemberView<'_>,
+        target: &MemberView<'_>,
+        action: ModerationAction,
+        now: rda_base::time::Wall,
+    ) -> Result<Option<ModerationBlock>> {
+        let found = self.guild(guild).await?;
+        check_moderation(&RolesOnly(&found), actor, target, action, now)
+            .map_err(|reason| Error::internal(format!("cannot check the member: {reason:?}")))
+    }
+
     /// Asks `judge` about `guild` from the store, the memo or Discord. A role
     /// one of them does not know may be a new one, so Discord has the last
     /// word on it.
@@ -1282,6 +1360,21 @@ impl GuildView for RolesOnly<'_> {
     fn channel(&self, _: ChannelId) -> Option<ChannelView<'_>> {
         None
     }
+
+    fn role(&self, role: RoleId) -> Option<RoleView<'_>> {
+        let role = self.0.roles.iter().find(|known| known.id == role)?;
+        Some(RoleView::new(role.id, role.position, &role.name))
+    }
+
+    fn has_all_roles(&self) -> bool {
+        true
+    }
+}
+
+/// What the permission rules read of `member`.
+fn member_view(member: &(impl MemberData + ?Sized)) -> MemberView<'_> {
+    MemberView::new(member.id(), member.roles())
+        .timed_out_until(member.communication_disabled_until())
 }
 
 /// The guild data [`Resolver::permissions_in`] gathered, as the permission
@@ -1625,11 +1718,6 @@ mod tests {
         assert_eq!((member.id().get(), member.nick()), (9, Some("rest")));
         assert_eq!(member.display_name(), "rest");
         assert!(member.joined_at().is_some());
-        #[allow(deprecated)]
-        {
-            let renamed: ResolvedMember = member;
-            assert!(matches!(renamed, ResolvedMember::Fetched(_)));
-        }
     }
 
     #[tokio::test]

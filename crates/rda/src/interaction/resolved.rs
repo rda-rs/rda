@@ -76,15 +76,20 @@ use super::command::{OptionError, SlashOption};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Resolved<'a> {
     data: Option<&'a ResolvedData>,
-    in_guild: bool,
+    guild: Option<GuildId>,
 }
 
 impl<'a> Resolved<'a> {
     /// The resolved data `data` (the interaction's `data.resolved`, `None`
-    /// if it has none) of an interaction used in a server when `in_guild`
-    /// is true.
-    pub fn new(data: Option<&'a ResolvedData>, in_guild: bool) -> Self {
-        Self { data, in_guild }
+    /// if it has none) of an interaction used in the server `guild`, `None`
+    /// for one in a direct message.
+    pub fn new(data: Option<&'a ResolvedData>, guild: Option<GuildId>) -> Self {
+        Self { data, guild }
+    }
+
+    /// The server the interaction was used in; `None` in a direct message.
+    pub fn guild_id(&self) -> Option<GuildId> {
+        self.guild
     }
 
     /// All resolved objects, if Discord sent any.
@@ -125,7 +130,7 @@ impl<'a> Resolved<'a> {
     /// Whether the interaction was used in a server (it has a
     /// `guild_id`). Outside a server there is no member data.
     pub fn in_guild(&self) -> bool {
-        self.in_guild
+        self.guild.is_some()
     }
 }
 
@@ -241,6 +246,8 @@ impl SlashOption for Attachment {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Member {
+    /// The server this is a membership of.
+    pub guild_id: GuildId,
     /// The user.
     pub user: User,
     /// The membership: nickname, roles, join date, timeout and so on.
@@ -282,7 +289,10 @@ impl rda_model::guild::MemberData for Member {
     }
 
     fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
-        Member::display_avatar_url(self, guild)
+        match &self.member.avatar {
+            Some(hash) => CdnUrl::guild_member_avatar(guild, self.user.id, hash),
+            None => self.user.display_avatar_url(),
+        }
     }
 
     fn premium_since(&self) -> Option<rda_model::timestamp::Timestamp> {
@@ -291,6 +301,13 @@ impl rda_model::guild::MemberData for Member {
 
     fn is_pending(&self) -> bool {
         self.member.pending.unwrap_or_default()
+    }
+}
+
+impl From<&Member> for UserId {
+    /// The ID of the member's user.
+    fn from(member: &Member) -> Self {
+        member.id()
     }
 }
 
@@ -423,21 +440,21 @@ impl Member {
             .is_some_and(|until| until.as_unix_millis() > now.as_unix_millis())
     }
 
-    /// The URL of the member's avatar in guild `guild`, or `None` if they
-    /// have not set a server-specific avatar (see
+    /// The URL of the avatar the member set for this server, or `None` if they
+    /// show the one of their account (see
     /// [`display_avatar_url`](Self::display_avatar_url)).
-    ///
-    /// The guild ID is a parameter because the member object does not
-    /// carry it; pass the interaction's
-    /// ([`Ctx::guild_id`](super::ctx::Ctx::guild_id)).
-    pub fn avatar_url(&self, guild: GuildId) -> Option<CdnUrl> {
+    pub fn avatar_url(&self) -> Option<CdnUrl> {
         let hash = self.member.avatar.as_ref()?;
-        Some(CdnUrl::guild_member_avatar(guild, self.user.id, hash))
+        Some(CdnUrl::guild_member_avatar(
+            self.guild_id,
+            self.user.id,
+            hash,
+        ))
     }
 
-    /// The URL of the avatar Discord shows for the member in guild
-    /// `guild`: their server avatar, else their user avatar, else their
-    /// default avatar.
+    /// The URL of the avatar Discord shows for the member in the server:
+    /// their server avatar, else their user avatar, else their default
+    /// avatar.
     ///
     /// # Examples
     ///
@@ -448,14 +465,14 @@ impl Member {
     /// /// Shows a member's avatar
     /// #[command(guild_only)]
     /// async fn avatar(ctx: Ctx, member: Member) -> Result {
-    ///     let url = member.display_avatar_url(ctx.guild_id()?).size(512);
+    ///     let url = member.display_avatar_url().size(512);
     ///     ctx.reply(url.to_string()).await?;
     ///     Ok(())
     /// }
     /// # let _ = avatar;
     /// ```
-    pub fn display_avatar_url(&self, guild: GuildId) -> CdnUrl {
-        self.avatar_url(guild)
+    pub fn display_avatar_url(&self) -> CdnUrl {
+        self.avatar_url()
             .unwrap_or_else(|| self.user.display_avatar_url())
     }
 
@@ -469,47 +486,17 @@ impl Member {
             .unwrap_or(&self.user.username)
     }
 
-    /// The member as the author of an embed in guild `guild`: their
-    /// [`display_name`](Self::display_name) with their
-    /// [`display_avatar_url`](Self::display_avatar_url) (server avatar
-    /// first) as the icon, and no link.
-    ///
-    /// The plain conversion (`EmbedAuthor::from(&member)`, or passing
-    /// `&member` to [`Embed::author`](rda_http::builders::Embed::author))
-    /// cannot show a server avatar, because the member does not carry its
-    /// guild ID; use this method when the member may have one.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use rda::interaction::resolved::Member;
-    /// use rda::prelude::*;
-    ///
-    /// /// Quotes what a member said
-    /// #[command(guild_only)]
-    /// async fn quote(
-    ///     ctx: Ctx,
-    ///     #[option(desc = "Who said it")] member: Member,
-    ///     #[option(desc = "What they said")] text: String,
-    /// ) -> Result {
-    ///     let author = member.embed_author(ctx.guild_id()?);
-    ///     ctx.reply(Embed::new().author(author).description(text)).await?;
-    ///     Ok(())
-    /// }
-    /// # let _ = quote;
-    /// ```
-    pub fn embed_author(&self, guild: GuildId) -> EmbedAuthor {
-        EmbedAuthor::new(self.display_name().to_owned()).icon(self.display_avatar_url(guild))
-    }
-
     /// The member named by `id`, if `resolved` holds both its user and
     /// its membership.
     pub(super) fn find(id: UserId, resolved: &Resolved<'_>) -> Result<Option<Self>, OptionError> {
-        let (Some(user), Some(member)) = (resolved.user(id), resolved.member(id)) else {
+        let (Some(guild_id), Some(user), Some(member)) =
+            (resolved.guild, resolved.user(id), resolved.member(id))
+        else {
             return Ok(None);
         };
         let member = read(Some(member), "members")?;
         Ok(Some(Self {
+            guild_id,
             user: read(Some(user), "users")?,
             member: member.member,
             permissions: member.permissions,
@@ -519,10 +506,8 @@ impl Member {
 
 /// The member as the author of an embed: their
 /// [`display_name`](Member::display_name) (server nickname first) with
-/// their user avatar, or default avatar, as the icon, and no link.
-///
-/// A server avatar is not used, since the member does not carry its
-/// guild ID; [`Member::embed_author`] takes the guild and uses it.
+/// their [`display_avatar_url`](Member::display_avatar_url) (server avatar
+/// first) as the icon, and no link.
 ///
 /// # Examples
 ///
@@ -537,7 +522,7 @@ impl Member {
 /// ```
 impl From<&Member> for EmbedAuthor {
     fn from(member: &Member) -> Self {
-        EmbedAuthor::new(member.display_name().to_owned()).icon(member.user.display_avatar_url())
+        EmbedAuthor::new(member.display_name().to_owned()).icon(member.display_avatar_url())
     }
 }
 
@@ -571,7 +556,7 @@ impl SlashOption for Member {
 impl SelectValue for Member {
     fn from_select(value: &str, resolved: &ResolvedData) -> Result<Self, SelectValueError> {
         let id = value.parse().map_err(|_| SelectValueError::Invalid)?;
-        Self::find(id, &Resolved::new(Some(resolved), true))
+        Self::find(id, &Resolved::new(Some(resolved), resolved.guild_id))
             .map_err(|_| SelectValueError::Unresolved)?
             .ok_or(SelectValueError::NotAMember)
     }
@@ -1054,7 +1039,7 @@ mod tests {
     #[test]
     fn users_roles_and_attachments_come_from_the_resolved_data() {
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let user = User::from_resolved(Some(&id("42")), &resolved).unwrap();
         assert_eq!(user.username.as_str(), "ada");
         let role = GuildRole::from_resolved(Some(&id("7")), &resolved).unwrap();
@@ -1070,7 +1055,7 @@ mod tests {
     #[test]
     fn a_member_merges_the_user_and_the_membership() {
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let member = Member::from_resolved(Some(&id("42")), &resolved).unwrap();
         assert_eq!(member.id().get(), 42);
         assert_eq!(member.display_name(), "Countess");
@@ -1083,7 +1068,7 @@ mod tests {
         use rda_base::time::Wall;
 
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let mut member = Member::from_resolved(Some(&id("42")), &resolved).unwrap();
         let (seven, eight) = (RoleId::new(7).unwrap(), RoleId::new(8).unwrap());
         assert_eq!(member.roles(), [seven]);
@@ -1112,16 +1097,15 @@ mod tests {
             "ended"
         );
 
-        let guild = GuildId::new(5).unwrap();
-        assert!(member.avatar_url(guild).is_none());
+        assert!(member.avatar_url().is_none());
         assert_eq!(
-            member.display_avatar_url(guild).to_string(),
+            member.display_avatar_url().to_string(),
             member.user.display_avatar_url().to_string()
         );
         member.member.avatar = Some(rda_model::image_hash::ImageHash::parse("a1b2c3"));
         assert!(
             member
-                .display_avatar_url(guild)
+                .display_avatar_url()
                 .to_string()
                 .contains("/guilds/5/users/42/avatars/a1b2c3")
         );
@@ -1132,7 +1116,7 @@ mod tests {
         use rda_http::api::RichEmbedAuthor;
 
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let mut member = Member::from_resolved(Some(&id("42")), &resolved).unwrap();
         let json =
             |author: EmbedAuthor| serde_json::to_value(RichEmbedAuthor::from(author)).unwrap();
@@ -1149,10 +1133,9 @@ mod tests {
         member.member.nick = None;
         assert_eq!(json(EmbedAuthor::from(&member))["name"], "Ada");
 
-        // With the guild, a server avatar wins.
-        let guild = GuildId::new(5).unwrap();
+        // A server avatar wins.
         member.member.avatar = Some(rda_model::image_hash::ImageHash::parse("a1b2c3"));
-        let author = json(member.embed_author(guild));
+        let author = json(EmbedAuthor::from(&member));
         assert_eq!(author["name"], "Ada");
         assert!(
             author["icon_url"]
@@ -1160,18 +1143,12 @@ mod tests {
                 .unwrap()
                 .contains("/guilds/5/users/42/avatars/a1b2c3")
         );
-        assert!(
-            !json(EmbedAuthor::from(&member))["icon_url"]
-                .as_str()
-                .unwrap()
-                .contains("/guilds/")
-        );
     }
 
     #[test]
     fn a_member_is_absent_outside_a_server_or_for_non_members() {
         let data = data(true);
-        let in_dm = Resolved::new(Some(&data), false);
+        let in_dm = Resolved::new(Some(&data), None);
         let error = Member::from_resolved(Some(&id("42")), &in_dm).unwrap_err();
         assert_eq!(error.kind, OptionErrorKind::OutsideGuild);
         assert_eq!(
@@ -1180,7 +1157,7 @@ mod tests {
         );
 
         let data = super::tests::data(false);
-        let left = Resolved::new(Some(&data), true);
+        let left = Resolved::new(Some(&data), GuildId::new(5));
         let error = Member::from_resolved(Some(&id("42")), &left).unwrap_err();
         assert_eq!(error.kind, OptionErrorKind::Unavailable);
         assert_eq!(
@@ -1192,13 +1169,13 @@ mod tests {
     #[test]
     fn a_mentionable_is_a_member_a_user_or_a_role() {
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let member = Mentionable::from_resolved(Some(&id("42")), &resolved).unwrap();
         assert!(matches!(member, Mentionable::Member(_)));
         let role = Mentionable::from_resolved(Some(&id("7")), &resolved).unwrap();
         assert!(matches!(role, Mentionable::Role(role) if role.name.as_str() == "Moderators"));
         let data = super::tests::data(false);
-        let no_member = Resolved::new(Some(&data), true);
+        let no_member = Resolved::new(Some(&data), GuildId::new(5));
         let user = Mentionable::from_resolved(Some(&id("42")), &no_member).unwrap();
         assert!(matches!(user, Mentionable::User(_)));
     }
@@ -1214,7 +1191,7 @@ mod tests {
                 "parent_id": "5", "permissions": "1024", "flags": 0,
                 "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
                     "archive_timestamp": "2026-01-01T00:00:00Z", "locked": true}}}}"#));
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let channel = ResolvedChannel::from_resolved(Some(&id("5")), &resolved).unwrap();
         assert_eq!(channel.name, "general");
         assert_eq!(channel.kind, ChannelType::GuildText);
@@ -1261,7 +1238,7 @@ mod tests {
     #[test]
     fn file_types_match_extensions_and_media_groups() {
         let data = data(true);
-        let resolved = Resolved::new(Some(&data), true);
+        let resolved = Resolved::new(Some(&data), GuildId::new(5));
         let file = Attachment::from_resolved(Some(&id("9")), &resolved).unwrap();
         assert!(check_file_types("file", &file, &[]).is_ok());
         assert!(check_file_types("file", &file, &[".PDF"]).is_ok());

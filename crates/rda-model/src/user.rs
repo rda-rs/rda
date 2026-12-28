@@ -6,6 +6,7 @@ pub use crate::generated::user::*;
 
 use crate::cdn::{CdnUrl, default_avatar_index};
 use crate::format::{Mention, Mentionable};
+use crate::id::UserId;
 
 crate::flags::all_user_flags!(User, UserPii);
 
@@ -311,6 +312,13 @@ impl User {
     }
 }
 
+impl From<&User> for UserId {
+    /// The user's ID, so a user can stand where an ID is asked for.
+    fn from(user: &User) -> Self {
+        user.id
+    }
+}
+
 impl Mentionable for User {
     fn to_mention(&self) -> Mention {
         self.mention()
@@ -394,6 +402,13 @@ impl UserPii {
     /// The user's mention, `<@id>`; see [`User::mention`].
     pub fn mention(&self) -> Mention {
         self.id.mention()
+    }
+}
+
+impl From<&UserPii> for UserId {
+    /// The user's ID, so a user can stand where an ID is asked for.
+    fn from(user: &UserPii) -> Self {
+        user.id
     }
 }
 

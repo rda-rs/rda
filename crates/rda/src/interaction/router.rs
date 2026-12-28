@@ -35,7 +35,7 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono, Sleep};
 use rda_http::builders::Reply;
 use rda_model::command::{CommandKind, CommandSpec};
-use rda_model::id::GuildId;
+use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::interaction::{ApplicationCommandType, InteractionType};
 use rda_model::permissions::Permissions;
 
@@ -159,9 +159,44 @@ impl ErrorCtx {
         &self.error
     }
 
-    /// The interaction the error happened for; `None` for a prefix
-    /// command used from a message (see [`message`](Self::message)).
-    pub fn interaction(&self) -> Option<&InteractionCore> {
+    /// The user the error happened to; `None` only when Discord left it out.
+    pub fn user_id(&self) -> Option<UserId> {
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => core.user_id,
+            ErrorSource::Message(ctx) => Some(ctx.user_id()),
+        }
+    }
+
+    /// The channel the error happened in; `None` only when Discord left it
+    /// out.
+    pub fn channel_id(&self) -> Option<ChannelId> {
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => core.channel_id,
+            ErrorSource::Message(ctx) => Some(ctx.channel_id()),
+        }
+    }
+
+    /// The server the error happened in.
+    ///
+    /// # Errors
+    ///
+    /// "This only works in a server." outside one, as for
+    /// [`Ctx::guild_id`]; in an error handler `.ok()` is usually what you
+    /// want.
+    pub fn guild_id(&self) -> Result<GuildId> {
+        match &self.source {
+            ErrorSource::Interaction { core, .. } => core
+                .guild_id
+                .ok_or_else(|| Error::user_text(texts::GUILD_ONLY, GUILD_ONLY)),
+            ErrorSource::Message(ctx) => ctx.guild_id(),
+        }
+    }
+
+    /// The IDs and names of the interaction the error happened for, such as
+    /// the custom ID of a button; `None` for a prefix command used from a
+    /// message (see [`message`](Self::message)). The interaction itself was
+    /// the handler's.
+    pub fn core(&self) -> Option<&InteractionCore> {
         match &self.source {
             ErrorSource::Interaction { core, .. } => Some(core),
             ErrorSource::Message(_) => None,

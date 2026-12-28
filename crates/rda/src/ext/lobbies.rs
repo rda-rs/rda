@@ -76,8 +76,8 @@ impl SaveLobby {
     /// members named replace all earlier ones; use
     /// [`update_lobby_members`](LobbyIdExt::update_lobby_members) to change
     /// single ones.
-    pub fn member(self, user: UserId) -> Self {
-        self.member_with(LobbyMemberRequest::new(user))
+    pub fn member(self, user: impl Into<UserId>) -> Self {
+        self.member_with(LobbyMemberRequest::new(user.into()))
     }
 
     /// Like [`member`](Self::member), with metadata, flags or a name.
@@ -250,7 +250,7 @@ pub trait LobbyIdExt: crate::sealed::Sealed {
     fn add_lobby_member(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
     ) -> BoxFuture<'static, Result<LobbyMember>>;
 
     /// Removes a user from the lobby. Removing one who is not in it is no
@@ -263,7 +263,11 @@ pub trait LobbyIdExt: crate::sealed::Sealed {
     /// When Discord rejects the request, for example because the lobby is
     /// gone.
     // discord: developers/resources/lobby.mdx, "Remove a Member from a Lobby".
-    fn remove_lobby_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result>;
+    fn remove_lobby_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result>;
 }
 
 impl LobbyIdExt for LobbyId {
@@ -302,8 +306,9 @@ impl LobbyIdExt for LobbyId {
     fn add_lobby_member(
         self,
         via: &impl AsHttp,
-        user: UserId,
+        user: impl Into<UserId>,
     ) -> BoxFuture<'static, Result<LobbyMember>> {
+        let user = user.into();
         let http = via.as_http().clone();
         Box::pin(async move {
             let body = rda_http::api::AddLobbyMemberRequest::new();
@@ -311,7 +316,12 @@ impl LobbyIdExt for LobbyId {
         })
     }
 
-    fn remove_lobby_member(self, via: &impl AsHttp, user: UserId) -> BoxFuture<'static, Result> {
+    fn remove_lobby_member(
+        self,
+        via: &impl AsHttp,
+        user: impl Into<UserId>,
+    ) -> BoxFuture<'static, Result> {
+        let user = user.into();
         let http = via.as_http().clone();
         Box::pin(async move { Ok(http.api().delete_lobby_member(self, user).await?) })
     }

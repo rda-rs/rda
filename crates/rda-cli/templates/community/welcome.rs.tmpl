@@ -190,7 +190,7 @@ fn about(text: String, user: &User) -> Reply {
 fn server_name(cache: &Cache, guild: GuildId) -> String {
     cache
         .guild(guild)
-        .and_then(|cached| Some(cached.structure().guild()?.name.to_string()))
+        .and_then(|cached| Some(cached.guild()?.name.to_string()))
         .unwrap_or_else(|| "the server".to_owned())
 }
 

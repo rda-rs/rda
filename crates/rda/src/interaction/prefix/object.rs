@@ -158,14 +158,15 @@ fn found<T>(result: Result<T>) -> Result<Option<T>> {
     }
 }
 
-/// A fetched member as the [`Member`] an interaction carries: the same
-/// membership fields, without permissions.
-fn to_member(found: GuildMember) -> Result<Member> {
+/// A fetched member of `guild_id` as the [`Member`] an interaction carries:
+/// the same membership fields, without permissions.
+fn to_member(guild_id: GuildId, found: GuildMember) -> Result<Member> {
     let mut json = rda_model::json::to_vec(&found)
         .map_err(|error| Error::internal(format!("a member could not be copied: {error}")))?;
     let member = rda_model::json::from_slice(&mut json)
         .map_err(|error| Error::internal(format!("a member could not be copied: {error}")))?;
     Ok(Member {
+        guild_id,
         user: found.user,
         member,
         permissions: None,
@@ -238,7 +239,7 @@ impl Object for Member {
             }
             let fetched = ctx.http().api().get_guild_member(guild, id).await;
             found(fetched.map_err(Error::from))?
-                .map(to_member)
+                .map(|member| to_member(guild, member))
                 .transpose()
         })
     }
@@ -249,7 +250,7 @@ impl Object for Member {
             search(ctx, guild, name)
                 .await?
                 .into_iter()
-                .map(to_member)
+                .map(|member| to_member(guild, member))
                 .collect()
         })
     }

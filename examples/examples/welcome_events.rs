@@ -20,7 +20,7 @@ use rda::prelude::*;
 /// The channel where Discord posts its own join messages (the server's
 /// "system channel"), read from the cache.
 fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
-    cache.guild(guild)?.structure().guild()?.system_channel_id
+    cache.guild(guild)?.guild()?.system_channel_id
 }
 
 #[rda::main]

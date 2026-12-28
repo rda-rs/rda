@@ -43,6 +43,12 @@
 //! | `rda-role-above-bot` | `$role` | @Mod is not below my highest role. Move my role above it in the server settings. |
 //! | `rda-role-above-user` | `$role` | @Mod is not below your highest role. |
 //! | `rda-role-grants-more` | `$role`, `$permissions` | @Mod has permissions you do not have yourself: Ban Members. |
+//! | `rda-target-is-you` | | You cannot do that to yourself. |
+//! | `rda-target-is-bot` | | I cannot do that to myself. |
+//! | `rda-target-is-owner` | | Nobody can do that to the owner of the server. |
+//! | `rda-target-is-administrator` | `$member` (a mention) | @Ada is an administrator, whom nobody can time out. |
+//! | `rda-target-above-bot` | `$member` | The highest role of @Ada is not below mine. Move my role above it in the server settings. |
+//! | `rda-target-above-user` | `$member` | The highest role of @Ada is not below yours. |
 //! | `rda-channel-unknown` | | This channel is not in this server. |
 //! | `rda-channel-bot-lacks` | `$channel` (a mention), `$permissions` | I am missing permissions in #news: Send Messages. |
 //! | `rda-channel-user-lacks` | `$channel`, `$permissions` | You are missing permissions in #news yourself: Send Messages. |
@@ -201,6 +207,20 @@ pub const ROLE_ABOVE_BOT: &str = "rda-role-above-bot";
 pub const ROLE_ABOVE_USER: &str = "rda-role-above-user";
 /// The key of the text for a chosen role with permissions the user lacks.
 pub const ROLE_GRANTS_MORE: &str = "rda-role-grants-more";
+/// The key of the text for a moderation command used on oneself.
+pub const TARGET_IS_YOU: &str = "rda-target-is-you";
+/// The key of the text for a moderation command used on the bot.
+pub const TARGET_IS_BOT: &str = "rda-target-is-bot";
+/// The key of the text for a moderation command used on the server's owner.
+pub const TARGET_IS_OWNER: &str = "rda-target-is-owner";
+/// The key of the text for a timeout of an administrator.
+pub const TARGET_IS_ADMINISTRATOR: &str = "rda-target-is-administrator";
+/// The key of the text for a member whose highest role is not below the
+/// bot's.
+pub const TARGET_ABOVE_BOT: &str = "rda-target-above-bot";
+/// The key of the text for a member whose highest role is not below the
+/// user's.
+pub const TARGET_ABOVE_USER: &str = "rda-target-above-user";
 /// The key of the text for a chosen channel that is not in the server.
 pub const CHANNEL_UNKNOWN: &str = "rda-channel-unknown";
 /// The key of the text for a chosen channel where the bot lacks a permission.
@@ -745,6 +765,24 @@ fn german(text: &Text) -> Option<String> {
             "{} hat Berechtigungen, die du selbst nicht hast: {}.",
             words(text, "role"),
             words(text, "permissions")
+        ),
+        TARGET_IS_YOU => "Das kannst du nicht mit dir selbst machen.".to_owned(),
+        TARGET_IS_BOT => "Das kann ich nicht mit mir selbst machen.".to_owned(),
+        TARGET_IS_OWNER => {
+            "Das kann niemand mit dem Besitzer des Servers machen.".to_owned()
+        }
+        TARGET_IS_ADMINISTRATOR => format!(
+            "{} ist Administrator und kann nicht in den Timeout.",
+            words(text, "member")
+        ),
+        TARGET_ABOVE_BOT => format!(
+            "Die höchste Rolle von {} steht nicht unter meiner. Schiebe meine Rolle in den \
+             Servereinstellungen darüber.",
+            words(text, "member")
+        ),
+        TARGET_ABOVE_USER => format!(
+            "Die höchste Rolle von {} steht nicht unter deiner.",
+            words(text, "member")
         ),
         CHANNEL_UNKNOWN => "Dieser Kanal ist nicht auf diesem Server.".to_owned(),
         CHANNEL_BOT_LACKS => format!(

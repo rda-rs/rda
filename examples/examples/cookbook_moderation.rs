@@ -7,8 +7,7 @@
 //! RDA_TOKEN=... cargo run -p rda-examples --example cookbook_moderation
 //! ```
 
-use std::sync::Arc;
-
+use rda::helpers::moderation::check_target;
 use rda::model::format::{escape_markdown, escape_mentions};
 use rda::prelude::*;
 
@@ -16,31 +15,6 @@ use rda::prelude::*;
 /// message of the bot it could look like a link or a mention.
 fn name(member: &Member) -> String {
     escape_mentions(&escape_markdown(member.display_name()))
-}
-
-/// Fails with a message for the moderator unless both they and the bot
-/// may do `action` to `target`: nobody acts on themselves or on the
-/// owner, and only on members below their own highest role. Discord
-/// checks the bot's rank itself, but not the moderator's.
-fn check_target(ctx: &Ctx, cache: &Cache, target: &Member, action: ModerationAction) -> Result {
-    let name = name(target);
-    if let Some(block) = target.moderation_block_by(ctx, cache, ctx.member()?, action)? {
-        rda::bail!(
-            "{}",
-            match block {
-                ModerationBlock::TargetIsSelf => "You cannot do that to yourself.".to_owned(),
-                ModerationBlock::TargetIsOwner =>
-                    "Nobody can do that to the server owner.".to_owned(),
-                ModerationBlock::RoleHierarchy { .. } =>
-                    format!("{name} has a role as high as or higher than yours."),
-                other => format!("You cannot do that to {name}: {other}."),
-            }
-        );
-    }
-    if let Some(block) = target.moderation_block(ctx, cache, action)? {
-        rda::bail!("I cannot do that to {name}: {block}.");
-    }
-    Ok(())
 }
 
 /// The audit log reason: who did it, and why.
@@ -53,13 +27,12 @@ fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
 #[command(guild_only, permissions = BAN_MEMBERS)]
 async fn ban(
     ctx: Ctx,
-    cache: Arc<Cache>,
     #[option(desc = "Who to ban")] member: Member,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
     #[option(desc = "Delete their messages of the last days", min = 0, max = 7)]
-    delete_days: Option<i64>,
+    delete_days: Option<u8>,
 ) -> Result {
-    check_target(&ctx, &cache, &member, ModerationAction::Ban)?;
+    check_target(&ctx, &member, ModerationAction::Ban).await?;
     let question = format!("Ban {}?", name(&member));
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
@@ -79,11 +52,10 @@ async fn ban(
 #[command(guild_only, permissions = KICK_MEMBERS)]
 async fn kick(
     ctx: Ctx,
-    cache: Arc<Cache>,
     #[option(desc = "Who to kick")] member: Member,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
-    check_target(&ctx, &cache, &member, ModerationAction::Kick)?;
+    check_target(&ctx, &member, ModerationAction::Kick).await?;
     let question = format!("Kick {}?", name(&member));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
@@ -101,7 +73,6 @@ async fn kick(
 #[command(guild_only, permissions = MODERATE_MEMBERS)]
 async fn timeout(
     ctx: Ctx,
-    cache: Arc<Cache>,
     #[option(desc = "Who to time out")] member: Member,
     #[option(desc = "For how long, such as 10m, 2h or 1d")] duration: Duration,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
@@ -111,7 +82,7 @@ async fn timeout(
         !duration.is_zero() && duration <= days(28),
         "A timeout lasts from one second up to 28 days."
     );
-    check_target(&ctx, &cache, &member, ModerationAction::Timeout)?;
+    check_target(&ctx, &member, ModerationAction::Timeout).await?;
     // Shown as "in 2 hours", in each reader's language and kept current.
     let ends = (ctx.now() + duration).relative();
     let question = format!("Time out {}? It ends {ends}.", name(&member));

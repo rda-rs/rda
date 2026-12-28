@@ -38,8 +38,10 @@ async fn role_menu(
         check_role_choice(&ctx, role.id).await?;
         roles.push(role);
     }
-    let ids = MenuRoles(roles.iter().map(|role| role.id).collect());
-    let menu = Select::string(pick_roles::id(ids))
+    // The menu's custom ID carries its roles, so a click needs no database.
+    let offered: IdList<RoleId, MAX_ROLES> =
+        IdList::new(roles.iter().map(|role| role.id)).or_user("That is too many roles.")?;
+    let menu = Select::string(pick_roles::id(offered))
         .options(
             roles
                 .iter()
@@ -59,7 +61,7 @@ async fn role_menu(
 #[component("roles:{offered}")]
 async fn pick_roles(
     ctx: ComponentCtx,
-    offered: MenuRoles,
+    offered: IdList<RoleId, MAX_ROLES>,
     Selected(picked): Selected<RoleId>,
 ) -> Result {
     let guild = ctx.guild_id()?;
@@ -69,7 +71,7 @@ async fn pick_roles(
         .member()
         .or_user("This menu only works in a server.")?;
     let (mut added, mut removed) = (0, 0);
-    for role in offered.0 {
+    for role in offered.into_vec() {
         let has = member.has_role(role);
         let wants = picked.contains(&role);
         if wants && !has {

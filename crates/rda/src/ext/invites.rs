@@ -137,8 +137,8 @@ impl CreateInvite {
     /// Makes an invite to a voice channel that opens the stream of `user`,
     /// who must be streaming in it. Overrides an earlier
     /// [`activity`](Self::activity).
-    pub fn stream_of(mut self, user: UserId) -> Self {
-        self.target = Some(Target::Stream(user));
+    pub fn stream_of(mut self, user: impl Into<UserId>) -> Self {
+        self.target = Some(Target::Stream(user.into()));
         self
     }
 

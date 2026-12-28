@@ -367,12 +367,12 @@ pub mod prelude {
     pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
 
     #[cfg(feature = "cache")]
-    pub use crate::cache::Cache;
+    pub use crate::cache::{Cache, CachePolicy, MemberPolicy};
     #[cfg(all(feature = "cache", feature = "framework"))]
     pub use crate::helpers::moderation::ModerationExt;
     pub use crate::helpers::typing::{TypingExt, TypingGuard};
     pub use rda_http::builders::component::{
-        Button, Component, Container, Section, Select, SelectOption,
+        Button, Component, Container, Section, Select, SelectOption, Separator, Thumbnail,
     };
     pub use rda_http::builders::modal::{Form, TextInput};
     pub use rda_http::builders::poll::Poll;

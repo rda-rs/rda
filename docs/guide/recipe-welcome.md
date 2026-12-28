@@ -43,7 +43,7 @@ async fn main() -> Result {
                    State(welcome): State<WelcomeChannel>| {
                 // The server's system channel, where Discord posts its own
                 // join messages, comes from the cache.
-                let system = || cache.guild(member.guild_id)?.structure().guild()?.system_channel_id;
+                let system = || cache.guild(member.guild_id)?.guild()?.system_channel_id;
                 let Some(channel) = welcome.0.or_else(system) else {
                     return Ok(());
                 };

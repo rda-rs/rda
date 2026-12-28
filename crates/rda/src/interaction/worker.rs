@@ -458,6 +458,7 @@ impl Invoker {
 fn read_invoker(
     payload: &RawValue,
     user_id: Option<UserId>,
+    guild_id: Option<GuildId>,
     report: &mut DecodeReport,
 ) -> (Option<Arc<Invoker>>, usize) {
     let Some(user_id) = user_id else {
@@ -490,13 +491,14 @@ fn read_invoker(
             .and_then(RawValue::as_str)
             .and_then(|bits| bits.parse::<u128>().ok())
             .map(Permissions::from_bits_retain);
-        match raw.to_typed::<BasicGuildMember>() {
-            Ok(member) => Some(Member {
+        match guild_id.zip(raw.to_typed::<BasicGuildMember>().ok()) {
+            Some((guild_id, member)) => Some(Member {
+                guild_id,
                 user: user.clone(),
                 member,
                 permissions,
             }),
-            Err(_) => {
+            None => {
                 unparsed += 1;
                 report.note(Degradation::MissingField {
                     type_name: "Interaction",
@@ -1265,11 +1267,13 @@ impl InteractionWorker {
         // The second stage: never fails, keeps what it cannot read raw,
         // and counts what it tolerated in the client's drift metrics.
         let mut report = DecodeReport::new();
-        let data = InteractionData::parse_borrowed(core.kind, payload.get("data"), &mut report);
+        let data = InteractionData::parse_borrowed(core.kind, payload.get("data"), &mut report)
+            .with_guild_id(core.guild_id);
         let details = InteractionDetails::parse_reported(&payload, &mut report);
         let (entitlements, odd_entitlements) =
             read_entitlements(payload.get("entitlements"), &mut report);
-        let (invoker, odd_invoker) = read_invoker(&payload, core.user_id, &mut report);
+        let (invoker, odd_invoker) =
+            read_invoker(&payload, core.user_id, core.guild_id, &mut report);
         if let Some(sink) = inner.http.metrics() {
             report.record(&**sink);
         }
@@ -1506,7 +1510,12 @@ mod tests {
     #[test]
     fn a_dm_invoker_is_the_user() {
         let payload = payload(r#"{"user": {"id": "7", "username": "ada", "discriminator": "0"}}"#);
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut DecodeReport::new());
+        let (invoker, unparsed) = read_invoker(
+            &payload,
+            user_id(7),
+            GuildId::new(5),
+            &mut DecodeReport::new(),
+        );
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 0);
         assert_eq!(invoker.user.username, "ada");
@@ -1520,7 +1529,12 @@ mod tests {
                 "nick": "Ada", "roles": ["9"], "joined_at": null, "flags": 0,
                 "deaf": false, "mute": false, "permissions": "2048"}}"#,
         );
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut DecodeReport::new());
+        let (invoker, unparsed) = read_invoker(
+            &payload,
+            user_id(7),
+            GuildId::new(5),
+            &mut DecodeReport::new(),
+        );
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 0);
         assert_eq!(invoker.user.username, "ada");
@@ -1535,7 +1549,7 @@ mod tests {
         let payload =
             payload(r#"{"member": {"user": {"id": "7", "username": 5}, "roles": "none"}}"#);
         let mut report = DecodeReport::new();
-        let (invoker, unparsed) = read_invoker(&payload, user_id(7), &mut report);
+        let (invoker, unparsed) = read_invoker(&payload, user_id(7), GuildId::new(5), &mut report);
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 2);
         let missing = |field| Degradation::MissingField {
@@ -1583,7 +1597,8 @@ mod tests {
 
     #[test]
     fn a_ping_has_no_invoker() {
-        let (invoker, unparsed) = read_invoker(&payload("{}"), None, &mut DecodeReport::new());
+        let (invoker, unparsed) =
+            read_invoker(&payload("{}"), None, None, &mut DecodeReport::new());
         assert!(invoker.is_none());
         assert_eq!(unparsed, 0);
     }

@@ -962,9 +962,83 @@ impl GuildCache {
         self.structure.load_full()
     }
 
-    /// The owner in the current structure, without taking a share of it.
-    pub(crate) fn owner_id(&self) -> Option<UserId> {
+    // The common reads of the structure, one step shorter. Each looks at the
+    // version of the moment; what belongs together is read from one
+    // `structure()`.
+
+    /// The guild's own data, such as its name, icon and settings; `None` until
+    /// it arrived. Its roles, emojis and stickers are kept apart: see
+    /// [`roles`](Self::roles) and [`GuildStructure::to_guild`].
+    ///
+    /// Several reads that must fit together take one
+    /// [`structure`](Self::structure) instead, as an update may come between two
+    /// calls.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_cache::Cache;
+    /// use rda_model::id::{ChannelId, GuildId};
+    ///
+    /// fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
+    ///     cache.guild(guild)?.guild()?.system_channel_id
+    /// }
+    /// # let _ = system_channel;
+    /// ```
+    pub fn guild(&self) -> Option<Arc<Guild>> {
+        self.structure.load().guild().cloned()
+    }
+
+    /// The guild's name; empty until its data arrived.
+    pub fn name(&self) -> Str {
+        self.structure.load().name().into()
+    }
+
+    /// The user ID of the guild's owner; `None` until the guild's data arrived.
+    pub fn owner_id(&self) -> Option<UserId> {
         self.structure.load().owner_id()
+    }
+
+    /// The role `id`, if the guild has it.
+    pub fn role(&self, id: RoleId) -> Option<Arc<GuildRole>> {
+        self.structure.load().role(id).cloned()
+    }
+
+    /// The role named exactly `name`; see [`GuildStructure::role_named`].
+    pub fn role_named(&self, name: &str) -> Option<Arc<GuildRole>> {
+        self.structure.load().role_named(name).cloned()
+    }
+
+    /// Every role of the guild, in no particular order.
+    pub fn roles(&self) -> Vec<Arc<GuildRole>> {
+        self.structure.load().roles().cloned().collect()
+    }
+
+    /// The channel `id`, if the guild has it; [`thread`](Self::thread) finds
+    /// threads.
+    pub fn channel(&self, id: ChannelId) -> Option<CachedChannel> {
+        self.structure.load().channel(id).cloned()
+    }
+
+    /// The channel named exactly `name`; see [`GuildStructure::channel_named`].
+    pub fn channel_named(&self, name: &str) -> Option<CachedChannel> {
+        self.structure.load().channel_named(name).cloned()
+    }
+
+    /// Every channel of the guild, without its threads, in no particular order.
+    pub fn channels(&self) -> Vec<CachedChannel> {
+        self.structure.load().channels().cloned().collect()
+    }
+
+    /// The custom emoji `id`, if the guild has it.
+    pub fn emoji(&self, id: EmojiId) -> Option<Arc<Emoji>> {
+        self.structure.load().emoji(id).cloned()
+    }
+
+    /// The custom emoji named exactly `name`; see
+    /// [`GuildStructure::emoji_named`].
+    pub fn emoji_named(&self, name: &str) -> Option<Arc<Emoji>> {
+        self.structure.load().emoji_named(name).cloned()
     }
 
     /// The position of the last event applied to this guild with

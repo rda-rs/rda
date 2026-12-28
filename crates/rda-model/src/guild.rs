@@ -17,7 +17,7 @@ use crate::channel::{ChannelPermissionOverwrite, PermissionOverwriteType};
 use crate::color::Color;
 use crate::format::{Mention, Mentionable};
 use crate::id::marker::GenericMarker;
-use crate::id::{GuildId, Id, IntegrationId, RoleId, UserId};
+use crate::id::{ChannelId, GuildId, Id, IntegrationId, RoleId, UserId};
 use crate::image_hash::ImageHash;
 use crate::timestamp::Timestamp;
 use crate::user::User;
@@ -806,15 +806,36 @@ pub(crate) use member_data;
 
 member_data!(GuildMember);
 
+impl From<&GuildMember> for UserId {
+    /// The ID of the member's user.
+    fn from(member: &GuildMember) -> Self {
+        member.user.id
+    }
+}
+
 impl Mentionable for GuildMember {
     fn to_mention(&self) -> Mention {
         self.mention()
     }
 }
 
+impl From<&GuildRole> for RoleId {
+    /// The role's ID, so a role can stand where an ID is asked for.
+    fn from(role: &GuildRole) -> Self {
+        role.id
+    }
+}
+
 impl Mentionable for GuildRole {
     fn to_mention(&self) -> Mention {
         self.mention()
+    }
+}
+
+impl From<&GuildChannel> for ChannelId {
+    /// The channel's ID, so a channel can stand where an ID is asked for.
+    fn from(channel: &GuildChannel) -> Self {
+        channel.id
     }
 }
 
@@ -978,6 +999,13 @@ impl PrivateGuildMember {
     /// The member's mention, `<@id>`.
     pub fn mention(&self) -> Mention {
         self.user.id.mention()
+    }
+}
+
+impl From<&PrivateGuildMember> for UserId {
+    /// The ID of the member's user.
+    fn from(member: &PrivateGuildMember) -> Self {
+        member.user.id
     }
 }
 

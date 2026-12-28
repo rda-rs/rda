@@ -56,6 +56,7 @@ async fn a_menu_gives_the_objects_that_were_picked() {
         "members": {"7": member(), "8": member()}});
     let out = bot
         .select("who", 1, &["7", "8"])
+        .guild(9)
         .edit(picked(5, resolved))
         .send()
         .await;
@@ -77,6 +78,7 @@ async fn a_user_who_left_is_not_read_as_a_member() {
     let bot = TestBot::new(|router| router.register_component(who));
     let out = bot
         .select("who", 1, &["7"])
+        .guild(9)
         .edit(picked(5, json!({"users": {"7": user(7, "ada")}})))
         .send()
         .await;

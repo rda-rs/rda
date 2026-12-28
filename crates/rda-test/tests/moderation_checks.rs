@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use rda::cache::Cache;
+use rda::helpers::moderation::check_target;
 use rda::interaction::ctx::Ctx;
 use rda::interaction::resolved::Member;
 use rda::prelude::{
@@ -78,20 +79,18 @@ fn cache() -> Arc<Cache> {
 
 /// Bans a member
 #[rda::command(guild_only)]
-async fn ban(ctx: Ctx, cache: Arc<Cache>, target: Member) -> rda::Result {
+async fn ban(ctx: Ctx, target: Member) -> rda::Result {
     let moderator = ctx.member()?;
-    if let Some(block) =
-        target.moderation_block_by(&ctx, &cache, moderator, ModerationAction::Ban)?
-    {
+    if let Some(block) = target.moderation_block_by(&ctx, moderator, ModerationAction::Ban)? {
         rda::bail!("You can't: {block}.");
     }
-    if let Some(block) = target.moderation_block(&ctx, &cache, ModerationAction::Ban)? {
+    if let Some(block) = target.moderation_block(&ctx, ModerationAction::Ban)? {
         rda::bail!("I can't: {block}.");
     }
     // The bool forms agree with the blocks.
-    assert!(target.bannable(&ctx, &cache)?);
-    assert!(target.manageable(&ctx, &cache)?);
-    assert!(!target.kickable(&ctx, &cache)?, "nobody has Kick Members");
+    assert!(target.bannable(&ctx)?);
+    assert!(target.manageable(&ctx)?);
+    assert!(!target.kickable(&ctx)?, "nobody has Kick Members");
     ctx.guild_id()?.ban(&ctx, target.id()).await?;
     ctx.reply(format!("Banned {}.", target.id())).await?;
     Ok(())
@@ -418,4 +417,57 @@ async fn a_chosen_channel_is_checked_for_the_bot_and_the_member() {
         bot.discord().respond(Method::Get, ELSEWHERE, refusal);
         assert_eq!(choose(5, 2, &[], "en-US").await, answer);
     }
+}
+
+/// Bans a member after the ready-made check
+#[rda::command(guild_only, name = "check")]
+async fn check(ctx: Ctx, target: Member) -> rda::Result {
+    check_target(&ctx, &target, ModerationAction::Ban).await?;
+    ctx.reply("Allowed.").await?;
+    Ok(())
+}
+
+/// `/check` used by the moderator, who has the role Mod, on `target`.
+async fn checked(bot: &TestBot, target: u64, target_roles: &[&str]) -> String {
+    let outcome = bot
+        .slash("check")
+        .guild(GUILD)
+        .user(MODERATOR)
+        .member_roles([MOD])
+        .user_option("target", target)
+        .resolved(
+            "members",
+            target,
+            json!({"nick": null, "roles": target_roles, "joined_at": "2026-01-01T00:00:00Z",
+                   "flags": 0, "pending": false, "permissions": "0"}),
+        )
+        .send()
+        .await;
+    content(&outcome)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_ready_made_check_says_what_stands_in_the_way() {
+    let bot = TestBot::new(|router| router.state(cache()).register(check));
+
+    assert_eq!(checked(&bot, TARGET, &[]).await, "Allowed.");
+    let above = checked(&bot, TARGET, &["40"]).await;
+    assert!(
+        above.ends_with(&format!(
+            "The highest role of <@{TARGET}> is not below yours."
+        )),
+        "{above}"
+    );
+    let owner = checked(&bot, OWNER, &[]).await;
+    assert!(
+        owner.ends_with("Nobody can do that to the owner of the server."),
+        "{owner}"
+    );
+    let itself = checked(&bot, BOT, &["20"]).await;
+    assert!(itself.ends_with("I cannot do that to myself."), "{itself}");
+    let yourself = checked(&bot, MODERATOR, &["30"]).await;
+    assert!(
+        yourself.ends_with("You cannot do that to yourself."),
+        "{yourself}"
+    );
 }

@@ -254,6 +254,12 @@ impl ResolvedChannel {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ResolvedData {
+    /// The server the interaction was used in, for reading the members of
+    /// that server. Discord sends it outside this data, so it is `None` until
+    /// [`InteractionData::with_guild_id`](super::InteractionData::with_guild_id)
+    /// sets it, as `rda` does for every interaction. `None` in a direct
+    /// message.
+    pub guild_id: Option<GuildId>,
     /// Users, by ID.
     pub users: BTreeMap<UserId, Parsed<User>>,
     /// Server members, by user ID; only in servers, and only for users who
@@ -314,6 +320,7 @@ impl ResolvedData {
             },
         };
         Self {
+            guild_id: None,
             users: reader.entries(fields.take("users"), "User"),
             members: reader.map(
                 fields.take("members"),

@@ -172,6 +172,20 @@ impl InteractionData {
         }
     }
 
+    /// Sets the server the interaction was used in, for the
+    /// [`resolved`](ResolvedData::guild_id) objects. Discord sends it beside
+    /// the data, as `guild_id` of the interaction; `None` is a direct message.
+    #[must_use]
+    pub fn with_guild_id(mut self, guild: Option<GuildId>) -> Self {
+        match &mut self {
+            Self::Command(data) => data.resolved.guild_id = guild,
+            Self::Component(data) => data.resolved.guild_id = guild,
+            Self::ModalSubmit(data) => data.resolved.guild_id = guild,
+            Self::None | Self::Unknown(_) | Self::Unparsed(_) => {}
+        }
+        self
+    }
+
     /// Reads `data` for an interaction of type `kind`, noting what was
     /// tolerated in `report`; says so instead when the data is to be kept
     /// whole.

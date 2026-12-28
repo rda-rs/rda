@@ -93,8 +93,8 @@ impl AuditLog {
     }
 
     /// Only entries for actions taken by `user` (a member or an app).
-    pub fn user(mut self, user: UserId) -> Self {
-        self.user = Some(user);
+    pub fn user(mut self, user: impl Into<UserId>) -> Self {
+        self.user = Some(user.into());
         self
     }
 

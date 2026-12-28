@@ -6,23 +6,23 @@ as `Arc<Cache>` in any handler:
 
 ```rust
 fn system_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
-    cache.guild(guild)?.structure().guild()?.system_channel_id
+    cache.guild(guild)?.guild()?.system_channel_id
 }
 ```
 
 A few lookups save the usual walks: `cache.channel(id)` finds a channel
 without its guild, `cache.guild_ids()` lists the cached guilds, and
 `cache.mutual_guilds(user)` the guilds where the user is a cached member.
-On a guild's structure, `role_named`, `channel_named` and `emoji_named`
-find by exact name, and `display_color(&member.roles)` gives the color a
-member is shown in. `booster_role()` is the role of the members who boost,
+On a guild, `role_named`, `channel_named` and `emoji_named` find by exact
+name; on its `structure()`, one version of roles and channels that does not
+change under you, `display_color(&member.roles)` gives the color a member is
+shown in. `booster_role()` is the role of the members who boost,
 and `cache.current_bot_role(guild)` the bot's own. `guild.member_named(name)` matches a cached member's
 username, then nickname, then global name:
 
 ```rust
 fn rules_channel(cache: &Cache, guild: GuildId) -> Option<ChannelId> {
-    let structure = cache.guild(guild)?.structure();
-    structure.channel_named("rules").map(|channel| channel.id())
+    Some(cache.guild(guild)?.channel_named("rules")?.id())
 }
 ```
 
