@@ -658,6 +658,8 @@ need none of it.
 
 ### Added
 
+- `Resolver::any_channel` and `find_any_channel` look up an ID that may be a
+  channel or a thread, and give an `AnyChannel`.
 - `ClientBuilder::shutdown_grace` sets how long the client waits for running
   handlers, jobs and tasks when it stops.
 - `#[task(timeout = mins(2))]` and `TaskOptions::timeout` end a run that takes
@@ -1611,6 +1613,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- `check_channel_choice` checks Send Messages In Threads for a thread instead
+  of Send Messages, which does not count there. It accepted threads the bot
+  could not write in and refused others it could.
 - A `shutdown_grace` of a job worker or of the tasks over ten seconds has an
   effect. The client ended after ten seconds whatever they said, so a job that
   needed longer was cut off and lost an attempt.

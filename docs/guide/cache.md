@@ -138,7 +138,8 @@ async fn role_name(ctx: Ctx, role: RoleId) -> Result {
 ```
 
 `guild`, `channel`, `thread`, `role`, `member`, `emoji`, `sticker` and
-`voice_state` are available; `voice_state` gives `None` for a user who
+`voice_state` are available, and `any_channel` for an ID that may be a
+channel or a thread; `voice_state` gives `None` for a user who
 is not in a voice channel. `find_member`, `find_channel`, `find_role` and
 `find_user` give `None` for what no longer exists, such as a member who left,
 and an error only when Discord could not answer. A guild whose

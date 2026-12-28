@@ -11,7 +11,7 @@ use rda_base::time::Mono;
 use rda_model::guild::Guild;
 use rda_model::id::{ChannelId, GuildId, UserId};
 
-use super::Place;
+use super::AnyChannel;
 
 /// Guilds, channels and threads that a [`Resolver`](super::Resolver)
 /// fetched over REST, remembered for a short time so that repeated
@@ -112,7 +112,7 @@ struct Inner {
     /// Up to this generation, `recent` does not tell what was forgotten.
     unknown_until: u64,
     guilds: HashMap<GuildId, Entry<Arc<Guild>>>,
-    places: HashMap<ChannelId, Entry<Place>>,
+    places: HashMap<ChannelId, Entry<AnyChannel>>,
     /// The bot's own user ID, which never changes.
     bot: Option<UserId>,
 }
@@ -229,7 +229,7 @@ impl RestMemo {
 
     /// The remembered channel or thread `channel`, unless it expired by
     /// `now`.
-    pub(super) fn place(&self, channel: ChannelId, now: Mono) -> Option<Place> {
+    pub(super) fn place(&self, channel: ChannelId, now: Mono) -> Option<AnyChannel> {
         live(&self.lock().places, &channel, now).cloned()
     }
 
@@ -263,7 +263,7 @@ impl RestMemo {
         &self,
         ticket: Ticket,
         channel: ChannelId,
-        found: Place,
+        found: AnyChannel,
         now: Mono,
     ) {
         let guild = found.guild_id();
@@ -419,11 +419,11 @@ mod tests {
     }
 
     /// A channel of guild `guild`.
-    fn place(guild: u64) -> Place {
+    fn place(guild: u64) -> AnyChannel {
         let json = format!(
             r#"{{"id":"41771983423143937","guild_id":"{guild}","name":"general","type":0,"position":0,"permission_overwrites":[]}}"#
         );
-        Place::Channel(Arc::new(
+        AnyChannel::Guild(Arc::new(
             rda_model::json::from_slice(&mut json.into_bytes()).unwrap(),
         ))
     }

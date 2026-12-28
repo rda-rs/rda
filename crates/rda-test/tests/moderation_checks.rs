@@ -45,6 +45,11 @@ fn role(id: u64, position: i64, name: &str, permissions: Permissions) -> String 
 /// A cache of a guild owned by user 1, where the bot has "Bot" (Ban
 /// Members) below "Mod" (Ban Members) below "Senior".
 fn cache() -> Arc<Cache> {
+    cache_where_everyone_has(Permissions::VIEW_CHANNEL)
+}
+
+/// The same with these permissions for every member.
+fn cache_where_everyone_has(permissions: Permissions) -> Arc<Cache> {
     let cache = Cache::new();
     cache.apply(&event(
         EventKind::Ready,
@@ -53,7 +58,7 @@ fn cache() -> Arc<Cache> {
         ),
     ));
     let roles = [
-        role(GUILD, 0, "@everyone", Permissions::VIEW_CHANNEL),
+        role(GUILD, 0, "@everyone", permissions),
         role(BOT_ROLE, 1, "Bot", Permissions::BAN_MEMBERS),
         role(MOD, 2, "Mod", Permissions::BAN_MEMBERS),
         role(SENIOR, 3, "Senior", Permissions::empty()),
@@ -417,6 +422,23 @@ async fn a_chosen_channel_is_checked_for_the_bot_and_the_member() {
         bot.discord().respond(Method::Get, ELSEWHERE, refusal);
         assert_eq!(choose(5, 2, &[], "en-US").await, answer);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chosen_thread_needs_the_permission_to_write_in_threads() {
+    const THREAD: u64 = 41_771_983_423_143_939;
+    let choose = async |everyone: Permissions| {
+        let everyone = everyone | Permissions::VIEW_CHANNEL | Permissions::EMBED_LINKS;
+        let cache = cache_where_everyone_has(everyone);
+        let bot = TestBot::new(|router| router.state(cache).register(choose_place));
+        let used = bot.slash("place").guild(GUILD).user(MODERATOR);
+        let used = used.channel_option("channel", THREAD, ChannelType::PublicThread);
+        content(&used.option("needs", 0).send().await)
+    };
+    let refused = choose(Permissions::SEND_MESSAGES).await;
+    assert!(refused.contains("Send Messages In Threads"), "{refused}");
+    let allowed = choose(Permissions::SEND_MESSAGES_IN_THREADS).await;
+    assert_eq!(allowed, "Chosen.");
 }
 
 /// Bans a member after the ready-made check

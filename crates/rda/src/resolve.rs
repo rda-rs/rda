@@ -28,8 +28,9 @@
 //! /// Shows the name of a channel
 //! #[command]
 //! async fn where_is(ctx: Ctx, channel: ChannelId) -> Result {
-//!     let found = ctx.resolve().channel(channel).await?;
-//!     ctx.reply(format!("That is #{}.", found.name)).await?;
+//!     // The option may be a thread too.
+//!     let found = ctx.resolve().any_channel(channel).await?;
+//!     ctx.reply(format!("That is #{}.", found.name())).await?;
 //!     Ok(())
 //! }
 //! # let _ = where_is;
@@ -43,7 +44,8 @@ use std::sync::Arc;
 
 use rda_cache::{Cache, CacheCommand, CacheEntity, CachedMember, ExternalStore, RoleBlock};
 use rda_http::client::Http;
-use rda_model::channel::{Channel, Thread};
+use rda_model::channel::{Channel, ChannelType, Thread};
+use rda_model::format::{Mention, Mentionable};
 use rda_model::guild::{
     Emoji, Guild, GuildChannel, GuildMember, GuildRole, GuildSticker, MemberData,
 };
@@ -214,6 +216,114 @@ impl AnyMember {
             Self::Cached(member) => member.nick.as_deref(),
             Self::Fetched(member) => member.nick.as_deref(),
         }
+    }
+}
+
+/// A channel of a guild or one of its threads, from
+/// [`Resolver::any_channel`]. A [`ChannelId`] does not say which of the two
+/// it is: a command option without a channel type, a pasted link and
+/// `ctx.channel_id()` can all be a thread.
+///
+/// Match on it for the full value, or read what both have through the
+/// methods.
+///
+/// # Examples
+///
+/// ```no_run
+/// use rda::prelude::*;
+/// use rda::resolve::AnyChannel;
+///
+/// # async fn run(ctx: Ctx, channel: ChannelId) -> Result {
+/// let text = match ctx.resolve().any_channel(channel).await? {
+///     AnyChannel::Guild(channel) => format!("#{} is a channel.", channel.name),
+///     AnyChannel::Thread(thread) => {
+///         format!("{} is a thread with {} members.", thread.name, thread.member_count)
+///     }
+/// };
+/// ctx.reply(text).await?;
+/// # Ok(()) }
+/// ```
+#[derive(Clone, Debug)]
+pub enum AnyChannel {
+    /// A channel or category of a guild.
+    Guild(Arc<GuildChannel>),
+    /// A thread, also the post of a forum or media channel.
+    Thread(Arc<Thread>),
+}
+
+impl AnyChannel {
+    /// The ID of the channel or thread.
+    pub fn id(&self) -> ChannelId {
+        match self {
+            Self::Guild(found) => found.id,
+            Self::Thread(found) => found.id,
+        }
+    }
+
+    /// The guild the channel or thread is in.
+    pub fn guild_id(&self) -> GuildId {
+        match self {
+            Self::Guild(found) => found.guild_id,
+            Self::Thread(found) => found.guild_id,
+        }
+    }
+
+    /// The name, without a `#`.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Guild(found) => &found.name,
+            Self::Thread(found) => &found.name,
+        }
+    }
+
+    /// What kind of channel or thread it is.
+    pub fn kind(&self) -> ChannelType {
+        match self {
+            Self::Guild(found) => found.kind,
+            Self::Thread(found) => found.kind,
+        }
+    }
+
+    /// The category of a channel, if it is in one, or the channel a thread
+    /// was started in.
+    pub fn parent_id(&self) -> Option<ChannelId> {
+        match self {
+            Self::Guild(found) => found.parent_id,
+            Self::Thread(found) => found.parent_id,
+        }
+    }
+
+    /// Whether it is a thread. Sending messages there needs
+    /// [`SEND_MESSAGES_IN_THREADS`](Permissions::SEND_MESSAGES_IN_THREADS)
+    /// instead of [`SEND_MESSAGES`](Permissions::SEND_MESSAGES).
+    pub fn is_thread(&self) -> bool {
+        matches!(self, Self::Thread(_))
+    }
+
+    /// The channel, or `None` for a thread.
+    pub fn as_guild(&self) -> Option<&Arc<GuildChannel>> {
+        match self {
+            Self::Guild(found) => Some(found),
+            Self::Thread(_) => None,
+        }
+    }
+
+    /// The thread, or `None` for a channel.
+    pub fn as_thread(&self) -> Option<&Arc<Thread>> {
+        match self {
+            Self::Guild(_) => None,
+            Self::Thread(found) => Some(found),
+        }
+    }
+
+    fn is_voice(&self) -> bool {
+        self.kind().is_voice_based()
+    }
+}
+
+impl Mentionable for AnyChannel {
+    fn to_mention(&self) -> Mention {
+        self.id().to_mention()
     }
 }
 
@@ -409,7 +519,8 @@ impl Resolver {
         Ok(found)
     }
 
-    /// A guild channel (not a thread or DM channel).
+    /// A guild channel (not a thread or DM channel). Where the ID may also
+    /// be a thread, use [`any_channel`](Self::any_channel).
     ///
     /// # Errors
     ///
@@ -431,11 +542,42 @@ impl Resolver {
             return Ok(Arc::new(found));
         }
         match self.fetch_place(channel).await? {
-            Place::Channel(found) => Ok(found),
-            Place::Thread(_) => Err(Error::internal(format!(
-                "channel {channel} is not a guild channel"
+            AnyChannel::Guild(found) => Ok(found),
+            AnyChannel::Thread(_) => Err(Error::internal(format!(
+                "channel {channel} is a thread; `any_channel` finds both"
             ))),
         }
+    }
+
+    /// The channel or thread `channel` of a guild: for an ID that may be
+    /// either, as most channel IDs from users and from
+    /// `ctx.channel_id()` are.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when no earlier source has it and Discord's answer is
+    /// an error (`404` for one that does not exist, `403` for one the bot
+    /// cannot see); an internal error when it is a DM.
+    pub async fn any_channel(&self, channel: ChannelId) -> Result<AnyChannel> {
+        if let Some(cache) = &self.cache
+            && let Some(guild) = cache.guild_of_channel(channel)
+            && let Some(found) =
+                self.local(guild, |cached| match cached.structure().channel(channel) {
+                    Some(rda_cache::CachedChannel::Visible(found)) => {
+                        Some(AnyChannel::Guild(Arc::clone(found)))
+                    }
+                    _ => cached.thread(channel).map(AnyChannel::Thread),
+                })
+        {
+            return Ok(found);
+        }
+        if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
+            return Ok(AnyChannel::Guild(Arc::new(found)));
+        }
+        if let Some(found) = self.ask("thread", |store| store.thread(channel)).await {
+            return Ok(AnyChannel::Thread(Arc::new(found)));
+        }
+        self.fetch_place(channel).await
     }
 
     /// A role of `guild`.
@@ -524,6 +666,17 @@ impl Resolver {
     /// channel the bot cannot see is an error too: it exists.
     pub async fn find_channel(&self, channel: ChannelId) -> Result<Option<Arc<GuildChannel>>> {
         known(self.channel(channel).await, &[UNKNOWN_CHANNEL])
+    }
+
+    /// The channel or thread `channel`, or `None` when it does not exist
+    /// (any more); otherwise as [`any_channel`](Self::any_channel).
+    ///
+    /// # Errors
+    ///
+    /// As for [`any_channel`](Self::any_channel), except for "Unknown
+    /// Channel". One the bot cannot see is an error too: it exists.
+    pub async fn find_any_channel(&self, channel: ChannelId) -> Result<Option<AnyChannel>> {
+        known(self.any_channel(channel).await, &[UNKNOWN_CHANNEL])
     }
 
     /// The role `role` of `guild`, or `None` when it does not exist (any
@@ -666,8 +819,10 @@ impl Resolver {
             return Ok(Arc::new(found));
         }
         match self.fetch_place(thread).await? {
-            Place::Thread(found) => Ok(found),
-            Place::Channel(_) => Err(Error::internal(format!("channel {thread} is not a thread"))),
+            AnyChannel::Thread(found) => Ok(found),
+            AnyChannel::Guild(_) => {
+                Err(Error::internal(format!("channel {thread} is not a thread")))
+            }
         }
     }
 
@@ -790,6 +945,12 @@ impl Resolver {
     /// running is read from the clock of the REST client, the client's
     /// clock in a handler.
     ///
+    /// Writing in a thread needs
+    /// [`SEND_MESSAGES_IN_THREADS`](Permissions::SEND_MESSAGES_IN_THREADS).
+    /// The answer for a thread still has the parent's
+    /// [`SEND_MESSAGES`](Permissions::SEND_MESSAGES), as in Discord's own
+    /// data, but there it says nothing about the thread.
+    ///
     /// Every piece comes from the resolver chain: the member, the guild's
     /// roles and owner, the channel (and a thread's parent) from the local
     /// cache when it has them, else the external store, else REST. When the
@@ -819,8 +980,8 @@ impl Resolver {
     ///
     /// # async fn run(ctx: EventCtx, guild: GuildId, user: UserId, channel: ChannelId) -> Result {
     /// let permissions = ctx.resolve().permissions_in(guild, user, channel).await?;
-    /// if permissions.contains(Permissions::SEND_MESSAGES) {
-    ///     println!("{} can write in {}", user.mention(), channel.mention());
+    /// if permissions.contains(Permissions::READ_MESSAGE_HISTORY) {
+    ///     println!("{} can read back in {}", user.mention(), channel.mention());
     /// }
     /// # Ok(()) }
     /// ```
@@ -1060,11 +1221,6 @@ impl Resolver {
         }
     }
 
-    /// The guild that channel or thread `channel` is in.
-    pub(crate) async fn guild_of_channel(&self, channel: ChannelId) -> Result<GuildId> {
-        Ok(self.place(channel).await?.guild_id())
-    }
-
     /// The bot's own user ID: from the cache, else asked of Discord once.
     pub(crate) async fn bot_id(&self) -> Result<UserId> {
         let cached = self
@@ -1122,10 +1278,10 @@ impl Resolver {
     ) -> Result<Permissions> {
         let user = view.user_id;
         let found_guild = self.guild(guild).await?;
-        let place = self.place(channel).await?;
+        let place = self.any_channel(channel).await?;
         let parent = match &place {
-            Place::Channel(found) if found.guild_id == guild => None,
-            Place::Thread(found) if found.guild_id == guild => match found.parent_id {
+            AnyChannel::Guild(found) if found.guild_id == guild => None,
+            AnyChannel::Thread(found) if found.guild_id == guild => match found.parent_id {
                 Some(parent) => Some(self.channel(parent).await?),
                 None => None,
             },
@@ -1177,32 +1333,9 @@ impl Resolver {
         }
     }
 
-    /// Channel or thread `channel`, from the first source that has it.
-    async fn place(&self, channel: ChannelId) -> Result<Place> {
-        if let Some(cache) = &self.cache
-            && let Some(guild) = cache.guild_of_channel(channel)
-            && let Some(found) =
-                self.local(guild, |cached| match cached.structure().channel(channel) {
-                    Some(rda_cache::CachedChannel::Visible(found)) => {
-                        Some(Place::Channel(Arc::clone(found)))
-                    }
-                    _ => cached.thread(channel).map(Place::Thread),
-                })
-        {
-            return Ok(found);
-        }
-        if let Some(found) = self.ask("channel", |store| store.channel(channel)).await {
-            return Ok(Place::Channel(Arc::new(found)));
-        }
-        if let Some(found) = self.ask("thread", |store| store.thread(channel)).await {
-            return Ok(Place::Thread(Arc::new(found)));
-        }
-        self.fetch_place(channel).await
-    }
-
     /// Channel or thread `channel` from the REST memo, else from Discord:
     /// a fetched one is offered to the local cache and remembered.
-    async fn fetch_place(&self, channel: ChannelId) -> Result<Place> {
+    async fn fetch_place(&self, channel: ChannelId) -> Result<AnyChannel> {
         if let Some(found) = self.memo.place(channel, self.now()) {
             return Ok(found);
         }
@@ -1210,11 +1343,11 @@ impl Resolver {
         let found = match self.http.api().get_channel(channel).await? {
             Channel::Guild(found) => {
                 self.fill(CacheEntity::Channel(Box::new(found.clone())));
-                Place::Channel(Arc::new(found))
+                AnyChannel::Guild(Arc::new(found))
             }
             Channel::Thread(found) => {
                 self.fill(CacheEntity::Thread(Box::new(found.clone())));
-                Place::Thread(Arc::new(found))
+                AnyChannel::Thread(Arc::new(found))
             }
             _ => {
                 return Err(Error::internal(format!(
@@ -1303,27 +1436,6 @@ impl Resolver {
     }
 }
 
-/// A channel or a thread, from [`Resolver::place`].
-#[derive(Clone)]
-enum Place {
-    Channel(Arc<GuildChannel>),
-    Thread(Arc<Thread>),
-}
-
-impl Place {
-    /// The guild of the channel or thread.
-    fn guild_id(&self) -> GuildId {
-        match self {
-            Self::Channel(found) => found.guild_id,
-            Self::Thread(found) => found.guild_id,
-        }
-    }
-
-    fn is_voice(&self) -> bool {
-        matches!(self, Self::Channel(channel) if channel.kind.is_voice_based())
-    }
-}
-
 /// Whether the member's voice channel can change `found`: in a voice
 /// channel without Connect, being connected to it keeps Set Voice Channel
 /// Status.
@@ -1381,7 +1493,7 @@ fn member_view(member: &(impl MemberData + ?Sized)) -> MemberView<'_> {
 /// computation reads it.
 struct FetchedView<'a> {
     guild: &'a Guild,
-    place: &'a Place,
+    place: &'a AnyChannel,
     parent: Option<&'a GuildChannel>,
     /// Whether the member joined the thread, once asked.
     thread_member: Option<bool>,
@@ -1406,8 +1518,8 @@ impl GuildView for FetchedView<'_> {
 
     fn channel(&self, channel: ChannelId) -> Option<ChannelView<'_>> {
         let view = match self.place {
-            Place::Channel(found) if found.id == channel => visible(found),
-            Place::Thread(found) if found.id == channel => {
+            AnyChannel::Guild(found) if found.id == channel => visible(found),
+            AnyChannel::Thread(found) if found.id == channel => {
                 // Threads have no overwrites of their own; the
                 // computation takes the parent's.
                 let view =
@@ -1424,7 +1536,7 @@ impl GuildView for FetchedView<'_> {
 
     fn is_thread_member(&self, thread: ChannelId, _: UserId) -> Option<bool> {
         match self.place {
-            Place::Thread(found) if found.id == thread => self.thread_member,
+            AnyChannel::Thread(found) if found.id == thread => self.thread_member,
             _ => None,
         }
     }
@@ -1728,6 +1840,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cached.name.as_ref(), "a thread");
+        let either = resolver
+            .any_channel(ChannelId::new(THREAD).unwrap())
+            .await
+            .unwrap();
+        assert!(either.is_thread() && either.as_guild().is_none());
+        assert_eq!((either.name(), either.guild_id()), ("a thread", guild()));
+        let text = resolver
+            .any_channel(ChannelId::new(TEXT).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(text.kind(), ChannelType::GuildText);
         assert!(discord.paths.lock().unwrap().is_empty(), "answered locally");
 
         // A thread only Discord has is fetched and offered to the cache.

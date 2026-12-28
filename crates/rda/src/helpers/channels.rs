@@ -20,7 +20,10 @@ use crate::texts::{self, Value};
 /// need View Channel in any case, so `needed` names what the bot will do
 /// there: [`SEND_MESSAGES`](Permissions::SEND_MESSAGES) for messages, with
 /// [`EMBED_LINKS`](Permissions::EMBED_LINKS) for embeds, or
-/// [`CONNECT`](Permissions::CONNECT) for a voice channel.
+/// [`CONNECT`](Permissions::CONNECT) for a voice channel. For a thread,
+/// `SEND_MESSAGES` means
+/// [`SEND_MESSAGES_IN_THREADS`](Permissions::SEND_MESSAGES_IN_THREADS),
+/// which is what writing there needs.
 ///
 /// Check when the channel is chosen. The permissions may change later, so
 /// posting can still fail; the error says so then.
@@ -63,10 +66,17 @@ pub async fn check_channel_choice(
     let guild = ctx.guild_id()?;
     let member = ctx.member()?;
     let resolver = ctx.resolve();
-    let needed = needed | Permissions::VIEW_CHANNEL;
+    let mut needed = needed | Permissions::VIEW_CHANNEL;
     let code = |error: &Error| error.http_error().and_then(|error| error.code());
-    match resolver.guild_of_channel(channel).await {
-        Ok(found) if found == guild => {}
+    match resolver.any_channel(channel).await {
+        Ok(found) if found.guild_id() == guild => {
+            // discord: developers/topics/permissions.mdx, "Inherited
+            // Permissions (Threads)": SEND_MESSAGES is not inherited.
+            if found.is_thread() && needed.contains(Permissions::SEND_MESSAGES) {
+                needed -= Permissions::SEND_MESSAGES;
+                needed |= Permissions::SEND_MESSAGES_IN_THREADS;
+            }
+        }
         Ok(_) => return Err(unknown()),
         Err(error) if code(&error) == Some(codes::UNKNOWN_CHANNEL) => return Err(unknown()),
         // discord: developers/topics/opcodes-and-status-codes.mdx, JSON
