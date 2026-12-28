@@ -149,7 +149,7 @@ The decision on the join request: approve it to let the applicant in, or
 reject it."""
 "action_guild_join_request.rejection_reason" = """
 Why the request was rejected, up to 160 characters. Only used when
-[`action`](Self::action) rejects the request."""
+`action` rejects the request."""
 
 # ---------------------------------------------------------------------------
 # Members
@@ -482,7 +482,7 @@ The permissions the overwrite grants. Unset means none (`0`)."""
 "{ChannelPermissionOverwriteRequest,set_channel_permission_overwrite}.deny" = """
 The permissions the overwrite takes away. Unset means none (`0`)."""
 "ChannelPermissionOverwriteRequest.id" = """
-The role or user the overwrite applies to; [`kind`](Self::kind) says
+The role or user the overwrite applies to; `kind` says
 which."""
 "ChannelPermissionOverwriteRequest.type" = """
 Whether `id` is the ID of a role or of a member."""

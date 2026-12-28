@@ -3035,7 +3035,7 @@ impl ChannelPermissionOverwriteRequest {
     ///
     /// # Arguments
     ///
-    /// - `id`: The role or user the overwrite applies to; [`kind`](Self::kind) says
+    /// - `id`: The role or user the overwrite applies to; `kind` says
     ///   which.
     /// - `kind`: Whether `id` is the ID of a role or of a member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
@@ -12428,7 +12428,7 @@ impl UpdateGuildJoinRequestRequest {
         }
     }
     /// Why the request was rejected, up to 160 characters. Only used when
-    /// [`action`](Self::action) rejects the request.
+    /// `action` rejects the request.
     pub fn rejection_reason(
         mut self,
         rejection_reason: impl Into<rda_model::str::Str>,
