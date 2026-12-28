@@ -17,19 +17,18 @@ use rda_test::gateway::{Connection, FakeGateway};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use std::sync::atomic::Ordering;
-
 use rda_base::time::Clock as _;
 use rda_gateway::persist::{ParkedSession, SessionPark, StoredSession};
 use rda_gateway::pipeline::watermark::Watermark;
 use rda_gateway::shard::session::ShardId;
+use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 use rda_store::session::{SessionStore, SnapshotStore};
 use rda_store::{Lease, Memory};
 
 use super::config::{GatewayConfig, Shards};
 use super::fatal::{Manage, manage};
 use super::leases::ShardLeases;
-use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable, pass};
+use super::leases::tests::pass;
 use crate::test_redis;
 pub(crate) use crate::test_redis::{cleanup, url as redis_url};
 
@@ -468,7 +467,7 @@ async fn the_cache_follows_the_published_events_across_a_restart() {
 /// memory, with leases whose answers the test controls.
 struct Saving {
     clock: rda_rt::test::TestClock,
-    store: Arc<Unreliable>,
+    store: Arc<FlakyLeases>,
     sessions: SessionStore,
     snapshots: SnapshotStore,
     cache: Arc<rda_cache::Cache>,
@@ -481,7 +480,7 @@ fn saving() -> Saving {
     let clock =
         rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(1_700_000_000_000));
     let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
-    let store = Arc::new(Unreliable::new(Arc::clone(&memory)));
+    let store = Arc::new(FlakyLeases::new(memory.clone(), Arc::new(clock.clone())));
     Saving {
         sessions: SessionStore::new(memory.clone(), store.clone()),
         snapshots: SnapshotStore::new(memory),
@@ -585,7 +584,9 @@ async fn a_snapshot_whose_session_could_not_be_saved_is_deleted() {
     let held = saving.parked(3);
     let snapshot = saving.next_snapshot();
     // The snapshot is written, then the fenced save of the record fails.
-    saving.store.current.store(UNAVAILABLE, Ordering::SeqCst);
+    saving
+        .store
+        .answer(LeaseCall::Current, LeaseAnswer::Unavailable);
     save(
         &saving.sessions,
         &saving.snapshots,
@@ -596,7 +597,7 @@ async fn a_snapshot_whose_session_could_not_be_saved_is_deleted() {
         &saving.clock,
     )
     .await;
-    saving.store.current.store(RENEW, Ordering::SeqCst);
+    saving.store.answer(LeaseCall::Current, LeaseAnswer::Normal);
     leases.release().await;
     assert_eq!(saving.sessions.load(0).await.unwrap(), None);
     assert_eq!(saving.snapshots.get(0, snapshot).await.unwrap(), None);
@@ -608,7 +609,7 @@ async fn a_shard_whose_lease_was_given_up_is_not_saved() {
     let (leases, _) = saving.lease().await;
     let held = saving.parked(3);
     let snapshot = saving.next_snapshot();
-    saving.store.renew.store(CONFLICT, Ordering::SeqCst);
+    saving.store.answer(LeaseCall::Renew, LeaseAnswer::Conflict);
     save(
         &saving.sessions,
         &saving.snapshots,
@@ -662,9 +663,9 @@ async fn a_lease_of_a_new_generation_lost_while_waiting_is_taken_again() {
     let taking = tokio::spawn(leasing.take(1, shards, false, Cancellation::new()));
     // The lease of shard 0 is lost while another process holds shard 1.
     pass(&clock, Duration::from_secs(1)).await;
-    store.renew.store(CONFLICT, Ordering::SeqCst);
+    store.answer(LeaseCall::Renew, LeaseAnswer::Conflict);
     pass(&clock, SESSION_LEASE).await;
-    store.renew.store(RENEW, Ordering::SeqCst);
+    store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
     assert!(!taking.is_finished());
     next.release(&other).await.unwrap();
     pass(&clock, SESSION_LEASE * 2).await;

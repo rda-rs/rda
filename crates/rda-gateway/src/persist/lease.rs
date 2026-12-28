@@ -442,66 +442,19 @@ async fn renew(shared: &Shared, index: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU8, Ordering};
-
-    use rda_base::rt::BoxFuture;
     use rda_base::time::Wall;
     use rda_rt::test::TestClock;
-    use rda_store::{LeaseStore, Memory};
+    use rda_store::Memory;
+    use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 
     use super::*;
 
     const TTL: Duration = Duration::from_secs(30);
-    const RENEW: u8 = 0;
-    const UNAVAILABLE: u8 = 1;
-    const CONFLICT: u8 = 2;
-    const HANGS: u8 = 3;
-    /// Only for the lease of shard 0.
-    const HANGS_FOR_FIRST: u8 = 4;
-
-    /// Leases in memory whose renewals fail on demand.
-    struct Unreliable {
-        inner: Memory,
-        renew: AtomicU8,
-    }
-
-    impl LeaseStore for Unreliable {
-        fn acquire<'a>(
-            &'a self,
-            key: &'a str,
-            owner: &'a str,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.acquire(key, owner, ttl)
-        }
-
-        fn renew<'a>(
-            &'a self,
-            lease: &'a Lease,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Lease, StoreError>> {
-            match self.renew.load(Ordering::SeqCst) {
-                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
-                CONFLICT => Box::pin(async { Err(StoreError::conflict("taken over")) }),
-                HANGS => Box::pin(std::future::pending()),
-                HANGS_FOR_FIRST if lease.key.ends_with('0') => Box::pin(std::future::pending()),
-                _ => self.inner.renew(lease, ttl),
-            }
-        }
-
-        fn release<'a>(&'a self, lease: &'a Lease) -> BoxFuture<'a, Result<(), StoreError>> {
-            self.inner.release(lease)
-        }
-
-        fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.current(key)
-        }
-    }
 
     struct Setup {
         clock: TestClock,
         sessions: SessionStore,
-        store: Arc<Unreliable>,
+        store: Arc<FlakyLeases>,
         keeper: LeaseKeeper,
         losses: Arc<Mutex<Vec<(usize, LeaseLoss)>>>,
     }
@@ -509,12 +462,9 @@ mod tests {
     /// A keeper of the leases of shards 0 and 1, recording its losses.
     async fn setup() -> Setup {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
-        let store = Arc::new(Unreliable {
-            inner: Memory::new(Arc::new(clock.clone())),
-            renew: AtomicU8::new(RENEW),
-        });
-        let kv = Arc::new(Memory::new(Arc::new(clock.clone())));
-        let sessions = SessionStore::new(kv, store.clone());
+        let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
+        let store = Arc::new(FlakyLeases::new(memory.clone(), Arc::new(clock.clone())));
+        let sessions = SessionStore::new(memory, store.clone());
         let losses = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&losses);
         let (keeper, renewal) = LeaseKeeper::new(
@@ -595,7 +545,7 @@ mod tests {
     async fn a_lost_lease_is_reported_with_its_reason() {
         let setup = setup().await;
         pass(&setup.clock, Duration::from_secs(5)).await;
-        setup.store.renew.store(CONFLICT, Ordering::SeqCst);
+        setup.store.answer(LeaseCall::Renew, LeaseAnswer::Conflict);
         pass(&setup.clock, Duration::from_secs(6)).await;
         setup.keeper.lost().await;
         assert_eq!(
@@ -610,14 +560,16 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_lease_unconfirmed_for_most_of_its_ttl_is_given_up_and_can_be_restored() {
         let setup = setup().await;
-        setup.store.renew.store(UNAVAILABLE, Ordering::SeqCst);
+        setup
+            .store
+            .answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
         pass(&setup.clock, TTL * 3 / 5 + Duration::from_secs(4)).await;
         assert_eq!(
             losses(&setup),
             [(0, LeaseLoss::Unconfirmed), (1, LeaseLoss::Unconfirmed)]
         );
         assert_eq!(LeaseLoss::Unconfirmed.label(), "unconfirmed");
-        setup.store.renew.store(RENEW, Ordering::SeqCst);
+        setup.store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
         // Taken again once it expired: renewed like before.
         pass(&setup.clock, TTL).await;
         let stop = Cancellation::new();
@@ -633,7 +585,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_store_that_never_answers_does_not_hold_the_leases_past_their_time() {
         let setup = setup().await;
-        setup.store.renew.store(HANGS, Ordering::SeqCst);
+        setup.store.answer(LeaseCall::Renew, LeaseAnswer::Never);
         pass(&setup.clock, TTL * 3 / 5 + Duration::from_secs(1)).await;
         assert_eq!(
             losses(&setup),
@@ -647,7 +599,10 @@ mod tests {
         let setup = setup().await;
         // Shard 0 stops answering after a first renewal of both.
         pass(&setup.clock, TTL / 3).await;
-        setup.store.renew.store(HANGS_FOR_FIRST, Ordering::SeqCst);
+        let first = SessionStore::lease_key(0);
+        setup
+            .store
+            .answer_for(&first, LeaseCall::Renew, LeaseAnswer::Never);
         pass(&setup.clock, TTL * 3).await;
         assert_eq!(losses(&setup), [(0, LeaseLoss::Unconfirmed)]);
         assert!(setup.keeper.get(1).is_some());

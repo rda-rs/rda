@@ -3,8 +3,7 @@
 
 #![cfg(feature = "unstable-conformance")]
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -15,7 +14,8 @@ use rda_gateway::source::conformance::{
 use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
 use rda_gateway::source::{Deliveries, Delivery, EventSource};
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::{Expect, Kv, Lease, LeaseStore, Memory, StoreError};
+use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
+use rda_store::{Expect, Kv, Memory};
 use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
@@ -260,60 +260,16 @@ async fn a_running_consumer_notices_that_the_log_was_deleted() {
     let _ = task.await;
 }
 
-/// Leases in memory that cannot be renewed while `down` is set, and whose
-/// takes are answered `late`.
-struct Flaky {
-    inner: Memory,
-    down: AtomicBool,
-    late: Mutex<Duration>,
-}
-
-impl LeaseStore for Flaky {
-    fn acquire<'a>(
-        &'a self,
-        key: &'a str,
-        owner: &'a str,
-        ttl: Duration,
-    ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-        Box::pin(async move {
-            let lease = self.inner.acquire(key, owner, ttl).await;
-            let late = *self.late.lock().unwrap();
-            clock().sleep(late).await;
-            lease
-        })
-    }
-
-    fn renew<'a>(
-        &'a self,
-        lease: &'a Lease,
-        ttl: Duration,
-    ) -> BoxFuture<'a, Result<Lease, StoreError>> {
-        if self.down.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(StoreError::unavailable("down")) });
-        }
-        self.inner.renew(lease, ttl)
-    }
-
-    fn release<'a>(&'a self, lease: &'a Lease) -> BoxFuture<'a, Result<(), StoreError>> {
-        self.inner.release(lease)
-    }
-
-    fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-        self.inner.current(key)
-    }
-}
-
 /// A batch read while the lease was good is not handed out any further
 /// once the lease may have run out: another member could have it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
     let clock = clock();
     let store = Memory::new(Arc::clone(&clock));
-    let leases = Arc::new(Flaky {
-        inner: store.clone(),
-        down: AtomicBool::new(false),
-        late: Mutex::default(),
-    });
+    let leases = Arc::new(FlakyLeases::new(
+        Arc::new(store.clone()),
+        Arc::clone(&clock),
+    ));
     let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
         .partitions(PARTITIONS)
         .clock(Arc::clone(&clock));
@@ -329,7 +285,7 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
 
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
     // Event 2 is in the full pipeline and event 3 waits for room.
-    leases.down.store(true, Ordering::SeqCst);
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
     clock.sleep(Duration::from_millis(1_100)).await;
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 2);
     tokio::select! {
@@ -339,7 +295,7 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
         ),
         () = clock.sleep(Duration::from_millis(300)) => {}
     }
-    leases.down.store(false, Ordering::SeqCst);
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 3);
     cancel.cancel();
     drop(receiver);
@@ -352,11 +308,13 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
 async fn a_lease_answered_late_is_not_relied_on() {
     let clock = clock();
     let store = Memory::new(Arc::clone(&clock));
-    let leases = Arc::new(Flaky {
-        inner: store.clone(),
-        down: AtomicBool::new(true),
-        late: Mutex::new(Duration::from_millis(1_400)),
-    });
+    let leases = Arc::new(FlakyLeases::new(
+        Arc::new(store.clone()),
+        Arc::clone(&clock),
+    ));
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
+    let late = LeaseAnswer::Late(Duration::from_millis(1_400));
+    leases.answer(LeaseCall::Acquire, late);
     let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
         .partitions(1)
         .clock(Arc::clone(&clock));
@@ -383,8 +341,8 @@ async fn a_lease_answered_late_is_not_relied_on() {
     }
     assert_eq!(stats.fenced(), 1);
     // The store is well again: the partition is renewed or taken anew.
-    *leases.late.lock().unwrap() = Duration::ZERO;
-    leases.down.store(false, Ordering::SeqCst);
+    leases.answer(LeaseCall::Acquire, LeaseAnswer::Normal);
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
     cancel.cancel();
     drop(receiver);

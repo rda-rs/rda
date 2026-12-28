@@ -5,6 +5,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, JumpKind, Wall, hours, mins, secs};
 use rda_http::client::Priority;
 use rda_rt::test::TestClock;
+use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 use tokio::sync::oneshot;
 
 use super::*;
@@ -304,53 +305,6 @@ mod faulty {
         ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
             self.inner.dead(queue, limit)
         }
-    }
-}
-
-/// Leases that pass every call to `inner`, except that renewals can be
-/// made to never answer, as over a stalled connection.
-struct HangingLeases {
-    inner: Arc<dyn rda_store::LeaseStore>,
-    renew_hangs: std::sync::atomic::AtomicBool,
-}
-
-impl rda_store::LeaseStore for HangingLeases {
-    fn acquire<'a>(
-        &'a self,
-        key: &'a str,
-        owner: &'a str,
-        ttl: Duration,
-    ) -> BoxFuture<'a, std::result::Result<Option<rda_store::lease::Lease>, rda_store::StoreError>>
-    {
-        self.inner.acquire(key, owner, ttl)
-    }
-
-    fn renew<'a>(
-        &'a self,
-        lease: &'a rda_store::lease::Lease,
-        ttl: Duration,
-    ) -> BoxFuture<'a, std::result::Result<rda_store::lease::Lease, rda_store::StoreError>> {
-        Box::pin(async move {
-            if self.renew_hangs.load(std::sync::atomic::Ordering::Relaxed) {
-                std::future::pending::<()>().await;
-            }
-            self.inner.renew(lease, ttl).await
-        })
-    }
-
-    fn release<'a>(
-        &'a self,
-        lease: &'a rda_store::lease::Lease,
-    ) -> BoxFuture<'a, std::result::Result<(), rda_store::StoreError>> {
-        self.inner.release(lease)
-    }
-
-    fn current<'a>(
-        &'a self,
-        key: &'a str,
-    ) -> BoxFuture<'a, std::result::Result<Option<rda_store::lease::Lease>, rda_store::StoreError>>
-    {
-        self.inner.current(key)
     }
 }
 
@@ -2113,10 +2067,10 @@ async fn a_global_limit_holds_across_workers() {
 async fn a_slot_whose_renewal_hangs_is_given_up_at_the_fence() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
     let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
-    let leases = Arc::new(HangingLeases {
-        inner: Arc::clone(store.leases()),
-        renew_hangs: std::sync::atomic::AtomicBool::new(false),
-    });
+    let leases = Arc::new(FlakyLeases::new(
+        Arc::clone(store.leases()),
+        Arc::new(clock.clone()),
+    ));
     let store = store.with_leases(Arc::clone(&leases) as Arc<dyn rda_store::LeaseStore>);
     let s = setup_on(store, clock, Act::Work(secs(100), false), fast());
     let jobs = s.jobs.clone().global_limit(DEFAULT_QUEUE, 1);
@@ -2126,9 +2080,7 @@ async fn a_slot_whose_renewal_hangs_is_given_up_at_the_fence() {
     assert_eq!(s.runs(), [(1, 0)]);
     // From now on the store never answers a slot renewal. The slot, taken
     // at 0 s, is renewed at 3 s and its lease lapses at 9 s.
-    leases
-        .renew_hangs
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Never);
     s.clock.sleep(secs(4)).await;
     assert_eq!(s.jobs.counters().lost, 0, "the fence is at 5.4 s");
     // The hanging renewal is given up at 3/5 of the lease, and with it the

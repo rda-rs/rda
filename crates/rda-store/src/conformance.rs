@@ -26,6 +26,13 @@
 //! `advance` must move the backend's store time forward by exactly the given
 //! duration. The suite uses keys and queue names starting with
 //! `conformance:` and leaves some entries behind, so give it a fresh store.
+//!
+//! [`FlakyLeases`] is for the other side, code that uses a store: leases
+//! that fail, answer late or never answer when a test wants them to.
+
+mod flaky;
+
+pub use flaky::{FlakyLeases, LeaseAnswer, LeaseCall};
 
 use std::future::{Future, poll_fn};
 use std::task::Poll;

@@ -740,68 +740,19 @@ impl Persister {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicU8;
-
-    use rda_base::rt::BoxFuture;
     use rda_base::time::Wall;
     use rda_gateway::persist::ParkedSession;
     use rda_gateway::pipeline::watermark::Watermark;
     use rda_rt::test::TestClock;
-    use rda_store::{LeaseStore, Memory, StoreError};
+    use rda_store::Memory;
+    use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 
     use super::*;
 
     const TTL: Duration = Duration::from_secs(15);
 
-    /// What [`Flaky`] answers to a renewal.
-    const RENEW: u8 = 0;
-    const UNAVAILABLE: u8 = 1;
-    const CONFLICT: u8 = 2;
-
-    /// Leases in memory whose renewal (and, with `current` set, the check
-    /// of a fenced write) fails on demand.
-    struct Flaky {
-        inner: Arc<Memory>,
-        renew: AtomicU8,
-        current: AtomicU8,
-    }
-
-    impl LeaseStore for Flaky {
-        fn acquire<'a>(
-            &'a self,
-            key: &'a str,
-            owner: &'a str,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.acquire(key, owner, ttl)
-        }
-
-        fn renew<'a>(
-            &'a self,
-            lease: &'a Lease,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Lease, StoreError>> {
-            match self.renew.load(Ordering::SeqCst) {
-                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
-                CONFLICT => Box::pin(async { Err(StoreError::conflict("taken over")) }),
-                _ => self.inner.renew(lease, ttl),
-            }
-        }
-
-        fn release<'a>(&'a self, lease: &'a Lease) -> BoxFuture<'a, Result<(), StoreError>> {
-            self.inner.release(lease)
-        }
-
-        fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            match self.current.load(Ordering::SeqCst) {
-                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
-                _ => self.inner.current(key),
-            }
-        }
-    }
-
     /// A persister on leases whose renewal the test controls.
-    fn flaky() -> (TestClock, SessionStore, Arc<Flaky>, Arc<Persister>) {
+    fn flaky() -> (TestClock, SessionStore, Arc<FlakyLeases>, Arc<Persister>) {
         let (clock, memory, leases, persister) = flaky_with(None);
         let sessions = SessionStore::new(memory, leases.clone());
         (clock, sessions, leases, persister)
@@ -812,14 +763,10 @@ mod tests {
     fn flaky_with(
         #[cfg(feature = "cache")] cache: Option<Arc<rda_cache::Cache>>,
         #[cfg(not(feature = "cache"))] _cache: Option<()>,
-    ) -> (TestClock, Arc<Memory>, Arc<Flaky>, Arc<Persister>) {
+    ) -> (TestClock, Arc<Memory>, Arc<FlakyLeases>, Arc<Persister>) {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
-        let leases = Arc::new(Flaky {
-            inner: Arc::clone(&memory),
-            renew: AtomicU8::new(RENEW),
-            current: AtomicU8::new(RENEW),
-        });
+        let leases = Arc::new(FlakyLeases::new(memory.clone(), Arc::new(clock.clone())));
         let sessions = SessionStore::new(memory.clone(), leases.clone());
         let persister = Arc::new(Persister {
             sessions,
@@ -839,13 +786,13 @@ mod tests {
 
     /// Runs one shard whose renewals answer `answer` for `failing`, then
     /// saves; returns whether the session was saved.
-    async fn saved_after(answer: u8, failing: Duration) -> bool {
+    async fn saved_after(answer: LeaseAnswer, failing: Duration) -> bool {
         let (clock, sessions, leases, persister) = flaky();
         let started = start_shards(&persister, ShardRange::full(1).unwrap()).await;
         pass(&clock, Duration::from_secs(4)).await;
-        leases.renew.store(answer, Ordering::SeqCst);
+        leases.answer(LeaseCall::Renew, answer);
         pass(&clock, failing).await;
-        leases.renew.store(RENEW, Ordering::SeqCst);
+        leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
         pass(&clock, Duration::from_secs(1)).await;
         park(&started, 0, 3, &clock);
         persister.finish(started, true).await;
@@ -854,19 +801,19 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_store_that_is_briefly_down_keeps_the_lease() {
-        assert!(saved_after(UNAVAILABLE, Duration::from_secs(3)).await);
+        assert!(saved_after(LeaseAnswer::Unavailable, Duration::from_secs(3)).await);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_lease_taken_over_is_given_up() {
-        assert!(!saved_after(CONFLICT, Duration::from_secs(3)).await);
+        assert!(!saved_after(LeaseAnswer::Conflict, Duration::from_secs(3)).await);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_lease_not_confirmed_for_most_of_its_ttl_is_given_up() {
         // Unconfirmed for 0.6 of the TTL: given up, although the store
         // answers again before the lease expires there.
-        assert!(!saved_after(UNAVAILABLE, TTL * 3 / 5).await);
+        assert!(!saved_after(LeaseAnswer::Unavailable, TTL * 3 / 5).await);
     }
 
     fn setup() -> (TestClock, Store, Arc<Persister>) {
@@ -973,7 +920,7 @@ mod tests {
         let started = start_shards(&persister, ShardRange::full(1).unwrap()).await;
         park(&started, 0, 3, &clock);
         // The snapshot is written, then the fenced save of the record fails.
-        leases.current.store(UNAVAILABLE, Ordering::SeqCst);
+        leases.answer(LeaseCall::Current, LeaseAnswer::Unavailable);
         let before = clock.wall().as_unix_millis() as u64;
         persister.finish(started, true).await;
         let after = clock.wall().as_unix_millis() as u64;

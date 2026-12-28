@@ -128,80 +128,19 @@ impl ShardLeases {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::sync::atomic::{AtomicU8, Ordering};
-
-    use rda_base::rt::BoxFuture;
     use rda_base::time::Wall;
     use rda_rt::test::TestClock;
-    use rda_store::{LeaseStore, Memory, StoreError};
+    use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
+    use rda_store::{LeaseStore, Memory};
 
     use super::*;
 
     const TTL: Duration = Duration::from_secs(30);
 
-    /// What [`Unreliable`] answers: as the memory store does, that it is
-    /// unavailable, or (for a renewal) that the lease was lost.
-    pub(crate) const RENEW: u8 = 0;
-    pub(crate) const UNAVAILABLE: u8 = 1;
-    pub(crate) const CONFLICT: u8 = 2;
-
-    /// Leases in memory whose renewal, and whose check of a fenced write
-    /// (`current`), fail on demand.
-    pub(crate) struct Unreliable {
-        pub(crate) inner: Arc<Memory>,
-        pub(crate) renew: AtomicU8,
-        pub(crate) current: AtomicU8,
-    }
-
-    impl Unreliable {
-        /// Leases in `memory` that work until told otherwise.
-        pub(crate) fn new(memory: Arc<Memory>) -> Self {
-            Self {
-                inner: memory,
-                renew: AtomicU8::new(RENEW),
-                current: AtomicU8::new(RENEW),
-            }
-        }
-    }
-
-    impl LeaseStore for Unreliable {
-        fn acquire<'a>(
-            &'a self,
-            key: &'a str,
-            owner: &'a str,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            self.inner.acquire(key, owner, ttl)
-        }
-
-        fn renew<'a>(
-            &'a self,
-            lease: &'a Lease,
-            ttl: Duration,
-        ) -> BoxFuture<'a, Result<Lease, StoreError>> {
-            match self.renew.load(Ordering::SeqCst) {
-                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
-                CONFLICT => Box::pin(async { Err(StoreError::conflict("taken over")) }),
-                _ => self.inner.renew(lease, ttl),
-            }
-        }
-
-        fn release<'a>(&'a self, lease: &'a Lease) -> BoxFuture<'a, Result<(), StoreError>> {
-            self.inner.release(lease)
-        }
-
-        fn current<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-            match self.current.load(Ordering::SeqCst) {
-                UNAVAILABLE => Box::pin(async { Err(StoreError::unavailable("down")) }),
-                _ => self.inner.current(key),
-            }
-        }
-    }
-
     struct Setup {
         clock: TestClock,
         sessions: SessionStore,
-        store: Arc<Unreliable>,
+        store: Arc<FlakyLeases>,
         leases: ShardLeases,
     }
 
@@ -210,7 +149,7 @@ pub(crate) mod tests {
     async fn setup() -> Setup {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
         let memory = Arc::new(Memory::new(Arc::new(clock.clone())));
-        let store = Arc::new(Unreliable::new(Arc::clone(&memory)));
+        let store = Arc::new(FlakyLeases::new(memory.clone(), Arc::new(clock.clone())));
         let sessions = SessionStore::new(memory, store.clone());
         let leases = ShardLeases::start(
             sessions.clone(),
@@ -282,9 +221,9 @@ pub(crate) mod tests {
             ..
         } = setup().await;
         pass(&clock, Duration::from_secs(9)).await;
-        store.renew.store(UNAVAILABLE, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
         pass(&clock, Duration::from_secs(8)).await;
-        store.renew.store(RENEW, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
         // Retried every tenth of the TTL: the store answers again before
         // the lease went unconfirmed for too long.
         pass(&clock, Duration::from_secs(4)).await;
@@ -308,11 +247,11 @@ pub(crate) mod tests {
             leases,
         } = setup().await;
         pass(&clock, Duration::from_secs(5)).await;
-        store.renew.store(CONFLICT, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Conflict);
         pass(&clock, Duration::from_secs(6)).await;
         leases.lost().await;
         assert!(leases.get(0).is_none());
-        store.renew.store(RENEW, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
         assert!(leases.confirm(0).await.is_none());
         // Another process takes over shard 0 once its lease expires; the
         // release does not touch it.
@@ -320,7 +259,6 @@ pub(crate) mod tests {
         assert!(taken_by_another(&sessions, 0).await);
         leases.release().await;
         let current = store
-            .inner
             .current(&SessionStore::lease_key(0))
             .await
             .unwrap()
@@ -337,11 +275,11 @@ pub(crate) mod tests {
             ..
         } = setup().await;
         pass(&clock, Duration::from_secs(9)).await;
-        store.renew.store(UNAVAILABLE, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
         // Unconfirmed for 0.6 of the TTL: given up, although the store
         // answers again before the lease would expire there.
         pass(&clock, TTL * 3 / 5 + Duration::from_secs(3)).await;
-        store.renew.store(RENEW, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
         leases.lost().await;
         assert!(leases.get(0).is_none());
         assert!(leases.get(1).is_none());
@@ -358,10 +296,10 @@ pub(crate) mod tests {
         } = setup().await;
         let stop = Cancellation::new();
         let lose = async || {
-            store.renew.store(UNAVAILABLE, Ordering::SeqCst);
+            store.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
             // The renewals succeed until then, at most a third of the TTL ago.
             pass(&clock, TTL * 3 / 5 + Duration::from_secs(5)).await;
-            store.renew.store(RENEW, Ordering::SeqCst);
+            store.answer(LeaseCall::Renew, LeaseAnswer::Normal);
             assert!(leases.get(0).is_none());
         };
         // The store was away for a moment: the lease did not even expire.
@@ -388,7 +326,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_failed_confirmation_gives_the_lease_up() {
         let Setup { store, leases, .. } = setup().await;
-        store.renew.store(UNAVAILABLE, Ordering::SeqCst);
+        store.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
         assert!(leases.confirm(1).await.is_none());
         leases.lost().await;
         assert!(leases.get(1).is_none());
