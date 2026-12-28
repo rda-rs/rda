@@ -272,6 +272,80 @@ impl From<UserWithMember> for crate::user::User {
     }
 }
 
+/// What a [`User`](crate::user::User) can do, for the users a message event
+/// mentions.
+impl UserWithMember {
+    /// Whether the user is a bot; see
+    /// [`User::is_bot`](crate::user::User::is_bot).
+    pub fn is_bot(&self) -> bool {
+        self.bot == Some(true)
+    }
+
+    /// The name Discord shows for the user where the message was sent: their
+    /// nickname in the server, otherwise their display name, otherwise their
+    /// username.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::gateway::MessageCreate;
+    ///
+    /// fn mentioned(message: &MessageCreate) -> String {
+    ///     let names: Vec<_> = message.mentions.iter().map(|user| user.display_name()).collect();
+    ///     names.join(", ")
+    /// }
+    /// # let _ = mentioned;
+    /// ```
+    pub fn display_name(&self) -> &str {
+        let nick = self
+            .member
+            .as_ref()
+            .and_then(|member| member.nick.as_deref());
+        nick.or(self.global_name.as_deref())
+            .unwrap_or(&self.username)
+    }
+
+    /// The URL of the user's avatar, or `None` if they have not set one; see
+    /// [`User::avatar_url`](crate::user::User::avatar_url).
+    pub fn avatar_url(&self) -> Option<crate::cdn::CdnUrl> {
+        let hash = self.avatar.as_ref()?;
+        Some(crate::cdn::CdnUrl::user_avatar(self.id, hash))
+    }
+
+    /// The URL of the avatar Discord displays for the user outside of a
+    /// server: their avatar if set, otherwise their default avatar.
+    ///
+    /// A member can have another avatar in the server; its hash is in
+    /// [`member`](Self::member), and
+    /// [`CdnUrl::guild_member_avatar`](crate::cdn::CdnUrl::guild_member_avatar)
+    /// makes the URL of it.
+    pub fn display_avatar_url(&self) -> crate::cdn::CdnUrl {
+        self.avatar_url().unwrap_or_else(|| {
+            let index = crate::cdn::default_avatar_index(self.id, &self.discriminator);
+            crate::cdn::CdnUrl::default_user_avatar(index)
+        })
+    }
+
+    /// The user's mention, `<@id>`; see
+    /// [`User::mention`](crate::user::User::mention).
+    pub fn mention(&self) -> crate::format::Mention {
+        self.id.mention()
+    }
+}
+
+impl From<&UserWithMember> for UserId {
+    /// The user's ID, so a user can stand where an ID is asked for.
+    fn from(user: &UserWithMember) -> Self {
+        user.id
+    }
+}
+
+impl crate::format::Mentionable for UserWithMember {
+    fn to_mention(&self) -> crate::format::Mention {
+        self.mention()
+    }
+}
+
 /// The list fields of `GUILD_CREATE` whose objects Discord sends without
 /// `guild_id`; RDA fills it from the guild's `id`.
 // discord: gateway-events.mdx (Guild Create: these lack guild_id).
@@ -521,5 +595,29 @@ mod tests {
                 "attachments": [], "embeds": [], "pinned": false, "type": 0}"#,
             "MessageCreate",
         );
+    }
+
+    #[test]
+    fn a_mentioned_user_has_the_name_of_the_server_first() {
+        let read = |rest: &str| -> super::UserWithMember {
+            let json = format!(
+                r#"{{"id": "80351110224678912", "username": "nelly", "discriminator": "0",
+                    "avatar": null{rest}}}"#
+            );
+            serde_json::from_str(&json).unwrap()
+        };
+        let user = read("");
+        assert_eq!(user.display_name(), "nelly");
+        assert!(!user.is_bot() && user.avatar_url().is_none());
+        assert_eq!(user.mention().to_string(), "<@80351110224678912>");
+        let plain = crate::user::User::from(user.clone());
+        assert_eq!(user.display_avatar_url(), plain.display_avatar_url());
+
+        let member = r#", "global_name": "Nelly", "bot": true, "member": {"roles": [],
+            "joined_at": null, "deaf": false, "mute": false, "flags": 0"#;
+        assert_eq!(read(&format!("{member}}}")).display_name(), "Nelly");
+        let user = read(&format!(r#"{member}, "nick": "Nell"}}"#));
+        assert_eq!(user.display_name(), "Nell");
+        assert!(user.is_bot());
     }
 }
