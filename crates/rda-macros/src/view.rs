@@ -371,7 +371,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         );
         return errors
             .0
-            .map(|error| error.to_compile_error())
+            .map(|error| broken(&error, &args, &block, &type_name, &actions))
             .unwrap_or_default();
     };
     if actions.is_empty() {
@@ -395,7 +395,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
     if let Some(error) = errors.0 {
-        return error.to_compile_error();
+        return broken(&error, &args, &block, &type_name, &actions);
     }
 
     let krate = &args.krate;
@@ -579,6 +579,85 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             #timeout
 
             #on_timeout
+        }
+
+        #persistent
+    }
+}
+
+/// What the macro makes of a `block` with an `error`: the error, and beside it
+/// the methods of the block, the enum of the actions and impls that never run,
+/// so that the uses of the View elsewhere are not errors too.
+fn broken(
+    error: &syn::Error,
+    args: &Args,
+    block: &ItemImpl,
+    type_name: &Ident,
+    actions: &[Action],
+) -> TokenStream {
+    let error = error.to_compile_error();
+    if block.trait_.is_some() || !block.generics.params.is_empty() {
+        return error;
+    }
+    let krate = &args.krate;
+    let private = quote!(#krate::__private);
+    let self_ty = &block.self_ty;
+    let enum_name = format_ident!("{}Action", type_name);
+    // Two actions with one name are an error of their own.
+    let mut variants: Vec<&Action> = Vec::new();
+    for action in actions {
+        if variants.iter().all(|other| other.variant != action.variant) {
+            variants.push(action);
+        }
+    }
+    let variants = variants.iter().map(|action| {
+        let variant = &action.variant;
+        let data = fields(&action.data);
+        quote!(#variant #data)
+    });
+    let persistent = args.persistent.then(|| {
+        quote! {
+            impl #private::PersistentView for #self_ty {
+                const NAME: &'static str = "";
+            }
+        }
+    });
+    quote! {
+        #error
+
+        #[allow(dead_code, missing_docs)]
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum #enum_name {
+            #(#variants,)*
+        }
+
+        impl #private::ViewAction for #enum_name {
+            fn write(&self, _: &mut ::std::string::String) {
+                ::core::unimplemented!()
+            }
+
+            fn parse(_: &str) -> ::core::option::Option<Self> {
+                ::core::unimplemented!()
+            }
+        }
+
+        #[allow(dead_code)]
+        #block
+
+        impl #private::View for #self_ty {
+            type Action = #enum_name;
+
+            fn render(&self, _: &mut #krate::interaction::view::Ui<Self>) {
+                ::core::unimplemented!()
+            }
+
+            async fn on_action(
+                &mut self,
+                _: #private::ComponentCtx,
+                _: #enum_name,
+            ) -> #private::Result {
+                ::core::unimplemented!()
+            }
         }
 
         #persistent
@@ -826,6 +905,38 @@ mod tests {
         assert!(output.contains("needs `#[view(persistent)]`"), "{output}");
         assert!(output.contains("must be an `async fn`"), "{output}");
         assert!(output.contains("`&mut self` first"), "{output}");
+    }
+
+    #[test]
+    fn a_broken_block_keeps_its_methods_and_is_still_a_view() {
+        let output = expand(
+            quote!(persistent),
+            quote! {
+                impl Counter {
+                    fn render(&self, ui: &mut Ui<Self>) { ui.button("+1", Self::inc); }
+                    #[action]
+                    async fn inc(&self, ctx: ComponentCtx) -> Result { Ok(()) }
+                    #[action(by)]
+                    async fn add(&mut self, ctx: ComponentCtx, by: u8) -> Result { Ok(()) }
+                    pub fn new() -> Self { Self { count: 0 } }
+                }
+            },
+        )
+        .to_string();
+        assert!(output.contains("`&mut self` first"), "{output}");
+        assert!(output.contains("pub fn new ()"), "{output}");
+        assert!(!output.contains("# [action"), "{output}");
+        // What the other code of the bot uses.
+        for part in [
+            "enum CounterAction { Inc , Add (u8) , }",
+            "__private :: ViewAction for CounterAction",
+            "__private :: View for Counter",
+            "__private :: PersistentView for Counter",
+        ] {
+            assert!(output.contains(part), "{part}: {output}");
+        }
+        // The body of `render` could name the broken method.
+        assert!(!output.contains("ui . button"), "{output}");
     }
 
     #[test]
