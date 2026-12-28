@@ -2110,6 +2110,44 @@ mod tests {
     }
 
     #[test]
+    fn install_and_defer_reach_the_definition_and_the_settings() {
+        let expand = |attr| {
+            expand(
+                attr,
+                quote! {
+                    /// Shows the weather
+                    async fn weather(ctx: Ctx) -> R { Ok(()) }
+                },
+            )
+            .to_string()
+        };
+        let output = expand(quote!(install = [guild, user], defer = auto));
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains(". integration_types (["), "{output}");
+        assert!(
+            output.contains("ApplicationIntegrationType :: GuildInstall ,"),
+            "{output}"
+        );
+        assert!(
+            output.contains("ApplicationIntegrationType :: UserInstall])"),
+            "{output}"
+        );
+        assert!(output.contains("Defer :: Auto)"), "{output}");
+
+        let plain = expand(quote!());
+        assert!(!plain.contains("integration_types"), "{plain}");
+        assert!(!plain.contains("Defer ::"), "{plain}");
+
+        for (attr, message) in [
+            (quote!(install = [server]), "expected one of: guild, user"),
+            (quote!(defer = later), "`defer = auto`"),
+        ] {
+            let output = expand(attr);
+            assert!(output.contains(message), "{output}");
+        }
+    }
+
+    #[test]
     fn on_error_and_middleware_fill_the_scope() {
         let output = expand(
             quote!(on_error = explain, middleware = audit, middleware = timing),
