@@ -1381,6 +1381,8 @@ need none of it.
 
 ### Fixed
 
+- A request never waits longer than its `max_wait` for a permit. Behind an
+  earlier request on the same route it did, also with a `max_wait` of zero.
 - `types = [..]` of an `Attachment` option is checked for files of a message
   too, not only in the slash form of a command.
 - A call whose connection was lost while a move to another channel got no

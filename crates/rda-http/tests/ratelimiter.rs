@@ -103,6 +103,35 @@ async fn an_empty_bucket_waits_for_its_reset_or_rejects_past_max_wait() {
     );
 }
 
+/// Whether a request got a permit within `max_wait`, and how long that took.
+async fn try_for(limiter: &RateLimiter, clock: &TestClock, max_wait: Duration) -> (bool, Duration) {
+    let (route, start) = (route(), clock.mono());
+    let permit = limiter.acquire(&route, Priority::Realtime, max_wait);
+    let granted = permit.await.map(drop).is_ok();
+    (granted, clock.mono() - start)
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_longer_than_they_said_behind_others() {
+    let (limiter, clock, _tracker) = start();
+    let sent = limiter
+        .acquire(&route(), Priority::Realtime, secs(1))
+        .await
+        .unwrap();
+    // Waits for the response to the first one, and has time.
+    let patient = tokio::spawn({
+        let (limiter, clock) = (limiter.clone(), clock.clone());
+        async move { try_for(&limiter, &clock, secs(3600)).await }
+    });
+    tokio::task::yield_now().await;
+    let now = Duration::ZERO;
+    assert_eq!(try_for(&limiter, &clock, now).await, (false, now));
+    assert_eq!(try_for(&limiter, &clock, secs(5)).await, (false, secs(5)));
+    assert!(!patient.is_finished());
+    sent.complete(Some(headers(1, "1")), None);
+    assert_eq!(patient.await.unwrap(), (true, secs(5)));
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_abandoned_request_gives_its_slot_back() {
     let (limiter, clock, _tracker) = start();

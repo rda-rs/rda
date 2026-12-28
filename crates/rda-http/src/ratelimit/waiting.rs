@@ -82,6 +82,9 @@ pub(super) struct Waiting {
     gated: BTreeMap<(Priority, u64), RouteKey>,
     /// The routes of `gated` by the deadline of their first waiter.
     deadlines: BTreeMap<(Mono, u64), RouteKey>,
+    /// The routes of the waiters that are not the first of their line, by
+    /// deadline: the first one may wait much longer than they can.
+    behind: BTreeMap<(Mono, u64), RouteKey>,
     /// The routes to look at again, by when.
     later: BTreeMap<(Mono, u64), RouteKey>,
 }
@@ -108,6 +111,9 @@ impl Waiting {
             self.by_major.entry(key.major).or_default().push(key);
             Line::default()
         });
+        if !line.waiters.is_empty() {
+            self.behind.insert((waiter.deadline, waiter.seq), key);
+        }
         line.waiters.push_back(waiter);
     }
 
@@ -143,7 +149,11 @@ impl Waiting {
     /// has to be [taken out](Self::take_out).
     pub(super) fn first(&mut self, key: RouteKey) -> Option<&Waiter> {
         let waiters = &mut self.lines.get_mut(&key)?.waiters;
-        while waiters.front().is_some_and(|first| first.reply.is_closed()) {
+        while let Some(first) = waiters.front() {
+            self.behind.remove(&(first.deadline, first.seq));
+            if !first.reply.is_closed() {
+                break;
+            }
             waiters.pop_front();
         }
         if waiters.is_empty() {
@@ -153,9 +163,30 @@ impl Waiting {
         self.lines.get(&key)?.waiters.front()
     }
 
-    /// Takes the first waiter of `key` out of its line.
+    /// Takes the first waiter of `key` out of its line, after
+    /// [`first`](Self::first) named it.
     pub(super) fn pop(&mut self, key: RouteKey) -> Option<Waiter> {
         self.lines.get_mut(&key)?.waiters.pop_front()
+    }
+
+    /// Takes out a waiter whose deadline has come while others are still
+    /// before it in its line.
+    pub(super) fn pop_overdue(&mut self, now: Mono) -> Option<Waiter> {
+        while self.next_deadline().is_some_and(|deadline| deadline <= now) {
+            let ((_, seq), key) = self.behind.pop_first()?;
+            let Some(line) = self.lines.get_mut(&key) else {
+                continue;
+            };
+            if let Ok(index) = line.waiters.binary_search_by_key(&seq, |waiter| waiter.seq) {
+                return line.waiters.remove(index);
+            }
+        }
+        None
+    }
+
+    /// The next deadline of a waiter that is not the first of its line.
+    pub(super) fn next_deadline(&self) -> Option<Mono> {
+        self.behind.first_key_value().map(|(&(at, _), _)| at)
     }
 
     fn forget(&mut self, key: RouteKey) {

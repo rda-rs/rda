@@ -157,7 +157,9 @@ impl RateLimiter {
     /// # Errors
     ///
     /// [`AcquireError::RateLimited`] when the permit would come later than
-    /// `max_wait` from now (a `max_wait` of zero never waits);
+    /// `max_wait` from now (a `max_wait` of zero never waits), also when that
+    /// is because of earlier requests on the route. Its `retry_after` is zero
+    /// when nobody knows how long those take;
     /// [`AcquireError::Unavailable`] when the limiter task is gone.
     pub async fn acquire(
         &self,
@@ -386,6 +388,10 @@ impl Actor {
                     self.place(key, now);
                 }
                 self.pump(now);
+                // Last, so that nobody is refused who could go just now.
+                while let Some(waiter) = self.waiting.pop_overdue(now) {
+                    let _ = waiter.reply.send(Reply::Rejected(Duration::ZERO));
+                }
             }
             // Usually nobody waits and the timer stays where it is; setting
             // it costs more than all of the above.
@@ -406,7 +412,8 @@ impl Actor {
     }
 
     /// When something can change without a message: a route set aside is
-    /// due, or the global gate opens for the routes that wait for it.
+    /// due, the global gate opens for the routes that wait for it, or
+    /// somebody in the middle of a line has waited long enough.
     fn next_wake(&self, now: Mono) -> Mono {
         let gate = if self.waiting.waits_for_gate() {
             self.limiter.gate(now)
@@ -417,6 +424,7 @@ impl Actor {
             .next_due()
             .into_iter()
             .chain(gate)
+            .chain(self.waiting.next_deadline())
             .min()
             .unwrap_or(Mono::from_nanos(u64::MAX))
     }
