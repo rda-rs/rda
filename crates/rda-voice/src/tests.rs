@@ -594,6 +594,10 @@ async fn a_resume_keeps_playing() {
     let mut events = call.events();
     let track = call.play(input::frames(std::iter::repeat_n(vec![1, 2, 3], 1000)));
     until("audio", || fake.state().packets.len() >= 3).await;
+    let speaking = || fake.sent(5).last().map(|m| m["d"]["speaking"].clone());
+    assert_eq!(speaking(), Some(1.into()));
+    call.set_priority(true);
+    until("priority", || speaking() == Some(5.into())).await;
     fake.close(4015);
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
     assert_eq!(next(&mut events).await, CallEvent::Connected);
@@ -601,6 +605,9 @@ async fn a_resume_keeps_playing() {
     until("more audio", || fake.state().packets.len() >= sent + 3).await;
     assert_eq!(fake.sent(7).len(), 1);
     assert_eq!(fake.sent(0).len(), 1);
+    // The microphone, the priority, and both again after the resume.
+    assert_eq!(fake.sent(5).len(), 3);
+    assert_eq!(speaking(), Some(5.into()));
 
     // Pausing ends the audio with five silence frames.
     call.pause();

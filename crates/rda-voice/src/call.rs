@@ -24,7 +24,7 @@ use crate::error::DisconnectReason;
 use crate::error::VerificationError;
 use crate::gateway::close::CloseAction;
 use crate::gateway::connection::{self, Command, Connection, Event, MemberEvent, Target};
-use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE};
+use crate::gateway::payload::{Credentials, SPEAKING_MICROPHONE, SPEAKING_PRIORITY};
 use crate::input::{Input, InputError};
 use crate::metrics::Metrics;
 use crate::mixer::{self, Track};
@@ -192,6 +192,8 @@ pub(crate) enum Control {
     ShardClosed,
     /// The call's own mute or deafen flag changed.
     OwnFlags,
+    /// The call became a priority speaker, or stopped being one.
+    Priority,
     Leave,
 }
 
@@ -219,6 +221,8 @@ struct Before {
 pub(crate) struct Own {
     mute: AtomicBool,
     deaf: AtomicBool,
+    /// Whether the bot speaks with priority.
+    priority: AtomicBool,
     /// The channel the bot is in; 0 for none.
     channel: AtomicU64,
     /// The latest round trip to the voice gateway in nanoseconds; 0 while
@@ -439,6 +443,26 @@ impl Call {
     /// [`set_self_deaf`](Self::set_self_deaf).
     pub fn is_self_deafened(&self) -> bool {
         self.own.flags().1
+    }
+
+    /// Makes the bot a priority speaker, or no longer: while it plays, the
+    /// clients of the members turn everyone else down, as for an announcement
+    /// over a conversation. The bot needs the Priority Speaker permission in
+    /// the channel.
+    ///
+    /// It can change while a track plays. The setting stays for the life of
+    /// the call, across moves and reconnects. Nothing happens once the call
+    /// has ended.
+    pub fn set_priority(&self, priority: bool) {
+        if self.own.priority.swap(priority, Ordering::Relaxed) != priority {
+            self.send(Control::Priority);
+        }
+    }
+
+    /// Whether the bot speaks with priority; see
+    /// [`set_priority`](Self::set_priority).
+    pub fn is_priority(&self) -> bool {
+        self.own.priority.load(Ordering::Relaxed)
     }
 
     /// What the driver of the call shares with its handles.
@@ -1324,6 +1348,12 @@ impl Driver {
                     self.send_voice_state(self.target);
                 }
             }
+            Control::Priority => {
+                // Without audio the next start of it carries the flag.
+                if self.active.load(Ordering::Relaxed) {
+                    self.speak(SPEAKING_MICROPHONE);
+                }
+            }
             Control::ShardClosed => return self.finish(DisconnectReason::ShardClosed, false),
             Control::Leave => return self.finish(DisconnectReason::Left, true),
         }
@@ -1615,8 +1645,12 @@ impl Driver {
         self.sink_sent = Some(wants);
     }
 
-    /// Sends a speaking state for the mixer thread.
-    fn speak(&self, flags: u8) {
+    /// Sends a speaking state for the mixer thread, with the priority flag
+    /// if the call has it.
+    fn speak(&self, mut flags: u8) {
+        if flags != 0 && self.own.priority.load(Ordering::Relaxed) {
+            flags |= SPEAKING_PRIORITY;
+        }
         if let Some(connection) = &self.connection {
             let _ = connection.commands.send(Command::Speaking(flags));
         }

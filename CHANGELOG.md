@@ -1412,6 +1412,8 @@ need none of it.
 - `WebhookIdExt::fetch` fetches a webhook by its ID.
 - `TextChannel`, `VoiceChannel`, `ForumChannel` and `CategoryChannel` are in
   the prelude.
+- `Call::set_priority` makes the bot a priority speaker: the clients turn
+  everyone else down while it plays.
 
 ### Changed
 

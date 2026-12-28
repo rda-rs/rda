@@ -54,6 +54,9 @@ pub(crate) const MAX_DAVE_PROTOCOL_VERSION: u16 = 0;
 /// The speaking flag for normal voice audio.
 // discord: voice-connections.mdx, "Speaking": Microphone = 1 << 0.
 pub(crate) const SPEAKING_MICROPHONE: u8 = 1;
+/// The speaking flag that lowers the audio of everyone else.
+// discord: voice-connections.mdx, "Speaking": Priority = 1 << 2.
+pub(crate) const SPEAKING_PRIORITY: u8 = 1 << 2;
 
 /// A message for the voice gateway, made outside the connection task.
 #[derive(Clone, Debug, PartialEq, Eq)]

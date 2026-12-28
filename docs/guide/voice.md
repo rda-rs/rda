@@ -114,6 +114,8 @@ music.set_volume(1.0);
 - `call.set_self_mute(true)` and `call.set_self_deaf(true)` change what
   Discord shows for the bot; `call.channel_id()` is its channel now and
   `call.latency()` the round trip to the voice server.
+- `call.set_priority(true)` turns the others down while the bot plays, for an
+  announcement. The bot needs the Priority Speaker permission.
 - To play songs one after the other, use
   [the call's queue](voice-queue.md).
 - A single Opus track at volume 1.0 is sent as it is, without decoding:
