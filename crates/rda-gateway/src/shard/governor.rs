@@ -1,6 +1,9 @@
 //! The reconnect governor: how long to wait before reconnecting, when to
 //! stop resuming and identify instead, and when to pause.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! Reconnecting spends scarce resources: every new session uses one of the
 //! bot's daily session starts, and failing requests count toward Discord's
 //! invalid request limit. The governor makes sure no failure loop spends them

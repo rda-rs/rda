@@ -1,5 +1,8 @@
 //! Resharding a bot whose shards run in several processes.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! A bot that outgrows its shard count gets close code 4011 (sharding
 //! required) on a shard. When its shards are split across processes, no
 //! single process can start the new shards alone: the processes agree on a

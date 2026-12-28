@@ -33,9 +33,11 @@ pub mod codec;
 pub mod command;
 #[cfg(feature = "unstable-conformance")]
 pub mod conformance;
+#[doc(hidden)]
 pub mod control;
 pub mod log;
 pub mod partition;
+#[doc(hidden)]
 pub mod router;
 
 use std::fmt;

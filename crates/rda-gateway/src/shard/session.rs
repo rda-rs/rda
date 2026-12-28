@@ -17,7 +17,7 @@ use super::command::BotPresence;
 use super::governor::Failure;
 use super::heartbeat::{Beat, Heartbeat, SeqCheck, Sequence};
 use super::outbound::{GatewayCommandError, MAX_PAYLOAD, Outbound, Sender};
-use super::peek::Envelope;
+use super::peek::Peeked;
 
 /// The gateway API version RDA speaks.
 pub const API_VERSION: u8 = 10;
@@ -132,6 +132,9 @@ impl SessionConfig {
 }
 
 /// Where the connection stands.
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Phase {
@@ -150,6 +153,9 @@ pub enum Phase {
 }
 
 /// What the IO task has to do after a frame.
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Step {
@@ -173,6 +179,9 @@ pub enum Step {
 }
 
 /// A frame that does not follow the protocol (missing or broken `d`).
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProtocolError(&'static str);
 
@@ -192,6 +201,9 @@ struct Resumable {
 }
 
 /// The session state of one shard.
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Debug)]
 pub struct Session {
     config: SessionConfig,
@@ -396,7 +408,7 @@ impl Session {
     pub fn on_frame(
         &mut self,
         raw: &[u8],
-        envelope: &Envelope,
+        envelope: &Peeked,
         now: Mono,
         jitter: f64,
     ) -> Result<Step, ProtocolError> {
@@ -436,7 +448,7 @@ impl Session {
     fn on_hello(
         &mut self,
         raw: &[u8],
-        envelope: &Envelope,
+        envelope: &Peeked,
         now: Mono,
         jitter: f64,
     ) -> Result<Step, ProtocolError> {
@@ -462,7 +474,7 @@ impl Session {
         }
     }
 
-    fn on_dispatch(&mut self, raw: &[u8], envelope: &Envelope) -> Step {
+    fn on_dispatch(&mut self, raw: &[u8], envelope: &Peeked) -> Step {
         self.seq_check = envelope
             .seq
             .map_or(SeqCheck::Next, |seq| self.seq.observe(seq));

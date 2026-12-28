@@ -87,6 +87,7 @@ use rda_model::id::{MessageId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_model::message::Message;
 
+#[doc(inline)]
 pub use rda_gateway::waiter::{CapacityExceeded, EndReason, Registry};
 
 use super::component::{ComponentCtx, ComponentId};

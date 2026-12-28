@@ -20,7 +20,7 @@ mod linux {
     use rda_gateway::dispatch::{DispatchParseError, Payload};
     use rda_gateway::pipeline::process;
     use rda_gateway::shard::compress::{Decompressor, Inflated, Scheme};
-    use rda_gateway::shard::peek::{Envelope, peek};
+    use rda_gateway::shard::peek::{Peeked, peek};
     use rda_model::decode::DecodeReport;
     use rda_model::gateway::{DispatchEvent, EventKind};
     use rda_model::id::GuildId;
@@ -64,12 +64,12 @@ mod linux {
         fixtures::dispatch_data_first("GUILD_CREATE", 7, &data())
     }
 
-    // Envelope of a dispatch in Discord's key order: `d` is not scanned.
+    // Peeked of a dispatch in Discord's key order: `d` is not scanned.
     #[library_benchmark]
     #[bench::message_1k(args = (), setup = message_1k)]
     #[bench::message_3k(args = (), setup = message_3k)]
     #[bench::guild_5m(args = (large_guild), setup = fast)]
-    fn peek_fast(message: Vec<u8>) -> (Vec<u8>, Envelope) {
+    fn peek_fast(message: Vec<u8>) -> (Vec<u8>, Peeked) {
         let envelope = peek(black_box(&message)).expect("a valid message");
         (message, envelope)
     }
@@ -82,13 +82,13 @@ mod linux {
         fixtures::dispatch_data_first("MESSAGE_CREATE", 42, &fixtures::message_create())
     }
 
-    // Envelope of a dispatch with `d` first: the whole payload is
+    // Peeked of a dispatch with `d` first: the whole payload is
     // stepped over.
     #[library_benchmark]
     #[bench::message_1k(args = (), setup = message_1k_data_first)]
     #[bench::message_3k(args = (), setup = message_3k_data_first)]
     #[bench::guild_5m(args = (large_guild), setup = slow)]
-    fn peek_slow(message: Vec<u8>) -> (Vec<u8>, Envelope) {
+    fn peek_slow(message: Vec<u8>) -> (Vec<u8>, Peeked) {
         let envelope = peek(black_box(&message)).expect("a valid message");
         (message, envelope)
     }

@@ -1,6 +1,9 @@
 //! The peek scanner: reads a gateway message's envelope (`op`, `t`, `s` and
 //! where `d` is) without parsing the payload.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! Every gateway message is a JSON object `{"op": .., "d": .., "s": .., "t":
 //! ..}`. The shard needs the envelope of every message (to track the sequence
 //! number, answer heartbeats and route events), but most payloads are parsed
@@ -16,7 +19,7 @@ pub const MAX_DEPTH: usize = 64;
 /// The envelope of one gateway message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Envelope {
+pub struct Peeked {
     /// The opcode (`op`).
     pub op: u8,
     /// The sequence number (`s`), for dispatches; `None` if absent or null.
@@ -30,7 +33,7 @@ pub struct Envelope {
     pub data: Option<Range<usize>>,
 }
 
-impl Envelope {
+impl Peeked {
     /// The event name in `message`, the buffer this envelope was read from.
     pub fn event_name<'m>(&self, message: &'m [u8]) -> Option<&'m [u8]> {
         self.event.clone().and_then(|range| message.get(range))
@@ -103,7 +106,7 @@ impl std::error::Error for PeekError {}
 /// assert_eq!(envelope.data(message), Some(&br#"{"t":"nested","content":"hi"}"#[..]));
 /// # Ok::<(), rda_gateway::shard::peek::PeekError>(())
 /// ```
-pub fn peek(message: &[u8]) -> Result<Envelope, PeekError> {
+pub fn peek(message: &[u8]) -> Result<Peeked, PeekError> {
     let mut scan = Scanner {
         bytes: message,
         at: 0,
@@ -152,7 +155,7 @@ pub fn peek(message: &[u8]) -> Result<Envelope, PeekError> {
             _ => return Err(PeekError::Malformed(scan.at)),
         }
     }
-    Ok(Envelope {
+    Ok(Peeked {
         op: op.ok_or(PeekError::MissingOp)?,
         seq,
         event,

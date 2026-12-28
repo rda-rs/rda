@@ -7,13 +7,16 @@ pub mod command;
 pub mod compress;
 mod connect;
 pub mod control;
+#[doc(hidden)]
 pub mod governor;
-pub mod heartbeat;
+mod heartbeat;
 pub mod identify;
 pub mod interaction;
 pub mod outbound;
 mod outbox;
+#[doc(hidden)]
 pub mod overlap;
+#[doc(hidden)]
 pub mod peek;
 pub mod session;
 pub mod task;

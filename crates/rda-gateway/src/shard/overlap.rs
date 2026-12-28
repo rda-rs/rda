@@ -1,6 +1,9 @@
 //! [`Overlap`]: drops the dispatches that two generations of shards both
 //! receive while they run side by side.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! When a bot is resharded without downtime, a new generation of shards
 //! (with the new shard count) connects while the old one still runs, and
 //! for a while every event reaches the bot twice: once through the old

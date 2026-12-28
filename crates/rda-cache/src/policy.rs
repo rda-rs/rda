@@ -631,7 +631,7 @@ impl CachePolicy {
     ///     .sweep(CacheResource::Threads, Sweep::every(mins(5)).older_than(hours(2)))
     ///     .sweep(CacheResource::ScheduledEvents, Sweep::off());
     /// let sweepers = Cache::with_policy(policy).sweepers();
-    /// assert!(sweepers.contains(&(Sweeper::ArchivedThreads { older_than: hours(2) }, mins(5))));
+    /// assert!(sweepers.contains(&(Sweeper::archived_threads(hours(2)), mins(5))));
     /// assert!(!sweepers.iter().any(|(sweeper, _)| *sweeper == Sweeper::FinishedScheduledEvents));
     /// ```
     #[must_use]

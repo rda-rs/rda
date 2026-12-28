@@ -355,6 +355,12 @@ need none of it.
   `Queue::push_front` is `push_next`.
 - `rda-lavalink` had two types named `PlayerUpdate`: what a node reports about a
   player is a `PlayerStateUpdate` now, also as a variant of `Incoming`.
+- `rda-gateway`: what only the other crates of RDA use is hidden from the
+  documentation and no longer part of the public API: `waiter`,
+  `persist::{fatal, generation, lease}`, `shard::{governor, overlap, peek}`,
+  `pipeline::lost_guilds`, `source::{control, router}`, and the session and
+  decompression state machines. `shard::heartbeat` is private. Bots reach
+  what they need of it through `rda`.
 
 ### Added
 

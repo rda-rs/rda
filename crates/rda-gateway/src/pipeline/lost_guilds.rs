@@ -2,6 +2,9 @@
 //! whose `GUILD_CREATE` never arrives whole is reported loudly once
 //! instead of quietly refetched on every session.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! A `GUILD_CREATE` too large for the shard's message limit, or one that
 //! does not parse, is lost; with the cache the guild is fetched over REST
 //! instead, every time. That keeps the bot working, but a guild that is

@@ -1,6 +1,9 @@
 //! Crash-loop protection across restarts: a marker in the bot's store that
 //! remembers a fatal error.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! An orchestrator restarts a process that exits, so a bot whose token was
 //! revoked or whose intents are not allowed would otherwise reconnect to
 //! Discord in a tight loop, each time spending a session start and adding

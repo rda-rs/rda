@@ -1,6 +1,9 @@
 //! The session leases of a process's shards: taking them, and keeping them
 //! renewed until the sessions are saved.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! A lease per shard (in [`SessionStore`]) keeps two processes from running
 //! the same shard, and so the same session, at once. [`acquire`] takes one,
 //! waiting while another process holds it. A [`LeaseKeeper`] renews the

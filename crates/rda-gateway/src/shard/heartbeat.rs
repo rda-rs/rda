@@ -8,7 +8,7 @@ use rda_base::time::Mono;
 /// What the heartbeat timer asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Beat {
+pub(crate) enum Beat {
     /// Not due yet.
     Wait,
     /// Send a heartbeat now.
@@ -32,7 +32,7 @@ pub enum Beat {
 // discord: developers/events/gateway.mdx, "Sending Heartbeats": no
 // Heartbeat ACK between heartbeats means a failed or zombied connection.
 #[derive(Clone, Debug)]
-pub struct Heartbeat {
+pub(crate) struct Heartbeat {
     interval: Duration,
     next: Mono,
     /// A scheduled heartbeat was sent and no frame has arrived since.
@@ -40,13 +40,12 @@ pub struct Heartbeat {
     /// When the last scheduled heartbeat was sent, until its ACK arrives.
     awaiting_ack: Option<Mono>,
     latency: Option<Duration>,
-    late_acks: u64,
 }
 
 impl Heartbeat {
     /// The schedule after HELLO with `interval`, received at `now`. `jitter`
     /// in `[0, 1)` places the first heartbeat (pass a random value).
-    pub fn new(interval: Duration, now: Mono, jitter: f64) -> Self {
+    pub(crate) fn new(interval: Duration, now: Mono, jitter: f64) -> Self {
         let jitter = if jitter.is_finite() {
             jitter.clamp(0.0, 1.0)
         } else {
@@ -58,26 +57,22 @@ impl Heartbeat {
             silent: false,
             awaiting_ack: None,
             latency: None,
-            late_acks: 0,
         }
     }
 
     /// When the next heartbeat is due.
-    pub fn due(&self) -> Mono {
+    pub(crate) fn due(&self) -> Mono {
         self.next
     }
 
     /// Checks the schedule at `now`. On [`Beat::Send`] the caller sends a
     /// heartbeat; the next one is scheduled one interval from `now`.
-    pub fn poll(&mut self, now: Mono) -> Beat {
+    pub(crate) fn poll(&mut self, now: Mono) -> Beat {
         if now < self.next {
             return Beat::Wait;
         }
         if self.silent {
             return Beat::Zombie;
-        }
-        if self.awaiting_ack.is_some() {
-            self.late_acks += 1;
         }
         self.silent = true;
         self.awaiting_ack = Some(now);
@@ -86,12 +81,12 @@ impl Heartbeat {
     }
 
     /// Records that a frame arrived.
-    pub fn on_frame(&mut self) {
+    pub(crate) fn on_frame(&mut self) {
         self.silent = false;
     }
 
     /// Records a heartbeat ACK (opcode 11) at `now`.
-    pub fn on_ack(&mut self, now: Mono) {
+    pub(crate) fn on_ack(&mut self, now: Mono) {
         self.on_frame();
         if let Some(sent) = self.awaiting_ack.take() {
             self.latency = Some(now.saturating_duration_since(sent));
@@ -99,18 +94,12 @@ impl Heartbeat {
     }
 
     /// The round trip of the last acknowledged heartbeat.
-    pub fn latency(&self) -> Option<Duration> {
+    pub(crate) fn latency(&self) -> Option<Duration> {
         self.latency
     }
 
-    /// How many scheduled heartbeats went unacknowledged until the next one
-    /// (while other frames kept arriving).
-    pub fn late_acks(&self) -> u64 {
-        self.late_acks
-    }
-
     /// The interval Discord asked for.
-    pub fn interval(&self) -> Duration {
+    pub(crate) fn interval(&self) -> Duration {
         self.interval
     }
 }
@@ -118,7 +107,7 @@ impl Heartbeat {
 /// How a dispatch's sequence number relates to the last one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SeqCheck {
+pub(crate) enum SeqCheck {
     /// The next number, or the first of the session.
     Next,
     /// Higher than expected: `missing` numbers were skipped.
@@ -137,18 +126,18 @@ pub enum SeqCheck {
 /// number that is not higher than the last is reported as a duplicate and
 /// leaves it unchanged. It is what heartbeats and RESUME send.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Sequence {
+pub(crate) struct Sequence {
     last: Option<u64>,
 }
 
 impl Sequence {
     /// The last received sequence number.
-    pub fn last(&self) -> Option<u64> {
+    pub(crate) fn last(&self) -> Option<u64> {
         self.last
     }
 
     /// Records the sequence number of a dispatch.
-    pub fn observe(&mut self, seq: u64) -> SeqCheck {
+    pub(crate) fn observe(&mut self, seq: u64) -> SeqCheck {
         match self.last {
             Some(last) if seq <= last => SeqCheck::Duplicate,
             Some(last) => {
@@ -166,7 +155,7 @@ impl Sequence {
     }
 
     /// Forgets the number, for a new session.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.last = None;
     }
 }
@@ -198,7 +187,6 @@ mod tests {
         assert_eq!(beat.poll(at(0)), Beat::Send);
         beat.on_frame(); // a dispatch, no ACK
         assert_eq!(beat.poll(at(1000)), Beat::Send);
-        assert_eq!(beat.late_acks(), 1);
         assert_eq!(
             beat.poll(at(2000)),
             Beat::Zombie,
@@ -213,7 +201,6 @@ mod tests {
         beat.on_ack(at(42));
         assert_eq!(beat.latency(), Some(Duration::from_millis(42)));
         assert_eq!(beat.poll(at(1000)), Beat::Send);
-        assert_eq!(beat.late_acks(), 0);
     }
 
     #[test]

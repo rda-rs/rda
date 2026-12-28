@@ -2,6 +2,9 @@
 //! that travel in the partitions, ordered with the events, but are not
 //! Discord events and never reach the handlers.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! There is one so far, [`ShardGuilds`]. A shard's `READY` goes to one
 //! partition (it names no guild), but it changes the guilds of every
 //! partition: guilds it does not list are gone, for example after the bot

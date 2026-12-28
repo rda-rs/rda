@@ -1,5 +1,8 @@
 //! Feeds the deliveries of an [`EventSource`] into the processing pipeline.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! [`run`] reads deliveries and hands each to the processing task of the
 //! shard that received the event, as a
 //! [`ShardEvent::Dispatch`]

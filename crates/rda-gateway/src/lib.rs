@@ -1,15 +1,16 @@
-//! The Discord gateway client: shard connections and sessions, identify pacing, compression, the event processing pipeline and the internal waiter registry.
+//! The Discord gateway client: shard connections and sessions, identify pacing, compression and the event processing pipeline.
 //!
-//! Most bots use it through the `rda` crate's client. It has the IO-free
-//! building blocks of a shard in [`shard`]: the envelope scanner,
-//! transport decompression, heartbeat, the session state machine, the
-//! reconnect governor and the outgoing command limit; the shard IO task
-//! ([`shard::task`]); the processing task ([`pipeline::process`]) with the
+//! Most bots use it through the `rda` crate's client. It has the shard IO
+//! task ([`shard::task`]) with its settings, commands and close codes in
+//! [`shard`]; the processing task ([`pipeline::process`]) with the
 //! byte budget, the watermark and the parse pool for large payloads
 //! ([`pipeline::parse_pool`]); and the boundary traits [`dispatch`] and
 //! [`rest`]; [`persist`], which carries a session across a process
 //! restart; and, with the feature `unstable-event-source`, `source`: events
 //! from a broker instead of the process's own shards.
+//!
+//! What only the other crates of RDA need is hidden from this documentation:
+//! it is no part of the public API and may change in any release.
 //!
 //! # Running a shard on its own
 //!
@@ -56,7 +57,7 @@
 //!             }
 //!             drop((charge, seq));
 //!         }
-//!         ShardEvent::Disconnected { code, will_reconnect } => {
+//!         ShardEvent::Disconnected { code, will_reconnect, .. } => {
 //!             eprintln!("disconnected ({code:?}), reconnecting: {will_reconnect}");
 //!         }
 //!         _ => {}
@@ -82,4 +83,5 @@ pub mod shard;
 pub mod source;
 #[cfg(test)]
 mod test_logs;
+#[doc(hidden)]
 pub mod waiter;

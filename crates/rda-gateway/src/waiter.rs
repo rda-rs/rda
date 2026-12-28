@@ -2,6 +2,9 @@
 //! interaction registers here, and the feeders hand it matching items
 //! before the items reach any handler lane.
 //!
+//! Not part of the public API: the other crates of RDA use it, and it may
+//! change in any release.
+//!
 //! Feeding waiters ahead of the lanes is what keeps a handler that waits for
 //! an event (a collector, `voice.join`, member chunks, `wait_ready`) from
 //! deadlocking on an event queued behind itself. There is one registry per

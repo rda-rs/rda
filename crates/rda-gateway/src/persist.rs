@@ -25,17 +25,6 @@
 //!
 //! If Discord no longer knows the session (the window passed), it answers
 //! with an invalid session and the shard identifies as usual.
-//!
-//! [`lease`] keeps a process's shard session leases renewed, so that two
-//! processes never run the same shard at once.
-//!
-//! [`generation`] holds the process side of resharding a bot whose shards
-//! run in several processes: they agree on a new shard generation through
-//! their shared store.
-//!
-//! [`fatal`] keeps a restart loop from reconnecting to Discord after a
-//! fatal error (a rejected token, intents Discord refuses): a marker in the
-//! shared store makes the next start wait.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -48,8 +37,15 @@ use rda_store::session::SessionRecord;
 use crate::pipeline::watermark::Watermark;
 use crate::shard::session::ShardId;
 
+// For the processes that own shards, `rda` and `rda-proxy`: a marker that
+// keeps a restart loop from reconnecting after a fatal error, resharding
+// across processes, and the leases that keep two processes from running the
+// same shard.
+#[doc(hidden)]
 pub mod fatal;
+#[doc(hidden)]
 pub mod generation;
+#[doc(hidden)]
 pub mod lease;
 
 /// How old a saved session may be and still be resumed: 2 minutes.

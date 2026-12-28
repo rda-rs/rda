@@ -68,6 +68,9 @@ impl Scheme {
 }
 
 /// The result of feeding one WebSocket message to a [`Decompressor`].
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Inflated {
@@ -86,6 +89,9 @@ pub enum Inflated {
 
 /// The compressed stream is corrupt; the connection has to be replaced and
 /// the decompressor reset.
+///
+/// Not part of the public API.
+#[doc(hidden)]
 #[derive(Debug)]
 pub struct DecompressError {
     source: Box<dyn std::error::Error + Send + Sync>,
@@ -119,6 +125,9 @@ enum Backend {
 }
 
 /// The decompressor of one connection.
+///
+/// Not part of the public API.
+#[doc(hidden)]
 pub struct Decompressor {
     backend: Backend,
     /// The output space. Its length is the part that was zeroed once, not a
