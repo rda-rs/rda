@@ -186,7 +186,8 @@ impl fmt::Display for ValidationError {
         match &self.duplicate {
             Some(id) => write!(
                 f,
-                "{}: custom_id `{id}` is used twice; custom IDs must be unique within a message",
+                "{}: custom_id `{id}` is used twice; custom IDs must be unique within a message \
+                 or form",
                 self.path
             ),
             // The names of counts with a minimum tell it: "answers (1 to 10)".

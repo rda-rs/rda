@@ -644,7 +644,7 @@ impl TextInput {
         self
     }
 
-    /// Text shown while the box is empty.
+    /// Text shown while the box is empty, at most 100 characters.
     pub fn placeholder(mut self, placeholder: impl Into<Str>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
@@ -771,11 +771,10 @@ impl Form {
             ));
         }
         if let Some(name) = &self.unknown_field {
-            return Err(ValidationError::new(
+            return Err(ValidationError::invalid(
                 format!("field `{name}`"),
-                "fields with this custom ID to change",
-                1,
-                0,
+                "the form has no field whose input has this custom ID, so it cannot be changed; \
+                 add the field first, or correct the ID",
             ));
         }
         let count = self.components.len();
@@ -806,7 +805,8 @@ impl Form {
                 if number != 0 && numbers.contains(&number) {
                     return Err(ValidationError::invalid(
                         path,
-                        "another component of the form has the same `id`",
+                        "another component of the form has the same `id`; give each its own or \
+                         leave it out",
                     ));
                 }
                 numbers.push(number);
@@ -1482,7 +1482,11 @@ mod tests {
             "at least one component"
         );
         let lost = Form::new("m", "t").text("a").relabel("name", "Name");
-        assert!(lost.validate().is_err(), "no field `name`");
+        let error = lost.validate().unwrap_err().to_string();
+        assert!(
+            error.starts_with("field `name`: the form has no field"),
+            "{error}"
+        );
         let long_title = Form::new("m", "x".repeat(46)).text("a");
         assert_eq!(long_title.validate().unwrap_err().path, "title");
         let six = (0..6).fold(Form::new("m", "t"), |modal, i| modal.text(format!("{i}")));
