@@ -2090,7 +2090,9 @@ impl Run {
             }
             for attempt in 1..=3 {
                 let sent = self.send_acks(&batch).await;
-                if sent.is_ok() || attempt == 3 {
+                // Trying again does not help against a missing right.
+                let last = attempt == 3 || sent.as_ref().is_err_and(|error| !is_passing(error));
+                if sent.is_ok() || last {
                     let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
                     for seen in batch.iter().filter_map(|ack| ack.seen.as_ref()) {
                         recent.remove(seen);
@@ -2098,13 +2100,15 @@ impl Run {
                 }
                 match sent {
                     Ok(()) => break,
-                    Err(error) if attempt < 3 => {
+                    Err(error) if !last => {
                         tracing::warn!(%error, "acknowledging broker events failed; retrying");
                         self.clock.sleep(RETRY).await;
                     }
                     // Left pending: read again from this consumer's pending
                     // list (or claimed by the partition's next owner), and
                     // dropped as a repeat if the handled record was written.
+                    // An error that does not pass ends the run: the events
+                    // would only come back until they are quarantined.
                     Err(error) => {
                         tracing::error!(
                             %error,
@@ -2122,6 +2126,9 @@ impl Run {
                                 held.recheck = true;
                             }
                         }
+                        drop(held);
+                        let _ = self.passing(error);
+                        break;
                     }
                 }
             }
@@ -3075,6 +3082,48 @@ mod tests {
         delete(&store, &prefix).await;
     }
 
+    async fn delete_user(store: &RedisStore, user: &str) {
+        let () = redis::cmd("ACL")
+            .arg("DELUSER")
+            .arg(user)
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+    }
+
+    /// `store`, reached at `url`, as a new user `user` who may do everything
+    /// but call `denied`; `None` on a cluster, where every node would need the
+    /// user.
+    async fn without_right(
+        store: &RedisStore,
+        url: &str,
+        prefix: &str,
+        user: &str,
+        denied: &str,
+    ) -> Option<RedisStore> {
+        let (scheme, address) = url.split_once("://")?;
+        if scheme.contains("cluster") {
+            return None;
+        }
+        let address = address.rsplit_once('@').map_or(address, |(_, host)| host);
+        // One that a failed test left behind, with its connections.
+        delete_user(store, user).await;
+        let () = redis::cmd("ACL")
+            .arg("SETUSER")
+            .arg(user)
+            .arg(&["reset", "on", "nopass", "~*", "&*", "+@all"])
+            .arg(format!("-{denied}"))
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        let limited = RedisStore::builder(&format!("{scheme}://{user}:any@{address}"))
+            .prefix(prefix)
+            .connect()
+            .await
+            .unwrap();
+        Some(limited)
+    }
+
     /// Without the right to claim, the events of a partition would stay
     /// unread for as long as the consumer goes on trying.
     #[tokio::test]
@@ -3083,22 +3132,10 @@ mod tests {
         let Some(url) = crate::test_url() else {
             return;
         };
-        let Some((scheme, address)) = url.split_once("://") else {
+        let (store, prefix) = connect(&url, "broker-no-claims").await;
+        let Some(limited) = without_right(&store, &url, &prefix, USER, "xclaim").await else {
             return;
         };
-        if scheme.contains("cluster") {
-            // Every node would need the user.
-            return;
-        }
-        let address = address.rsplit_once('@').map_or(address, |(_, host)| host);
-        let (store, prefix) = connect(&url, "broker-no-claims").await;
-        let () = redis::cmd("ACL")
-            .arg("SETUSER")
-            .arg(USER)
-            .arg(&["reset", "on", "nopass", "~*", "&*", "+@all", "-xclaim"])
-            .query_async(&mut store.connection())
-            .await
-            .unwrap();
         let broker = RedisBroker::new(store.clone()).partitions(1);
         broker.publish(&[event(1, 0)]).await.unwrap();
         // A consumer that is gone left the event pending.
@@ -3111,27 +3148,49 @@ mod tests {
             .await
             .unwrap();
 
-        let limited = RedisStore::builder(&format!("{scheme}://{USER}:any@{address}"))
-            .prefix(&prefix)
-            .connect()
-            .await
-            .unwrap();
         let consumer = RedisBroker::new(limited)
             .partitions(1)
             .consumer("bot")
             .name("a")
             .poll(Duration::from_millis(50));
         let running = start(consumer);
-        let ended = timeout(LIMIT, running.task).await.unwrap().unwrap();
-        let error = ended.unwrap_err().to_string();
-        assert!(error.contains("xclaim"), "{error}");
-
-        let () = redis::cmd("ACL")
-            .arg("DELUSER")
-            .arg(USER)
-            .query_async(&mut store.connection())
-            .await
-            .unwrap();
+        let ended = timeout(LIMIT, running.task).await;
+        delete_user(&store, USER).await;
         delete(&store, &prefix).await;
+        let error = ended.unwrap().unwrap().unwrap_err().to_string();
+        assert!(error.contains("xclaim"), "{error}");
+    }
+
+    /// Without the right to acknowledge, handled events would come back until
+    /// they are quarantined.
+    #[tokio::test]
+    async fn a_missing_right_to_acknowledge_ends_the_run() {
+        const USER: &str = "rda-test-no-acks";
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-no-acks").await;
+        let Some(limited) = without_right(&store, &url, &prefix, USER, "xack").await else {
+            return;
+        };
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        broker.publish(&[event(1, 0)]).await.unwrap();
+        let consumer = RedisBroker::new(limited)
+            .partitions(1)
+            .consumer("bot")
+            .name("a")
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let mut running = start(consumer);
+        let delivery = timeout(LIMIT, running.received.recv()).await;
+        drop(delivery);
+        let ended = timeout(LIMIT, running.task).await;
+        let pending = pending_count(&store, &broker.stream(0)).await;
+        delete_user(&store, USER).await;
+        delete(&store, &prefix).await;
+        let error = ended.unwrap().unwrap().unwrap_err().to_string();
+        assert!(error.contains("xack"), "{error}");
+        assert_eq!((stats.delivered(), stats.acknowledged()), (1, 0));
+        assert_eq!(pending, 1, "it stays for the next consumer");
     }
 }
