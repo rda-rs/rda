@@ -244,6 +244,7 @@ fn take_on_timeout(method: &mut ImplItemFn, errors: &mut Errors) -> bool {
             "`#[on_timeout]` goes on an `async fn(&mut self, ctx: ViewTimeout) -> Result`",
         );
     }
+    crate::command::check_returns_result(sig, "an `#[on_timeout]` method", errors);
     method.attrs.retain(|attr| !is_attr(attr));
     true
 }
@@ -511,7 +512,12 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
     let closed = match &on_timeout {
-        Some(method) => Some(quote!(<#self_ty>::#method(self, __ctx).await)),
+        Some(method) => Some(quote! {
+            ::core::result::Result::map_err(
+                <#self_ty>::#method(self, __ctx).await,
+                ::core::convert::Into::<#private::Error>::into,
+            )
+        }),
         None => args
             .disable_on_timeout
             .map(|_| quote!(__ctx.disable(self).await)),
@@ -852,6 +858,14 @@ mod tests {
         assert!(output.contains("one `#[on_timeout]` method"), "{output}");
         let output = view(quote!(persistent, timeout = mins(2)), hook);
         assert!(output.contains("has no timeout"), "{output}");
+        let output = view(
+            quote!(),
+            quote! {
+                #[on_timeout]
+                async fn closed(&mut self, ctx: ViewTimeout) {}
+            },
+        );
+        assert!(output.contains("must return `Result`"), "{output}");
     }
 
     #[test]
