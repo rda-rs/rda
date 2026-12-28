@@ -206,8 +206,6 @@ impl Report {
         let unknown_fields_detected = cfg!(feature = "retain-unknown");
         let mut limits = vec![
             "Missing optional fields are not detected: they parse as absent.".to_owned(),
-            "Gateway dispatches that fail to parse are dropped by RDA and not seen here."
-                .to_owned(),
             "Resuming is checked across a restart only (`gateway.resume`, once per run): \
              RDA has no public way to force a reconnect within a running client."
                 .to_owned(),
