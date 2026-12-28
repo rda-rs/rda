@@ -295,16 +295,7 @@ pub(crate) fn ask(
     request: &BTreeMap<String, String>,
     vars: &[(String, String)],
 ) -> Result<Value, String> {
-    let executable = match bot.exec {
-        Some(path) => path.to_owned(),
-        None => {
-            let outcome = build::run_cargo(&bot.target.cargo_args())?;
-            if !outcome.success {
-                return Err("the build failed; fix the errors above and try again".to_owned());
-            }
-            build::pick(&outcome, bot.target.bin.as_deref())?.path
-        }
-    };
+    let executable = build::executable(bot.exec, bot.target)?;
     let upper = bot.tool.to_ascii_uppercase();
     let (request_env, response_env) = (
         format!("RDA_{upper}_REQUEST"),
@@ -334,11 +325,11 @@ pub(crate) fn ask(
     result
 }
 
-/// Creates a new folder for the files of one request, which can hold job
-/// payloads. The system's temporary folder is shared, so on Unix only this
-/// user may open the new folder, and one that already exists is never used:
-/// somebody else may have made it.
-fn private_dir(tool: &str) -> Result<PathBuf, String> {
+/// Creates a new folder for the files the tool exchanges with the bot, which
+/// can hold job payloads. The system's temporary folder is shared, so on Unix
+/// only this user may open the new folder, and one that already exists is
+/// never used: somebody else may have made it.
+pub(crate) fn private_dir(tool: &str) -> Result<PathBuf, String> {
     #[cfg(not(unix))]
     let builder = std::fs::DirBuilder::new();
     #[cfg(unix)]

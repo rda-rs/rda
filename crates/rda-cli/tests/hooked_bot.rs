@@ -75,6 +75,20 @@ fn the_commands_are_read_without_a_token() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     let output = rda(&dir, &["commands", "check"], None);
     assert!(output.status.success(), "{}", text(&output.stderr));
+
+    // A binary that is built already, by a program that no longer builds.
+    let built = format!("target/debug/hooked-check{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(dir.join("src/main.rs"), "not Rust").unwrap();
+    let from_binary = ["commands", "check", "--exec", &built];
+    let output = rda(&dir, &from_binary, None);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let output = rda(&dir, &["commands", "check"], None);
+    assert_eq!(output.status.code(), Some(1), "the build fails");
+
+    let old = r#"[{"type": 1, "name": "ping", "description": "Pong"}]"#;
+    std::fs::write(dir.join("commands.lock"), old).unwrap();
+    let output = rda(&dir, &from_binary, None);
+    assert_eq!(output.status.code(), Some(3), "{}", text(&output.stderr));
 }
 
 #[test]

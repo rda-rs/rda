@@ -9,8 +9,8 @@
 //! manifest or a `commands.lock` file can be given instead (`--from`),
 //! for CI jobs that should not build the bot again.
 
-use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -19,7 +19,9 @@ use rda_model::permissions::Permissions;
 use rda_model::secret::TOKEN_VARIABLES;
 use serde_json::Value;
 
+use crate::args::Args;
 use crate::dev::build::{self, Target};
+use crate::jobs::private_dir;
 
 /// The variable that makes the bot write its manifest; the `rda` crate
 /// reads it.
@@ -108,25 +110,69 @@ pub(crate) fn read(path: &Path) -> Result<Manifest, String> {
     parse(&text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// Builds the bot and runs it in export mode to read its manifest.
-/// `vars` are the `.env` variables for the bot.
-///
-/// # Errors
-///
-/// A message when the build fails or the bot writes no manifest.
-pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manifest, String> {
-    let outcome = build::run_cargo(&target.cargo_args())?;
-    if !outcome.success {
-        return Err("the build failed; fix the errors above and try again".to_owned());
-    }
-    let executable = build::pick(&outcome, target.bin.as_deref())?;
-    let path = executable
-        .path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join(format!("{}.commands.json", executable.name));
-    let _ = std::fs::remove_file(&path);
+/// Where a command reads the bot's commands from: the options `--from`,
+/// `--exec`, `--bin`, `--package` and `--release`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Commands {
+    /// `--from`: a saved manifest or `commands.lock`.
+    from: Option<PathBuf>,
+    /// `--exec`: a binary to run instead of building one.
+    exec: Option<PathBuf>,
+    /// What to build otherwise.
+    target: Target,
+}
 
+impl Commands {
+    /// Reads the options.
+    ///
+    /// # Errors
+    ///
+    /// A message for options that exclude each other.
+    pub(crate) fn from_args(args: &Args) -> Result<Self, String> {
+        let source = Self {
+            from: args.value("--from").map(PathBuf::from),
+            exec: args.value("--exec").map(PathBuf::from),
+            target: Target {
+                package: args.value("--package").map(str::to_owned),
+                bin: args.value("--bin").map(str::to_owned),
+                release: args.flag("--release"),
+            },
+        };
+        if source.from.is_some() && source.exec.is_some() {
+            return Err("give either --from or --exec, not both".to_owned());
+        }
+        if source.exec.is_some() && source.target != Target::default() {
+            return Err(
+                "--exec runs a binary that is built already; leave out --bin, --package and \
+                 --release"
+                    .to_owned(),
+            );
+        }
+        Ok(source)
+    }
+
+    /// Reads the commands: from the file, or from the bot, which runs with
+    /// the `.env` variables `vars`.
+    ///
+    /// # Errors
+    ///
+    /// A message when the file cannot be read, the build fails or the bot
+    /// writes no manifest.
+    pub(crate) fn load(&self, vars: &[(String, String)]) -> Result<Manifest, String> {
+        if let Some(path) = &self.from {
+            return read(path);
+        }
+        let executable = build::executable(self.exec.as_deref(), &self.target)?;
+        let dir = private_dir("commands")?;
+        let result = export(&executable, &dir.join("commands.json"), vars);
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
+}
+
+/// Runs the bot at `executable` in export mode, which writes its manifest to
+/// `path`, and reads that. `vars` are the `.env` variables for the bot.
+fn export(executable: &Path, path: &Path, vars: &[(String, String)]) -> Result<Manifest, String> {
     let mut hooks = vec![(EXPORT_COMMANDS, path.as_os_str())];
     hooks.extend(placeholders(|name| {
         let set = std::env::var(name).ok().or_else(|| {
@@ -135,13 +181,11 @@ pub(crate) fn export(target: &Target, vars: &[(String, String)]) -> Result<Manif
         });
         set.is_some_and(|value| !value.trim().is_empty())
     }));
-    let finished = run_hooked(&executable.path, &hooks, vars)?;
-    let result = match std::fs::read_to_string(&path) {
+    let finished = run_hooked(executable, &hooks, vars)?;
+    match std::fs::read_to_string(path) {
         Ok(text) => parse(&text).map_err(|error| format!("the bot's command manifest: {error}")),
-        Err(_) => Err(not_exported(&executable.name, !finished)),
-    };
-    let _ = std::fs::remove_file(&path);
-    result
+        Err(_) => Err(not_exported(&executable.display().to_string(), !finished)),
+    }
 }
 
 /// Values for the settings a bot reads before it writes its commands, for
@@ -225,18 +269,6 @@ fn not_exported(name: &str, timed_out: bool) -> String {
     )
 }
 
-/// Which `--from` value, if any, to read instead of exporting.
-pub(crate) fn load(
-    from: Option<&OsString>,
-    target: &Target,
-    vars: &[(String, String)],
-) -> Result<Manifest, String> {
-    match from {
-        Some(path) => read(Path::new(path)),
-        None => export(target, vars),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,6 +333,27 @@ mod tests {
             let error = parse(text).unwrap_err();
             assert!(error.contains(message), "{text}: {error}");
         }
+    }
+
+    #[test]
+    fn a_binary_replaces_the_build() {
+        let source = |args: &[&str]| {
+            let args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+            let options = ["--from", "--exec", "--bin", "--package"];
+            Commands::from_args(&Args::parse(&args, &["--release"], &options).unwrap())
+        };
+        assert_eq!(source(&["--exec", "bot"]).unwrap().exec, Some("bot".into()));
+        assert!(source(&["--release"]).unwrap().target.release);
+        for (wrong, message) in [
+            (&["--exec", "bot", "--from", "x.json"][..], "not both"),
+            (&["--exec", "bot", "--release"], "built already"),
+            (&["--exec", "bot", "--bin", "bot"], "built already"),
+        ] {
+            let error = source(wrong).unwrap_err();
+            assert!(error.contains(message), "{wrong:?}: {error}");
+        }
+        let missing = source(&["--exec", "no-such-bot"]).unwrap().load(&[]);
+        assert!(missing.unwrap_err().contains("cannot run no-such-bot"));
     }
 
     #[test]

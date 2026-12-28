@@ -14,10 +14,9 @@ use rda_model::command_lock;
 
 use crate::args::Args;
 use crate::config::Settings;
-use crate::dev::build::Target;
 use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
-use super::manifest;
+use super::manifest::Commands;
 
 /// The help text of `rda commands check`.
 pub(crate) const USAGE: &str = "\
@@ -35,8 +34,10 @@ Options:
   --lock <FILE>       The lock file (default: commands.lock)
   --update            Write the bot's commands to the lock file instead
   --from <FILE>       Read the commands from a saved manifest
+  --exec <PATH>       Run this bot binary instead of building one
   --bin <NAME>        The bot's binary, if the package has several
   --package <NAME>    The bot's package, in a workspace
+  --release           Build the bot in release mode
   -h, --help          Show this help
 
 Exit codes: 0 when the lock matches (or was written), 1 when that failed or
@@ -50,8 +51,7 @@ const LOCK: &str = "commands.lock";
 struct Options {
     lock: PathBuf,
     update: bool,
-    from: Option<OsString>,
-    target: Target,
+    commands: Commands,
 }
 
 /// Runs `rda commands check <args>` and returns the exit code.
@@ -71,7 +71,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             return EXIT_FAILED;
         }
     };
-    match manifest::load(options.from.as_ref(), &options.target, &vars) {
+    match options.commands.load(&vars) {
         Ok(manifest) => check(&options, &manifest.commands, streams),
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
@@ -84,8 +84,8 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
 fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
-        &["--update"],
-        &["--lock", "--from", "--bin", "--package"],
+        &["--update", "--release"],
+        &["--lock", "--from", "--exec", "--bin", "--package"],
     )?;
     if args.help {
         return Ok(None);
@@ -94,12 +94,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     Ok(Some(Options {
         lock: PathBuf::from(args.value("--lock").unwrap_or(LOCK)),
         update: args.flag("--update"),
-        from: args.value("--from").map(OsString::from),
-        target: Target {
-            package: args.value("--package").map(str::to_owned),
-            bin: args.value("--bin").map(str::to_owned),
-            release: false,
-        },
+        commands: Commands::from_args(&args)?,
     }))
 }
 
@@ -169,7 +164,7 @@ mod tests {
         let mut args: Vec<OsString> = args.iter().map(OsString::from).collect();
         args.extend([OsString::from("--lock"), dir.join("commands.lock").into()]);
         let options = parse(&args).unwrap().unwrap();
-        let manifest = manifest::parse(MANIFEST).unwrap();
+        let manifest = super::super::manifest::parse(MANIFEST).unwrap();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = check(
             &options,

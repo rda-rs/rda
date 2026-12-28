@@ -373,6 +373,10 @@ need none of it.
 
 ### Added
 
+- `rda commands diff`, `rda commands sync`, `rda commands check` and
+  `rda invite` take `--exec <PATH>`, which reads the commands from a bot
+  binary that is built already, and `--release`, which builds the bot in
+  release mode.
 - **Durations with units for `rda-proxy`**: `--shutdown-grace` and
   `--projection-ttl` take `500ms`, `30s`, `5m`, `12h` or `7d`, as
   `--auto-defer-after` did. A number alone still means seconds.

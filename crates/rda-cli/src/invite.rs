@@ -19,9 +19,8 @@ use rda_model::permissions::Permissions;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 use crate::args::Args;
-use crate::commands::manifest;
+use crate::commands::manifest::Commands;
 use crate::config::{self, Settings};
-use crate::dev::build::Target;
 use crate::perms;
 use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
@@ -43,8 +42,11 @@ Options:
                          else asked from Discord with the bot token]
   --from <FILE>          Read the commands from a saved manifest; implies
                          --from-commands
+  --exec <PATH>          Read the commands from this bot binary instead of
+                         building one; implies --from-commands
   --bin <NAME>           The bot's binary, if the package has several
   --package <NAME>       The bot's package, in a workspace
+  --release              Build the bot in release mode
   -h, --help             Show this help
 
 Exit codes: 0 when the link was printed, 1 when the commands or the
@@ -54,12 +56,13 @@ application cannot be read, 2 for a wrong command line.";
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     let args = match Args::parse(
         args,
-        &["--from-commands"],
+        &["--from-commands", "--release"],
         &[
             "--permissions",
             "--guild",
             "--client-id",
             "--from",
+            "--exec",
             "--bin",
             "--package",
         ],
@@ -74,7 +77,11 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     if let Err(message) = args.at_most(0) {
         return usage_error(streams, USAGE, &message);
     }
-    match link(&args) {
+    let options = match parse(&args) {
+        Ok(options) => options,
+        Err(message) => return usage_error(streams, USAGE, &message),
+    };
+    match link(&options) {
         Ok(text) => {
             let _ = write!(streams.out, "{text}");
             EXIT_OK
@@ -86,44 +93,59 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
     }
 }
 
+/// The parsed options.
+struct Options {
+    permissions: Permissions,
+    guild: Option<GuildId>,
+    client_id: Option<ApplicationId>,
+    /// Where to read the commands whose permissions the link asks for.
+    commands: Option<Commands>,
+}
+
+/// Reads the options.
+fn parse(args: &Args) -> Result<Options, String> {
+    let commands = Commands::from_args(args)?;
+    let id = |option: &str| {
+        let id = args.value(option).map(|id| config::parse_id(option, id));
+        id.transpose()
+    };
+    Ok(Options {
+        permissions: args
+            .value("--permissions")
+            .map(parse_permissions)
+            .transpose()?
+            .unwrap_or_else(Permissions::empty),
+        guild: id("--guild")?.and_then(GuildId::new),
+        client_id: match id("--client-id")? {
+            Some(id) => Some(ApplicationId::new(id).ok_or("--client-id: not an ID")?),
+            None => None,
+        },
+        commands: (args.flag("--from-commands")
+            || args.value("--from").is_some()
+            || args.value("--exec").is_some())
+        .then_some(commands),
+    })
+}
+
 /// Builds the link and its explanation.
-fn link(args: &Args) -> Result<String, String> {
-    let extra = args
-        .value("--permissions")
-        .map(parse_permissions)
-        .transpose()?
-        .unwrap_or_else(Permissions::empty);
-    let guild = args
-        .value("--guild")
-        .map(|id| config::parse_id("--guild", id))
-        .transpose()?
-        .and_then(GuildId::new);
+fn link(options: &Options) -> Result<String, String> {
     let settings = Settings::load(Path::new("."))?;
-    let declared = if args.flag("--from-commands") || args.value("--from").is_some() {
-        let target = Target {
-            package: args.value("--package").map(str::to_owned),
-            bin: args.value("--bin").map(str::to_owned),
-            release: false,
-        };
-        let from = args.value("--from").map(OsString::from);
-        let manifest = manifest::load(from.as_ref(), &target, settings.file_vars())?;
-        Some(manifest.bot_permissions.ok_or(
+    let declared = match &options.commands {
+        Some(commands) => Some(commands.load(settings.file_vars())?.bot_permissions.ok_or(
             "a commands.lock file does not record bot permissions; use the bot's manifest \
              (leave out --from to read it from the bot)",
-        )?)
-    } else {
-        None
+        )?),
+        None => None,
     };
-    let client_id = match args.value("--client-id") {
-        Some(id) => ApplicationId::new(config::parse_id("--client-id", id)?)
-            .ok_or("--client-id: not an ID")?,
+    let client_id = match options.client_id {
+        Some(id) => id,
         None => match settings.application_id()? {
             Some(id) => id,
             None => fetch_application_id(&settings)?,
         },
     };
-    let permissions = declared.unwrap_or_else(Permissions::empty) | extra;
-    render(client_id, permissions, declared.is_some(), guild)
+    let permissions = declared.unwrap_or_else(Permissions::empty) | options.permissions;
+    render(client_id, permissions, declared.is_some(), options.guild)
 }
 
 /// Parses `--permissions`: a value, or names separated by commas.

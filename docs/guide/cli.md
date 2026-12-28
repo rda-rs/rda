@@ -161,6 +161,17 @@ must succeed: a store file that a running `rda dev` holds open is a
 common reason it does not. `--from <FILE>` reads a saved manifest or a
 `commands.lock` file instead, which suits CI jobs.
 
+A deploy that has built the bot already gives that binary with
+`--exec <PATH>`: nothing is built, and the commands are those of the very
+binary that is deployed. Without it, `--release` builds the bot in release
+mode, which reuses a release build that is there. `rda commands check` and
+`rda invite` take both options too.
+
+```sh
+cargo build --release
+rda commands sync --global --apply --exec target/release/my-bot
+```
+
 The output lists each command that would change and which fields:
 
 ```text

@@ -10,7 +10,7 @@
 
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
@@ -129,6 +129,23 @@ pub(crate) fn pick(outcome: &Outcome, bin: Option<&str>) -> Result<Executable, S
             ))
         }
     }
+}
+
+/// The bot's binary: `exec` when given, else the one that a build of `target`
+/// makes.
+///
+/// # Errors
+///
+/// A message when the build fails or its binary is not clear.
+pub(crate) fn executable(exec: Option<&Path>, target: &Target) -> Result<PathBuf, String> {
+    if let Some(path) = exec {
+        return Ok(path.to_owned());
+    }
+    let outcome = run_cargo(&target.cargo_args())?;
+    if !outcome.success {
+        return Err("the build failed; fix the errors above and try again".to_owned());
+    }
+    Ok(pick(&outcome, target.bin.as_deref())?.path)
 }
 
 /// Runs `cargo` with `args` in the current folder. Cargo's progress and

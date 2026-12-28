@@ -26,11 +26,10 @@ use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 use crate::args::Args;
 use crate::config::{self, Settings};
-use crate::dev::build::Target;
 use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 use self::diff::Place;
-use self::manifest::Manifest;
+use self::manifest::{Commands, Manifest};
 
 /// The help text of `rda commands`.
 pub(crate) const USAGE: &str = "\
@@ -57,8 +56,10 @@ Options:
   --allow-delete          Allow removing more than 20% of the commands
   --allow-dirty           Allow a global --apply with uncommitted changes
   --from <FILE>           Read the commands from a manifest or commands.lock
+  --exec <PATH>           Run this bot binary instead of building one
   --bin <NAME>            The bot's binary, if the package has several
   --package <NAME>        The bot's package, in a workspace
+  --release               Build the bot in release mode
   -h, --help              Show this help
 
 Exit codes: 0 when up to date or synced, 1 when that failed or the sync was
@@ -80,8 +81,8 @@ struct Options {
     place: Option<Place>,
     allow_delete: bool,
     allow_dirty: bool,
-    from: Option<OsString>,
-    target: Target,
+    /// Where the bot's commands are read from.
+    commands: Commands,
 }
 
 /// Runs `rda commands <args>` and returns the exit code.
@@ -110,8 +111,14 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
 fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
     let args = Args::parse(
         args,
-        &["--global", "--apply", "--allow-delete", "--allow-dirty"],
-        &["--guild", "--from", "--bin", "--package"],
+        &[
+            "--global",
+            "--apply",
+            "--allow-delete",
+            "--allow-dirty",
+            "--release",
+        ],
+        &["--guild", "--from", "--exec", "--bin", "--package"],
     )?;
     if args.help {
         return Ok(None);
@@ -140,12 +147,7 @@ fn parse(args: &[OsString]) -> Result<Option<Options>, String> {
         place,
         allow_delete: args.flag("--allow-delete"),
         allow_dirty: args.flag("--allow-dirty"),
-        from: args.value("--from").map(OsString::from),
-        target: Target {
-            package: args.value("--package").map(str::to_owned),
-            bin: args.value("--bin").map(str::to_owned),
-            release: false,
-        },
+        commands: Commands::from_args(&args)?,
     }))
 }
 
@@ -209,14 +211,13 @@ fn execute(
     token: Token,
     streams: &mut Streams<'_>,
 ) -> u8 {
-    let manifest =
-        match manifest::load(options.from.as_ref(), &options.target, settings.file_vars()) {
-            Ok(manifest) => manifest,
-            Err(message) => {
-                let _ = writeln!(streams.err, "error: {message}");
-                return EXIT_FAILED;
-            }
-        };
+    let manifest = match options.commands.load(settings.file_vars()) {
+        Ok(manifest) => manifest,
+        Err(message) => {
+            let _ = writeln!(streams.err, "error: {message}");
+            return EXIT_FAILED;
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
