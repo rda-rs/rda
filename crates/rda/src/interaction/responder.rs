@@ -1208,8 +1208,9 @@ impl Responder {
 
     /// Resolves an interaction its handler returned from without
     /// answering: a short ephemeral note if nothing was sent, or the
-    /// removal of an unfilled "thinking..." placeholder. Returns whether the
-    /// answer was missing.
+    /// removal of an unfilled "thinking..." placeholder. An answer that got
+    /// lost after the placeholder made way for it leaves a note too. Returns
+    /// whether the answer was missing.
     pub(crate) async fn answer_missing(&self, translator: &crate::texts::Translator) -> bool {
         if self.inner.target.kind == InteractionKind::Autocomplete {
             return false;
@@ -1226,6 +1227,16 @@ impl Responder {
                     tracing::debug!(%error, "the note about a missing answer could not be sent");
                 }
                 true
+            }
+            ResponseState::Deferred { filled: false, .. }
+                if self
+                    .inner
+                    .placeholder_gone
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                // It went for an answer that did not arrive.
+                drop(state);
+                self.answer_failure(translator).await
             }
             ResponseState::Deferred { filled: false, .. } => {
                 self.remove_placeholder(&mut state).await;

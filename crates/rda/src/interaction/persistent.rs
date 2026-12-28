@@ -827,7 +827,7 @@ async fn click<T: PersistentView>(
             } else {
                 tracing::debug!(view = T::NAME, "the saved state changed during an action");
                 // The user waits where they sent the form, if there was one.
-                if let Some(form) = interaction.this_use.unanswered_submission().await {
+                if let Some(form) = interaction.this_use.last_form() {
                     interaction.responder = form;
                 }
                 note(&interaction, texts::VIEW_CHANGED, CHANGED).await;
@@ -856,9 +856,12 @@ async fn click<T: PersistentView>(
 /// Whether `error` is the store's refusal of a write that expected an older
 /// version of the record.
 fn is_conflict(error: &Error) -> bool {
-    error
-        .causes()
-        .filter_map(|cause| cause.downcast_ref::<rda_store::StoreError>())
+    // The causes leave out an error that the text itself names.
+    let itself = error.downcast_ref::<rda_store::StoreError>();
+    let below = error.causes().filter_map(|cause| cause.downcast_ref());
+    itself
+        .into_iter()
+        .chain(below)
         .any(|cause| cause.kind() == rda_store::StoreErrorKind::Conflict)
 }
 

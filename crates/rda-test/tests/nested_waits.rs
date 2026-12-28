@@ -114,6 +114,22 @@ async fn an_error_after_a_form_is_told_where_the_form_was_sent() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_error_nobody_tells_still_answers_the_form() {
+    let bot = TestBot::new(|router| {
+        router
+            .register(note)
+            .on_error(|_: rda::interaction::router::ErrorCtx| async { Ok(()) })
+    });
+    let sent = send_note(&bot, "bad").await;
+    let reply = sent.reply().unwrap();
+    assert_eq!(
+        reply.content(),
+        Some("Something went wrong while handling this.")
+    );
+    assert!(bot.discord().calls_to(Method::Post, FOLLOWUP).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_form_answered_elsewhere_leaves_no_placeholder() {
     let bot = TestBot::new(|router| router.register(note));
     let sent = send_note(&bot, "elsewhere").await;

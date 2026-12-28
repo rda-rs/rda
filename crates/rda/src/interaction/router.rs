@@ -2227,6 +2227,7 @@ impl InteractionHandler for Router {
                 &label,
                 clock.mono().saturating_duration_since(started),
             );
+            let timed_out = outcome.is_none();
             let result = match outcome {
                 Some(Ok(result)) => result,
                 // The handler's future is dropped here; the error handlers
@@ -2276,14 +2277,18 @@ impl InteractionHandler for Router {
                         run_error_handlers(&error_handlers, error, &source, &translator).await;
                     // An autocomplete request can only be answered with
                     // choices: an empty list, and the error is only logged.
+                    // After a timeout Discord says itself that there are none.
                     if autocomplete {
-                        let none = Vec::<super::autocomplete::Suggestion>::new();
-                        let _ = super::autocomplete::suggest(answer, none).await;
+                        if !timed_out {
+                            let none = Vec::<super::autocomplete::Suggestion>::new();
+                            let _ = super::autocomplete::suggest(answer, none).await;
+                        }
                     } else if let Some(error) = unhandled {
                         present(answer, &error, &translator).await;
                         ending = ending.presented();
                     }
-                    if let Some(submission) = submission
+                    if !matches!(ending, Ending::Failed)
+                        && let Some(submission) = submission
                         && submission.is_unanswered().await
                     {
                         // Nothing was to be told; the form still has to close.
@@ -2521,8 +2526,11 @@ impl Ending {
                 this_use.settle(responder, translator).await;
             }
             Self::Failed | Self::Told => {
-                self.settle_one(responder, translator, notices, handler)
-                    .await;
+                // The note belongs where the user sent the form, if there
+                // was one.
+                let submission = this_use.unanswered_submission().await;
+                let answer = submission.as_ref().unwrap_or(responder);
+                self.settle_one(answer, translator, notices, handler).await;
             }
         }
     }

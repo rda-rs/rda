@@ -30,6 +30,8 @@ pub(crate) struct OneUse {
     /// see: a click, and a form opened from one, are acknowledged without a
     /// trace.
     submission: Mutex<Option<Responder>>,
+    /// The last form a wait took, wherever it was opened.
+    last_form: Mutex<Option<Responder>>,
     tasks: Arc<Tasks>,
 }
 
@@ -87,6 +89,15 @@ impl OneUse {
             }
             ended.await;
         }
+    }
+
+    /// The last form a wait of this handler took: where the user is.
+    #[cfg_attr(not(feature = "persist"), allow(dead_code))]
+    pub(crate) fn last_form(&self) -> Option<Responder> {
+        self.last_form
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The submission of the form the command opened, if a wait took it and
@@ -171,14 +182,15 @@ impl Taker {
         taken
             .responder
             .belong_to(from.ephemeral, from.outgoing.as_ref());
-        if taken.core.kind == rda_model::interaction::InteractionType::ModalSubmit
-            && taken.core.message_id.is_none()
-        {
-            *from
-                .this
-                .submission
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(taken.responder.clone());
+        if taken.core.kind == rda_model::interaction::InteractionType::ModalSubmit {
+            let keep = |place: &Mutex<Option<Responder>>| {
+                *place.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(taken.responder.clone());
+            };
+            keep(&from.this.last_form);
+            if taken.core.message_id.is_none() {
+                keep(&from.this.submission);
+            }
         }
     }
 }
