@@ -619,7 +619,7 @@ impl Pool<'_> {
                     queue,
                     shard = self.worker.shard,
                     ?lag,
-                    "the job queue does not get shorter at the catch-up pace; {}",
+                    "the delay of the job queue does not become shorter at the catch-up pace; {}",
                     if faster {
                         "jobs start faster from now on"
                     } else {

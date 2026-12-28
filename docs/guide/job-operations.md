@@ -14,7 +14,7 @@ mode until it is back on time:
   per second, and no more than half of what the REST rate limit leaves
   for background work (7.5 per second with Discord's default limit of
   50 requests per second). Replies to users keep their share. If the
-  queue does not get shorter that way, the pace rises and a warning tells
+  delay does not become shorter that way, the pace rises and a warning tells
   you; a rate you set yourself is kept.
 - It takes due jobs guild by guild in turn. A guild with 100,000
   overdue reminders does not hold back the reminders of the other

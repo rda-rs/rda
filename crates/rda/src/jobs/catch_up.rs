@@ -22,11 +22,12 @@ use rda_http::client::Priority;
 ///   rate limit for background requests (the share
 ///   [`Priority::Background`] gets when requests compete), since most jobs
 ///   call Discord: with the default limit of 50 requests per second that is
-///   7.5 jobs per second. Catching up therefore never crowds out replies
-///   to users.
-/// - A queue can get more jobs than that. When the delay has not become
-///   shorter after another threshold's time, the pace doubles, again and
-///   again until the worker gains on the queue, and a warning says so. A
+///   7.5 jobs per second.
+/// - That can be too slow: more jobs come than that, or very many were due
+///   at the same moment. When the delay has not become shorter after
+///   another threshold's time, the pace doubles, again and again until it
+///   does, and a warning says so. The requests of jobs still wait for those
+///   that answer users, which go first when both compete. A
 ///   [`rate`](Self::rate) you set is never exceeded; then there is only the
 ///   warning.
 /// - The worker claims a look-ahead [`window`](Self::window) of due jobs
@@ -116,7 +117,7 @@ impl CatchUp {
     ///
     /// A rate that is set is kept whatever happens: when more jobs come than
     /// that, the queue falls further behind, and the worker warns. Without
-    /// one, the pace rises until the worker gains on the queue.
+    /// one, the pace rises until the delay becomes shorter.
     #[must_use]
     pub const fn rate(mut self, jobs: u32, per: Duration) -> Self {
         self.jobs = if jobs == 0 { 1 } else { jobs };
@@ -173,7 +174,7 @@ impl Default for CatchUp {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum Change {
     Started,
-    /// The queue did not get shorter at the pace so far. Told once for each
+    /// The delay did not become shorter at the pace so far. Told once for each
     /// time the worker is behind; `faster` when the pace rises from now on.
     Losing {
         faster: bool,
