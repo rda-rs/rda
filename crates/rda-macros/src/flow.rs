@@ -156,6 +156,10 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         .collect();
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
+    // Every value it takes is a parameter.
+    function
+        .attrs
+        .push(syn::parse_quote!(#[allow(clippy::too_many_arguments)]));
 
     let imp = quote! {
         impl #ident {

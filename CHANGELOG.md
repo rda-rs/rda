@@ -1603,6 +1603,9 @@ need none of it.
 
 ### Fixed
 
+- A task, job, flow or component handler with more than seven parameters no
+  longer makes Clippy complain about `too_many_arguments`; commands already did
+  not.
 - Follow-ups and edits of an interaction wait for the rate limit, up to 10
   seconds. They failed at once with `HttpError::RateLimited`, so a loop of
   `ctx.followup(..)` lost its last messages. The first answer still never

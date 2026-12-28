@@ -418,6 +418,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
     let docs: Vec<Attribute> = docs.into_iter().cloned().collect();
     function.sig.ident = format_ident!("run", span = ident.span());
     function.vis = syn::parse_quote!(pub);
+    // Every value it takes is a parameter.
+    function
+        .attrs
+        .push(syn::parse_quote!(#[allow(clippy::too_many_arguments)]));
 
     let imp = quote! {
         impl #ident {
