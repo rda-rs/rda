@@ -380,7 +380,7 @@ impl Deferrer {
             ClaimHolder::DeferredUpdate => CreateMessageInteractionCallbackRequest::new(
                 InteractionCallbackType::DeferredUpdateMessage,
             ),
-            ClaimHolder::Deferred { ephemeral } => {
+            ClaimHolder::Deferred { ephemeral, .. } => {
                 let body = CreateMessageInteractionCallbackRequest::new(
                     InteractionCallbackType::DeferredChannelMessageWithSource,
                 );
@@ -497,8 +497,8 @@ mod tests {
             .unwrap();
         let broker = RedisBroker::new(store).partitions(4);
         let mut registry = DeferRegistry::new();
-        registry.command(None, "stats", DeferMode::Auto { ephemeral: false });
-        registry.component("vote:", DeferMode::Auto { ephemeral: false });
+        registry.command(None, "stats", DeferMode::auto(false));
+        registry.component("vote:", DeferMode::auto(false));
         registry.command(None, "form", DeferMode::Off);
         broker
             .interaction_claims()
@@ -634,7 +634,7 @@ mod tests {
                 )
                 .await
                 .unwrap(),
-            ClaimOutcome::Held(ClaimHolder::Deferred { ephemeral: false })
+            ClaimOutcome::Held(ClaimHolder::deferred(false))
         );
         assert_eq!(
             claims

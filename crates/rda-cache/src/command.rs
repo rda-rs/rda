@@ -39,6 +39,7 @@ pub enum CacheEntity {
     /// A guild channel.
     Channel(Box<GuildChannel>),
     /// A guild role.
+    #[non_exhaustive]
     Role {
         /// The role's guild.
         guild_id: GuildId,
@@ -50,6 +51,14 @@ pub enum CacheEntity {
 }
 
 impl CacheEntity {
+    /// The [`Role`](Self::Role) `role` of a guild.
+    pub fn role(guild_id: GuildId, role: GuildRole) -> Self {
+        Self::Role {
+            guild_id,
+            role: Box::new(role),
+        }
+    }
+
     /// The guild the entity belongs to.
     pub fn guild_id(&self) -> GuildId {
         match self {
@@ -106,6 +115,7 @@ pub enum CacheCommand {
     Refresh(Box<GuildRefresh>),
     /// Removes the candidates a [`Sweeper`] found, after checking each one
     /// again. Queued by [`Cache::sweep`](crate::Cache::sweep).
+    #[non_exhaustive]
     Sweep {
         /// The guild swept.
         guild_id: GuildId,
@@ -138,6 +148,7 @@ pub enum CacheCommand {
     /// [`CommandOutcome::GuildRemoved`] through
     /// [`Cache::run_commands_with`](crate::Cache::run_commands_with), and
     /// the gateway pipeline dispatches a `GUILD_DELETE` for it in its place.
+    #[non_exhaustive]
     RemoveGuild {
         /// The guild to remove.
         guild_id: GuildId,
@@ -148,6 +159,15 @@ pub enum CacheCommand {
 }
 
 impl CacheCommand {
+    /// [`RemoveGuild`](Self::RemoveGuild): removes a guild the bot is no
+    /// longer in, unless its version is no longer `base_version`.
+    pub fn remove_guild(guild_id: GuildId, base_version: u64) -> Self {
+        Self::RemoveGuild {
+            guild_id,
+            base_version,
+        }
+    }
+
     /// The guild the command writes to.
     pub fn guild_id(&self) -> GuildId {
         match self {
@@ -170,6 +190,7 @@ pub enum CommandOutcome {
     /// longer in it, but its `GUILD_DELETE` was lost. Whatever reacts to the
     /// bot leaving a guild (per-guild state, readiness, copies of the cache
     /// elsewhere) should react now as it would to that `GUILD_DELETE`.
+    #[non_exhaustive]
     GuildRemoved {
         /// The removed guild.
         guild_id: GuildId,
@@ -185,6 +206,7 @@ pub enum CommandOutcome {
     /// readiness after `READY`) can count the guild as arrived now. A
     /// refresh that only filled gaps, or was skipped because the guild was
     /// `Ready` or `Partial` already, reports nothing.
+    #[non_exhaustive]
     GuildRefilled {
         /// The refreshed guild.
         guild_id: GuildId,

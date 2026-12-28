@@ -104,15 +104,13 @@ fn classify(error: HttpError) -> RestError {
         HttpError::Unauthorized => RestErrorKind::Unauthorized,
         HttpError::RateLimited { retry_after, .. }
         | HttpError::CircuitOpen { retry_after, .. }
-        | HttpError::CloudflareBan { retry_after, .. } => RestErrorKind::Retryable {
-            retry_after: Some(*retry_after),
-        },
+        | HttpError::CloudflareBan { retry_after, .. } => {
+            RestErrorKind::retryable(Some(*retry_after))
+        }
         HttpError::Transport { .. }
         | HttpError::RateLimiterUnavailable
-        | HttpError::InvalidRequestBrake { .. } => RestErrorKind::Retryable { retry_after: None },
-        HttpError::Status { status, .. } if *status >= 500 => {
-            RestErrorKind::Retryable { retry_after: None }
-        }
+        | HttpError::InvalidRequestBrake { .. } => RestErrorKind::retryable(None),
+        HttpError::Status { status, .. } if *status >= 500 => RestErrorKind::retryable(None),
         _ => RestErrorKind::Other,
     };
     RestError::new(kind, Some(Box::new(error)))
@@ -159,9 +157,9 @@ mod tests {
 
     #[test]
     fn a_used_up_limit_is_retried_later_and_other_fatal_closes_are_settings() {
-        let starts = ShardExit::Fatal(FatalReason::SessionStartsExhausted {
-            reset_after: Duration::from_secs(60),
-        });
+        let starts = ShardExit::Fatal(FatalReason::session_starts_exhausted(Duration::from_secs(
+            60,
+        )));
         assert!(matches!(stopped_by(Some(starts)), Stopped::RetryLater(_)));
         let intents = ShardExit::Fatal(FatalReason::DisallowedIntents);
         assert!(matches!(stopped_by(Some(intents)), Stopped::Config(_)));

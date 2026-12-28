@@ -341,11 +341,13 @@ impl Jobs {
             |job| job.id,
             |job| {
                 let (state, due_at) = match job.state {
-                    SavedState::Waiting { run_at } if run_at > now => (JobState::Scheduled, run_at),
+                    SavedState::Waiting { run_at, .. } if run_at > now => {
+                        (JobState::Scheduled, run_at)
+                    }
                     SavedState::Claimed { locked_until, .. } if locked_until > now => {
                         (JobState::Running, locked_until)
                     }
-                    SavedState::Waiting { run_at: due }
+                    SavedState::Waiting { run_at: due, .. }
                     | SavedState::Claimed {
                         locked_until: due, ..
                     } => (JobState::Due, due),

@@ -275,11 +275,11 @@ async fn check(store: &TableStore<Raw>) {
     };
     assert_eq!(jobs.len(), 3);
     let waits = find(b"waits");
-    assert_eq!(waits.state, JobState::Waiting { run_at: at(3600) });
+    assert_eq!(waits.state, JobState::waiting(at(3600)));
     assert_eq!(waits.unique_key.as_deref(), Some("reminder-7"));
     assert_eq!((waits.attempt, waits.priority), (0, JobPriority::High));
     let failed = find(b"failed");
-    assert_eq!(failed.state, JobState::Waiting { run_at: at(120) });
+    assert_eq!(failed.state, JobState::waiting(at(120)));
     assert_eq!((failed.attempt, failed.errors.len()), (1, 1));
     assert_eq!(&*failed.errors[0].message, "no answer");
     assert_eq!(failed.checkpoint.as_deref(), Some(&b"page 2"[..]));

@@ -163,6 +163,7 @@ pub enum Step {
     Dispatch,
     /// Replace the connection: close with `code` and report `failure` to the
     /// governor.
+    #[non_exhaustive]
     Reconnect {
         /// The close code to send.
         code: u16,

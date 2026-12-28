@@ -43,6 +43,7 @@ pub enum RestErrorKind {
     Unauthorized,
     /// A temporary failure (network, 5xx, rate limit, Cloudflare); retry
     /// after `retry_after` if given, with backoff otherwise.
+    #[non_exhaustive]
     Retryable {
         /// How long Discord asked to wait, if it did.
         retry_after: Option<Duration>,
@@ -51,6 +52,14 @@ pub enum RestErrorKind {
     /// Retried with backoff, like a temporary failure, but logged as an
     /// error.
     Other,
+}
+
+impl RestErrorKind {
+    /// A [`Retryable`](Self::Retryable) failure, with how long Discord asked
+    /// to wait, if it did.
+    pub const fn retryable(retry_after: Option<Duration>) -> Self {
+        Self::Retryable { retry_after }
+    }
 }
 
 /// A failed [`GatewayRest`] call.

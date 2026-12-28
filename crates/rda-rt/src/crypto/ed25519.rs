@@ -160,12 +160,21 @@ pub enum VerifyError {
     MalformedTimestamp,
     /// The signature is valid but the request was signed too long ago or too
     /// far in the future: a replay, or a local clock that is off.
+    #[non_exhaustive]
     OutsideWindow {
         /// The signing time the request claims.
         signed_at: Wall,
         /// The local wall-clock time it was checked at.
         now: Wall,
     },
+}
+
+impl VerifyError {
+    /// [`OutsideWindow`](Self::OutsideWindow): the request says it was signed
+    /// at `signed_at` and was checked at `now`.
+    pub const fn outside_window(signed_at: Wall, now: Wall) -> Self {
+        Self::OutsideWindow { signed_at, now }
+    }
 }
 
 impl fmt::Display for VerifyError {

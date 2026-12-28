@@ -73,16 +73,24 @@ async fn longest_bodies_fit_discords_limit_exactly() {
     );
 
     let too_long = "x".repeat(MAX_BODY_LEN_WITH_EXPIRY + 1);
-    assert_eq!(
+    assert!(matches!(
         signer.sign(&too_long, CONTEXT, Some(mins(5))),
-        Err(SignError::TooLong { len: 83, max: 82 })
-    );
+        Err(SignError::TooLong {
+            len: 83,
+            max: 82,
+            ..
+        })
+    ));
     // Characters outside the BMP count as two UTF-16 units.
     let wide = "\u{1F600}".repeat(44);
-    assert_eq!(
+    assert!(matches!(
         signer.sign(&wide, CONTEXT, None),
-        Err(SignError::TooLong { len: 88, max: 87 })
-    );
+        Err(SignError::TooLong {
+            len: 88,
+            max: 87,
+            ..
+        })
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -181,10 +189,10 @@ async fn expiry_follows_the_clock_with_minute_resolution() {
     clock.advance(secs(119)).await;
     assert!(signer.verify(&id, CONTEXT).is_ok());
     clock.advance(secs(1)).await;
-    assert_eq!(
+    assert!(matches!(
         signer.verify(&id, CONTEXT),
-        Err(SignedIdError::Expired { at: expires })
-    );
+        Err(SignedIdError::Expired { at, .. }) if at == expires
+    ));
     assert!(
         signer
             .verify_at(&id, CONTEXT, Wall::from_unix_millis(START))
@@ -240,10 +248,10 @@ fn keys_are_validated() {
         SigningKey::new('\u{e9}', SECRET_A).unwrap_err(),
         SigningKeyError::InvalidId('\u{e9}')
     );
-    assert_eq!(
+    assert!(matches!(
         SigningKey::new('A', &SECRET_A[..31]).unwrap_err(),
-        SigningKeyError::SecretTooShort { len: 31 }
-    );
+        SigningKeyError::SecretTooShort { len: 31, .. }
+    ));
     let debug = format!("{:?}", key('-', SECRET_A));
     assert_eq!(debug, "SigningKey { id: '-', .. }");
 }

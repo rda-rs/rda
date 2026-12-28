@@ -242,6 +242,7 @@ impl ShardOptions {
 pub enum ShardEvent {
     /// A dispatch (opcode 0) frame, decompressed, including `READY` and
     /// `RESUMED`.
+    #[non_exhaustive]
     Dispatch {
         /// The whole frame.
         frame: Bytes,
@@ -259,6 +260,7 @@ pub enum ShardEvent {
         trace: Option<TraceContext>,
     },
     /// The connection ended; `code` is Discord's close code if it sent one.
+    #[non_exhaustive]
     Disconnected {
         /// The close code, if any.
         code: Option<u16>,
@@ -271,6 +273,7 @@ pub enum ShardEvent {
     /// Sent after the [`Disconnected`](Self::Disconnected) event of
     /// the connection that used the budget up. The shard does not stop;
     /// the next `READY` shows that it recovered.
+    #[non_exhaustive]
     ReconnectBudgetExhausted {
         /// How long the shard stays offline.
         retry_after: Duration,
@@ -287,6 +290,25 @@ pub enum ShardEvent {
     /// ended it; not sent when there was no session yet, or when the shard
     /// stops for good.
     SessionInvalidated,
+}
+
+impl ShardEvent {
+    /// A [`Dispatch`](Self::Dispatch) without a trace context, for feeding a
+    /// pipeline from something else than a shard, such as a test.
+    pub fn dispatch(
+        frame: Bytes,
+        charge: Charge,
+        seq: Option<SeqToken>,
+        received_at: Mono,
+    ) -> Self {
+        Self::Dispatch {
+            frame,
+            charge,
+            seq,
+            received_at,
+            trace: None,
+        }
+    }
 }
 
 /// A gateway message the shard dropped because it was larger than
@@ -357,6 +379,7 @@ pub enum ShardExit {
     /// A [`ShardHandle::stop`](super::control::ShardHandle::stop) stopped
     /// the shard: it closed its connection with 1000, ending the session,
     /// and parked nothing.
+    #[non_exhaustive]
     Stopped {
         /// The session epoch the shard counted its last session in. A shard
         /// started in its place counts from above it (give it as

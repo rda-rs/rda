@@ -5172,7 +5172,7 @@ impl Client {
                     }
                     // Stopped because its session lease was lost: started
                     // again once the lease is back.
-                    Some((generation, shard, ShardExit::Stopped { epoch })) if generation == current => {
+                    Some((generation, shard, ShardExit::Stopped { epoch, .. })) if generation == current => {
                         launcher.announce_stopped(shard);
                         inner.health.disconnected(shard, true);
                         #[cfg(feature = "persist")]
@@ -5283,7 +5283,7 @@ impl Client {
                 {
                     let coordinator = coordinator.as_ref().expect("guarded");
                     match step {
-                        coordinate::Step::Prepare { generation, total } if generation == current + 1 => {
+                        coordinate::Step::Prepare { generation, total, .. } if generation == current + 1 => {
                             // With persisted sessions the shards start once
                             // their leases are taken (see `acquiring`).
                             #[cfg(feature = "persist")]
@@ -5313,7 +5313,7 @@ impl Client {
                                 held = Some((prepared, Some(watch)));
                             }
                         }
-                        coordinate::Step::CutOver { generation, total } if generation == current + 1 => {
+                        coordinate::Step::CutOver { generation, total, .. } if generation == current + 1 => {
                             // Done at the top of the loop once this process's
                             // part runs.
                             pending_cutover = Some((generation, total));
@@ -5327,7 +5327,7 @@ impl Client {
                                 held = Some(coordinate::launch_late(&launcher, generation, total, coordinator));
                             }
                         }
-                        coordinate::Step::Abandoned { generation } => {
+                        coordinate::Step::Abandoned { generation, .. } => {
                             if let Some((prepared, _)) = held.take_if(|(prepared, _)| prepared.number == generation) {
                                 prepared.cancel.cancel();
                                 inner.metrics.registry.increment(

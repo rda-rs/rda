@@ -723,10 +723,7 @@ fn enqueued(value: Value) -> Result<Enqueued, StoreError> {
     Ok(match (reply::int(outcome, "enqueue")?, old) {
         (0, []) => Enqueued::Existing(id),
         (1, []) => Enqueued::Created(id),
-        (2, [old]) => Enqueued::Replaced {
-            id,
-            old: JobId(number(old, "enqueue")?),
-        },
+        (2, [old]) => Enqueued::replaced(id, JobId(number(old, "enqueue")?)),
         _ => return Err(corrupt("enqueue")),
     })
 }
@@ -777,14 +774,9 @@ fn job_info(value: Value) -> Result<JobInfo, StoreError> {
         checkpoint,
     ] = fields(value, what)?;
     let state = if reply::int(&claim, what)? == 0 {
-        JobState::Waiting {
-            run_at: wall(&run_at, what)?,
-        }
+        JobState::waiting(wall(&run_at, what)?)
     } else {
-        JobState::Claimed {
-            worker: reply::text(worker, what)?.into(),
-            locked_until: wall(&lapse, what)?,
-        }
+        JobState::claimed(reply::text(worker, what)?, wall(&lapse, what)?)
     };
     Ok(JobInfo::new(
         JobId(number(&id, what)?),
@@ -1189,12 +1181,9 @@ impl QueueStore for RedisStore {
                     };
                     let time = wall(time, what)?;
                     let state = if reply::int(claimed, what)? == 0 {
-                        JobState::Waiting { run_at: time }
+                        JobState::waiting(time)
                     } else {
-                        JobState::Claimed {
-                            worker: Box::default(),
-                            locked_until: time,
-                        }
+                        JobState::claimed("", time)
                     };
                     stats.add(&state, now);
                 }

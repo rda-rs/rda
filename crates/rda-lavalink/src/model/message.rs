@@ -29,6 +29,7 @@ pub enum Incoming {
     /// Something happened to a player.
     Event(Event),
     /// An `op` this version does not know.
+    #[non_exhaustive]
     Unknown {
         /// The `op`.
         op: String,

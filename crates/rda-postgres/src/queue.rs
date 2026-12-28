@@ -336,7 +336,7 @@ fn enqueued(row: &Row, what: &str) -> Result<Enqueued, StoreError> {
     } else if row.len() > 2 {
         // Only [`REPLACE`] names the job that is gone.
         let old = JobId(unsigned(get(row, 2, what)?, what)?);
-        Enqueued::Replaced { id, old }
+        Enqueued::replaced(id, old)
     } else {
         Enqueued::Created(id)
     })
@@ -661,18 +661,15 @@ impl QueueStore for PostgresStore {
                 .map(|row| {
                     let claim: Option<i64> = get(row, 5, what)?;
                     let state = match claim {
-                        None => JobState::Waiting {
-                            run_at: Wall::from_unix_millis(get(row, 4, what)?),
-                        },
+                        None => JobState::waiting(Wall::from_unix_millis(get(row, 4, what)?)),
                         Some(_) => {
                             let worker: Option<&str> = get(row, 6, what)?;
                             let locked_until: Option<i64> = get(row, 7, what)?;
-                            JobState::Claimed {
-                                worker: worker.unwrap_or_default().into(),
-                                locked_until: Wall::from_unix_millis(
-                                    locked_until.ok_or_else(|| corrupt(what))?,
-                                ),
-                            }
+                            let locked_until = locked_until.ok_or_else(|| corrupt(what))?;
+                            JobState::claimed(
+                                worker.unwrap_or_default(),
+                                Wall::from_unix_millis(locked_until),
+                            )
                         }
                     };
                     let unique: Option<&str> = get(row, 2, what)?;

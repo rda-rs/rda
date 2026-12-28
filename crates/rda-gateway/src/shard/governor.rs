@@ -59,6 +59,7 @@ pub enum Failure {
     /// close frame (`None`).
     Closed(Option<u16>),
     /// Discord sent INVALID_SESSION (opcode 9); `resumable` is its `d`.
+    #[non_exhaustive]
     InvalidSession {
         /// Whether the session can be resumed.
         resumable: bool,
@@ -96,6 +97,7 @@ pub enum Failure {
     /// The bot asked for the reconnect through a
     /// [`ShardHandle`](super::control::ShardHandle); `resume` says whether
     /// the session was kept (closed with 4000) or ended (closed with 1000).
+    #[non_exhaustive]
     Requested {
         /// Whether to resume the session.
         resume: bool,

@@ -186,6 +186,7 @@ impl std::fmt::Debug for Connection {
 pub enum Received {
     /// A gateway payload with opcode `op` (heartbeats excluded; those are
     /// acknowledged automatically).
+    #[non_exhaustive]
     Payload {
         /// The opcode.
         op: u8,

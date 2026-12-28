@@ -166,6 +166,7 @@ pub enum Enqueued {
     Existing(JobId),
     /// A job with the same unique key was on the queue, and the new job took
     /// its place. Only [`QueueStore::replace`] gives this.
+    #[non_exhaustive]
     Replaced {
         /// The new job.
         id: JobId,
@@ -175,6 +176,12 @@ pub enum Enqueued {
 }
 
 impl Enqueued {
+    /// [`Replaced`](Self::Replaced): the job `id` took the place of `old`.
+    /// For backends.
+    pub fn replaced(id: JobId, old: JobId) -> Self {
+        Self::Replaced { id, old }
+    }
+
     /// The ID of the new or existing job.
     pub fn id(self) -> JobId {
         match self {
@@ -305,17 +312,35 @@ impl ClaimedJob {
 #[non_exhaustive]
 pub enum JobState {
     /// Waiting to run at the given time (which may have passed already).
+    #[non_exhaustive]
     Waiting {
         /// When the job becomes claimable.
         run_at: Wall,
     },
     /// Claimed by a worker.
+    #[non_exhaustive]
     Claimed {
         /// The worker that claimed the job.
         worker: Box<str>,
         /// When the claim lapses unless renewed.
         locked_until: Wall,
     },
+}
+
+impl JobState {
+    /// [`Waiting`](Self::Waiting) to run at `run_at`. For backends.
+    pub fn waiting(run_at: Wall) -> Self {
+        Self::Waiting { run_at }
+    }
+
+    /// [`Claimed`](Self::Claimed) by `worker` until `locked_until`, unless the
+    /// claim is renewed. For backends.
+    pub fn claimed(worker: impl Into<Box<str>>, locked_until: Wall) -> Self {
+        Self::Claimed {
+            worker: worker.into(),
+            locked_until,
+        }
+    }
 }
 
 /// A job on a queue, as reported by [`QueueStore::list`].

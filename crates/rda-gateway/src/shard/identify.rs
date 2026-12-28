@@ -47,12 +47,14 @@ const MIN_RESERVE: u32 = 5;
 #[non_exhaustive]
 pub enum StartRefused {
     /// No session starts are left until the limit resets in `reset_after`.
+    #[non_exhaustive]
     Exhausted {
         /// Time until the limit resets.
         reset_after: Duration,
     },
     /// Only the reserve is left, and this start is part of a multi-shard
     /// (mass) identify.
+    #[non_exhaustive]
     ReserveReached {
         /// Time until the limit resets.
         reset_after: Duration,

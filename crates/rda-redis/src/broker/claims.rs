@@ -90,6 +90,7 @@ pub enum ClaimHolder {
     Worker,
     /// The gateway proxy, with a deferred message response (callback type
     /// 5): a "thinking..." placeholder that the worker fills in later.
+    #[non_exhaustive]
     Deferred {
         /// Whether the placeholder is ephemeral.
         ephemeral: bool,
@@ -100,6 +101,12 @@ pub enum ClaimHolder {
 }
 
 impl ClaimHolder {
+    /// The gateway proxy, with a [placeholder](Self::Deferred) that is
+    /// `ephemeral` or not.
+    pub const fn deferred(ephemeral: bool) -> Self {
+        Self::Deferred { ephemeral }
+    }
+
     /// The claim value once the initial response was sent.
     fn encode(self) -> &'static str {
         match self {
@@ -166,11 +173,13 @@ pub enum DeferMode {
     Off,
     /// The worker's automatic defer: a component (or a modal submitted
     /// from one) without a placeholder, anything else with one.
+    #[non_exhaustive]
     Auto {
         /// Whether a placeholder is ephemeral.
         ephemeral: bool,
     },
     /// Always with a "thinking..." placeholder, also for a component.
+    #[non_exhaustive]
     Reply {
         /// Whether the placeholder is ephemeral.
         ephemeral: bool,
@@ -178,6 +187,17 @@ pub enum DeferMode {
 }
 
 impl DeferMode {
+    /// The worker's [automatic defer](Self::Auto), whose placeholder is
+    /// `ephemeral` or not.
+    pub const fn auto(ephemeral: bool) -> Self {
+        Self::Auto { ephemeral }
+    }
+
+    /// Always with a [placeholder](Self::Reply) that is `ephemeral` or not.
+    pub const fn reply(ephemeral: bool) -> Self {
+        Self::Reply { ephemeral }
+    }
+
     fn encode(self) -> &'static str {
         match self {
             Self::Off => "off",

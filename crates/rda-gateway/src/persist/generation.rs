@@ -269,6 +269,7 @@ pub const GENERATION_EPOCHS: u64 = 1 << 16;
 pub enum GenerationStep {
     /// Generation `generation` with `total` shards is being prepared:
     /// start this process's part of it, held.
+    #[non_exhaustive]
     Prepare {
         /// The generation's number.
         generation: u64,
@@ -278,6 +279,7 @@ pub enum GenerationStep {
     /// Generation `generation` with `total` shards took over: release this
     /// process's part of it and retire the old generation after
     /// [`DEFAULT_CUTOVER_GRACE`].
+    #[non_exhaustive]
     CutOver {
         /// The generation's number.
         generation: u64,
@@ -286,6 +288,7 @@ pub enum GenerationStep {
     },
     /// The preparation of generation `generation` was given up: stop this
     /// process's part of it.
+    #[non_exhaustive]
     Abandoned {
         /// The generation's number.
         generation: u64,
@@ -307,10 +310,10 @@ pub enum GenerationStep {
 ///
 /// let stable = GenerationRecord::new(0, 4);
 /// let done = GenerationRecord::new(1, 8);
-/// assert_eq!(
-///     steps(Some(&stable), &done),
-///     [GenerationStep::CutOver { generation: 1, total: 8 }]
-/// );
+/// assert!(matches!(
+///     steps(Some(&stable), &done)[..],
+///     [GenerationStep::CutOver { generation: 1, total: 8, .. }]
+/// ));
 /// assert!(steps(Some(&done), &done).is_empty());
 /// ```
 pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<GenerationStep> {

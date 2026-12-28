@@ -740,7 +740,7 @@ impl Error {
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         if let Some(stopped) = self.downcast_ref::<crate::client::ShardStopped>() {
             return match stopped.reason {
-                FatalReason::SessionStartsExhausted { reset_after } => {
+                FatalReason::SessionStartsExhausted { reset_after, .. } => {
                     RetryClass::After(reset_after)
                 }
                 _ if stopped.restart_helps => RetryClass::Backoff,

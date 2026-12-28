@@ -564,7 +564,7 @@ async fn an_interaction_no_worker_reads_is_claimed_and_deferred() {
         .unwrap();
     let claims = RedisBroker::new(store).partitions(4).interaction_claims();
     let mut registry = DeferRegistry::new();
-    registry.command(None, "stats", DeferMode::Auto { ephemeral: true });
+    registry.command(None, "stats", DeferMode::auto(true));
     claims
         .publish_registry(&registry, Duration::from_secs(60))
         .await

@@ -535,10 +535,10 @@ async fn serve(
                 if coordination.is_some() =>
             {
                 match step {
-                    GenerationStep::CutOver { generation, total } if generation == current.number + 1 => {
+                    GenerationStep::CutOver { generation, total, .. } if generation == current.number + 1 => {
                         pending_cutover = Some((generation, total));
                     }
-                    GenerationStep::Abandoned { generation } => {
+                    GenerationStep::Abandoned { generation, .. } => {
                         if let Some(given_up) = prepared.take_if(|prepared| prepared.number == generation) {
                             reshard::count(&stats, "aborted");
                             let _ = shard_tasks.spawn(given_up.retire());

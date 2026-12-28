@@ -30,6 +30,7 @@ pub enum Sweeper {
     /// Archived threads archived longer than `older_than` ago. Discord
     /// sends nothing more about them, so without this they would stay
     /// forever.
+    #[non_exhaustive]
     ArchivedThreads {
         /// How long an archived thread is kept.
         older_than: Duration,
@@ -90,6 +91,7 @@ pub enum Sweeper {
     /// guild owns and removes directly. Part of [`Cache::sweepers`], with
     /// one hour, when
     /// [`CachePolicy::dm_channels`](crate::CachePolicy::dm_channels) is on.
+    #[non_exhaustive]
     IdleDmChannels {
         /// How long a DM channel without messages is kept.
         idle_for: Duration,
@@ -106,6 +108,18 @@ pub enum Sweeper {
 }
 
 impl Sweeper {
+    /// [`ArchivedThreads`](Self::ArchivedThreads) archived longer than
+    /// `older_than` ago.
+    pub const fn archived_threads(older_than: Duration) -> Self {
+        Self::ArchivedThreads { older_than }
+    }
+
+    /// [`IdleDmChannels`](Self::IdleDmChannels) without a message for longer
+    /// than `idle_for`.
+    pub const fn idle_dm_channels(idle_for: Duration) -> Self {
+        Self::IdleDmChannels { idle_for }
+    }
+
     /// The sweepers every cache needs, whatever its policy, each with how
     /// often to run it. [`Cache::sweepers`] adds those of the resources a
     /// policy turns on.

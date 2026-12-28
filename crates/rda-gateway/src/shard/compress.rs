@@ -77,6 +77,7 @@ pub enum Inflated {
     Message(Bytes),
     /// A complete gateway message larger than the limit; its contents were
     /// dropped. `size` is its decompressed size.
+    #[non_exhaustive]
     Oversized {
         /// The decompressed size in bytes.
         size: usize,

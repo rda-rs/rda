@@ -122,6 +122,7 @@ pub enum SeqCheck {
     /// The next number, or the first of the session.
     Next,
     /// Higher than expected: `missing` numbers were skipped.
+    #[non_exhaustive]
     Gap {
         /// How many sequence numbers were skipped.
         missing: u64,

@@ -1733,7 +1733,7 @@ impl Jobs {
             {
                 replacing.gone(old);
                 let id = enqueued.id();
-                enqueued = Enqueued::Replaced { id, old };
+                enqueued = Enqueued::replaced(id, old);
             }
         }
         Ok(enqueued)

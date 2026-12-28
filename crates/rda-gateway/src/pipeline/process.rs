@@ -399,8 +399,9 @@ fn announcement(
         rda_cache::CommandOutcome::GuildRemoved {
             guild_id,
             last_known,
+            ..
         } => (guild_id, last_known),
-        rda_cache::CommandOutcome::GuildRefilled { guild_id } => {
+        rda_cache::CommandOutcome::GuildRefilled { guild_id, .. } => {
             let notice = Payload::Lifecycle(Lifecycle::GuildRefilled { guild_id });
             return Some(Envelope::new(shard, clock.mono(), notice));
         }
@@ -1922,10 +1923,7 @@ mod tests {
         let base_version = cache.guild(guild).unwrap().version();
         // A REST request showed the bot is no longer in the guild.
         cache
-            .submit(rda_cache::CacheCommand::RemoveGuild {
-                guild_id: guild,
-                base_version,
-            })
+            .submit(rda_cache::CacheCommand::remove_guild(guild, base_version))
             .unwrap();
 
         let (_sender, receiver) = mpsc::channel(1);
@@ -1964,10 +1962,7 @@ mod tests {
             include_bytes!("../../../rda-model/tests/fixtures/guild_create.json").to_vec();
         cache.apply(&DispatchEvent::from_json(EventKind::GuildCreate, &mut create).unwrap());
         cache
-            .submit(rda_cache::CacheCommand::RemoveGuild {
-                guild_id: guild,
-                base_version,
-            })
+            .submit(rda_cache::CacheCommand::remove_guild(guild, base_version))
             .unwrap();
         clock.advance(COMMAND_TICK).await;
         for _ in 0..20 {

@@ -1371,9 +1371,9 @@ impl Router {
                 Some(settings) => {
                     let ephemeral = settings.ephemeral == Some(true);
                     match settings.defer {
-                        Some(Defer::Auto) => DeferMode::Auto { ephemeral },
-                        Some(Defer::Ephemeral) => DeferMode::Auto { ephemeral: true },
-                        Some(Defer::Reply) => DeferMode::Reply { ephemeral },
+                        Some(Defer::Auto) => DeferMode::auto(ephemeral),
+                        Some(Defer::Ephemeral) => DeferMode::auto(true),
+                        Some(Defer::Reply) => DeferMode::reply(ephemeral),
                         _ => DeferMode::Off,
                     }
                 }
@@ -2668,11 +2668,11 @@ mod tests {
             facts.has_message = kind == 3;
             registry.defer_for(&facts)
         };
-        let public = Some(ClaimHolder::Deferred { ephemeral: false });
+        let public = Some(ClaimHolder::deferred(false));
         assert_eq!(decide(2, Some("stats"), None), public);
         assert_eq!(
             decide(2, Some("secret"), None),
-            Some(ClaimHolder::Deferred { ephemeral: true })
+            Some(ClaimHolder::deferred(true))
         );
         assert_eq!(decide(2, Some("form"), None), None);
         // A group's subcommands may each set their own.

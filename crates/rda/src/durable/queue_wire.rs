@@ -183,8 +183,9 @@ pub(crate) fn encode_reply(reply: &Result<Reply, StoreError>) -> Vec<u8> {
                     JobState::Claimed {
                         worker,
                         locked_until,
+                        ..
                     } => _ = out.u8(1).text(worker).wall(*locked_until),
-                    JobState::Waiting { run_at } => _ = out.u8(0).wall(*run_at),
+                    JobState::Waiting { run_at, .. } => _ = out.u8(0).wall(*run_at),
                     // A state this build does not know reads as waiting now.
                     #[allow(unreachable_patterns)]
                     _ => _ = out.u8(0).wall(Wall::from_unix_millis(0)),
@@ -251,13 +252,8 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Reply, StoreError> {
                 let unique_key = input.opt_text()?.map(Into::into);
                 let priority = input.priority()?;
                 let state = match input.u8()? {
-                    0 => JobState::Waiting {
-                        run_at: input.wall()?,
-                    },
-                    1 => JobState::Claimed {
-                        worker: input.text()?.into(),
-                        locked_until: input.wall()?,
-                    },
+                    0 => JobState::waiting(input.wall()?),
+                    1 => JobState::claimed(input.text()?, input.wall()?),
                     _ => return Err(malformed()),
                 };
                 let job = JobInfo::new(id, state, input.bytes()?)
@@ -533,20 +529,13 @@ mod tests {
     #[test]
     fn replies_survive_the_round_trip() {
         let errors = vec![AttemptError::new(1, at(5), "boom")];
-        let waiting = JobInfo::new(JobId(1), JobState::Waiting { run_at: at(9) }, vec![1, 2])
+        let waiting = JobInfo::new(JobId(1), JobState::waiting(at(9)), vec![1, 2])
             .attempt(2)
             .unique_key(Some("u".into()))
             .priority(JobPriority::High)
             .errors(errors.clone())
             .checkpoint(Some(vec![3]));
-        let claimed = JobInfo::new(
-            JobId(2),
-            JobState::Claimed {
-                worker: "w".into(),
-                locked_until: at(10),
-            },
-            Vec::new(),
-        );
+        let claimed = JobInfo::new(JobId(2), JobState::claimed("w", at(10)), Vec::new());
         let dead = DeadJob::new(JobId(3), vec![4], "gave_up", at(11))
             .checkpoint(Some(vec![5]))
             .attempt(3)

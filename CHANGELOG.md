@@ -339,6 +339,16 @@ need none of it.
 - `Memory::purge_expired` and `LocalStore::purge_expired` are only the method
   of `Kv`, as on every store: `store.purge_expired().await?` with `Kv` in
   scope. `Memory` had one that returned a number at once.
+- **Variants with fields can get more fields.** In `rda-gateway`, `rda-store`,
+  `rda-cache`, `rda-lavalink`, `rda-redis`, `rda-rt` and `rda-test`, a `match`
+  on a variant such as `JobState::Waiting { run_at, .. }`,
+  `Enqueued::Replaced { old, .. }` or `ShardEvent::Dispatch { frame, .. }` needs
+  the `..`. Make one with its function: `JobState::waiting(..)` and
+  `claimed(..)`, `Enqueued::replaced(..)`, `CacheCommand::remove_guild(..)`,
+  `CacheEntity::role(..)`, `Sweeper::archived_threads(..)` and
+  `idle_dm_channels(..)`, `TrackUpdate::play(..)`,
+  `RestErrorKind::retryable(..)`, `ShardEvent::dispatch(..)`,
+  `FatalReason::session_starts_exhausted(..)`.
 
 ### Added
 

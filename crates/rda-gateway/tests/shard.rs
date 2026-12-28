@@ -149,7 +149,8 @@ async fn identifies_then_resumes_after_a_reconnect_request() {
             event,
             ShardEvent::Disconnected {
                 code: None,
-                will_reconnect: true
+                will_reconnect: true,
+                ..
             }
         ),
         "{event:?}"
@@ -210,7 +211,8 @@ async fn an_invalid_token_stops_the_shard() {
             event,
             ShardEvent::Disconnected {
                 code: Some(4004),
-                will_reconnect: false
+                will_reconnect: false,
+                ..
             }
         ),
         "{event:?}"

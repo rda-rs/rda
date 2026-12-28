@@ -242,6 +242,7 @@ pub enum Ineligible {
     /// The intents changed; a resumed session keeps the old ones.
     Intents,
     /// The record is older than the age limit.
+    #[non_exhaustive]
     TooOld {
         /// How old the record is.
         age: Duration,
@@ -250,6 +251,7 @@ pub enum Ineligible {
     /// received, which a shard never writes: the record is damaged.
     /// Resuming from it would make Discord skip the events between the two,
     /// which the shard never saw.
+    #[non_exhaustive]
     Inconsistent {
         /// The record's watermark.
         watermark: u64,

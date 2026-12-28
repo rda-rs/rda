@@ -275,10 +275,8 @@ mod tests {
     #[test]
     fn refusals_that_point_at_the_setup_are_told_apart() {
         use rda_base::time::Wall;
-        let late = VerifyError::OutsideWindow {
-            signed_at: Wall::from_unix_millis(0),
-            now: Wall::from_unix_millis(90_000),
-        };
+        let late =
+            VerifyError::outside_window(Wall::from_unix_millis(0), Wall::from_unix_millis(90_000));
         let start = Mono::from_nanos(0);
         let mut state = RefusalState::default();
         // Three wrong signatures and never a right one: once.

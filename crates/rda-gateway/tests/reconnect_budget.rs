@@ -222,7 +222,8 @@ impl Harness {
                 event,
                 ShardEvent::Disconnected {
                     code: Some(UNKNOWN_CODE),
-                    will_reconnect: true
+                    will_reconnect: true,
+                    ..
                 }
             ),
             "{event:?}"
@@ -239,7 +240,7 @@ impl Harness {
         assert!(
             matches!(
                 event,
-                ShardEvent::ReconnectBudgetExhausted { retry_after }
+                ShardEvent::ReconnectBudgetExhausted { retry_after, .. }
                     if retry_after == BUDGET_EXHAUSTED_BACKOFF
             ),
             "{event:?}"

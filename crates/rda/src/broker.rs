@@ -719,7 +719,7 @@ impl ClaimLink {
     pub(crate) fn hook(&self) -> crate::interaction::responder::ClaimHook {
         use crate::interaction::responder::{Claim, ClaimedBy};
         let by = |holder| match holder {
-            ClaimHolder::Deferred { ephemeral } => ClaimedBy::Deferred { ephemeral },
+            ClaimHolder::Deferred { ephemeral, .. } => ClaimedBy::Deferred { ephemeral },
             ClaimHolder::DeferredUpdate => ClaimedBy::DeferredUpdate,
             _ => ClaimedBy::Worker,
         };

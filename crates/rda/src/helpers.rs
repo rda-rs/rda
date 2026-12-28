@@ -234,10 +234,7 @@ mod refresh {
             Err(gone @ RefreshError::Gone(_)) => {
                 if let Some(base_version) = base_version {
                     cache
-                        .submit(CacheCommand::RemoveGuild {
-                            guild_id: guild,
-                            base_version,
-                        })
+                        .submit(CacheCommand::remove_guild(guild, base_version))
                         .map_err(RefreshError::Submit)?;
                 }
                 return Err(gone);

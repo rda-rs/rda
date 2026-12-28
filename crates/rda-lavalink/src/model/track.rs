@@ -97,6 +97,7 @@ pub enum LoadResult {
     Error(Exception),
     /// A result type this version does not know (a newer Lavalink or a
     /// plugin), with its raw data.
+    #[non_exhaustive]
     Unknown {
         /// The `loadType`.
         load_type: String,

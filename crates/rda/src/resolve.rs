@@ -456,10 +456,7 @@ impl Resolver {
             return Ok(Arc::new(found));
         }
         let found = self.http.api().get_guild_role(guild, role).await?;
-        self.fill(CacheEntity::Role {
-            guild_id: guild,
-            role: Box::new(found.clone()),
-        });
+        self.fill(CacheEntity::role(guild, found.clone()));
         Ok(Arc::new(found))
     }
 

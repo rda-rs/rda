@@ -102,6 +102,7 @@ pub enum SigningKeyError {
     /// The key ID is not a base64url character.
     InvalidId(char),
     /// The secret has fewer than [`MIN_SECRET_LEN`] bytes.
+    #[non_exhaustive]
     SecretTooShort {
         /// The secret's length in bytes.
         len: usize,
@@ -138,6 +139,7 @@ impl std::error::Error for SigningKeyError {}
 pub enum SignError {
     /// The signed ID would be longer than [`MAX_CUSTOM_ID_LEN`]. `len` and
     /// `max` count the body only.
+    #[non_exhaustive]
     TooLong {
         /// The body's length.
         len: usize,
@@ -183,6 +185,7 @@ pub enum SignedIdError {
     /// another context.
     BadSignature,
     /// The tag is valid but the ID expired at `at`.
+    #[non_exhaustive]
     Expired {
         /// When the ID stopped being valid.
         at: Wall,

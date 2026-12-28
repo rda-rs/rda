@@ -65,7 +65,7 @@ async fn gateway_bot_is_parsed() {
 async fn failures_are_classified_for_the_gateway() {
     let (rest, _task) = client(503, "");
     let error = rest.gateway_bot().await.unwrap_err();
-    assert_eq!(error.kind(), RestErrorKind::Retryable { retry_after: None });
+    assert_eq!(error.kind(), RestErrorKind::retryable(None));
 
     let (rest, _task) = client(401, r#"{"message":"401: Unauthorized","code":0}"#);
     let error = rest.current_user().await.unwrap_err();

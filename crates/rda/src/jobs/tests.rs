@@ -624,9 +624,7 @@ async fn delayed_jobs_are_due_by_the_stores_clock() {
     let queued = s.queued().await;
     assert_eq!(
         queued[0].state,
-        rda_store::queue::JobState::Waiting {
-            run_at: Wall::from_unix_millis(START - 120_000 + 60_000)
-        }
+        rda_store::queue::JobState::waiting(Wall::from_unix_millis(START - 120_000 + 60_000))
     );
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(59)).await;
@@ -819,7 +817,7 @@ async fn a_replaced_job_runs_once_with_the_last_payload_and_time() {
     assert!(matches!(first, Enqueued::Created(_)));
     let second = enqueue("b", 30).await.unwrap();
     assert!(
-        matches!(second, Enqueued::Replaced { id, old } if old == first.id() && id != old),
+        matches!(second, Enqueued::Replaced { id, old, .. } if old == first.id() && id != old),
         "{second:?}"
     );
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
@@ -2916,7 +2914,7 @@ async fn claimed_jobs_waiting_to_start_go_back_unchanged_at_shutdown() {
     for job in &queued {
         assert_eq!(job.attempt, 0, "no attempt used");
         assert!(
-            matches!(job.state, rda_store::queue::JobState::Waiting { run_at } if run_at == Wall::from_unix_millis(START)),
+            matches!(job.state, rda_store::queue::JobState::Waiting { run_at, .. } if run_at == Wall::from_unix_millis(START)),
             "{:?}",
             job.state
         );

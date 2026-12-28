@@ -187,10 +187,10 @@ async fn timestamp_window_follows_the_clock() {
     f.clock.advance(secs(20)).await;
     assert_eq!(
         f.verifier.verify(&sig, &ts, BODY),
-        Err(VerifyError::OutsideWindow {
-            signed_at: Wall::from_unix_millis(NOW_SECS * 1000),
-            now: Wall::from_unix_millis((NOW_SECS + 20) * 1000),
-        })
+        Err(VerifyError::outside_window(
+            Wall::from_unix_millis(NOW_SECS * 1000),
+            Wall::from_unix_millis((NOW_SECS + 20) * 1000),
+        ))
     );
     // An NTP correction back into range makes it fresh again.
     f.clock.jump_wall(JumpKind::Backward, secs(10));

@@ -44,6 +44,7 @@ rda_base::__error_codes! {
         DisallowedIntents => "disallowed-intents",
         /// Only the reserve of the daily session start limit is left, and a
         /// multi-shard identify would use it; the limit resets in `reset_after`.
+        #[non_exhaustive]
         SessionStartsExhausted {
             /// Time until the limit resets.
             reset_after: std::time::Duration,
@@ -56,6 +57,12 @@ rda_base::__error_codes! {
 }
 
 impl FatalReason {
+    /// [`SessionStartsExhausted`](Self::SessionStartsExhausted), until the
+    /// limit resets in `reset_after`.
+    pub const fn session_starts_exhausted(reset_after: std::time::Duration) -> Self {
+        Self::SessionStartsExhausted { reset_after }
+    }
+
     /// What the bot's owner has to do, as a sentence for logs and errors.
     pub const fn advice(self) -> &'static str {
         match self {

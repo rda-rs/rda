@@ -12,7 +12,7 @@ finishes or fails to load:
 
 | Call | What it does |
 |---|---|
-| `player.enqueue(track)` | Plays now (`Enqueued::Playing`), or queues it (`Enqueued::Queued { position }`, 1 is next) |
+| `player.enqueue(track)` | Plays now (`Enqueued::Playing`), or queues it (`Enqueued::Queued { position, .. }`, 1 is next) |
 | `player.skip()` | Plays the next queued track and returns it; `None` (and stops) when the queue is empty |
 | `player.stop()` | Stops and empties the queue; the bot stays in the channel |
 | `player.now_playing()` | The current track |

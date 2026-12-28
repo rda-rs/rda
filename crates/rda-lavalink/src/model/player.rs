@@ -103,6 +103,7 @@ impl fmt::Debug for VoiceServer {
 #[non_exhaustive]
 pub enum TrackUpdate {
     /// Play a loaded track, with optional data returned in its events.
+    #[non_exhaustive]
     Play {
         /// The track's [`encoded`](Track::encoded) form.
         encoded: String,
@@ -114,6 +115,18 @@ pub enum TrackUpdate {
     Identifier(String),
     /// Stop the current track.
     Stop,
+}
+
+impl TrackUpdate {
+    /// [`Play`](Self::Play) the track with this
+    /// [`encoded`](Track::encoded) form, with `user_data` returned in its
+    /// events (`Value::Null` for none).
+    pub fn play(encoded: impl Into<String>, user_data: Value) -> Self {
+        Self::Play {
+            encoded: encoded.into(),
+            user_data,
+        }
+    }
 }
 
 /// A change to a player, sent with

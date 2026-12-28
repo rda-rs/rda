@@ -178,9 +178,9 @@ mod tests {
 
         let intents = Error::from(ShardStopped::new(FatalReason::DisallowedIntents));
         assert_eq!(exit_code(&intents), EX_CONFIG);
-        let starts = Error::from(ShardStopped::new(FatalReason::SessionStartsExhausted {
-            reset_after: std::time::Duration::from_secs(60),
-        }));
+        let starts = Error::from(ShardStopped::new(FatalReason::session_starts_exhausted(
+            std::time::Duration::from_secs(60),
+        )));
         assert_eq!(exit_code(&starts), EX_TEMPFAIL);
         assert!(starts.to_string().starts_with("a shard stopped for good: "));
         // With a configured shard range the count has to change; without one

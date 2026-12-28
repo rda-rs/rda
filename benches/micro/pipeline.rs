@@ -98,13 +98,12 @@ mod linux {
             // hands frames on.
             let frame = BytesMut::from(&frame[..]).freeze();
             sender
-                .try_send(ShardEvent::Dispatch {
-                    charge: budget.try_charge(frame.len()).expect("room in the budget"),
-                    seq: watermark.issue(seq, Mono::ZERO),
-                    frame: Bytes::clone(&frame),
-                    received_at: Mono::ZERO,
-                    trace: None,
-                })
+                .try_send(ShardEvent::dispatch(
+                    Bytes::clone(&frame),
+                    budget.try_charge(frame.len()).expect("room in the budget"),
+                    watermark.issue(seq, Mono::ZERO),
+                    Mono::ZERO,
+                ))
                 .unwrap_or_else(|_| panic!("room in the channel"));
         }
         let stages = match cache {

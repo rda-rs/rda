@@ -389,7 +389,7 @@ impl Shard {
         match step {
             Step::Identify => self.identify_requested = true,
             Step::Send(payload) => self.receive(&payload, now, conn),
-            Step::Reconnect { code, failure } => {
+            Step::Reconnect { code, failure, .. } => {
                 // Closing with 1000 ends the session on Discord's side.
                 if code == 1000 {
                     self.discord.session = None;

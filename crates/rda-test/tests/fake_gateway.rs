@@ -625,9 +625,11 @@ async fn a_stopped_shard_ends_its_session_and_parks_nothing() {
         Some(1000),
         "closed so that the session cannot be resumed"
     );
-    assert_eq!(
-        timeout(LIMIT, shard.task).await.unwrap().unwrap(),
-        ShardExit::Stopped { epoch: 1 },
+    assert!(
+        matches!(
+            timeout(LIMIT, shard.task).await.unwrap().unwrap(),
+            ShardExit::Stopped { epoch: 1, .. }
+        ),
         "stopped in its first session"
     );
     assert!(park.take().is_none(), "a stopped shard parks nothing");
