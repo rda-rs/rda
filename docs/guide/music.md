@@ -138,7 +138,7 @@ async fn play(
 - `load` returns a `LoadResult`: one track, a playlist, search results,
   nothing (`Empty`) or an error with a message. `first()` picks the track
   to play: the track, the playlist's selected (or first) track, or the best
-  search match.
+  search match. `playlist_or_first()` gives every track of a playlist.
 - `join` sends the voice state and waits until the node has the voice
   connection. It fails after 10 seconds when Discord does not answer, for
   example when the bot lacks the Connect permission or the channel is full.

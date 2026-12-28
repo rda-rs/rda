@@ -189,3 +189,6 @@ async fn mirror(ctx: TaskCtx) -> Result {
 Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
 does the same. Cluster tasks run as separate jobs with three attempts
 each, so `count`, `retry`, `before` and `after` do not apply to them.
+
+See the [`scheduled_tasks`](../../examples/examples/scheduled_tasks.rs)
+example.

@@ -126,3 +126,6 @@ would make the open Views invalid. The next key gets `'C'`.
 
 For a conversation of several steps (a select, then a form, then a
 confirmation) use a [flow](flows.md) instead.
+
+See the [`persistent_view`](../../examples/examples/persistent_view.rs)
+example.

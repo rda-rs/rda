@@ -16,7 +16,6 @@ What to watch for in the code you deploy is on
 - on Windows also by Ctrl-Break, by closing the console window and, for a
   service, by the shutdown of the system. After a closed window Windows
   waits only a few seconds, so stop a bot with slow handlers with Ctrl-C.
-  A second Ctrl-C ends the process at once.
 
 On shutdown the client stops taking new
 work, closes its gateway connections and gives running handlers up to

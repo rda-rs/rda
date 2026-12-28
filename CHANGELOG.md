@@ -677,6 +677,26 @@ need none of it.
 
 ### Added
 
+- `TestOutcome::error` has the error a handler ended with, with its causes.
+  `assert_replied_with`, `submit_form` and the answers of a `FlowHarness` name
+  it when they fail.
+- A `TestClient` answers when the bot changes its own nickname or pictures in
+  a server (`PATCH /guilds/{guild_id}/members/@me`).
+- `ClientBuilder::interaction_timeout` sets how long a handler of a command,
+  button, menu or form may run on a gateway client. It was always 14 minutes,
+  which stays the default.
+- `ClientBuilder::rest` changes settings of the REST client that `run` builds,
+  such as timeouts, the global rate limit and the circuit breakers:
+  `.rest(|http| http.timeout(secs(30)))`. `run_with_http` refuses a client
+  with such settings.
+- `Purge::outcome`, `BulkDelete::outcome` and `MoveMembers::outcome` return a
+  `BulkOutcome`: what was done and what was not, also when a later request
+  failed.
+- Examples `scheduled_tasks` (recurring tasks, and a command that pauses one)
+  and `persistent_view` (a sign-up list whose buttons work after a restart).
+- The prelude has `Thread`, the option type for threads, like the other
+  channel kinds. A type of that name that you define or import by name still
+  wins. With a second glob import that has a `Thread`, name the one you mean.
 - `rda-voice`: `Voice::join_or_start` joins like `Voice::join` and tells with
   `Joined::is_new` whether the call is new, for what is done once per call,
   such as announcing its songs.
@@ -1527,6 +1547,15 @@ need none of it.
 
 ### Changed
 
+- On Linux and macOS, a second Ctrl-C or `SIGTERM` during a graceful shutdown
+  of `Client::run` ends the process at once (exit code 130 or 143). Before, it
+  was ignored. A signal within half a second of the first still is. On Windows
+  a second Ctrl-C did so already. The log says so when the shutdown begins.
+- `rda commands sync` says what to check when the bot has no commands but some
+  are registered, instead of printing the error of the library.
+- `rda new`: the http-worker template says how to export translated commands.
+- Guide: the pages on graceful shutdown name the signals of Windows, and the
+  moderation recipe bans people who have already left the server.
 - A `TestClient` whose bot has stopped fails the test with the error the bot
   ended with, not with a pointer to its log.
 - `FlowHarness::click`, `select` and `submit` say what the prompt shows when
@@ -1831,6 +1860,20 @@ need none of it.
 
 ### Fixed
 
+- When messages with prefix commands are deleted in bulk, the request that
+  deletes the answers is sent again after a server error or a dropped
+  connection.
+- `rda commands`, `rda invite` and others read the last value of a variable
+  that is twice in `.env`, as the bot does, when they decide whether a token
+  is set.
+- `rda new`: a double click on Close in a ticket of the community template
+  saves the conversation once, and a member cannot block another member's
+  ticket with a thread of the same name.
+- Guide: the ticket recipe posted its panel in channels that cannot have
+  private threads, where every click on the button failed. `/ticket-panel` now
+  refuses them.
+- Guide: jobs of a type that is not registered move to the dead jobs after a
+  day on Cloudflare Workers too. The page said that they do not.
 - `strict_accessibility` and the accessibility warnings count for message
   edits, updates of a component's message and webhook edits too. Only the
   parts an edit sets are checked.
