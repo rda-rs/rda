@@ -15,7 +15,7 @@ use rda_model::guild::{Emoji, Guild, GuildChannel, GuildMember, GuildRole, Guild
 use rda_model::id::{ChannelId, EmojiId, GuildId, RoleId, StickerId, UserId};
 use rda_model::json::{FromJson, Serialize, to_vec};
 use rda_model::voice::VoiceState;
-use rda_store::StoreError;
+use rda_store::{StoreError, StoreErrorKind};
 use redis::{Script, Value};
 
 use crate::{RedisStore, corrupt, reply, script_ttl, unavailable};
@@ -130,6 +130,22 @@ struct Op {
 impl Op {
     fn new(name: &'static str, id: u64, json: Vec<u8>) -> Self {
         Self { name, id, json }
+    }
+}
+
+/// The stored entry that an event changes only in part.
+#[derive(Default)]
+struct Kept {
+    thread: Option<Thread>,
+    member: Option<GuildMember>,
+}
+
+/// What was read, with an entry that cannot be decoded taken as missing: the
+/// event replaces it.
+fn readable<T>(read: Result<Option<T>, StoreError>) -> Result<Option<T>, StoreError> {
+    match read {
+        Err(error) if error.kind() == StoreErrorKind::Corrupt => Ok(None),
+        read => read,
     }
 }
 
@@ -292,23 +308,72 @@ impl RedisCacheProjection {
         &self,
         events: &[(&DispatchEvent, EventPosition)],
     ) -> Result<(), StoreError> {
-        self.clean_dirty().await?;
+        if let Err(error) = self.clean_dirty().await {
+            self.missed(events);
+            return Err(error);
+        }
         for (index, (event, position)) in events.iter().enumerate() {
-            let Some((guild, ops)) = self.ops(event).await else {
-                continue;
-            };
-            if let Err(error) = self.write(guild, *position, &ops).await {
-                let mut dirty = self.dirty.lock().unwrap_or_else(PoisonError::into_inner);
-                dirty.insert(guild);
-                dirty.extend(
-                    events[index..]
-                        .iter()
-                        .filter_map(|(event, _)| event.guild_id()),
-                );
+            if let Err(error) = self.apply_one(event, *position).await {
+                self.missed(&events[index..]);
                 return Err(error);
             }
         }
         Ok(())
+    }
+
+    async fn apply_one(
+        &self,
+        event: &DispatchEvent,
+        position: EventPosition,
+    ) -> Result<(), StoreError> {
+        let kept = self.kept(event).await?;
+        match self.ops(event, kept) {
+            Some((guild, ops)) => self.write(guild, position, &ops).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Remembers the guilds whose projection is out of date because `events`
+    /// were not applied.
+    fn missed(&self, events: &[(&DispatchEvent, EventPosition)]) {
+        self.dirty
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(
+                events
+                    .iter()
+                    .filter(|(event, _)| self.projects(event))
+                    .filter_map(|(event, _)| event.guild_id()),
+            );
+    }
+
+    /// Whether `event` changes what the projection keeps, as
+    /// [`ops`](Self::ops) decides.
+    fn projects(&self, event: &DispatchEvent) -> bool {
+        match event {
+            DispatchEvent::GuildCreate(create) => matches!(&**create, GuildCreate::Available(_)),
+            DispatchEvent::GuildDelete(gone) => gone.unavailable != Some(true),
+            DispatchEvent::GuildUpdate(_)
+            | DispatchEvent::ChannelCreate(_)
+            | DispatchEvent::ChannelUpdate(_)
+            | DispatchEvent::ChannelDelete(_)
+            | DispatchEvent::ThreadCreate(_)
+            | DispatchEvent::ThreadUpdate(_)
+            | DispatchEvent::ThreadDelete(_)
+            | DispatchEvent::ThreadListSync(_)
+            | DispatchEvent::ThreadMembersUpdate(_)
+            | DispatchEvent::GuildRoleCreate(_)
+            | DispatchEvent::GuildRoleUpdate(_)
+            | DispatchEvent::GuildRoleDelete(_)
+            | DispatchEvent::GuildEmojisUpdate(_)
+            | DispatchEvent::GuildStickersUpdate(_) => true,
+            DispatchEvent::GuildMemberAdd(_)
+            | DispatchEvent::GuildMemberUpdate(_)
+            | DispatchEvent::GuildMemberRemove(_)
+            | DispatchEvent::GuildMembersChunk(_) => self.keeps_members(),
+            DispatchEvent::VoiceStateUpdate(_) => self.voice_states,
+            _ => false,
+        }
     }
 
     /// The position of the last event applied to `guild`, if the
@@ -525,7 +590,7 @@ impl RedisCacheProjection {
         format!("{}proj:{kind}", self.store.prefix())
     }
 
-    /// Deletes the projections of guilds whose writes failed.
+    /// Deletes the projections of guilds that missed an event.
     async fn clean_dirty(&self) -> Result<(), StoreError> {
         let dirty: Vec<GuildId> = {
             let dirty = self.dirty.lock().unwrap_or_else(PoisonError::into_inner);
@@ -635,10 +700,37 @@ impl RedisCacheProjection {
         Ok(())
     }
 
-    /// The guild and the operations `event` means for the projection;
-    /// `None` for events that change nothing it keeps.
-    async fn ops(&self, event: &DispatchEvent) -> Option<(GuildId, Vec<Op>)> {
-        let members = self.members > 0;
+    /// Reads the stored entry that `event` changes only in part.
+    async fn kept(&self, event: &DispatchEvent) -> Result<Kept, StoreError> {
+        let mut kept = Kept::default();
+        match event {
+            DispatchEvent::ThreadMembersUpdate(update) => {
+                let id = update.id.get();
+                kept.thread = readable(self.entry(update.guild_id, "threads", id, "thread").await)?;
+            }
+            // discord: developers/events/gateway-events.mdx, "Guild Member
+            // Update": `joined_at` may be null and `deaf`, `mute`, `pending`
+            // may be missing (`flags` too, in discord-api-types).
+            DispatchEvent::GuildMemberUpdate(update)
+                if self.keeps_members()
+                    && (update.joined_at.is_none()
+                        || update.deaf.is_none()
+                        || update.mute.is_none()
+                        || update.pending.is_none()
+                        || update.flags.is_none()) =>
+            {
+                kept.member = readable(self.member(update.guild_id, update.user.id).await)?;
+            }
+            _ => {}
+        }
+        Ok(kept)
+    }
+
+    /// The guild and the operations `event` means for the projection, given
+    /// the entry it changes in part ([`kept`](Self::kept)); `None` for events
+    /// that change nothing the projection keeps.
+    fn ops(&self, event: &DispatchEvent, kept: Kept) -> Option<(GuildId, Vec<Op>)> {
+        let members = self.keeps_members();
         let mut ops = Vec::new();
         let guild = match event {
             DispatchEvent::GuildCreate(create) => {
@@ -721,10 +813,7 @@ impl RedisCacheProjection {
             DispatchEvent::ThreadMembersUpdate(update) => {
                 // discord: developers/events/gateway-events.mdx, "Thread
                 // Members Update": carries the thread's new member count.
-                let mut thread: Thread = self
-                    .entry(update.guild_id, "threads", update.id.get(), "thread")
-                    .await
-                    .ok()??;
+                let mut thread = kept.thread?;
                 thread.member_count = update.member_count;
                 // Only if the thread is still there when the write runs.
                 ops.push(Op::new("thread?", update.id.get(), json(&thread)?));
@@ -757,28 +846,17 @@ impl RedisCacheProjection {
             }
             DispatchEvent::GuildMemberUpdate(update) if members => {
                 let mut update = (**update).clone();
-                // discord: developers/events/gateway-events.mdx, "Guild
-                // Member Update": `joined_at` may be null and `deaf`,
-                // `mute`, `pending` may be missing (`flags` too, in
-                // discord-api-types); take the kept values. Without a kept
+                // What the update leaves out is as it was. Without a kept
                 // member, missing flags read as false and no flags, and a
                 // missing `joined_at` stays unknown, as it is for a guest.
-                if update.joined_at.is_none()
-                    || update.deaf.is_none()
-                    || update.mute.is_none()
-                    || update.pending.is_none()
-                    || update.flags.is_none()
-                {
-                    let kept = self.member(update.guild_id, update.user.id).await.ok()?;
-                    if let Some(kept) = &kept {
-                        if update.joined_at.is_none() {
-                            update.joined_at = kept.joined_at;
-                        }
-                        update.deaf.get_or_insert(kept.deaf);
-                        update.mute.get_or_insert(kept.mute);
-                        update.pending.get_or_insert(kept.pending);
-                        update.flags.get_or_insert(kept.flags);
+                if let Some(kept) = &kept.member {
+                    if update.joined_at.is_none() {
+                        update.joined_at = kept.joined_at;
                     }
+                    update.deaf.get_or_insert(kept.deaf);
+                    update.mute.get_or_insert(kept.mute);
+                    update.pending.get_or_insert(kept.pending);
+                    update.flags.get_or_insert(kept.flags);
                 }
                 let member: GuildMember = convert(&update)?;
                 ops.push(Op::new("member", update.user.id.get(), json(&member)?));

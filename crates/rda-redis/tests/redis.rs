@@ -1572,6 +1572,92 @@ mod projection {
         assert!(projection.channel(channel(VOICE)).await.unwrap().is_none());
         cleanup(&url, &prefix).await;
     }
+
+    #[tokio::test]
+    async fn guilds_that_missed_events_during_an_outage_are_removed_too() {
+        const OTHER: u64 = 77;
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-outage");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone());
+        let of_other = |json: &str| json.replace(&GUILD.to_string(), &OTHER.to_string());
+        let other = GuildId::new(OTHER).unwrap();
+        let create = event(EventKind::GuildCreate, &of_other(FIXTURE));
+        apply(&projection, &[(create, at(1)), (guild_create(), at(2))]).await;
+        // A record of the first guild that neither a write nor the removal
+        // can use: both fail, as they do while Redis is out of reach.
+        let mut connection = crate::common::raw(&url).await;
+        let broken = format!("{prefix}proj:{{g{GUILD}}}:channels");
+        let _: () = redis::cmd("SET")
+            .arg(&broken)
+            .arg("not a hash")
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        let first = event(EventKind::ChannelUpdate, &text_channel(TEXT));
+        assert!(projection.apply(&[(&first, at(3))]).await.is_err());
+        // The removal comes first, so this event of the other guild is lost.
+        let second = event(EventKind::ChannelUpdate, &of_other(&text_channel(TEXT)));
+        assert!(projection.apply(&[(&second, at(4))]).await.is_err());
+        assert!(projection.guild(other).await.unwrap().is_some());
+
+        let _: () = redis::cmd("DEL")
+            .arg(&broken)
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        projection.apply(&[]).await.unwrap();
+        assert!(projection.guild(guild()).await.unwrap().is_none());
+        assert!(
+            projection.guild(other).await.unwrap().is_none(),
+            "it missed an event"
+        );
+        cleanup(&url, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_member_update_replaces_an_unreadable_member() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-unreadable");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store.clone()).members_per_guild(2);
+        apply(
+            &projection,
+            &[(guild_create(), at(1)), (member_add(6), at(2))],
+        )
+        .await;
+        let mut connection = crate::common::raw(&url).await;
+        let _: () = redis::cmd("HSET")
+            .arg(format!("{prefix}proj:{{g{GUILD}}}:members"))
+            .arg(6)
+            .arg("not JSON")
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        let user = UserId::new(6).unwrap();
+        assert!(projection.member(guild(), user).await.is_err());
+        // One that leaves out what the stored member had.
+        let update = format!(
+            r#"{{"guild_id":"{GUILD}","roles":["5"],"user":{},"nick":"m","avatar":null}}"#,
+            user_json(6)
+        );
+        apply(
+            &projection,
+            &[(event(EventKind::GuildMemberUpdate, &update), at(3))],
+        )
+        .await;
+        let member = projection.member(guild(), user).await.unwrap().unwrap();
+        assert_eq!(member.nick.as_deref(), Some("m"));
+        cleanup(&url, &prefix).await;
+    }
 }
 
 #[tokio::test]
