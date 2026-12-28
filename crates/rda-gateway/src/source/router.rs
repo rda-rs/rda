@@ -58,7 +58,9 @@ impl std::fmt::Debug for Router {
 impl Router {
     /// A router that starts the processing task of a shard with `start`
     /// the first time an event of that shard arrives, and sends the shard's
-    /// events to the channel `start` returns. Its byte budget is the
+    /// events to the channel `start` returns. When a task has ended (its
+    /// receiver is gone) while the source still runs, the shard's next
+    /// event starts another one. Its byte budget is the
     /// default shard cap (64 MiB).
     pub fn new(start: StartShard) -> Self {
         Self {
@@ -102,7 +104,7 @@ impl Router {
 
     /// Routes one delivery, waiting while its destination is full. A
     /// delivery whose destination has stopped is dropped unfinished.
-    async fn route(&mut self, delivery: Delivery, clock: &dyn Clock) {
+    async fn route(&mut self, delivery: Delivery, clock: &dyn Clock, cancel: &Cancellation) {
         let Delivery { envelope, token } = delivery;
         let token = token.delivered(self.session(&envelope), envelope.attempt > 0);
         let received_at = clock.mono();
@@ -133,6 +135,15 @@ impl Router {
             }
         };
         let shard = envelope.shard;
+        // Its task ended while the source goes on, so it crashed: without a
+        // new one, no event of the shard would be handled any more.
+        if !cancel.is_cancelled() && self.shards.get(&shard).is_some_and(mpsc::Sender::is_closed) {
+            tracing::error!(
+                shard,
+                "the processing task of the shard ended unexpectedly; starting it again"
+            );
+            self.shards.remove(&shard);
+        }
         let sender = self
             .shards
             .entry(shard)
@@ -188,7 +199,7 @@ pub async fn run(
                     // A destination may keep the event waiting for long;
                     // the source goes on meanwhile, for example to tell its
                     // broker that it is alive.
-                    let mut routed = std::pin::pin!(router.route(delivery, &*clock));
+                    let mut routed = std::pin::pin!(router.route(delivery, &*clock, &cancel));
                     loop {
                         tokio::select! {
                             biased;
@@ -348,7 +359,9 @@ mod tests {
             let mut envelope = EventEnvelope::new(3, session, 1, 7, 0, "X", raw, Wall::UNIX_EPOCH);
             envelope.attempt = attempt;
             let token = SeqToken::external(1, 7, || {});
-            router.route(Delivery::new(envelope, token), &clock).await;
+            router
+                .route(Delivery::new(envelope, token), &clock, &Cancellation::new())
+                .await;
         }
         let mut tokens = Vec::new();
         while let Ok(ShardEvent::Dispatch { seq, .. }) = received.try_recv() {
@@ -359,6 +372,35 @@ mod tests {
         assert_eq!(tokens[0].session(), Some(session_hash("s")));
         assert_eq!(tokens[1].session(), tokens[0].session());
         assert_eq!(tokens[2].session(), Some(session_hash("other")));
+    }
+
+    #[tokio::test]
+    async fn a_shard_whose_processing_task_crashed_gets_a_new_one() {
+        let (started, mut tasks) = mpsc::unbounded_channel();
+        let mut router = Router::new(Box::new(move |_| {
+            let (sender, receiver) = mpsc::channel::<ShardEvent>(8);
+            started.send(receiver).unwrap();
+            sender
+        }));
+        let clock = RealClock::new();
+        let cancel = Cancellation::new();
+        let delivery = || {
+            let raw = Bytes::from_static(br#"{"op":0,"s":7,"t":"X","d":{}}"#);
+            let envelope = EventEnvelope::new(3, "s", 1, 7, 0, "X", raw, Wall::UNIX_EPOCH);
+            Delivery::new(envelope, SeqToken::external(1, 7, || {}))
+        };
+        router.route(delivery(), &clock, &cancel).await;
+        let mut first = tasks.try_recv().unwrap();
+        assert!(first.try_recv().is_ok());
+        drop(first);
+        router.route(delivery(), &clock, &cancel).await;
+        let mut second = tasks.try_recv().expect("another task was started");
+        assert!(second.try_recv().is_ok(), "and got the event");
+        // While the process stops, its tasks end on purpose.
+        drop(second);
+        cancel.cancel();
+        router.route(delivery(), &clock, &cancel).await;
+        assert!(tasks.try_recv().is_err());
     }
 
     /// Delivers two events, waits a moment and then says that it runs.

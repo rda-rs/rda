@@ -3,7 +3,7 @@ use rda_model::flags::MemberFlags;
 use rda_model::gateway::EventKind;
 use rda_model::id::{ChannelId, EntitlementId, RoleId, UserId};
 use rda_model::permissions::{
-    ChannelPermissions, MemberView, Permissions, UnknownReason, permissions_in,
+    ChannelPermissions, GuildView, MemberView, Permissions, UnknownReason, permissions_in,
 };
 
 use rda_model::channel::Thread;
@@ -1451,6 +1451,46 @@ fn a_refresh_restores_a_suspect_guild_but_never_overwrites_a_ready_one() {
     assert!(
         cache.current_member(guild_id()).is_some(),
         "kept without a fetched member"
+    );
+}
+
+#[test]
+fn a_command_that_panics_is_given_up_and_the_next_ones_run() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let broken = Arc::new(AtomicBool::new(false));
+    let policy = CachePolicy::default().sweep_emojis({
+        let broken = Arc::clone(&broken);
+        move |emoji| {
+            assert!(!broken.swap(false, Ordering::Relaxed), "the bot's filter");
+            !emoji.is_available()
+        }
+    });
+    let cache = Cache::with_policy(policy);
+    cache.apply(&event(EventKind::Ready, &ready_json(BOT)));
+    cache.apply(&event(EventKind::GuildCreate, FIXTURE));
+    cache.apply(&event(
+        EventKind::GuildEmojisUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","emojis":[{{"id":"12","name":"gone","roles":[],"require_colons":true,"managed":false,"animated":false,"available":false}}]}}"#
+        ),
+    ));
+    let guild = cache.guild(guild_id()).unwrap();
+    let state = guild.state();
+    assert_eq!(cache.sweep(Sweeper::Emojis, Wall::from_unix_millis(0)), 1);
+    assert_eq!(cache.sweep(Sweeper::Emojis, Wall::from_unix_millis(0)), 1);
+    broken.store(true, Ordering::Relaxed);
+    let mut outcomes = Vec::new();
+    assert_eq!(cache.run_commands_with(0, |done| outcomes.push(done)), 2);
+    assert!(
+        matches!(outcomes[..], [CommandOutcome::Panicked { guild_id: id }] if id == guild_id()),
+        "{outcomes:?}"
+    );
+    assert_eq!(guild.state(), state);
+    assert!(
+        guild.structure().emojis.is_empty(),
+        "the second sweep removed it"
     );
 }
 

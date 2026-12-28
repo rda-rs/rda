@@ -83,6 +83,7 @@ mod subscription;
 mod sweep;
 mod user;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -321,7 +322,9 @@ impl Cache {
     /// ran.
     ///
     /// A command that changed nothing (a skipped removal, for example)
-    /// reports nothing.
+    /// reports nothing. One that panicked, in a member model or a filter of
+    /// the [`CachePolicy`], is given up and reported as
+    /// [`CommandOutcome::Panicked`]; the others still run.
     pub fn run_commands_with(&self, shard: u32, mut outcome: impl FnMut(CommandOutcome)) -> usize {
         let Some(mailbox) = self.mailboxes.pin().get(&u64::from(shard)).cloned() else {
             return 0;
@@ -332,10 +335,18 @@ impl Cache {
                 break;
             };
             ran += 1;
-            if let Some(cache) = self.guild(command.guild_id())
-                && let Some(done) = command::execute(self, &cache, command)
-            {
-                outcome(done);
+            let guild_id = command.guild_id();
+            let Some(cache) = self.guild(guild_id) else {
+                continue;
+            };
+            // A command writes each part of the guild whole, so one that
+            // stops halfway leaves nothing torn: at most a refresh or a
+            // sweep that is not finished, which a later one makes up for.
+            let execute = AssertUnwindSafe(|| command::execute(self, &cache, command));
+            match catch_unwind(execute) {
+                Ok(Some(done)) => outcome(done),
+                Ok(None) => {}
+                Err(_) => outcome(CommandOutcome::Panicked { guild_id }),
             }
         }
         ran

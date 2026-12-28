@@ -211,6 +211,15 @@ pub enum CommandOutcome {
         /// The refreshed guild.
         guild_id: GuildId,
     },
+    /// The command panicked and was given up, almost always because of the
+    /// bot's own code that ran in it: a member model or a filter of the
+    /// [`CachePolicy`](crate::CachePolicy). The guild stays in the state it
+    /// was in, and the commands after this one run as usual.
+    #[non_exhaustive]
+    Panicked {
+        /// The guild the command was for.
+        guild_id: GuildId,
+    },
 }
 
 /// A guild's data fetched over REST: `GET /guilds/{id}`,

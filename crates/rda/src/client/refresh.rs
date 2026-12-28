@@ -18,6 +18,11 @@
 //! wider the window the copy is taken in, the likelier an event changes the
 //! guild meanwhile and the refresh only fills gaps.
 //!
+//! A guild that stays suspect although its refreshes succeed is fetched
+//! again [`QUICK_REPEATS`] times at that pace and then more and more
+//! rarely, also up to [`MAX_BACKOFF`]: a member model that panics for the
+//! guild's data does so every time.
+//!
 //! A guild the bot is no longer in (Discord answers `Unknown Guild`, see
 //! [`RefreshError::Gone`]) is removed from the cache and not fetched again:
 //! a `GUILD_DELETE` that did not parse would otherwise leave it suspect,
@@ -50,6 +55,11 @@ pub(crate) const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// How many guilds are fetched at the same time.
 pub(crate) const CONCURRENCY: usize = 2;
 
+/// How many refreshes that succeeded without repairing the guild are
+/// followed by another one after [`INTERVAL`]: an event that changed the
+/// guild while it was fetched is the usual reason.
+const QUICK_REPEATS: u32 = 3;
+
 /// A guild waiting for its next refresh.
 #[derive(Debug)]
 struct Pending {
@@ -57,6 +67,8 @@ struct Pending {
     due: Mono,
     /// Failed refreshes in a row.
     failures: u32,
+    /// Refreshes that succeeded so far; the guild is still suspect.
+    fetched: u32,
     /// Whether a refresh of it is in flight.
     running: bool,
 }
@@ -89,6 +101,7 @@ pub(crate) async fn run(cache: Arc<Cache>, http: Http, clock: Arc<dyn Clock>) {
                     Pending {
                         due: now,
                         failures: 0,
+                        fetched: 0,
                         running: false,
                     }
                 });
@@ -144,7 +157,8 @@ pub(crate) async fn run(cache: Arc<Cache>, http: Http, clock: Arc<dyn Clock>) {
                     let outcome = match result {
                         Ok(()) => {
                             entry.failures = 0;
-                            entry.due = now + INTERVAL;
+                            entry.due = now + backoff(entry.fetched.saturating_sub(QUICK_REPEATS));
+                            entry.fetched = entry.fetched.saturating_add(1);
                             tracing::debug!(guild = guild.get(), "suspect guild fetched");
                             "fetched"
                         }
@@ -340,6 +354,25 @@ mod tests {
         assert_eq!(discord.calls().len(), 10);
         cache.run_commands(0);
         assert_eq!(state(&cache), GuildCacheState::Partial);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guild_no_refresh_repairs_is_fetched_more_and_more_rarely() {
+        let (discord, cache) = setup();
+        let (clock, _registry, _stop) = start(&discord, &cache);
+        cache.mark_suspect(guild());
+        settle().await;
+        // The refreshes are never applied, as when a member model panics
+        // for the bot's own member in this guild.
+        let mut fetched = Vec::new();
+        for _ in 0..600 {
+            clock.advance(INTERVAL).await;
+            settle().await;
+            fetched.push(discord.calls().len() / 5);
+        }
+        assert_eq!(fetched[2], 4, "the first ones follow at once");
+        // 2 + 4 + 8 + 16 + 32 seconds, then one a minute.
+        assert!((16..=20).contains(&fetched[599]), "{}", fetched[599]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -413,8 +413,17 @@ impl Stages {
             && self.standing() == StandbyState::Serving
         {
             return cache.run_commands_with(shard, |outcome| {
-                if let rda_cache::CommandOutcome::GuildRemoved { guild_id, .. } = &outcome {
-                    self.lost_guilds.forget(*guild_id);
+                match &outcome {
+                    rda_cache::CommandOutcome::GuildRemoved { guild_id, .. } => {
+                        self.lost_guilds.forget(*guild_id);
+                    }
+                    rda_cache::CommandOutcome::Panicked { guild_id, .. } => tracing::error!(
+                        shard,
+                        guild = guild_id.get(),
+                        "a change to the cached guild panicked and was given up; check the \
+                         member models and the filters of the cache policy"
+                    ),
+                    _ => {}
                 }
                 if let Some(envelope) = announcement(shard, clock, outcome) {
                     announce.push_back(envelope);

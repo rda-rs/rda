@@ -62,15 +62,11 @@ use crate::interaction::mention::CommandIds;
 
 use rda_base::metrics::MetricsSink as _;
 use rda_base::time::Clock;
-use rda_gateway::dispatch::{Envelope, Lifecycle, Payload};
 use rda_gateway::persist::fatal;
 use rda_gateway::pipeline::parse_pool::ParsePool;
 use rda_gateway::pipeline::process::Stages;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::ShardHandle;
-use rda_gateway::shard::identify::SessionStartGate;
-use rda_gateway::shard::interaction;
-use rda_gateway::shard::task::ShardExit;
 use rda_http::client::Http;
 use rda_http::commands::CommandSync;
 use rda_http::dry_run::DryRun;
@@ -81,17 +77,15 @@ use rda_model::gateway::Intents;
 use rda_model::id::{ApplicationId, GuildId, UserId};
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
-use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+use rda_store::identify::IdentifyQueue;
 
-use crate::event::{ClientSignal, Dispatcher, Event, EventFn, Handlers};
+use crate::event::{Dispatcher, Event, EventFn, Handlers};
 pub use crate::executor::{DEFAULT_HANDLER_TIMEOUT, DEFAULT_MAX_CONCURRENT_HANDLERS};
-use crate::executor::{Executor, ExecutorConfig};
 use crate::health::{Health, HealthMonitor};
 use crate::skew::ClockSkewTracker;
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
-use crate::interaction::worker::{InteractionWorker, WorkerConfig};
 
 use crate::interaction::component::Component;
 use crate::interaction::router::{ErrorHandler, Router};
@@ -4825,7 +4819,8 @@ async fn run_purges(store: crate::store::Store, clock: Arc<dyn Clock>) {
 }
 
 /// Runs the sweepers the cache's policy needs, each at its own interval,
-/// forever.
+/// forever. A sweep that panics, in a filter of the policy, is given up
+/// until its next turn.
 #[cfg(feature = "cache")]
 async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
     let sweepers = cache.sweepers();
@@ -4842,9 +4837,16 @@ async fn run_sweepers(cache: Arc<rda_cache::Cache>, clock: Arc<dyn Clock>) {
         let now = clock.mono();
         for ((sweeper, interval), next) in sweepers.iter().zip(&mut next) {
             if *next <= now {
-                let removed = cache.sweep(*sweeper, clock.wall());
-                if removed > 0 {
-                    tracing::debug!(?sweeper, removed, "cache sweep");
+                let wall = clock.wall();
+                let sweep = std::panic::AssertUnwindSafe(|| cache.sweep(*sweeper, wall));
+                match std::panic::catch_unwind(sweep) {
+                    Ok(0) => {}
+                    Ok(removed) => tracing::debug!(?sweeper, removed, "cache sweep"),
+                    Err(_) => tracing::error!(
+                        ?sweeper,
+                        "a cache sweep panicked, so it removed nothing or not everything; \
+                         check the filters of the cache policy"
+                    ),
                 }
                 *next = now + *interval;
                 // Each looks at the whole cache: let other tasks in between.
@@ -4890,6 +4892,45 @@ mod tests {
         assert_eq!(store.purge_expired().await.unwrap(), 0, "already purged");
         task.abort();
         assert!(builder().build().unwrap().store_to_purge().is_none());
+    }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn a_sweep_that_panics_is_tried_again_at_its_next_turn() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use rda_base::time::{Wall, hours};
+        use rda_model::gateway::{DispatchEvent, EventKind};
+
+        let asked = Arc::new(AtomicUsize::new(0));
+        let policy = rda_cache::CachePolicy::default().sweep_emojis({
+            let asked = Arc::clone(&asked);
+            move |_| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                panic!("the bot's filter")
+            }
+        });
+        let cache = Arc::new(rda_cache::Cache::with_policy(policy));
+        let guild = include_str!("../../rda-model/tests/fixtures/guild_create.json");
+        let emojis = r#"{"guild_id":"197038439483310086","emojis":[{"id":"12","name":"e","roles":[],"require_colons":true,"managed":false,"animated":false,"available":true}]}"#;
+        for (kind, json) in [
+            (EventKind::GuildCreate, guild),
+            (EventKind::GuildEmojisUpdate, emojis),
+        ] {
+            let mut json = json.as_bytes().to_vec();
+            cache.apply(&DispatchEvent::from_json(kind, &mut json).unwrap());
+        }
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(1_000_000));
+        let task = tokio::spawn(run_sweepers(cache, Arc::new(clock.clone())));
+        for _ in 0..3 {
+            clock.advance(hours(2)).await;
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+            }
+        }
+        assert!(asked.load(Ordering::Relaxed) >= 2, "{asked:?}");
+        assert!(!task.is_finished());
+        task.abort();
     }
 
     #[test]
