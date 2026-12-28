@@ -86,7 +86,7 @@ pub mod track;
 mod udp;
 mod voice;
 
-pub use call::{Call, CallEvent, CallEvents, CallState, CallStats};
+pub use call::{Call, CallEvent, CallEvents, CallState, CallStats, PreparedTrack};
 #[cfg(feature = "mixer")]
 pub use equalizer::Equalizer;
 #[cfg(feature = "dave")]

@@ -7,6 +7,7 @@
 //! driver hands each established session. [`Call`] is the handle to both.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -532,6 +533,38 @@ impl Call {
         self.audio.start(input.into(), &Start::default())
     }
 
+    /// A track playing `input` that is not started yet, to choose its volume,
+    /// where it starts and whether it is paused first. Nothing plays until
+    /// [`PreparedTrack::play`] or [`PreparedTrack::play_only`].
+    ///
+    /// The same can be changed through the [`TrackHandle`] of a track that
+    /// plays, but its first moments may then already be heard as they were.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(call: rda_voice::Call) -> Result<(), Box<dyn std::error::Error>> {
+    /// use std::time::Duration;
+    /// use rda_voice::input::Input;
+    ///
+    /// // Goes on in the second minute, not too loud.
+    /// let input = Input::bytes(std::fs::read("audiobook.mp3")?)?;
+    /// let track = call
+    ///     .prepare(input)
+    ///     .volume(0.5)
+    ///     .start_at(Duration::from_secs(60))
+    ///     .play();
+    /// # let _ = track;
+    /// # Ok(()) }
+    /// ```
+    pub fn prepare(&self, input: impl Into<Input>) -> PreparedTrack<'_> {
+        PreparedTrack {
+            call: self,
+            input: input.into(),
+            start: Start::default(),
+        }
+    }
+
     /// Like [`play`](Self::play), but the track starts silent and reaches
     /// its full volume after the time `over`. See
     /// [`TrackHandle::fade_out`] for the other end. Without the `mixer`
@@ -554,15 +587,7 @@ impl Call {
     /// the queue is not paused: one pushed later starts right away, mixed with
     /// `input` if that still plays.
     pub fn play_only(&self, input: impl Into<Input>) -> TrackHandle {
-        if let Some(queue) = self.queue.get() {
-            queue.interrupt();
-        }
-        self.set_paused(false);
-        let start = Start {
-            only: true,
-            ..Start::default()
-        };
-        self.audio.start(input.into(), &start)
+        self.prepare(input).play_only()
     }
 
     /// The call's queue: songs that play one after the other. Every call
@@ -764,6 +789,71 @@ impl Call {
             Ok(state) => state.clone(),
             Err(_) => CallState::Disconnected(DisconnectReason::Left),
         }
+    }
+}
+
+/// A track that is about to start, from [`Call::prepare`].
+///
+/// Without a change it starts like one of [`Call::play`]: from its beginning,
+/// at volume 1.0 and not paused.
+#[must_use = "nothing plays until `play` or `play_only` is called"]
+pub struct PreparedTrack<'a> {
+    call: &'a Call,
+    input: Input,
+    start: Start,
+}
+
+impl fmt::Debug for PreparedTrack<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedTrack")
+            .field("guild", &self.call.guild)
+            .field("input", &self.input)
+            .field("volume", &self.start.volume)
+            .field("start_at", &self.start.from)
+            .field("paused", &self.start.paused)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PreparedTrack<'_> {
+    /// Starts at this volume: 1.0 plays the input as it is, 0.5 at half the
+    /// amplitude. See [`TrackHandle::set_volume`].
+    pub fn volume(mut self, volume: f32) -> Self {
+        self.start.volume = volume;
+        self
+    }
+
+    /// Starts at `position` instead of the beginning, for example to go on
+    /// where a restart interrupted the track.
+    ///
+    /// Audio that cannot be sought, such as a radio stream, starts where it
+    /// always does. [`TrackHandle::seek`] tells whether a jump worked.
+    pub fn start_at(mut self, position: Duration) -> Self {
+        self.start.from = position;
+        self
+    }
+
+    /// Starts paused: nothing is heard until [`TrackHandle::resume`].
+    pub fn paused(mut self) -> Self {
+        self.start.paused = true;
+        self
+    }
+
+    /// Starts the track, mixed with the tracks already playing, as
+    /// [`Call::play`] does.
+    pub fn play(self) -> TrackHandle {
+        self.call.audio.start(self.input, &self.start)
+    }
+
+    /// Starts the track and ends every other one, as [`Call::play_only`]
+    /// does; that also tells what happens to the songs of the queue.
+    pub fn play_only(mut self) -> TrackHandle {
+        if let Some(queue) = self.call.queue.get() {
+            queue.interrupt();
+        }
+        self.call.set_paused(false);
+        self.start.only = true;
+        self.call.audio.start(self.input, &self.start)
     }
 }
 

@@ -481,3 +481,34 @@ async fn a_failed_join_does_not_use_up_that_a_call_is_new() {
     let joined = voice.join_or_start(guild(), channel(1)).await.unwrap();
     assert!(joined.is_new);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_prepared_track_starts_as_it_was_prepared() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let step = Duration::from_millis(200);
+    let seekable = || Input::opus(Seekable(500));
+    let plain = call.prepare(silence(100)).play();
+    let from = Duration::from_secs(8);
+    let track = call.prepare(seekable()).volume(0.25).start_at(from).play();
+    assert_eq!(track.volume(), 0.25);
+    fake.play_for(GUILD, step).await;
+    assert_eq!((plain.position(), plain.volume()), (step, 1.0));
+    // Nothing of its beginning was played.
+    assert_eq!(track.position(), from + step);
+
+    call.pause();
+    let paused = call.prepare(seekable()).start_at(from).paused().play_only();
+    assert!(!call.is_paused() && paused.is_paused());
+    fake.play_for(GUILD, step).await;
+    assert_eq!(paused.position(), from);
+    assert_eq!(track.end(), Some(TrackEnd::Replaced));
+    paused.resume();
+    fake.play_for(GUILD, step).await;
+    assert_eq!(paused.position(), from + step);
+
+    // What cannot be sought starts at its beginning.
+    let radio = call.prepare(silence(100)).start_at(from).play_only();
+    fake.play_for(GUILD, step).await;
+    assert_eq!(radio.position(), step);
+}
