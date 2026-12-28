@@ -140,7 +140,10 @@
 //! The account needs the commands the scripts use (`EVALSHA`, `EVAL`,
 //! `TIME`, `TYPE`, `PUBLISH`, `SUBSCRIBE` and the hash, sorted set, list and
 //! string commands on the prefix), so an ACL user can be limited to them,
-//! to the keys `~rda:*` and to the channel `&rda:queues`.
+//! to the keys `~rda:*` and to the channel `&rda:queues`. A call that needs
+//! a right the account lacks (`NOPERM`) fails with
+//! [`Invalid`](rda_store::StoreErrorKind::Invalid): it fails until somebody
+//! grants the right, so trying again does not help.
 //! `INFO` is optional: with it, [`connect`](RedisStoreBuilder::connect)
 //! refuses a plain URL that names a node of a Redis Cluster.
 #![doc(
@@ -714,7 +717,27 @@ fn invalid(error: redis::RedisError) -> StoreError {
     StoreError::invalid(format!("redis: {error}")).with_source(error)
 }
 
+/// Why a call failed: `Unavailable`, except when the account lacks a right
+/// or a new connection's login is refused, which lasts until somebody
+/// changes it.
 fn unavailable(error: redis::RedisError) -> StoreError {
+    // Every reply of a pipeline: the error itself names the first one only,
+    // and that of a transaction none.
+    let replies = error.clone().into_server_errors();
+    let refused = replies
+        .iter()
+        .flat_map(|replies| replies.iter())
+        .any(|(_, reply)| {
+            // Inside a script, Redis 7 and later report the missing right as a
+            // plain `ERR` that is told apart by its text only.
+            reply.code() == "NOPERM"
+                || reply
+                    .details()
+                    .is_some_and(|detail| detail.starts_with("ACL failure in script"))
+        });
+    if refused || error.kind() == ErrorKind::AuthenticationFailed {
+        return invalid(error);
+    }
     StoreError::unavailable(format!("redis: {error}")).with_source(error)
 }
 
@@ -818,7 +841,43 @@ fn script(body: &str) -> redis::Script {
 
 #[cfg(test)]
 mod tests {
-    use super::Target;
+    use rda_store::StoreErrorKind;
+    use redis::{ErrorKind, RedisError, ServerErrorKind};
+
+    use super::{Target, unavailable};
+
+    #[test]
+    fn a_missing_right_is_no_outage() {
+        let kind = |kind: ErrorKind| unavailable(RedisError::from((kind, "refused"))).kind();
+        assert_eq!(
+            kind(ErrorKind::AuthenticationFailed),
+            StoreErrorKind::Invalid
+        );
+        // As Redis 8 sends them.
+        for (reply, wanted) in [
+            (
+                "-NOPERM User bot has no permissions to run the 'xadd' command",
+                StoreErrorKind::Invalid,
+            ),
+            (
+                "-ERR ACL failure in script: User bot has no permissions to run the 'xadd' command",
+                StoreErrorKind::Invalid,
+            ),
+            ("-ERR value is not an integer", StoreErrorKind::Unavailable),
+        ] {
+            let reply = redis::parse_redis_value(format!("{reply}\r\n").as_bytes()).unwrap();
+            let error = reply.extract_error().unwrap_err();
+            assert_eq!(unavailable(error).kind(), wanted);
+        }
+        for passing in [
+            ErrorKind::Io,
+            ErrorKind::Server(ServerErrorKind::BusyLoading),
+            ErrorKind::Server(ServerErrorKind::ClusterDown),
+            ErrorKind::Server(ServerErrorKind::ReadOnly),
+        ] {
+            assert_eq!(kind(passing), StoreErrorKind::Unavailable, "{passing:?}");
+        }
+    }
 
     fn nodes(url: &str) -> Vec<String> {
         match Target::parse(url) {
