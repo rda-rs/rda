@@ -11,7 +11,7 @@ use rda_http::route::Method;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use rda_test::client::{TestClient, TestGuild};
-use rda_test::mock::{MockDiscord, MockResponse};
+use rda_test::mock::MockDiscord;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -66,7 +66,7 @@ fn guild() -> TestGuild {
 /// Posts a tally
 #[task(every = hours(1), start_after = hours(1))]
 async fn post(ctx: TaskCtx) -> Result {
-    let views = ctx.persistent_views(GuildId::new(GUILD)).await?;
+    let views = ctx.persistent_views(GuildId::new(GUILD))?;
     let reply = views.render(&Tally { count: 4 }, None).await?;
     let channel = ChannelId::new(CHANNEL).unwrap();
     channel.send(&ctx, reply).await?;
@@ -76,7 +76,7 @@ async fn post(ctx: TaskCtx) -> Result {
 /// Posts a tally
 #[job]
 async fn post_later(ctx: JobCtx, Job(count): Job<u32>) -> Result {
-    let views = ctx.persistent_views(GuildId::new(GUILD)).await?;
+    let views = ctx.persistent_views(GuildId::new(GUILD))?;
     let reply = views.render(&Tally { count }, None).await?;
     let channel = ChannelId::new(CHANNEL).unwrap();
     channel.send(&ctx, reply).await?;
@@ -122,6 +122,12 @@ async fn tasks_and_jobs_send_persistent_views() {
             .commands(later)
     })
     .await;
+    let asked = || {
+        bot.discord()
+            .calls_to(Method::Get, "/applications/@me")
+            .len()
+    };
+    let at_start = asked();
     bot.run_task("post").await;
     assert_eq!(add_one(&bot).await, "Count: 5");
 
@@ -129,6 +135,7 @@ async fn tasks_and_jobs_send_persistent_views() {
     bot.advance(mins(2)).await;
     assert_eq!(seen.lines(), ["1 commands, 1 shards"]);
     assert_eq!(add_one(&bot).await, "Count: 9");
+    assert_eq!(asked(), at_start, "the start told the application");
     bot.stop().await;
 }
 
@@ -171,38 +178,23 @@ async fn a_task_waits_for_events() {
 #[job]
 async fn alone(ctx: JobCtx, Job(_): Job<()>) -> Result {
     let seen = ctx.state::<Arc<Seen>>()?;
-    let views = ctx.persistent_views(None).await;
-    let waited = ctx.wait_for(|_: &MessageCreate| true).await;
-    let collected = ctx.collect(|_: &MessageCreate| true).await;
     seen.note(format!(
-        "{} {} {:?} {} {}",
+        "{} {} {:?}",
         ctx.commands().len(),
         ctx.shards().len(),
-        ctx.latency(),
-        views.is_ok(),
-        collected.is_ok(),
+        ctx.latency()
     ));
+    let views = ctx.persistent_views(None).unwrap_err();
+    seen.note(views.to_string());
+    let waited = ctx.wait_for(|_: &MessageCreate| true).await;
     seen.note(waited.unwrap_err().to_string());
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_job_without_a_client_is_told_what_it_lacks() {
-    const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
-        "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
-        "owner": {"id": "1", "username": "o", "discriminator": "0"},
-        "approximate_guild_count": 1, "approximate_user_install_count": 0,
-        "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
-        "eligible_oauth2_scopes": [], "integration_types_config": {"0": {}},
-        "event_webhooks_status": 1}"#;
-
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
     let discord = MockDiscord::new();
-    discord.respond_always(
-        Method::Get,
-        "/applications/@me",
-        MockResponse::json(200, APPLICATION),
-    );
     let (http, _limiter) = Http::builder(Token::new("abc.def").unwrap())
         .transport(discord.transport())
         .build(
@@ -213,17 +205,14 @@ async fn a_job_without_a_client_is_told_what_it_lacks() {
     let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock))).register(alone);
     let seen = Arc::<Seen>::default();
 
-    for signed in [false, true] {
-        jobs.enqueue(alone, ()).await.unwrap();
-        let mut drain = jobs.drain(http.clone()).state(Arc::clone(&seen));
-        if signed {
-            drain = drain.state(signer());
-        }
-        assert_eq!(drain.run().await.unwrap().handled, 1);
-    }
+    jobs.enqueue(alone, ()).await.unwrap();
+    let drain = jobs.drain(http).state(Arc::clone(&seen)).state(signer());
+    assert_eq!(drain.run().await.unwrap().handled, 1);
     let lines = seen.lines();
-    assert_eq!(lines.len(), 4, "{lines:?}");
-    assert_eq!(lines[0], "0 0 None false false");
-    assert_eq!(lines[2], "0 0 None true false");
-    assert!(lines[1].contains("not run by a client"), "{}", lines[1]);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines[0], "0 0 None");
+    for line in &lines[1..] {
+        assert!(line.contains("this job is not run by a client"), "{line}");
+    }
+    assert!(discord.calls().is_empty(), "nothing is asked of Discord");
 }

@@ -67,6 +67,13 @@ impl Client {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(capabilities.clone());
         inner.owners.fill(capabilities.owners.clone());
+        if let Ok(own) = inner
+            .router
+            .states()
+            .get::<crate::interaction::persistent::OwnApplication>()
+        {
+            own.fill(capabilities.application_id);
+        }
         let missing = capabilities.missing_intents(inner.intents);
         if !missing.is_empty() {
             // The gateway would close with 4014; stop before identifying.

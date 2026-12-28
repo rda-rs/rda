@@ -354,13 +354,6 @@ impl JobCtx {
     /// ([`ClientBuilder::view`](crate::client::ClientBuilder::view)), and only
     /// work in `guild`.
     ///
-    /// Unlike
-    /// [`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views)
-    /// it is async: no event told the job the bot's application ID, so every
-    /// call asks Discord for it. For several servers call it once and change
-    /// the server with
-    /// [`PersistentViews::guild`](crate::interaction::persistent::PersistentViews::guild).
-    ///
     /// A View that takes its buttons away when it expires
     /// ([`REMOVE_ON_EXPIRY`](crate::interaction::persistent::PersistentView::REMOVE_ON_EXPIRY))
     /// also needs a call of
@@ -371,9 +364,13 @@ impl JobCtx {
     ///
     /// # Errors
     ///
-    /// The REST error when Discord cannot be asked, and an internal error when
-    /// there is no custom ID signer
-    /// ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)).
+    /// An internal error when the client has no custom ID signer
+    /// ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)),
+    /// and when no client runs the job (a worker or
+    /// [`Drain`](super::Drain) started by hand): the bot's application ID,
+    /// which the custom IDs are signed for, is then not known. Build the renderer with
+    /// [`PersistentViews::new`](crate::interaction::persistent::PersistentViews::new)
+    /// there.
     ///
     /// # Examples
     ///
@@ -404,7 +401,7 @@ impl JobCtx {
     /// #[job]
     /// async fn ask(ctx: JobCtx, Job(place): Job<(GuildId, ChannelId)>) -> Result {
     ///     let (guild, channel) = place;
-    ///     let views = ctx.persistent_views(Some(guild)).await?;
+    ///     let views = ctx.persistent_views(Some(guild))?;
     ///     // `None`: anyone may click.
     ///     let reply = views.render(&Daily { answers: 0 }, None).await?;
     ///     channel.send(&ctx, reply).await?;
@@ -412,18 +409,12 @@ impl JobCtx {
     /// }
     /// # let _ = ask;
     /// ```
-    // discord: developers/resources/application.mdx, "Get Current Application"
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    pub async fn persistent_views(
+    pub fn persistent_views(
         &self,
         guild: Option<rda_model::id::GuildId>,
     ) -> Result<crate::interaction::persistent::PersistentViews> {
-        let application = self.http().api().get_my_application().await?.id;
-        crate::interaction::persistent::PersistentViews::from_parts(
-            self.states(),
-            application,
-            guild,
-        )
+        crate::interaction::persistent::PersistentViews::for_run(self.states(), "job", guild)
     }
 
     /// Waits for the first event of type `E` that `filter` accepts, for at

@@ -126,7 +126,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend};
@@ -236,10 +236,13 @@ pub fn type_tag<T: PersistentView>() -> String {
 /// Renders persistent Views with signed custom IDs, and edits their
 /// messages. Cheap to clone.
 ///
-/// In a handler, get one from [`Ctx::persistent_views`], in an event
-/// handler from
-/// [`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views);
-/// elsewhere (a task, a job) build it from the client's signer.
+/// In a handler, get one from [`Ctx::persistent_views`]; an event handler, a
+/// task and a job have `ctx.persistent_views(guild)` for the server the
+/// message goes to
+/// ([`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views),
+/// [`TaskCtx::persistent_views`](crate::tasks::TaskCtx::persistent_views),
+/// [`JobCtx::persistent_views`]). Elsewhere, such as in a job worker without
+/// a client, build it with [`new`](Self::new) from the client's signer.
 #[derive(Clone, Debug)]
 pub struct PersistentViews {
     signer: CustomIdSigner,
@@ -247,6 +250,18 @@ pub struct PersistentViews {
     jobs: Option<Jobs>,
     application: ApplicationId,
     guild: Option<GuildId>,
+}
+
+/// The bot's application ID, among the client's shared values. The client
+/// fills it in when it starts, before it runs a task or a job.
+#[derive(Debug, Default)]
+pub(crate) struct OwnApplication(OnceLock<ApplicationId>);
+
+impl OwnApplication {
+    /// Sets the ID. It never changes: it belongs to the bot's token.
+    pub(crate) fn fill(&self, application: ApplicationId) {
+        let _ = self.0.set(application);
+    }
 }
 
 impl PersistentViews {
@@ -294,6 +309,28 @@ impl PersistentViews {
             interaction.core.application_id,
             interaction.core.guild_id,
         )
+    }
+
+    /// The renderer for a `run` ("task" or "job"), which no event or
+    /// interaction tells the bot's application ID.
+    pub(crate) fn for_run(
+        states: &States,
+        run: &str,
+        guild: Option<rda_model::id::GuildId>,
+    ) -> Result<Self> {
+        let own = states.peek::<OwnApplication>().ok_or_else(|| {
+            Error::internal(format!(
+                "this {run} is not run by a client, so the application ID that persistent Views \
+                 need is not known; let the client run it, or use `PersistentViews::new`"
+            ))
+        })?;
+        let application = *own.0.get().ok_or_else(|| {
+            Error::internal(
+                "the client has not read its application yet, whose ID persistent Views need; \
+                 try again once it has started",
+            )
+        })?;
+        Self::from_parts(states, application, guild)
     }
 
     /// The renderer for `application`'s Views in `guild` (`None`: a DM).
@@ -1301,6 +1338,36 @@ fn expiry_key(message: MessageId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_gets_the_application_of_its_client() {
+        let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
+        let mut states = States::default();
+        states.insert(CustomIdSigner::new(key, Arc::new(clock)));
+        let refused = |states: &States| {
+            let error = PersistentViews::for_run(states, "task", None).unwrap_err();
+            error.to_string()
+        };
+        let alone = refused(&states);
+        assert!(
+            alone.contains("this task is not run by a client"),
+            "{alone}"
+        );
+
+        states.insert(OwnApplication::default());
+        let early = refused(&states);
+        assert!(
+            early.contains("has not read its application yet"),
+            "{early}"
+        );
+
+        let application = ApplicationId::new(3).unwrap();
+        states.peek::<OwnApplication>().unwrap().fill(application);
+        let guild = GuildId::new(5);
+        let views = PersistentViews::for_run(&states, "task", guild).unwrap();
+        assert_eq!((views.application, views.guild), (application, guild));
+    }
 
     #[test]
     fn bodies_parse_into_action_and_payload() {

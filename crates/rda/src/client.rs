@@ -2332,6 +2332,7 @@ impl ClientBuilder {
             .state(command_ids.clone())
             .state(crate::shards::Shards::new(Arc::clone(&shard_handles)))
             .state(presences.clone())
+            .state(crate::interaction::persistent::OwnApplication::default())
             .state(self.owners.clone());
         let clock = router.clock();
         let router = match router.states().get::<crate::event::EventWaiters>() {
