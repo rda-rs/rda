@@ -39,7 +39,7 @@ Commands:
                     without its checkpoint, so it runs from its beginning
   retry --all       Put every dead job (of --name, that died within
                     --newer-than) back
-  cancel <ID>       Remove a waiting job; a running one finishes, unretried
+  cancel <ID>       Remove a waiting job, or stop a running one within seconds
   delete <ID>       Delete a dead job
   purge --older-than <AGE>
                     Delete the dead jobs that died more than AGE ago

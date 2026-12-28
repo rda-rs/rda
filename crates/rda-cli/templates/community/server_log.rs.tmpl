@@ -8,6 +8,7 @@
 //! cache has the message, see `main.rs`.
 
 use rda::config::ConfigSection;
+use rda::helpers::channels::check_channel_choice;
 use rda::model::audit_log::{AuditLogActionType, AuditLogObjectChange};
 use rda::model::format::{escape_markdown, message_link};
 use rda::model::id::GenericId;
@@ -62,6 +63,10 @@ async fn server_log(
     #[option(desc = "Where to report it")] channel: Option<TextChannel>,
     #[option(desc = "Turns the log off")] off: Option<bool>,
 ) -> Result {
+    if let Some(channel) = &channel {
+        let needed = Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS;
+        check_channel_choice(&ctx, channel.id, needed).await?;
+    }
     settings
         .update(|settings| {
             settings.channel = match off {

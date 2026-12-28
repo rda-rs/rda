@@ -44,6 +44,10 @@ const MESSAGE: &str = "/channels/{channel_id}/messages/{message_id}";
 /// GATEWAY_MESSAGE_CONTENT_LIMITED.
 // discord: developers/resources/application.mdx, "Application Flags".
 const APPROVED: u64 = (1 << 15) | (1 << 19);
+const ADMINISTRATOR: u64 = 1 << 3;
+const MANAGE_ROLES: u64 = 1 << 28;
+/// The role of the bot in [`guild_with_bot`].
+const BOT_ROLE: u64 = 50;
 
 fn guild() -> GuildId {
     GuildId::new(GUILD).unwrap()
@@ -79,6 +83,38 @@ fn guild_create() -> String {
         "hoist": false, "position": 0, "permissions": "3072", "managed": false,
         "mentionable": false, "flags": 0}]);
     payload.to_string()
+}
+
+/// [`guild_create`] with [`BOARD`], where everyone may also attach files,
+/// `roles` (ID and permissions, the lowest first) and, above them, the bot
+/// with the role [`BOT_ROLE`] of an administrator.
+fn guild_with_bot(roles: &[(u64, u64)]) -> String {
+    let mut guild: Value = serde_json::from_str(&guild_create()).unwrap();
+    // View Channel, Send Messages and Attach Files.
+    let everyone = 3072 | (1 << 15);
+    guild["roles"][0]["permissions"] = json!(everyone.to_string());
+    let bot_role = (BOT_ROLE, ADMINISTRATOR);
+    for (position, (id, permissions)) in (1..).zip(roles.iter().copied().chain([bot_role])) {
+        let role = role(id, position, permissions);
+        guild["roles"].as_array_mut().unwrap().push(role);
+    }
+    let mut board = guild["channels"][0].clone();
+    board["id"] = json!(BOARD.to_string());
+    guild["channels"].as_array_mut().unwrap().push(board);
+    let mut bot = guild["members"][0].clone();
+    // The user the fake gateway names in READY.
+    bot["user"]["id"] = json!("1");
+    bot["roles"] = json!([BOT_ROLE.to_string()]);
+    guild["members"].as_array_mut().unwrap().push(bot);
+    guild.to_string()
+}
+
+/// A role as Discord sends it, which everyone may mention.
+fn role(id: u64, position: u64, permissions: u64) -> Value {
+    json!({"id": id.to_string(), "name": format!("role {id}"), "color": 0,
+        "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+        "hoist": false, "position": position, "permissions": permissions.to_string(),
+        "managed": false, "mentionable": true, "flags": 0})
 }
 
 fn message(id: u64, channel: u64, content: &str, extra: &Value) -> Value {
@@ -340,52 +376,37 @@ async fn a_member_gets_the_role_after_accepting_the_rules() {
 #[tokio::test]
 async fn a_member_can_only_choose_a_role_they_could_give_themselves() {
     const MANAGE_GUILD: u64 = 1 << 5;
-    const MANAGE_ROLES: u64 = 1 << 28;
     let client = builder()
         .store(Store::in_memory())
         .plugin_fn(welcome::plugin)
         .build()
         .unwrap();
     let mut running = support::connected_with_flags(&client, APPROVED).await;
-    // Two roles besides @everyone: 30 below 40.
-    let mut guild: Value = serde_json::from_str(&guild_create()).unwrap();
-    let role = |id: u64, position: u64| {
-        let mut role = guild["roles"][0].clone();
-        role["id"] = json!(id.to_string());
-        role["name"] = json!(format!("role {id}"));
-        role["position"] = json!(position);
-        role
-    };
-    let (low, high) = (role(30, 1), role(40, 2));
-    guild["roles"]
-        .as_array_mut()
-        .unwrap()
-        .extend([low.clone(), high.clone()]);
+    // 30 is below 40, whose members may give roles, and 40 below the bot's.
     running
         .connection
-        .dispatch("GUILD_CREATE", &guild.to_string())
+        .dispatch(
+            "GUILD_CREATE",
+            &guild_with_bot(&[(30, 0), (40, MANAGE_ROLES)]),
+        )
         .await
         .unwrap();
-    let command = |id: u64, permissions: u64, own: &str, role: &Value| {
-        let chosen = role["id"].as_str().unwrap();
+    let command = |id: u64, own: u64, chosen: u64| {
         let data = json!({"id": "11", "name": "welcome", "type": 1,
-            "options": [{"name": "role", "type": 8, "value": chosen}],
-            "resolved": {"roles": {chosen: role}}});
+            "options": [{"name": "role", "type": 8, "value": chosen.to_string()}],
+            "resolved": {"roles": {chosen.to_string(): role(chosen, 1, 0)}}});
         let mut call: Value =
-            serde_json::from_str(&interaction(id, 2, permissions, &data, None)).unwrap();
-        call["member"]["roles"] = json!([own]);
+            serde_json::from_str(&interaction(id, 2, MANAGE_GUILD, &data, None)).unwrap();
+        call["member"]["roles"] = json!([own.to_string()]);
         call.to_string()
     };
-    let both = MANAGE_GUILD | MANAGE_ROLES;
-    for (id, (permissions, own, role, expected)) in (1..).zip([
-        (MANAGE_GUILD, "40", &low, "Manage Roles"),
-        (both, "30", &high, "below your own"),
-        (both, "40", &high, "below your own"),
-        (both, "40", &low, "They get <@&30>"),
+    for (id, (own, chosen, expected)) in (1..).zip([
+        (30, 30, "You need the Manage Roles permission"),
+        (40, 40, "not below your highest role"),
+        (40, BOT_ROLE, "not below my highest role"),
+        (40, 30, "They get <@&30>"),
     ]) {
-        running
-            .interaction(&command(id, permissions, own, role))
-            .await;
+        running.interaction(&command(id, own, chosen)).await;
         let count = usize::try_from(id).unwrap();
         let text = &running.callbacks(count).await[count - 1];
         assert!(text.contains(expected), "{text}");
@@ -792,16 +813,18 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         MockResponse::json(200, history.to_string()),
     );
 
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_with_bot(&[(30, 0)]))
+        .await
+        .unwrap();
     let data = json!({"id": "11", "name": "ticket-panel", "type": 1, "options": [
         {"name": "staff", "type": 8, "value": "30"},
         {"name": "log", "type": 7, "value": BOARD.to_string()}],
         "resolved": {"channels": {BOARD.to_string(): {"id": BOARD.to_string(), "type": 0,
             "name": "log", "permissions": "0", "position": 1, "guild_id": GUILD.to_string(),
             "flags": 0, "parent_id": null}},
-            "roles": {"30": {"id": "30", "name": "staff", "color": 0, "colors":
-            {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
-            "hoist": false, "position": 1, "permissions": "0", "managed": false,
-            "mentionable": true, "flags": 0}}}});
+            "roles": {"30": role(30, 1, 0)}}});
     running
         .interaction(&interaction(1, 2, 32, &data, None))
         .await;

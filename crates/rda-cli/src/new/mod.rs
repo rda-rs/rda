@@ -240,7 +240,8 @@ fn invite(template: Template) -> &'static str {
     match template {
         Template::Community => {
             "rda invite --from-commands --permissions \
-             \"View Channel, Send Messages, Embed Links, Read Message History, Manage Roles\""
+             \"View Channel, Send Messages, Embed Links, Attach Files, \
+             Read Message History, Manage Roles\""
         }
         Template::Music => {
             "rda invite --from-commands --permissions \"View Channel, Connect, Speak\""

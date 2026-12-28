@@ -180,7 +180,7 @@ Commands in guild 81384788765712384:
   ~ /ping  (description)
   + /roll  (new)
 3 changes to sync.
-Dry run: nothing was changed. Run `rda commands sync --apply` to apply.
+Dry run: nothing was changed. Run the same command with `--apply` to apply.
 ```
 
 - The target is `RDA_DEV_GUILD` unless `--guild <ID>` or `--global` is
@@ -359,7 +359,8 @@ jobs (filter with `--queue`, `--name` and, for `ls`, `--state`; page with
 `inspect` shows one job with its payload, checkpoint and errors. `retry`
 puts a dead job back on its queue (`--all` every dead job, of `--name`
 if given, and with `--newer-than` only those that died within that
-age; `--from-start` drops the job's checkpoint first), `cancel` removes a waiting job, `delete` removes a dead job
+age; `--from-start` drops the job's checkpoint first), `cancel` removes a
+waiting job or stops a running one within seconds, `delete` removes a dead job
 and `purge` deletes the dead jobs older than an age (`90s`, `30m`, `12h`,
 `7d`). `--json` prints the answer as JSON for scripts.
 

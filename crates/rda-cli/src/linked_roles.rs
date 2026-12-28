@@ -148,7 +148,7 @@ async fn sync(
     if !apply {
         let _ = writeln!(
             streams.out,
-            "Dry run: nothing was changed. Run `rda linked-roles sync --apply` to apply."
+            "Dry run: nothing was changed. Run the same command with `--apply` to apply."
         );
         return EXIT_DRIFT;
     }

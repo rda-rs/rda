@@ -9,6 +9,7 @@
 //! Everyone.
 
 use rda::ext::transcript;
+use rda::helpers::channels::check_channel_choice;
 use rda::prelude::*;
 
 pub fn plugin(app: &mut App<'_>) -> Result {
@@ -33,6 +34,10 @@ async fn ticket_panel(
     #[option(desc = "Where closed tickets are saved")] log: Option<TextChannel>,
     #[option(desc = "The text above the button", max_length = 1000)] text: Option<String>,
 ) -> Result {
+    if let Some(log) = &log {
+        let needed = Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES;
+        check_channel_choice(&ctx, log.id, needed).await?;
+    }
     let text = text.unwrap_or_else(|| {
         "Need help? Open a ticket and the team will answer you privately.".to_owned()
     });

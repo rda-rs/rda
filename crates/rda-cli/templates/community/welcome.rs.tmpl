@@ -8,12 +8,17 @@
 use std::sync::Arc;
 
 use rda::config::ConfigSection;
-use rda::model::format::{escape_markdown, escape_mentions};
+use rda::helpers::channels::check_channel_choice;
+use rda::helpers::roles::check_role_choice;
+use rda::model::format::{self, placeholders};
 use rda::prelude::*;
 use rda::store::Expect;
 use serde::{Deserialize, Serialize};
 
 const GREETING: &str = "Welcome to {server}, {member}!";
+
+/// What a text may contain in braces.
+const PLACEHOLDERS: [&str; 3] = ["member", "name", "server"];
 
 /// What a server chose.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -52,10 +57,18 @@ async fn welcome(
     #[option(desc = "The text when a member leaves", max_length = 1000)] goodbye: Option<String>,
     #[option(desc = "A role new members get")] role: Option<Role>,
     #[option(desc = "Turns all of it off")] off: Option<bool>,
-    cache: Arc<Cache>,
 ) -> Result {
+    // Neither the bot nor the member may be unable to use what is chosen.
+    // Otherwise, someone who may only change the settings could hand any role
+    // below the bot's to an account that joins next.
     if let Some(role) = &role {
-        may_give(&ctx, &cache, role)?;
+        check_role_choice(&ctx, role.id).await?;
+    }
+    if let Some(channel) = &channel {
+        check_channel_choice(&ctx, channel.id, Permissions::SEND_MESSAGES).await?;
+    }
+    for text in [&message, &goodbye].into_iter().flatten() {
+        check_text(text)?;
     }
     settings
         .update(|settings| {
@@ -80,31 +93,14 @@ async fn welcome(
     Ok(())
 }
 
-/// Refuses a role the member could not give themselves. Without this, someone
-/// who may only change the settings could hand any role below the bot's to an
-/// account that joins next.
-fn may_give(ctx: &Ctx, cache: &Cache, role: &Role) -> Result {
-    let guild = ctx.guild_id()?;
-    // Roles of bots and boosters, and @everyone, cannot be given.
-    ensure!(
-        !role.managed && role.id.get() != guild.get(),
-        "Discord gives that role itself; choose another one."
-    );
-    let member = ctx.member()?;
-    ensure!(
-        member
-            .permissions
-            .is_some_and(|granted| granted.contains(Permissions::MANAGE_ROLES)),
-        "You need the Manage Roles permission to choose a role."
-    );
-    let outranks = cache.guild(guild).is_some_and(|cached| {
-        let guild = cached.structure();
-        guild.owner_id() == Some(member.user.id) || guild.outranks(member.roles(), &[role.id])
-    });
-    ensure!(
-        outranks,
-        "You can only choose a role below your own highest role."
-    );
+/// Refuses a text with a placeholder that does not exist, such as `{membr}`.
+fn check_text(text: &str) -> Result {
+    if let Some(unknown) = placeholders(text).find(|name| !PLACEHOLDERS.contains(name)) {
+        let known = PLACEHOLDERS
+            .map(|known| format!("`{{{known}}}`"))
+            .join(", ");
+        bail!("There is no `{{{unknown}}}`; there are {known}.");
+    }
     Ok(())
 }
 
@@ -193,33 +189,15 @@ fn server_name(cache: &Cache, guild: GuildId) -> String {
         .unwrap_or_else(|| "the server".to_owned())
 }
 
-/// `text` with its placeholders filled in. It goes through the text once, so
-/// a name that contains a placeholder is shown as it is.
+/// `text` with its placeholders filled in. Names appear without effect as
+/// Markdown or mention.
 fn fill(text: &str, user: &User, server: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find('{') {
-        out.push_str(&rest[..start]);
-        rest = &rest[start..];
-        let (value, length) = if rest.starts_with("{member}") {
-            (user.id.mention().to_string(), "{member}".len())
-        } else if rest.starts_with("{name}") {
-            (plain(user.display_name()), "{name}".len())
-        } else if rest.starts_with("{server}") {
-            (plain(server), "{server}".len())
-        } else {
-            ("{".to_owned(), 1)
-        };
-        out.push_str(&value);
-        rest = &rest[length..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// A name without effect as Markdown or mention.
-fn plain(name: &str) -> String {
-    escape_mentions(&escape_markdown(name))
+    format::fill(text, |placeholder| match placeholder {
+        "member" => Some(user.id.mention().to_string()),
+        "name" => Some(format::safe(user.display_name())),
+        "server" => Some(format::safe(server)),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -236,5 +214,12 @@ mod tests {
             fill("{member} {name} {server} {other} {", &user, "Lounge"),
             "<@7> {server} \\*x\\* Lounge {other} {"
         );
+    }
+
+    #[test]
+    fn an_unknown_placeholder_is_named() {
+        assert!(check_text("Hi {member}, this is {server}").is_ok());
+        let error = check_text("Hi {membr}!").unwrap_err();
+        assert!(error.to_string().contains("`{membr}`"), "{error}");
     }
 }

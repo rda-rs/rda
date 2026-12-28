@@ -67,7 +67,7 @@ fn diff_shows_the_changes_and_writes_nothing() {
         out,
         "Commands in guild 5:\n  - /old  (removed)\n  ~ /ping  (description)\n  \
          + /roll  (new)\n3 changes to sync.\n\
-         Dry run: nothing was changed. Run `rda commands sync --apply` to apply.\n"
+         Dry run: nothing was changed. Run the same command with `--apply` to apply.\n"
     );
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
     // `sync` without --apply is the same dry run.

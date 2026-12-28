@@ -677,6 +677,8 @@ need none of it.
 
 ### Added
 
+- - The guide shows a first test of the tutorial's bot, how to deploy a bot
+  with a database, translations or more secrets, and points kept in SQLite.
 - An autocomplete function can return a `Result` of its suggestions, so `?`
   works in it; an error reaches the error handlers and shows an empty list. A
   pair of a name and a `&str` is a suggestion too.
@@ -1670,6 +1672,16 @@ need none of it.
 
 ### Fixed
 
+- - `rda new --template community`: `/welcome`, `/server-log`, `/starboard`
+  and `/ticket-panel` refuse a channel the bot cannot write in and a role it
+  cannot give, instead of failing later where only the log shows it.
+  `/welcome` names a placeholder that does not exist, and the invite link asks
+  for Attach Files, which saved tickets need.
+- - The dry run of `rda commands sync` and `rda linked-roles sync` no longer
+  prints a command to copy that has lost `--global` and the other arguments.
+- - `rda jobs --help` says that `cancel` also stops a running job.
+- - The guide's `/give` for points no longer asks for the bot to have Manage
+  Server.
 - - A Redis worker no longer counts an event as delivered that it read and
   never handed to a handler, because it shut down or lost touch with Redis for
   a while. After a few of those, events were quarantined unseen.

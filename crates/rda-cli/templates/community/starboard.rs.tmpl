@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use rda::config::ConfigSection;
 use rda::ext::MessageRef;
+use rda::helpers::channels::check_channel_choice;
 use rda::model::format::message_link;
 use rda::model::permissions::MemberView;
 use rda::prelude::*;
@@ -63,6 +64,10 @@ async fn starboard(
     #[option(desc = "How many stars a message needs", min = 1, max = 1000)] stars: Option<u32>,
     #[option(desc = "Turns the starboard off")] off: Option<bool>,
 ) -> Result {
+    if let Some(channel) = &channel {
+        let needed = Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS;
+        check_channel_choice(&ctx, channel.id, needed).await?;
+    }
     board
         .update(|board| {
             board.channel = match off {

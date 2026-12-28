@@ -126,7 +126,7 @@ async fn remindme(ctx: Ctx, State(jobs): State<Jobs>, minutes: u64, text: String
   payload.
 - Awaiting gives `Enqueued::Created(id)`, `Enqueued::Existing(id)` or, with
   `.replace`, `Enqueued::Replaced { id, old, .. }`.
-  `jobs.cancel(id)` removes a job that has not run yet, and
+  `jobs.cancel(id)` removes a waiting job or stops a running one, and
   `jobs.cancel_unique::<remind>(key)` the one with a key
   (`cancel_unique_args(&payload)` with `unique = args`).
 

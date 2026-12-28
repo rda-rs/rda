@@ -318,7 +318,7 @@ async fn compare_and_sync(
         Ok(_) if pending => {
             let _ = writeln!(
                 streams.out,
-                "Dry run: nothing was changed. Run `rda commands sync --apply` to apply."
+                "Dry run: nothing was changed. Run the same command with `--apply` to apply."
             );
             EXIT_DRIFT
         }
