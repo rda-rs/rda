@@ -36,6 +36,8 @@ pub(super) trait Produce: Send + 'static {
 /// dropping it ends the thread.
 pub(super) struct Ahead<T = f32> {
     messages: Receiver<Message<T>>,
+    /// The first message after a jump, if it came during the jump.
+    first: Option<Message<T>>,
     /// Returns used blocks to the decoder. A message also wakes a decoder
     /// that waits at the end of the file, and dropping it ends the thread.
     used: SyncSender<Vec<T>>,
@@ -99,6 +101,7 @@ impl<T: Copy + Send + 'static> Ahead<T> {
             })?;
         Ok(Self {
             messages,
+            first: None,
             used,
             jump,
             number: 0,
@@ -142,7 +145,8 @@ impl<T: Copy + Send + 'static> Ahead<T> {
                 self.starting = false;
                 return Ok(Next::End);
             }
-            match self.messages.try_recv() {
+            let first = self.first.take();
+            match first.map_or_else(|| self.messages.try_recv(), Ok) {
                 Ok(message) if message.number != self.number => {
                     if let Content::Samples(block) = message.content {
                         self.give_back(block);
@@ -189,8 +193,14 @@ impl<T: Copy + Send + 'static> Ahead<T> {
         self.played = self.block.len();
         self.ended = false;
         self.starting = true;
-        // The decoder may be waiting for room or, at the end, for a block.
+        self.first = None;
+        // The decoder may be waiting for room or, at the end, for a block. It
+        // may also have jumped by now, and that message counts.
         while let Ok(message) = self.messages.try_recv() {
+            if message.number == self.number {
+                self.first = Some(message);
+                break;
+            }
             if let Content::Samples(block) = message.content {
                 self.give_back(block);
             }
@@ -300,6 +310,68 @@ fn run<P: Produce>(
             if messages.send(Message { number, content }).is_err() {
                 return;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Packets with their number, one per millisecond, of which there are
+    /// [`LENGTH`].
+    struct Numbers(u64);
+
+    const LENGTH: u64 = 1_000_000;
+
+    impl Produce for Numbers {
+        type Unit = u8;
+        const WHOLE: bool = true;
+
+        fn next(&mut self, output: &mut Vec<u8>) -> Result<bool, InputError> {
+            if self.0 >= LENGTH {
+                return Ok(false);
+            }
+            output.extend_from_slice(&self.0.to_le_bytes());
+            self.0 += 1;
+            Ok(true)
+        }
+
+        fn seek(&mut self, position: Duration) -> Result<bool, InputError> {
+            self.0 = u64::try_from(position.as_millis()).unwrap();
+            Ok(self.0 < LENGTH)
+        }
+    }
+
+    /// The next packet that is no silence; `None` at the end.
+    fn next(ahead: &mut Ahead<u8>) -> Option<u64> {
+        loop {
+            let mut packet = Vec::new();
+            if !ahead.packet(&mut packet).unwrap() {
+                return None;
+            }
+            if packet != SILENCE_FRAME {
+                return Some(u64::from_le_bytes(packet.try_into().unwrap()));
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    /// The thread may be at the new place while the jump still throws the old
+    /// packets away.
+    #[test]
+    fn nothing_after_a_jump_is_lost() {
+        let mut ahead = Ahead::start(Numbers(0), true).unwrap();
+        for jump in 1..5_000 {
+            let place = jump * 100;
+            ahead.seek(Duration::from_millis(place)).unwrap();
+            assert_eq!(next(&mut ahead), Some(place));
+            assert_eq!(next(&mut ahead), Some(place + 1));
+        }
+        for _ in 0..500 {
+            ahead.seek(Duration::from_millis(5)).unwrap();
+            ahead.seek(Duration::from_millis(LENGTH)).unwrap();
+            assert_eq!(next(&mut ahead), None);
         }
     }
 }
