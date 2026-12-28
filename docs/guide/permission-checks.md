@@ -93,6 +93,9 @@ Client::from_env()?
   handler shows it to the user like any user error.
 - When the cache cannot tell (the data is missing, the channel is hidden
   from the bot), the request is sent and Discord decides.
+- For five seconds after the bot changed roles or overwrites itself, a
+  request is sent even when the cache says no: the cache hears of the
+  change only when Discord's event arrives.
 - The preflight never grants anything and only checks the bot. Never use
   it to decide what a *user* may do; that is what `user_permissions`
   and `permissions_in` are for.

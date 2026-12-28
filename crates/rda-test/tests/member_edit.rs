@@ -311,12 +311,16 @@ async fn role_changes_check_only_the_roles_that_change() {
     let via = checked(&discord, Permissions::MANAGE_ROLES);
     let edit = || guild().edit_member(&via, target());
 
-    // "Mod" ranks above the bot: keeping it is fine, adding "Helper" too.
-    edit().roles([role_id(MOD), role_id(HELPER)]).await.unwrap();
-    // Taking "Mod" away is not.
+    // "Mod" ranks above the bot: taking it away is refused.
     let error = edit().roles([role_id(HELPER)]).await.unwrap_err();
     assert!(denied(&error));
+    assert!(discord.calls().is_empty());
+    // Keeping it is fine, and so is adding "Helper".
+    edit().roles([role_id(MOD), role_id(HELPER)]).await.unwrap();
     assert_eq!(discord.calls().len(), 1);
+    // Until the cache hears of that change, Discord decides.
+    edit().roles([role_id(HELPER)]).await.unwrap();
+    assert_eq!(discord.calls().len(), 2);
 
     // Without Manage Roles nothing goes.
     let via = checked(&discord, Permissions::empty());
@@ -326,7 +330,7 @@ async fn role_changes_check_only_the_roles_that_change() {
         .await
         .unwrap_err();
     assert!(denied(&error));
-    assert_eq!(discord.calls().len(), 1);
+    assert_eq!(discord.calls().len(), 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -416,7 +420,9 @@ async fn adding_roles_to_a_cached_member_is_one_request() {
     );
     assert_eq!(calls[0].headers["x-audit-log-reason"], "Helping%20out");
 
-    // Roles the member has cost nothing; one above the bot is refused.
+    // Roles the member has cost nothing; one above the bot is refused. A new
+    // client, because this one does not trust the cache right after a change.
+    let via = checked(&discord, Permissions::MANAGE_ROLES);
     guild()
         .add_roles(&via, target(), [role_id(MOD)])
         .await

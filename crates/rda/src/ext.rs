@@ -423,7 +423,7 @@ fn preflighter_in(
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Gate {
     #[cfg(feature = "cache")]
-    preflighter: Option<crate::helpers::preflight::Preflighter>,
+    preflighter: Option<(crate::helpers::preflight::Preflighter, Http)>,
 }
 
 impl Gate {
@@ -432,16 +432,50 @@ impl Gate {
         let _ = via;
         Self {
             #[cfg(feature = "cache")]
-            preflighter: via.preflighter(),
+            preflighter: via
+                .preflighter()
+                .map(|preflighter| (preflighter, via.as_http().clone())),
         }
+    }
+
+    /// The result of `answer`, about something in `guild`. A refusal counts
+    /// only when the cache is sure to know the current permissions: right
+    /// after the client changed some itself, the event that tells the cache
+    /// is still on its way, and Discord decides.
+    #[cfg(feature = "cache")]
+    fn enforce(&self, guild: Option<GuildId>, answer: rda_model::permissions::Preflight) -> Result {
+        use rda_http::__private::OwnChange;
+        if matches!(answer, rda_model::permissions::Preflight::Denied(_))
+            && let Some(guild) = guild
+            && let Some((preflighter, http)) = &self.preflighter
+        {
+            let cache = preflighter.cache();
+            let concerned = |change: &OwnChange| match *change {
+                OwnChange::Guild(changed) => changed == guild,
+                OwnChange::Channel(channel) => cache.guild_of_channel(channel) == Some(guild),
+                OwnChange::Member(changed, user) => {
+                    changed == guild && cache.current_user_id() == Some(user)
+                }
+                _ => false,
+            };
+            if http.__own_changes().iter().any(concerned) {
+                tracing::debug!(
+                    %guild,
+                    "preflight: the bot changed permissions a moment ago, sending anyway"
+                );
+                return Ok(());
+            }
+        }
+        crate::helpers::preflight::enforce(answer)
     }
 
     /// Fails with a `MissingPermissions` user error when the bot is known
     /// to be unable to do `action` in `channel`.
     pub(crate) fn channel(&self, channel: ChannelId, action: ChannelAction) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
-            return crate::helpers::preflight::enforce(preflighter.channel(channel, action));
+        if let Some((preflighter, _)) = &self.preflighter {
+            let guild = preflighter.cache().guild_of_channel(channel);
+            return self.enforce(guild, preflighter.channel(channel, action));
         }
         let _ = (channel, action);
         Ok(())
@@ -453,12 +487,15 @@ impl Gate {
     /// lacks them, only the permission is checked.
     pub(crate) fn member(&self, guild: GuildId, user: UserId, action: MemberAction) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
-            return crate::helpers::preflight::enforce(preflighter.member(
-                guild,
-                rda_model::permissions::preflight::Target::Unknown(user),
-                action,
-            ));
+        if let Some((preflighter, _)) = &self.preflighter {
+            return self.enforce(
+                Some(guild),
+                preflighter.member(
+                    guild,
+                    rda_model::permissions::preflight::Target::Unknown(user),
+                    action,
+                ),
+            );
         }
         let _ = (guild, user, action);
         Ok(())
@@ -469,8 +506,8 @@ impl Gate {
     /// role hierarchy).
     pub(crate) fn role(&self, guild: GuildId, role: RoleId, action: RoleAction) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
-            return crate::helpers::preflight::enforce(preflighter.role(guild, role, action));
+        if let Some((preflighter, _)) = &self.preflighter {
+            return self.enforce(Some(guild), preflighter.role(guild, role, action));
         }
         let _ = (guild, role, action);
         Ok(())
@@ -480,7 +517,7 @@ impl Gate {
     /// `user`; `false` when it cannot tell.
     pub(crate) fn is_current_user(&self, user: UserId) -> bool {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             return preflighter.cache().current_user_id() == Some(user);
         }
         let _ = user;
@@ -490,12 +527,18 @@ impl Gate {
     /// The roles of member `user` of `guild`, when the cache keeps that
     /// member and its data is current; `None` otherwise. Without the
     /// `GUILD_MEMBERS` intent only the bot's own roles are current: nothing
-    /// tells the cache when those of others change. Roles that were deleted
-    /// are left out, since no event takes them off the members.
+    /// tells the cache when those of others change. Nor are they right after
+    /// the bot changed them itself, until the event arrives. Roles that were
+    /// deleted are left out, since no event takes them off the members.
     pub(crate) fn member_roles(&self, guild: GuildId, user: UserId) -> Option<Vec<RoleId>> {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, http)) = &self.preflighter {
             if !preflighter.has_member_updates() && !self.is_current_user(user) {
+                return None;
+            }
+            // A list made from the roles before the last change would undo it.
+            let changed = rda_http::__private::OwnChange::Member(guild, user);
+            if http.__own_changes().contains(&changed) {
                 return None;
             }
             let cached = preflighter
@@ -520,7 +563,7 @@ impl Gate {
     /// otherwise (including when the cache does not keep voice states).
     pub(crate) fn voice_channel(&self, guild: GuildId, user: UserId) -> Option<ChannelId> {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             return preflighter
                 .cache()
                 .guild(guild)
@@ -536,11 +579,14 @@ impl Gate {
     /// to lack `required` in `guild`.
     pub(crate) fn guild(&self, guild: GuildId, required: Permissions) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
-            return crate::helpers::preflight::enforce(preflighter.guild(
-                guild,
-                rda_model::permissions::preflight::GuildAction::Require(required),
-            ));
+        if let Some((preflighter, _)) = &self.preflighter {
+            return self.enforce(
+                Some(guild),
+                preflighter.guild(
+                    guild,
+                    rda_model::permissions::preflight::GuildAction::Require(required),
+                ),
+            );
         }
         let _ = (guild, required);
         Ok(())
@@ -556,7 +602,7 @@ impl Gate {
         // and "Begin Guild Prune": MANAGE_GUILD and KICK_MEMBERS, or
         // ADMINISTRATOR with the PRUNE_REQUIRES_ADMIN guild feature.
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             let admin_only = preflighter
                 .cache()
                 .guild(guild)
@@ -572,10 +618,13 @@ impl Gate {
             } else {
                 Permissions::MANAGE_GUILD | Permissions::KICK_MEMBERS
             };
-            return crate::helpers::preflight::enforce(preflighter.guild(
-                guild,
-                rda_model::permissions::preflight::GuildAction::Require(required),
-            ));
+            return self.enforce(
+                Some(guild),
+                preflighter.guild(
+                    guild,
+                    rda_model::permissions::preflight::GuildAction::Require(required),
+                ),
+            );
         }
         let _ = guild;
         Ok(())
@@ -589,7 +638,7 @@ impl Gate {
     /// or guild-wide for an external event.
     pub(crate) fn edit_event(&self, guild: GuildId, event: ScheduledEventId) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             use rda_model::permissions::preflight::{GuildAction, Preflight};
             use rda_model::scheduled_event::AnyScheduledEvent;
             let cache = preflighter.cache();
@@ -625,7 +674,8 @@ impl Gate {
             };
             let created_by_bot = Self::created_by_bot(cache, creator);
             let Some(channel) = channel else {
-                return crate::helpers::preflight::enforce(
+                return self.enforce(
+                    Some(guild),
                     preflighter.guild(guild, GuildAction::EditEvent { created_by_bot }),
                 );
             };
@@ -639,10 +689,10 @@ impl Gate {
             if created_by_bot && matches!(manage, Preflight::Denied(_)) {
                 let create = check(Permissions::CREATE_EVENTS);
                 if !matches!(create, Preflight::Denied(_)) {
-                    return crate::helpers::preflight::enforce(create);
+                    return self.enforce(Some(guild), create);
                 }
             }
-            return crate::helpers::preflight::enforce(manage);
+            return self.enforce(Some(guild), manage);
         }
         let _ = (guild, event);
         Ok(())
@@ -657,7 +707,7 @@ impl Gate {
         // discord: developers/resources/soundboard.mdx, "Modify Guild
         // Soundboard Sound" and "Delete Guild Soundboard Sound".
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             let cache = preflighter.cache();
             let creator = cache.guild(guild).and_then(|cached| {
                 cached
@@ -666,10 +716,15 @@ impl Gate {
                     .and_then(|sound| sound.user.as_ref().map(|user| user.id))
             });
             let created_by_bot = Self::created_by_bot(cache, creator);
-            return crate::helpers::preflight::enforce(preflighter.guild(
-                guild,
-                rda_model::permissions::preflight::GuildAction::EditExpression { created_by_bot },
-            ));
+            return self.enforce(
+                Some(guild),
+                preflighter.guild(
+                    guild,
+                    rda_model::permissions::preflight::GuildAction::EditExpression {
+                        created_by_bot,
+                    },
+                ),
+            );
         }
         let _ = (guild, sound);
         Ok(())
@@ -693,7 +748,7 @@ impl Gate {
     /// `author` is someone else; passes when it cannot tell.
     pub(crate) fn own_message(&self, author: UserId) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter
+        if let Some((preflighter, _)) = &self.preflighter
             && preflighter
                 .cache()
                 .current_user_id()
@@ -712,13 +767,14 @@ impl Gate {
         required: Permissions,
     ) -> Result {
         #[cfg(feature = "cache")]
-        if let Some(preflighter) = &self.preflighter {
+        if let Some((preflighter, _)) = &self.preflighter {
             let required = if preflighter.cache().current_user_id() == Some(author) {
                 Permissions::empty()
             } else {
                 required
             };
-            return crate::helpers::preflight::enforce(
+            return self.enforce(
+                preflighter.cache().guild_of_channel(channel),
                 preflighter.channel(channel, ChannelAction::Require(required)),
             );
         }

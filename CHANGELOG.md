@@ -1683,6 +1683,12 @@ need none of it.
 - A bot without `persist_sessions` ends its gateway sessions when it stops,
   so Discord shows it offline at once.
 - `check_target` asks Discord for the server when a member has a role that
+- **A request right after the bot changed its own permissions is sent.** The
+  permission preflight used the cache, which had not heard of a role or an
+  overwrite the bot had just changed, and refused the next request with
+  `MissingPermissions`. For five seconds after such a change Discord decides.
+  `add_roles` and `remove_roles` do not build on a cached role list that the
+  bot has just changed either.
   is newer than the copy at hand. In HTTP mode, a moderator could act on
   somebody above them for up to ten seconds.
 - With `CachePolicy::thread_members`, the cache knows the permissions of

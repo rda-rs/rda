@@ -982,6 +982,7 @@ impl HttpBuilder {
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
+            own_changes: crate::own_changes::OwnChanges::default(),
             deprecations: crate::deprecation::Warned::default(),
             local: crate::local::LocalTokens::default(),
             guard: Mutex::new(Guard {
@@ -1146,6 +1147,8 @@ struct Inner {
     flights: Flights,
     coalesce_gets: bool,
     strict_accessibility: bool,
+    /// The permissions this client changed lately.
+    own_changes: crate::own_changes::OwnChanges,
     /// The deprecated items this client has warned about.
     deprecations: crate::deprecation::Warned,
     /// The interaction tokens the program answers itself.
@@ -1367,6 +1370,13 @@ impl Http {
     /// [`HttpBuilder::strict_accessibility`].
     pub fn strict_accessibility(&self) -> bool {
         self.0.strict_accessibility
+    }
+
+    /// Not part of the public API: the changes to roles and permissions this
+    /// client made in the last seconds, which a cache may not know yet.
+    #[doc(hidden)]
+    pub fn __own_changes(&self) -> Vec<crate::__private::OwnChange> {
+        self.0.own_changes.recent(self.0.clock.mono())
     }
 
     /// Reports this client's REST metrics to `sink` (see
@@ -2098,6 +2108,7 @@ impl Http {
                 }
             }
             if parts.status.is_success() {
+                inner.own_changes.note(route, inner.clock.mono());
                 return Ok(RawResponse {
                     status,
                     headers: parts.headers,

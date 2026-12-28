@@ -170,6 +170,42 @@ async fn a_denied_request_is_not_sent_and_says_what_is_missing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn after_the_bots_own_change_discord_decides() {
+    const OVERWRITE: &str = "/channels/{channel_id}/permissions/{overwrite_id}";
+    const ROLE: &str = "/guilds/{guild_id}/roles/{role_id}";
+    let channel = ChannelId::new(TEXT).unwrap();
+    let guild = GuildId::new(GUILD).unwrap();
+    for (method, template) in [(Method::Put, OVERWRITE), (Method::Delete, ROLE)] {
+        let discord = MockDiscord::new();
+        discord.respond(method, template, MockResponse::no_content());
+        discord.respond_always(Method::Put, PINS, MockResponse::no_content());
+        let via = checked(&discord);
+        let pin = async || message(5, TEXT, 2).pin(&via).await;
+        assert!(pin().await.is_err());
+
+        // The cache has not heard of this change yet.
+        if method == Method::Put {
+            let everyone = RoleId::new(GUILD).unwrap();
+            channel
+                .edit_overwrite(&via, everyone, |overwrite| {
+                    overwrite.allow(Permissions::PIN_MESSAGES)
+                })
+                .await
+                .ok();
+            assert_eq!(discord.calls_to(Method::Put, OVERWRITE).len(), 1);
+        } else {
+            let request = via
+                .http
+                .api()
+                .delete_guild_role(guild, RoleId::new(9).unwrap());
+            request.await.unwrap();
+        }
+        pin().await.unwrap();
+        assert_eq!(discord.calls_to(Method::Put, PINS).len(), 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn moderating_a_thread_needs_manage_threads() {
     let discord = MockDiscord::new();
     let via = checked(&discord);

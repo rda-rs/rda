@@ -82,6 +82,7 @@ pub mod oauth;
 mod observe;
 #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
 pub mod otlp;
+mod own_changes;
 pub mod paginate;
 pub mod positions;
 pub mod proxy;
@@ -102,6 +103,8 @@ use rda_rt as _;
 /// Shared with the other RDA crates; not part of the public API.
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::own_changes::OwnChange;
+
     /// The SHA-256 hash of `message`.
     pub fn sha256(message: &[u8]) -> [u8; 32] {
         crate::oauth::sha256(message)
