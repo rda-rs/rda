@@ -265,9 +265,25 @@ pub fn client_config(alpn: &[&[u8]]) -> Result<rustls::ClientConfig, TlsError> {
 /// As [`client_config`].
 #[doc(hidden)]
 pub fn connector() -> Result<tokio_rustls::TlsConnector, TlsError> {
-    Ok(tokio_rustls::TlsConnector::from(Arc::new(client_config(
-        &[],
-    )?)))
+    connector_with(None, None)
+}
+
+/// A connector like [`connector`], with the server certificates and the
+/// client certificate of [`client_config_with`].
+///
+/// For RDA's own crates: the type is tokio-rustls's, so this is not part
+/// of the stable API.
+///
+/// # Errors
+///
+/// As [`client_config_with`].
+#[doc(hidden)]
+pub fn connector_with(
+    roots: Option<&TrustRoots>,
+    identity: Option<&Identity>,
+) -> Result<tokio_rustls::TlsConnector, TlsError> {
+    let config = client_config_with(&[], roots, identity)?;
+    Ok(tokio_rustls::TlsConnector::from(Arc::new(config)))
 }
 
 /// Which kind of TLS failure `error` is, or was caused by; `None` when no

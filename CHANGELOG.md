@@ -373,6 +373,9 @@ need none of it.
 
 ### Added
 
+- A Lavalink node behind a certificate from a private authority:
+  `NodeConfig::tls_roots` takes the CA and `NodeConfig::tls_identity` a client
+  certificate, for the websocket and the REST API of that node.
 - `rda commands diff`, `rda commands sync`, `rda commands check` and
   `rda invite` take `--exec <PATH>`, which reads the commands from a bot
   binary that is built already, and `--release`, which builds the bot in

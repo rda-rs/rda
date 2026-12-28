@@ -141,8 +141,9 @@ impl LavalinkBuilder {
         self
     }
 
-    /// The HTTP transport for the nodes' REST APIs. Default: a new
-    /// [`ReqwestTransport`].
+    /// The HTTP transport for the REST APIs of all nodes. Default: a new
+    /// [`ReqwestTransport`], and one of its own for each node with
+    /// [certificates of its own](NodeConfig::tls_roots).
     pub fn transport(mut self, transport: Arc<dyn Transport>) -> Self {
         self.transport = Some(transport);
         self
@@ -183,28 +184,30 @@ impl LavalinkBuilder {
     /// # Errors
     ///
     /// [`Error::NoNodes`] without nodes, and [`Error::Transport`] when the
-    /// default transport cannot be made.
+    /// default transport cannot be made, for example because the key of a
+    /// node's [client certificate](NodeConfig::tls_identity) does not belong
+    /// to it.
     pub fn build(self) -> Result<Lavalink, Error> {
         if self.nodes.is_empty() {
             return Err(Error::NoNodes);
         }
-        let transport = match self.transport {
+        let settings = TransportConfig::default();
+        let shared = match self.transport.clone() {
             Some(transport) => transport,
-            None => Arc::new(ReqwestTransport::new(&TransportConfig::default())?),
+            None => Arc::new(ReqwestTransport::new(&settings)?),
         };
-        let nodes: Vec<Arc<Node>> = self
-            .nodes
-            .into_iter()
-            .enumerate()
-            .map(|(index, config)| {
-                let rest = crate::rest::Rest::new(
-                    config.rest_base(),
-                    config.password().to_owned(),
-                    Arc::clone(&transport),
-                );
-                Arc::new(Node::new(index, config, rest))
-            })
-            .collect();
+        let mut nodes = Vec::with_capacity(self.nodes.len());
+        for (index, config) in self.nodes.into_iter().enumerate() {
+            let transport: Arc<dyn Transport> = match config.rest_tls() {
+                Some(tls) if self.transport.is_none() => {
+                    Arc::new(ReqwestTransport::with_proxy_tls(&settings, &tls)?)
+                }
+                _ => Arc::clone(&shared),
+            };
+            let rest =
+                crate::rest::Rest::new(config.rest_base(), config.password().to_owned(), transport);
+            nodes.push(Arc::new(Node::new(index, config, rest)));
+        }
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (signal_sender, signals) = mpsc::unbounded_channel();
         let count = nodes.len();
@@ -599,7 +602,7 @@ struct State {
 }
 
 pub(crate) struct Inner {
-    nodes: Vec<Arc<Node>>,
+    pub(crate) nodes: Vec<Arc<Node>>,
     pub(crate) clock: Arc<dyn Clock>,
     join_timeout: Duration,
     self_deaf: bool,

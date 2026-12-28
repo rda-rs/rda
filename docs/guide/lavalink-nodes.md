@@ -27,3 +27,22 @@ Lavalink::builder()
   removed from it so nothing plays twice. A node that restarted gets its
   remaining players back.
 - `lavalink.nodes()` shows each node's state and load.
+
+## Encrypted connections
+
+`NodeConfig::secure` uses HTTPS and WSS, for a node behind a TLS proxy.
+The certificate must come from an authority the operating system trusts.
+For a certificate from a private authority, give the node its CA; that
+turns TLS on too:
+
+```rust
+use rda::lavalink::node::NodeConfig;
+use rda::tls::TrustRoots;
+
+let ca = TrustRoots::from_pem(&std::fs::read("/run/secrets/ca.pem")?)?;
+let node = NodeConfig::new("eu-1", "lavalink-1.internal:2333", "change-me")
+    .tls_roots(ca);
+```
+
+When the node asks for a client certificate, add
+`.tls_identity(rda::tls::Identity::from_pem(&certificate, &key)?)`.

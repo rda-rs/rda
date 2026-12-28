@@ -18,6 +18,8 @@ use futures_core::Stream;
 use futures_sink::Sink;
 use http::{HeaderName, HeaderValue};
 use rda_base::time::Clock;
+use rda_http::proxy::ProxyTls;
+use rda_rt::tls::{self, TrustRoots};
 use rda_rt::tokio::Cancellation;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -45,12 +47,27 @@ const MAX_REHOME_GRACE: Duration = Duration::from_secs(5);
 /// let remote = NodeConfig::new("eu", "lavalink.example.com:443", "secret").secure();
 /// assert_eq!(remote.name(), "eu");
 /// ```
+///
+/// A node whose certificate comes from a private authority:
+///
+/// ```no_run
+/// use rda_lavalink::node::NodeConfig;
+/// use rda_rt::tls::TrustRoots;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let ca = TrustRoots::from_pem(&std::fs::read("/run/secrets/ca.pem")?)?;
+/// let node = NodeConfig::new("main", "lavalink.internal:2333", "secret").tls_roots(ca);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone)]
 pub struct NodeConfig {
     name: String,
     address: String,
     password: String,
     secure: bool,
+    roots: Option<TrustRoots>,
+    identity: Option<tls::Identity>,
     resume_timeout: Duration,
     reconnect_min: Duration,
     reconnect_max: Duration,
@@ -82,6 +99,8 @@ impl NodeConfig {
             address: address.into(),
             password: password.into(),
             secure: false,
+            roots: None,
+            identity: None,
             // Lavalink's own default resume timeout is 60 seconds.
             resume_timeout: Duration::from_secs(60),
             reconnect_min: Duration::from_secs(1),
@@ -103,6 +122,30 @@ impl NodeConfig {
     pub fn secure_if(mut self, condition: bool) -> Self {
         self.secure = condition;
         self
+    }
+
+    /// Accepts the node's certificate only if `roots` issued it, instead of
+    /// those the operating system trusts: for a node behind a certificate
+    /// from a private authority. The certificate must be for the host in the
+    /// node's address. Turns TLS on like [`secure`](Self::secure).
+    ///
+    /// It applies to the websocket and to the REST API. A transport of your
+    /// own ([`LavalinkBuilder::transport`](crate::LavalinkBuilder::transport))
+    /// sends the REST requests with its own settings, so it has to trust the
+    /// authority itself.
+    #[must_use]
+    pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
+        self.roots = Some(roots);
+        self.secure()
+    }
+
+    /// Shows a node that asks for one the client certificate `identity`
+    /// (mutual TLS). Turns TLS on like [`secure`](Self::secure), and applies
+    /// to the same connections as [`tls_roots`](Self::tls_roots).
+    #[must_use]
+    pub fn tls_identity(mut self, identity: tls::Identity) -> Self {
+        self.identity = Some(identity);
+        self.secure()
     }
 
     /// How long the node keeps the session and its players after the
@@ -146,6 +189,33 @@ impl NodeConfig {
     pub(crate) fn rest_base(&self) -> String {
         let scheme = if self.secure { "https" } else { "http" };
         format!("{scheme}://{}", self.address)
+    }
+
+    /// The certificates for the REST API; `None` when the node uses those of
+    /// the operating system.
+    pub(crate) fn rest_tls(&self) -> Option<ProxyTls> {
+        if !self.secure || (self.roots.is_none() && self.identity.is_none()) {
+            return None;
+        }
+        let mut tls = ProxyTls::new();
+        if let Some(roots) = &self.roots {
+            tls = tls.trust(roots.clone());
+        }
+        if let Some(identity) = &self.identity {
+            tls = tls.identity(identity.clone());
+        }
+        Some(tls)
+    }
+
+    /// The TLS connector for the websocket: RDA's own rustls configuration
+    /// (`rda_rt::tls`, never rustls's process-wide default), or none without
+    /// TLS.
+    fn connector(&self) -> Result<Option<Connector>, tls::TlsError> {
+        if !self.secure {
+            return Ok(None);
+        }
+        let connector = tls::connector_with(self.roots.as_ref(), self.identity.as_ref())?;
+        Ok(Some(Connector::Rustls(connector)))
     }
 
     fn websocket_url(&self) -> String {
@@ -379,19 +449,6 @@ pub(crate) async fn run(
     }
 }
 
-/// The TLS connector for `url`: RDA's own rustls configuration
-/// (`rda_rt::tls`, never rustls's process-wide default) for `wss://`,
-/// none for `ws://`.
-fn tls_connector(url: &str) -> Result<Option<Connector>, rda_rt::tls::TlsError> {
-    let secure = url
-        .get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("wss://"));
-    if !secure {
-        return Ok(None);
-    }
-    Ok(Some(Connector::Rustls(rda_rt::tls::connector()?)))
-}
-
 /// Opens the websocket, offering `session` to resume.
 async fn connect(
     config: &NodeConfig,
@@ -410,7 +467,8 @@ async fn connect(
     // Authorization (password), User-Id (bot user ID), Client-Name
     // (NAME/VERSION) and, to resume, Session-Id.
     let url = config.websocket_url();
-    let connector = tls_connector(&url)
+    let connector = config
+        .connector()
         .map_err(|error| tokio_websockets::Error::Io(std::io::Error::other(error)))?;
     let mut builder = ClientBuilder::new()
         .limits(Limits::default().max_payload_len(Some(MAX_MESSAGE)))
@@ -660,5 +718,93 @@ mod tests {
         assert_eq!(penalty(None), 0.0);
         assert!(penalty(Some(&idle)) < 1.0);
         assert!(penalty(Some(&busy)) > 100.0);
+    }
+}
+
+#[cfg(all(test, any(feature = "tls-aws-lc", feature = "tls-ring")))]
+mod tls_tests {
+    use rda_model::id::UserId;
+    use tokio::io::AsyncReadExt as _;
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::Lavalink;
+
+    fn pem(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../rda-rt/tests/fixtures/tls/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    fn roots(name: &str) -> TrustRoots {
+        TrustRoots::from_pem(&pem(name)).unwrap()
+    }
+
+    /// Starts a client with the node that `settings` makes, and returns what
+    /// the first two connections (the websocket and a REST request) say after
+    /// the handshake: the beginning of the request line, or `None` when the
+    /// handshake failed. The server asks for a client certificate.
+    async fn first_requests(
+        settings: impl FnOnce(NodeConfig) -> NodeConfig,
+    ) -> [Option<String>; 2] {
+        let server = tls::Identity::from_pem(&pem("server.pem"), &pem("server-key.pem")).unwrap();
+        let clients = roots("ca.pem");
+        let clients = tls::ClientCertificates::Required(&clients);
+        let acceptor = tls::acceptor(&server, clients, &[]).unwrap();
+        let listener = TcpListener::bind("localhost:0").await.unwrap();
+        let address = format!("localhost:{}", listener.local_addr().unwrap().port());
+        let next = async || {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(stream).await.ok()?;
+            let mut line = [0; 12];
+            stream.read_exact(&mut line).await.ok()?;
+            Some(String::from_utf8_lossy(&line).into_owned())
+        };
+
+        // One attempt only, so the second connection is the REST request.
+        let node = NodeConfig::new("main", address, "secret")
+            .reconnect_delays(Duration::from_secs(600), Duration::from_secs(600));
+        let lavalink = Lavalink::builder()
+            .node(settings(node))
+            .user_id(UserId::new(42).unwrap())
+            .build()
+            .unwrap();
+        // Starts the websocket.
+        assert!(lavalink.decode_track("x").await.is_err());
+        let websocket = next().await;
+        let rest = lavalink.inner.nodes[0].rest.clone();
+        let request = tokio::spawn(async move { rest.info().await.is_err() });
+        let rest = next().await;
+        assert!(request.await.unwrap());
+        lavalink.shutdown();
+        [websocket, rest]
+    }
+
+    #[tokio::test]
+    async fn own_certificates_are_shown_and_checked() {
+        let identity =
+            || tls::Identity::from_pem(&pem("client.pem"), &pem("client-key.pem")).unwrap();
+        let requests =
+            first_requests(|node| node.tls_roots(roots("ca.pem")).tls_identity(identity())).await;
+        let expected = ["GET /v4/webs", "GET /v4/info"].map(|line| Some(line.to_owned()));
+        assert_eq!(requests, expected);
+
+        let other = roots("other-ca.pem");
+        let another = first_requests(|node| node.tls_roots(other).tls_identity(identity())).await;
+        assert_eq!(another, [None, None], "another authority");
+        let anonymous = first_requests(|node| node.tls_roots(roots("ca.pem"))).await;
+        assert_eq!(anonymous, [None, None], "no client certificate");
+    }
+
+    #[test]
+    fn a_key_of_another_certificate_is_refused() {
+        let mixed = tls::Identity::from_pem(&pem("client.pem"), &pem("server-key.pem")).unwrap();
+        let node = NodeConfig::new("main", "localhost:2333", "secret").tls_identity(mixed);
+        assert!(matches!(
+            Lavalink::builder().node(node).build(),
+            Err(crate::Error::Transport(_))
+        ));
     }
 }
