@@ -373,3 +373,51 @@ fn songs_from_links_are_named_after_the_file() {
         assert_eq!(name_in(url), name, "{url}");
     }
 }
+
+#[cfg(all(feature = "decode", feature = "url"))]
+#[tokio::test]
+async fn songs_from_links_know_what_their_files_say() {
+    use rda_http::fetch::{FetchPolicy, Fetcher, WebRequest, WebResponse};
+
+    let tagged: &'static [u8] = include_bytes!("../input/testdata/tagged.mp3");
+    let plain: &'static [u8] = include_bytes!("../input/testdata/tone.flac");
+    let downloads = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&downloads);
+    let policy = FetchPolicy::hosts(["example.com"]);
+    let fetcher = Fetcher::answered_by(policy, move |request: &WebRequest| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if request.is_for("https://example.com/tagged.mp3") {
+            WebResponse::new(200, tagged)
+        } else if request.is_for("https://example.com/music/tone.flac?ex=1") {
+            WebResponse::new(200, plain)
+        } else if request.is_for("https://example.com/page") {
+            WebResponse::new(200, "<html>")
+        } else {
+            WebResponse::new(404, "")
+        }
+    });
+
+    let song = Song::open_url(&fetcher, "https://example.com/tagged.mp3").await;
+    let song = song.unwrap();
+    assert_eq!(song.title(), "Über den Wolken");
+    assert_eq!(song.artist(), Some("Test Tone"));
+    assert!(song.duration().unwrap() > Duration::from_millis(990));
+    // The file is not kept, but downloaded again to play it.
+    assert_eq!(downloads.load(Ordering::SeqCst), 1);
+    assert!((song.0.load)().await.is_ok());
+    assert_eq!(downloads.load(Ordering::SeqCst), 2);
+
+    let song = Song::open_url(&fetcher, "https://example.com/music/tone.flac?ex=1").await;
+    let song = song.unwrap();
+    assert_eq!((song.title(), song.artist()), ("tone", None));
+
+    for (link, part) in [
+        ("https://example.com/none.mp3", "404"),
+        ("https://other.test/a.mp3", "other.test"),
+    ] {
+        let error = Song::open_url(&fetcher, link).await.unwrap_err();
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    let page = Song::open_url(&fetcher, "https://example.com/page").await;
+    assert!(page.is_err(), "no audio file");
+}

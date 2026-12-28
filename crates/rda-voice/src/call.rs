@@ -526,7 +526,8 @@ impl Call {
 
     /// Like [`play`](Self::play), but the track starts silent and reaches
     /// its full volume after the time `over`. See
-    /// [`TrackHandle::fade_out`] for the other end.
+    /// [`TrackHandle::fade_out`] for the other end. Without the `mixer`
+    /// feature it is heard in full from the start.
     pub fn fade_in(&self, input: impl Into<Input>, over: Duration) -> TrackHandle {
         let start = Start {
             fade_in: over,

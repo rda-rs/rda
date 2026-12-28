@@ -425,3 +425,21 @@ async fn a_paused_call_is_silent_until_it_goes_on_or_stops() {
     fake.play_for(GUILD, step).await;
     assert_eq!(track.position(), step);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_track_fades_in_from_silence() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let track = call.fade_in(silence(200), Duration::from_secs(2));
+    assert_eq!(track.volume(), 0.0);
+    fake.play_for(GUILD, Duration::from_secs(1)).await;
+    let half = track.volume();
+    assert!((half - 0.5).abs() < 0.01, "{half}");
+    fake.play_for(GUILD, Duration::from_secs(1)).await;
+    assert_eq!(track.volume(), 1.0);
+    fake.play_for(GUILD, Duration::from_secs(1)).await;
+    assert_eq!((track.volume(), track.end()), (1.0, None));
+    // No time at all is a plain start.
+    let track = call.fade_in(silence(1), Duration::ZERO);
+    assert_eq!(track.volume(), 1.0);
+}

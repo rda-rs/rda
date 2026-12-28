@@ -599,7 +599,9 @@ async fn a_resume_keeps_playing() {
     until("audio", || fake.state().packets.len() >= 3).await;
     let speaking = || fake.sent(5).last().map(|m| m["d"]["speaking"].clone());
     assert_eq!(speaking(), Some(1.into()));
+    assert!(!call.is_priority());
     call.set_priority(true);
+    assert!(call.is_priority());
     until("priority", || speaking() == Some(5.into())).await;
     fake.close(4015);
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
@@ -1417,4 +1419,43 @@ async fn the_bot_leaves_a_channel_in_which_it_is_alone() {
     assert!(clock.mono().saturating_duration_since(left) >= alone);
     assert_eq!(gateway.sent.lock().unwrap().last(), Some(&None));
     assert!(voice.call(guild()).is_none());
+}
+
+#[cfg(feature = "mixer")]
+#[tokio::test]
+async fn the_bitrate_of_a_call_decides_the_size_of_its_packets() {
+    use crate::codec::FRAME_SAMPLES;
+    use crate::codec::tests::sine;
+    use crate::input::Pcm;
+
+    // A tone with noise in it, which needs many bits.
+    let noisy = || -> Vec<f32> {
+        let mut samples: Vec<f32> = (0..10).flat_map(|n| sine(0.5, n * FRAME_SAMPLES)).collect();
+        for (at, sample) in samples.iter_mut().enumerate() {
+            *sample += (at * 7919 % 1000) as f32 / 5000.0;
+        }
+        samples
+    };
+    let Setup { fake, voice, .. } = setup(Duration::from_secs(5)).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut sizes = Vec::new();
+    for bitrate in [None, Some(16_000)] {
+        if let Some(bitrate) = bitrate {
+            call.set_bitrate(bitrate);
+        }
+        let before = fake.state().packets.len();
+        assert_eq!(
+            call.play(Pcm::new(noisy())).ended().await,
+            TrackEnd::Finished
+        );
+        // Ten frames of audio and five of silence.
+        until("audio and silence", || {
+            fake.state().packets.len() == before + 15
+        })
+        .await;
+        let state = fake.state();
+        let audio = &state.packets[before..before + 10];
+        sizes.push(audio.iter().map(Vec::len).sum::<usize>());
+    }
+    assert!(sizes[1] + 500 < sizes[0], "{sizes:?}");
 }
