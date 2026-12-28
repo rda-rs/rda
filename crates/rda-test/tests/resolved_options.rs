@@ -97,9 +97,9 @@ async fn move_talk(
     other: Option<ResolvedChannel>,
     #[option(desc = "Which thread")] thread: Option<Thread>,
 ) -> rda::Result {
-    let voice = voice.map_or_else(|| "none".to_owned(), |voice| voice.name.clone());
-    let other = other.map_or_else(|| "none".to_owned(), |other| other.name);
-    let thread = thread.map_or_else(|| "none".to_owned(), |thread| thread.name.clone());
+    let voice = voice.map_or_else(|| "none".into(), |voice| voice.name.clone());
+    let other = other.map_or_else(|| "none".into(), |other| other.name);
+    let thread = thread.map_or_else(|| "none".into(), |thread| thread.name.clone());
     ctx.reply(format!("{} {voice} {other} {thread}", to.name))
         .await?;
     Ok(())

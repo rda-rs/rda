@@ -11,6 +11,7 @@ use crate::generated::interaction::{
 };
 use crate::id::{AttachmentId, CommandId, GenericId, GuildId};
 use crate::raw::RawValue;
+use crate::str::Str;
 
 /// The `data` of an incoming interaction, read for its type.
 ///
@@ -288,7 +289,7 @@ pub struct CommandData {
     /// The command's ID.
     pub id: Option<CommandId>,
     /// The command's name.
-    pub name: String,
+    pub name: Str,
     /// The command's type: slash (`Chat`), user or message command.
     pub kind: Option<ApplicationCommandType>,
     /// The server the command is registered in; `None` for a global
@@ -397,7 +398,7 @@ fn only_subcommand(options: &[Parsed<CommandDataOption>]) -> Option<&CommandData
 #[non_exhaustive]
 pub struct CommandDataOption {
     /// The option's name.
-    pub name: String,
+    pub name: Str,
     /// The option's type.
     pub kind: ApplicationCommandOptionType,
     /// The value, as Discord sent it: a string, integer, number or boolean
@@ -495,7 +496,7 @@ impl CommandDataOption {
 #[non_exhaustive]
 pub struct ComponentData {
     /// The component's custom ID.
-    pub custom_id: String,
+    pub custom_id: Str,
     /// The component's `id`: the number it has among the components of its
     /// message. The one the bot gave it (such as `Button::id`), or the one
     /// Discord counted; `None` if Discord did not send it.
@@ -504,7 +505,7 @@ pub struct ComponentData {
     pub component_type: Option<MessageComponentType>,
     /// The values chosen in a select menu: option values for a string
     /// select, IDs for the others. Empty for buttons.
-    pub values: Vec<String>,
+    pub values: Vec<Str>,
     /// The users, members, roles and channels chosen in an
     /// auto-populated select menu.
     pub resolved: ResolvedData,
@@ -566,7 +567,7 @@ impl ComponentData {
 #[non_exhaustive]
 pub struct ModalSubmitData {
     /// The modal's custom ID.
-    pub custom_id: String,
+    pub custom_id: Str,
     /// The submitted components at the top level, as laid out in the form:
     /// labels and text displays, or action rows in the older layout.
     pub components: Vec<Parsed<ModalComponent>>,
@@ -675,9 +676,9 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The input's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// The text typed.
-        value: String,
+        value: Str,
     },
     /// A select menu of any kind and the values chosen.
     #[non_exhaustive]
@@ -687,10 +688,10 @@ pub enum ModalComponent {
         /// The kind of select menu.
         kind: MessageComponentType,
         /// The menu's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// Option values for a string select, IDs for the others; their
         /// objects are in the modal's resolved data.
-        values: Vec<String>,
+        values: Vec<Str>,
     },
     /// A file upload and the IDs of the uploaded files, whose objects are
     /// in the modal's resolved attachments.
@@ -699,7 +700,7 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The upload's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// The IDs of the uploaded files, in the order the user chose them.
         /// The files are in the submission's resolved data, under
         /// [`attachments`](ResolvedData::attachments).
@@ -711,9 +712,9 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The group's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// The chosen option's value; `None` when none was chosen.
-        value: Option<String>,
+        value: Option<Str>,
     },
     /// A checkbox group and the values of the checked options.
     #[non_exhaustive]
@@ -721,9 +722,9 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The group's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// The checked options' values; empty when none was checked.
-        values: Vec<String>,
+        values: Vec<Str>,
     },
     /// A single checkbox and whether it was checked.
     #[non_exhaustive]
@@ -731,7 +732,7 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The checkbox's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// Whether it was checked.
         value: bool,
     },
@@ -741,7 +742,7 @@ pub enum ModalComponent {
         /// The component's numeric ID.
         id: Option<u32>,
         /// The picker's custom ID.
-        custom_id: String,
+        custom_id: Str,
         /// The color; `None` when none was chosen.
         value: Option<Color>,
     },
@@ -905,7 +906,7 @@ impl ModalComponent {
     /// The list of values: of a select menu or a checkbox group; empty for
     /// other components. The files of an upload are IDs, in
     /// [`FileUpload`](Self::FileUpload).
-    pub fn values(&self) -> &[String] {
+    pub fn values(&self) -> &[Str] {
         match self {
             Self::Select { values, .. } | Self::CheckboxGroup { values, .. } => values,
             _ => &[],

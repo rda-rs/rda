@@ -469,6 +469,10 @@ need none of it.
   `.into()`.
 - `KeptFile::spoiler()` takes no value, as on a file. Use `spoiler_if(..)` for
   a condition; `spoiler_if(false)` shows a hidden file again.
+- Texts in `CommandData`, `CommandDataOption`, `ComponentData`,
+  `ModalSubmitData`, `ModalComponent` and `ResolvedChannel` are `Str`, as in all
+  other types Discord sends, instead of `String`. `ModalComponent::values()`
+  gives a `&[Str]`. A `Str` reads as a `&str`; `to_string()` makes a `String`.
 
 ### Added
 

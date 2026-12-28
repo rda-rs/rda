@@ -806,7 +806,7 @@ pub(crate) fn chosen<'a>(submission: &'a ModalSubmitData, custom_id: &str) -> Op
     let input = submission.component(custom_id)?;
     input
         .text()
-        .or_else(|| input.values().first().map(String::as_str))
+        .or_else(|| input.values().first().map(rda_model::str::Str::as_str))
 }
 
 /// Reads a derived form's field.
@@ -925,7 +925,13 @@ pub(crate) fn submitted_text<'a>(
 /// empty when missing.
 fn submitted_values<'a>(submission: &'a IncomingInteraction, custom_id: &str) -> Vec<&'a str> {
     submitted(submission, custom_id)
-        .map(|input| input.values().iter().map(String::as_str).collect())
+        .map(|input| {
+            input
+                .values()
+                .iter()
+                .map(rda_model::str::Str::as_str)
+                .collect()
+        })
         .unwrap_or_default()
 }
 

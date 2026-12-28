@@ -161,10 +161,10 @@ impl Reader {
     }
 
     /// A string.
-    pub(super) fn string(&mut self, field: Field<'_>) -> Option<String> {
+    pub(super) fn string(&mut self, field: Field<'_>) -> Option<Str> {
         match field.value {
             None => None,
-            Some(RawValue::String(text)) => Some(text.as_str().to_owned()),
+            Some(RawValue::String(text)) => Some(text.clone()),
             Some(_) => {
                 self.skip(&field);
                 None
@@ -250,7 +250,7 @@ impl Reader {
 
     /// The strings of an array; other items are left out and counted
     /// against the field.
-    pub(super) fn strings(&mut self, field: Field<'_>) -> Vec<String> {
+    pub(super) fn strings(&mut self, field: Field<'_>) -> Vec<Str> {
         let items = self.list(field.with(field.value));
         items
             .iter()

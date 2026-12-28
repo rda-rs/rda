@@ -13,6 +13,7 @@ use crate::id::{AttachmentId, ChannelId, GuildId, MessageId, RoleId, UserId};
 use crate::message::{Attachment, Message};
 use crate::permissions::Permissions;
 use crate::raw::RawValue;
+use crate::str::Str;
 use crate::timestamp::Timestamp;
 use crate::user::User;
 
@@ -129,7 +130,7 @@ pub struct ResolvedChannel {
     /// The channel's type.
     pub kind: ChannelType,
     /// The channel's name (empty if Discord sent none).
-    pub name: String,
+    pub name: Str,
     /// The server the channel belongs to, if any.
     pub guild_id: Option<GuildId>,
     /// The category of a channel, or the channel a thread was started in.
@@ -140,7 +141,7 @@ pub struct ResolvedChannel {
     /// The app's permissions in this channel.
     pub app_permissions: Option<Permissions>,
     /// The channel's topic.
-    pub topic: Option<String>,
+    pub topic: Option<Str>,
     /// Whether the channel is age-restricted.
     pub nsfw: bool,
     /// The channel's sorting position in its category.
@@ -205,12 +206,12 @@ impl ResolvedChannel {
         Self {
             id: channel.id,
             kind: channel.kind,
-            name: channel.name.to_string(),
+            name: channel.name.clone(),
             guild_id: Some(channel.guild_id),
             parent_id: channel.parent_id,
             permissions: None,
             app_permissions: None,
-            topic: channel.topic.as_ref().map(ToString::to_string),
+            topic: channel.topic.clone(),
             nsfw: channel.nsfw.unwrap_or(false),
             position: Some(channel.position),
             rate_limit_per_user: channel.rate_limit_per_user,
@@ -227,7 +228,7 @@ impl ResolvedChannel {
         Self {
             id: thread.id,
             kind: thread.kind,
-            name: thread.name.to_string(),
+            name: thread.name.clone(),
             guild_id: Some(thread.guild_id),
             parent_id: thread.parent_id,
             permissions: None,

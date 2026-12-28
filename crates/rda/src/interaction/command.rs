@@ -1591,7 +1591,7 @@ impl<'a> Options<'a> {
             _ => String::new(),
         };
         Some(Focused {
-            name: option.name.clone(),
+            name: option.name.to_string(),
             raw,
         })
     }
