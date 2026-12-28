@@ -539,21 +539,17 @@ async fn a_worker_taking_over_a_partition_starts_from_the_proxys_snapshot() {
             .is_some()
     );
 
-    // A newer event is applied once, on top of the snapshot.
-    connection
-        .dispatch("CHANNEL_UPDATE", &channel_update("fourth"))
-        .await
-        .unwrap();
-    let seen = timeout(LIMIT, updates.recv()).await.unwrap().unwrap();
-    assert_eq!(
-        seen,
-        (
-            "fourth".to_owned(),
-            Some("third".to_owned()),
-            Some("fourth".to_owned())
-        )
-    );
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Newer events are applied once, on top of the snapshot. Anything that
+    // came twice would come before the last one.
+    for (old, new) in [("third", "fourth"), ("fourth", "fifth")] {
+        connection
+            .dispatch("CHANNEL_UPDATE", &channel_update(new))
+            .await
+            .unwrap();
+        let seen = timeout(LIMIT, updates.recv()).await.unwrap().unwrap();
+        let expected = (new.to_owned(), Some(old.to_owned()), Some(new.to_owned()));
+        assert_eq!(seen, expected);
+    }
     assert!(
         creations.try_recv().is_err(),
         "GUILD_CREATE was handled once"

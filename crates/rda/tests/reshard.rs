@@ -232,12 +232,23 @@ async fn sharding_required_starts_a_new_generation_without_losing_or_repeating_e
         .await
         .unwrap();
     wait_for(&seen, 7).await;
-    // Room for any repeat to show up.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The last event of each shard: a repeat would be handled before it.
+    for (shard, id) in [(0, 8), (1, 9), (2, 10)] {
+        let last = deleted(id);
+        new[shard].dispatch("MESSAGE_DELETE", &last).await.unwrap();
+    }
+    timeout(LIMIT, async {
+        while !(8..=10).all(|id| seen.lock().unwrap().contains(&id)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the last events are handled");
 
     let mut ids = seen.lock().unwrap().clone();
     ids.sort_unstable();
-    assert_eq!(ids, [1, 2, 3, 4, 5, 6, 7], "each event exactly once");
+    let once: Vec<u64> = (1..=10).collect();
+    assert_eq!(ids, once, "each event exactly once");
     assert_eq!(
         discord.calls_to(Method::Get, "/gateway/bot").len(),
         2,
@@ -463,7 +474,9 @@ async fn calls_join_again_through_the_new_shards() {
         .dispatch("VOICE_SERVER_UPDATE", &server("early"))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Time for the shard to read it; it has nothing to say to that.
+    let answer = timeout(Duration::from_millis(500), new[1].recv()).await;
+    assert!(answer.is_err(), "{answer:?}");
     old[0]
         .dispatch("VOICE_SERVER_UPDATE", &server("old"))
         .await

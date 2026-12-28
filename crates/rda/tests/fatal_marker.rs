@@ -91,14 +91,13 @@ async fn a_rejected_token_delays_the_next_start_with_the_same_settings() {
     assert_eq!(health.liveness(), ProbeStatus::Degraded);
     assert_eq!(health.readiness(), ProbeStatus::Unhealthy);
     assert!(health.state().to_string().contains("connecting again in"));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    stop.send(()).unwrap();
+    timeout(LIMIT, running).await.unwrap().unwrap().unwrap();
     assert_eq!(
         applications(),
         contacted,
         "Discord is not contacted while waiting"
     );
-    stop.send(()).unwrap();
-    timeout(LIMIT, running).await.unwrap().unwrap().unwrap();
 
     // Other intents: a configuration change, so no wait.
     let (_client, _stop, running) = start(&discord, &store, Intents::GUILD_MESSAGES);
@@ -146,7 +145,7 @@ async fn missing_privileged_intents_delay_the_next_start_like_close_4014() {
     })
     .await
     .expect("the client waits after the configuration error");
-    assert_eq!(applications(), contacted);
     stop.send(()).unwrap();
     timeout(LIMIT, running).await.unwrap().unwrap().unwrap();
+    assert_eq!(applications(), contacted);
 }

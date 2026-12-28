@@ -264,9 +264,23 @@ async fn events_are_published_and_a_restart_resumes_without_loss() {
             ("RESUMED", 6, "session-1")
         ]
     );
+    // Events of so many guilds that every partition gets some: a repeat would
+    // come before them.
+    let last = 100..140;
+    for id in last.clone() {
+        connection
+            .dispatch("MESSAGE_CREATE", &message(id, id << 22))
+            .await
+            .unwrap();
+    }
+    let mut got = Vec::new();
+    for _ in last {
+        let (_, seq, _) = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
+        got.push(seq);
+    }
+    got.sort_unstable();
+    assert_eq!(got, (7..47).collect::<Vec<u64>>(), "nothing twice");
     stop(proxy, &mut connection).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(events.try_recv().is_err(), "nothing twice");
     consuming.cancel();
     cleanup(&url, &prefix).await;
 }
