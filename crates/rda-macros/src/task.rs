@@ -170,6 +170,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         errors.at(function.sig.span(), "a `#[task]` must be an `async fn`");
     }
     crate::command::check_returns_result(&function.sig, "a `#[task]`", errors);
+    crate::command::check_context(function.sig.inputs.first(), errors);
     if !function.sig.generics.params.is_empty() {
         errors.at(
             function.sig.generics.span(),
@@ -548,7 +549,7 @@ mod tests {
         assert!(!output.contains("TaskScope"), "{output}");
         // The helpers a key may use.
         assert!(
-            output.contains("{days , hours , mins , ms , secs}"),
+            output.contains("{ days , hours , mins , ms , secs }"),
             "{output}"
         );
 

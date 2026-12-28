@@ -78,6 +78,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         errors.at(function.sig.span(), "a `#[flow]` must be an `async fn`");
     }
     crate::command::check_returns_result(&function.sig, "a `#[flow]`", errors);
+    crate::command::check_context(function.sig.inputs.first(), errors);
     if !function.sig.generics.params.is_empty() {
         errors.at(
             function.sig.generics.span(),

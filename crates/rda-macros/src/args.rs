@@ -7,8 +7,9 @@ use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Fields, Path};
 
 use crate::command::{
-    Errors, OptionParam, check_description, check_slash_name, completer_arms, doc_description,
-    duration_bounds, file_type_check, option_spec, parse_option_attr, prefix_arg, prefix_bounds,
+    Errors, OptionParam, check_description, check_option_type, check_slash_name, completer_arms,
+    doc_description, duration_bounds, file_type_check, option_spec, parse_option_attr, prefix_arg,
+    prefix_bounds,
 };
 use crate::limits::COMMAND_OPTIONS;
 
@@ -97,6 +98,7 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
         }
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
+        check_option_type(&option, errors);
         options.push(option);
     }
     if options.len() > COMMAND_OPTIONS {

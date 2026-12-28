@@ -80,6 +80,48 @@ pub(crate) struct OptionParam {
     default: Option<Expr>,
 }
 
+/// The types that are recognizably a single option.
+const KNOWN_OPTIONS: [&str; 38] = [
+    "String",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "isize",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "usize",
+    "f64",
+    "bool",
+    "UserId",
+    "ChannelId",
+    "RoleId",
+    "AttachmentId",
+    "User",
+    "Member",
+    "UserOrMember",
+    "GuildRole",
+    "Role",
+    "Mentionable",
+    "Attachment",
+    "ResolvedChannel",
+    "TextChannel",
+    "VoiceChannel",
+    "Thread",
+    "ForumChannel",
+    "CategoryChannel",
+    "TimeZone",
+    "Duration",
+    "Timestamp",
+    "Color",
+    "EmojiId",
+    "AnyEmoji",
+    "MessageLink",
+    "InviteCode",
+];
+
 impl OptionParam {
     /// An option named after `binding`, with no keys set yet.
     pub(crate) fn new(binding: syn::Ident, ty: Type, span: Span) -> Self {
@@ -186,49 +228,9 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 38] = [
-            "String",
-            "i8",
-            "i16",
-            "i32",
-            "i64",
-            "isize",
-            "u8",
-            "u16",
-            "u32",
-            "u64",
-            "usize",
-            "f64",
-            "bool",
-            "UserId",
-            "ChannelId",
-            "RoleId",
-            "AttachmentId",
-            "User",
-            "Member",
-            "UserOrMember",
-            "GuildRole",
-            "Role",
-            "Mentionable",
-            "Attachment",
-            "ResolvedChannel",
-            "TextChannel",
-            "VoiceChannel",
-            "Thread",
-            "ForumChannel",
-            "CategoryChannel",
-            "TimeZone",
-            "Duration",
-            "Timestamp",
-            "Color",
-            "EmojiId",
-            "AnyEmoji",
-            "MessageLink",
-            "InviteCode",
-        ];
         self.is_single()
             || self.optional
-            || last_segment(&self.ty).is_some_and(|name| KNOWN.contains(&name.as_str()))
+            || last_segment(&self.ty).is_some_and(|name| KNOWN_OPTIONS.contains(&name.as_str()))
     }
 }
 
@@ -436,6 +438,63 @@ pub(crate) fn check_returns_result(sig: &syn::Signature, what: &str, errors: &mu
     }
 }
 
+/// Refuses a reference to a context in `input`, the parameter for it: other
+/// libraries pass one, and the generated code would only fail with mismatched
+/// types.
+pub(crate) fn check_context(input: Option<&FnArg>, errors: &mut Errors) {
+    let Some(FnArg::Typed(param)) = input else {
+        return;
+    };
+    let Type::Reference(reference) = &*param.ty else {
+        return;
+    };
+    let Some(name) = last_segment(&reference.elem) else {
+        return;
+    };
+    if name.ends_with("Ctx") || name == "IncomingInteraction" || name == "Flow" {
+        errors.at(
+            param.ty.span(),
+            format!("a handler takes its context by value: write `{name}` instead of `&{name}`"),
+        );
+    }
+}
+
+/// Reports a type that is never an option and says which one to write. The
+/// compiler would only list the types that are.
+pub(crate) fn check_option_type(option: &OptionParam, errors: &mut Errors) {
+    let ty = option_value(&option.ty).unwrap_or(&option.ty);
+    let message = if let Type::Reference(reference) = ty {
+        let Some(name) = last_segment(&reference.elem) else {
+            return;
+        };
+        let owned = if name == "str" {
+            "String"
+        } else {
+            name.as_str()
+        };
+        // A reference to a type of the bot can be an extractor.
+        if !KNOWN_OPTIONS.contains(&owned) {
+            return;
+        }
+        format!("an option is an owned value: write `{owned}` instead of `&{name}`")
+    } else {
+        match last_segment(ty).as_deref() {
+            Some("f32") => "an option with decimals is an `f64`",
+            Some("i128") => "the largest integer option is an `i64`",
+            Some("u128") => "the largest integer option is a `u64`",
+            Some("char") => "take a character as `#[option(max_length = 1)]` and `String`",
+            Some("Vec") if !option.greedy => {
+                "an option holds one value, as Discord has no list options: take several options \
+                 or split a `String`; a `prefix_only` command reads a list with \
+                 `#[option(greedy)]`"
+            }
+            _ => return,
+        }
+        .to_owned()
+    };
+    errors.at(ty.span(), message);
+}
+
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut errors = Errors::default();
     let args = parse_args(attr, &mut errors);
@@ -571,6 +630,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         errors.at(sig.generics.span(), "a command cannot be generic");
     }
     check_returns_result(sig, "a command", errors);
+    check_context(sig.inputs.first(), errors);
     let ident = sig.ident.clone();
     let own_name_taken = crate::own_name::is_taken(sig);
     let krate = &args.krate;
@@ -757,6 +817,7 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
     for option in options.iter().filter(|option| !option.extractor_only) {
         check_slash_name(&option.name, option.span, errors);
         check_description(&option.desc, option.span, errors);
+        check_option_type(option, errors);
         check_integer_bounds(option, errors);
         if !option.is_known_option() {
             continue;
@@ -1854,6 +1915,52 @@ mod tests {
             doc_description(&function.attrs).as_deref(),
             Some("Rolls a die")
         );
+    }
+
+    #[test]
+    fn types_that_are_no_option_come_with_one_that_is() {
+        let command = |ty: TokenStream| {
+            expand(
+                quote!(),
+                quote! {
+                    /// Repeats a text
+                    async fn echo(ctx: Ctx, value: #ty) -> R { Ok(()) }
+                },
+            )
+            .to_string()
+        };
+        for (ty, message) in [
+            (quote!(&str), "write `String` instead of `&str`"),
+            (
+                quote!(Option<&'static str>),
+                "write `String` instead of `&str`",
+            ),
+            (quote!(&User), "write `User` instead of `&User`"),
+            (quote!(f32), "is an `f64`"),
+            (quote!(Option<u128>), "is a `u64`"),
+            (quote!(char), "max_length = 1"),
+            (quote!(Vec<UserId>), "`#[option(greedy)]`"),
+        ] {
+            let output = command(ty);
+            assert!(output.contains(message), "{message}: {output}");
+        }
+        for ty in [quote!(usize), quote!(Choices), quote!(&'static Config)] {
+            let output = command(ty);
+            assert!(!output.contains("compile_error"), "{output}");
+        }
+    }
+
+    #[test]
+    fn a_borrowed_context_is_refused() {
+        let output = expand(
+            quote!(),
+            quote! {
+                /// Answers
+                async fn ping(ctx: &Ctx) -> R { Ok(()) }
+            },
+        )
+        .to_string();
+        assert!(output.contains("write `Ctx` instead of `&Ctx`"), "{output}");
     }
 
     #[test]

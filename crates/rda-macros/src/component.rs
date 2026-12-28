@@ -234,6 +234,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         );
     }
     crate::command::check_returns_result(&function.sig, &format!("a {what} handler"), &mut errors);
+    crate::command::check_context(function.sig.inputs.first(), &mut errors);
 
     // Parameters: the context first; then placeholders and extractors.
     let mut inputs = function.sig.inputs.iter();
@@ -521,6 +522,24 @@ mod tests {
             let output = expand(attr);
             assert!(output.contains(message), "{output}");
         }
+    }
+
+    #[test]
+    fn a_borrowed_context_is_refused() {
+        let output = expand(
+            quote!("panel"),
+            quote!(
+                async fn panel(ctx: &ComponentCtx) -> Result {
+                    Ok(())
+                }
+            ),
+            Routed::Component,
+        )
+        .to_string();
+        assert!(
+            output.contains("write `ComponentCtx` instead of `&ComponentCtx`"),
+            "{output}"
+        );
     }
 
     #[test]
