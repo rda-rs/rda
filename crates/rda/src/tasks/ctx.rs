@@ -110,7 +110,7 @@ impl TaskCtx {
         self.inner.missed
     }
 
-    /// The fence of a [singleton](super::TaskOptions::singleton)'s lease:
+    /// The fence of a [singleton](super::TaskScope::Singleton)'s lease:
     /// a number that grows every time another process takes the lease
     /// over, and `None` for a task that is not a singleton.
     ///
@@ -147,7 +147,7 @@ impl TaskCtx {
     /// # Ok(()) }
     /// ```
     ///
-    /// For a [singleton](super::TaskOptions::singleton) it also fails once
+    /// For a [singleton](super::TaskScope::Singleton) it also fails once
     /// the lease was not renewed for 60% of its time, and asks the store who
     /// holds it when the clock jumped since the last renewal, so a process
     /// that was frozen finds out it lost the lease before it acts.

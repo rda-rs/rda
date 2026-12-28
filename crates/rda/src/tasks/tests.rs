@@ -8,6 +8,12 @@ use tokio::sync::oneshot;
 use super::*;
 use crate::error::Error;
 
+/// The first page of the dead jobs.
+async fn dead_jobs(jobs: &crate::jobs::Jobs) -> Vec<crate::jobs::DeadJob> {
+    let page = jobs.list_dead(&crate::jobs::JobFilter::new()).await;
+    page.unwrap().items
+}
+
 /// A REST client for runs that never reach Discord.
 pub(super) fn test_http() -> rda_http::client::Http {
     rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
@@ -59,13 +65,6 @@ pub(super) fn spawn(runner: Runner) -> (oneshot::Sender<()>, tokio::task::JoinHa
 }
 
 #[test]
-fn singleton_with_a_condition_matches_the_plain_setter() {
-    let every = || TaskOptions::every(secs(60));
-    assert_eq!(every().singleton_if(true), every().singleton());
-    assert_eq!(every().singleton().singleton_if(false), every());
-}
-
-#[test]
 fn only_tasks_without_saved_state_are_renamed_for_a_plugin() {
     let every = || TaskOptions::every(secs(60));
     let merged = |first: TaskOptions, second: TaskOptions| {
@@ -85,8 +84,8 @@ fn only_tasks_without_saved_state_are_renamed_for_a_plugin() {
     for (first, second) in [
         (every(), cluster()),
         (cluster(), every()),
-        (every(), every().singleton()),
-        (every().singleton(), every()),
+        (every(), every().scope(TaskScope::Singleton)),
+        (every().scope(TaskScope::Singleton), every()),
     ] {
         let message = merged(first, second).unwrap_err();
         assert!(
@@ -202,11 +201,11 @@ async fn failed_runs_are_repeated_and_then_reported() {
                 }
             },
         )
-        .on_error(move |error, ctx: TaskCtx| {
+        .on_error(move |failed: TaskErrorCtx| {
             noted
                 .lock()
                 .unwrap()
-                .push(format!("{}: {error}", ctx.name()));
+                .push(format!("{}: {}", failed.task(), failed.error()));
             async { Ok(()) }
         });
     let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
@@ -398,7 +397,7 @@ fn singleton_runner(
     Tasks::new()
         .add(
             "poller",
-            TaskOptions::every(secs(60)).singleton(),
+            TaskOptions::every(secs(60)).scope(TaskScope::Singleton),
             singleton_probe(clock, process, seen, ended),
         )
         .runner(Arc::new(clock.clone()), test_http())
@@ -474,7 +473,7 @@ async fn singletons_without_a_store_do_not_run() {
     let log = Log::default();
     let tasks = Tasks::new().add(
         "lonely",
-        TaskOptions::every(secs(10)).singleton(),
+        TaskOptions::every(secs(10)).scope(TaskScope::Singleton),
         probe(&clock, &log, secs(1)),
     );
     let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
@@ -659,7 +658,7 @@ async fn an_occurrence_of_a_task_unknown_here_waits_for_a_process_that_knows_it(
     let filter = crate::jobs::JobFilter::new();
     let waiting = jobs.list(&filter).await.unwrap().items;
     assert_eq!(waiting.len(), 1, "{waiting:?}");
-    assert!(jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&jobs).await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -742,7 +741,6 @@ fn cluster_options_are_checked() {
             TaskOptions::fixed_delay(secs(1)).scope(TaskScope::Cluster),
             "not `fixed_delay`",
         ),
-        (cluster(secs(1)).singleton(), "drop `singleton`"),
         (cluster(secs(1)).start_after(secs(1)), "do not apply"),
     ] {
         let add = std::panic::AssertUnwindSafe(|| Tasks::new().add("cluster", options, run));

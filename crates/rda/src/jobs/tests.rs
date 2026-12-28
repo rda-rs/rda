@@ -10,6 +10,12 @@ use tokio::sync::oneshot;
 use super::*;
 use crate::store::Store;
 
+/// The first page of the dead jobs.
+async fn dead_jobs(jobs: &Jobs) -> Vec<DeadJob> {
+    let page = jobs.list_dead(&JobFilter::new()).await;
+    page.unwrap().items
+}
+
 /// A REST client for runs that never reach Discord.
 fn test_http() -> rda_http::client::Http {
     rda_http::client::Http::new(rda_model::secret::Token::new("token").unwrap())
@@ -477,7 +483,7 @@ async fn jobs_move_to_the_dead_set_after_their_last_attempt() {
     s.clock.sleep(secs(120)).await;
     assert_eq!(s.runs(), [(1, 0), (2, 1), (3, 3)]);
     assert!(s.queued().await.is_empty());
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 1);
     let job = &dead[0];
     assert_eq!((job.id, job.attempt), (id, 3));
@@ -498,7 +504,7 @@ async fn give_up_ends_a_job_without_retrying() {
     s.clock.sleep(secs(60)).await;
     assert_eq!(s.runs(), [(1, 0)]);
     assert!(s.queued().await.is_empty());
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead[0].reason, DeadReason::GaveUp);
     assert!(dead[0].errors[0].message.contains("no use"));
 }
@@ -563,10 +569,7 @@ async fn misfire_policies_expire_jobs_that_are_too_late() {
             "{misfire:?} {late:?}"
         );
         assert!(s.queued().await.is_empty(), "the job is done or expired");
-        assert!(
-            s.jobs.dead(10).await.unwrap().is_empty(),
-            "expired is not dead"
-        );
+        assert!(dead_jobs(&s.jobs).await.is_empty(), "expired is not dead");
         let counters = s.jobs.counters();
         assert_eq!(
             (counters.done, counters.expired),
@@ -648,14 +651,14 @@ async fn dead_jobs_can_be_retried_deleted_and_expire() {
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()).dead_retention(secs(7200)));
     let id = s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap().id();
     s.clock.sleep(secs(10)).await;
-    assert_eq!(s.jobs.dead(10).await.unwrap().len(), 1);
+    assert_eq!(dead_jobs(&s.jobs).await.len(), 1);
 
     // Retried, it runs at once with fresh attempts and succeeds.
     let retried = s.jobs.retry_dead(id).await.unwrap();
     assert_eq!(retried, Some(Enqueued::Created(id)));
     s.clock.sleep(secs(1)).await;
     assert_eq!(s.runs(), [(1, 0), (1, 10)]);
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     assert!(s.queued().await.is_empty());
     assert_eq!(s.jobs.retry_dead(id).await.unwrap(), None);
 
@@ -670,15 +673,11 @@ async fn dead_jobs_can_be_retried_deleted_and_expire() {
     s.log.lock().unwrap().clear();
     s.jobs.enqueue_as::<Probe>("z".into()).await.unwrap();
     s.clock.sleep(secs(1)).await;
-    assert_eq!(s.jobs.dead(10).await.unwrap().len(), 1);
+    assert_eq!(dead_jobs(&s.jobs).await.len(), 1);
     s.clock.sleep(secs(2 * 3600)).await;
-    assert_eq!(
-        s.jobs.dead(10).await.unwrap().len(),
-        1,
-        "kept for the retention"
-    );
+    assert_eq!(dead_jobs(&s.jobs).await.len(), 1, "kept for the retention");
     s.clock.sleep(secs(2 * 3600)).await;
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -694,7 +693,7 @@ async fn jobs_that_cannot_be_read_move_to_the_dead_set() {
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(1)).await;
     assert!(s.runs().is_empty());
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 2);
     assert!(dead.iter().all(|job| job.reason == DeadReason::Undecodable));
     assert_eq!(
@@ -945,7 +944,7 @@ async fn a_job_is_cancelled_by_its_key() {
 
 #[tokio::test(start_paused = true)]
 async fn a_job_is_cancelled_by_its_payload() {
-    let s = setup(Act::Succeed, fast().unique_args(true));
+    let s = setup(Act::Succeed, fast().unique_args());
     for payload in ["a", "b"] {
         let job = s.jobs.enqueue_as::<Probe>(payload.into());
         job.after(secs(10)).await.unwrap();
@@ -1168,7 +1167,7 @@ async fn a_job_whose_runs_never_finished_uses_up_its_attempts() {
     s.clock.sleep(secs(5)).await;
     assert!(s.runs().is_empty(), "a third attempt did not run");
     assert!(s.queued().await.is_empty(), "the job left the queue");
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(
         (dead[0].attempt, &dead[0].reason),
         (3, &DeadReason::AttemptsExhausted)
@@ -1386,9 +1385,9 @@ async fn jobs_of_an_unknown_type_move_to_the_dead_set_after_a_day() {
     let queued = s.queued().await;
     assert_eq!(queued.len(), 1, "put back while another worker may know it");
     assert_eq!(queued[0].attempt, 0);
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     s.clock.sleep(secs(3600 + 120)).await;
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 1);
     assert_eq!(dead[0].reason, DeadReason::UnknownKind);
     assert_eq!(dead[0].name.as_deref(), Some("retired"));
@@ -1416,9 +1415,9 @@ async fn the_day_of_an_unknown_job_counts_across_worker_restarts() {
     // A new worker (a restart) moves it after the rest of the day.
     let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
     s.clock.sleep(secs(11 * 3600)).await;
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     s.clock.sleep(secs(3600 + 120)).await;
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 1);
     assert_eq!(dead[0].reason, DeadReason::UnknownKind);
 }
@@ -1431,13 +1430,13 @@ async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
     queues.enqueue(QUEUE, NewJob::new(unknown)).await.unwrap();
     for _ in 0..24 {
         s.jobs.drain(test_http()).run().await.unwrap();
-        assert!(s.jobs.dead(10).await.unwrap().is_empty());
+        assert!(dead_jobs(&s.jobs).await.is_empty());
         s.clock.sleep(secs(3600)).await;
     }
     let report = s.jobs.drain(test_http()).run().await.unwrap();
     assert_eq!(report.handled, 1);
     assert_eq!(report.next_due, None, "the queue is empty");
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 1);
     assert_eq!(dead[0].reason, DeadReason::UnknownKind);
 
@@ -1445,7 +1444,7 @@ async fn drains_move_unknown_jobs_to_the_dead_set_after_a_day() {
     s.jobs.retry_dead(dead[0].id).await.unwrap();
     s.jobs.drain(test_http()).run().await.unwrap();
     assert_eq!(s.queued().await.len(), 1);
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
 }
 
 #[test]
@@ -1564,19 +1563,27 @@ async fn dead_jobs_page_and_are_retried_together() {
         (3, 3, 3)
     );
 
-    assert_eq!(s.jobs.retry_all_dead(Some("other"), None).await.unwrap(), 0);
+    assert_eq!(
+        s.jobs
+            .retry_all_dead(&JobFilter::new().name("other"))
+            .await
+            .unwrap(),
+        0
+    );
     let later = timestamp(s.clock.wall().saturating_add(secs(1)));
     assert_eq!(
-        s.jobs.retry_all_dead(None, Some(later)).await.unwrap(),
+        s.jobs
+            .retry_all_dead(&JobFilter::new().died_since(later))
+            .await
+            .unwrap(),
         0,
         "none died since"
     );
-    let start = Timestamp::from_unix_millis(START);
-    assert_eq!(
-        s.jobs.retry_all_dead(Some("probe"), start).await.unwrap(),
-        3
-    );
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    let probes = JobFilter::new()
+        .name("probe")
+        .died_since(Timestamp::from_unix_millis(START).unwrap());
+    assert_eq!(s.jobs.retry_all_dead(&probes).await.unwrap(), 3);
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     let due = JobFilter::new().state(JobState::Due);
     let due = s.jobs.list(&due).await.unwrap().items;
     assert_eq!(due.len(), 3);
@@ -1772,7 +1779,7 @@ async fn a_job_with_an_unreadable_checkpoint_can_start_over() {
         stop.send(()).unwrap();
         worker.await.unwrap();
     }
-    assert_eq!(old.dead(10).await.unwrap().len(), 1);
+    assert_eq!(dead_jobs(&old).await.len(), 1);
 
     let new = Jobs::new(store).register(Counting::<Vec<u32>>(
         Arc::clone(&s.log),
@@ -1781,7 +1788,7 @@ async fn a_job_with_an_unreadable_checkpoint_can_start_over() {
     let (_stop, _worker) = spawn(new.worker(test_http()));
     new.retry_dead(id).await.unwrap();
     s.clock.sleep(secs(1)).await;
-    let dead = new.dead(10).await.unwrap();
+    let dead = dead_jobs(&new).await;
     let error = &dead[0].errors.last().unwrap().message;
     assert!(
         error.contains("the checkpoint of job `counting`") && error.contains("restart_dead"),
@@ -2392,12 +2399,12 @@ mod drain {
             report.next_due,
             Some(timestamp(clock.wall().saturating_add(secs(1))))
         );
-        assert!(jobs.dead(10).await.unwrap().is_empty());
+        assert!(dead_jobs(&jobs).await.is_empty());
 
         clock.advance(secs(1)).await;
         let report = jobs.drain(test_http()).run().await.unwrap();
         assert_eq!((report.handled, report.next_due), (1, None));
-        let dead = jobs.dead(10).await.unwrap();
+        let dead = dead_jobs(&jobs).await;
         assert_eq!(dead.len(), 1);
         assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
         assert_eq!(dead[0].errors.len(), 2);
@@ -2502,7 +2509,7 @@ mod drain {
         let Setup { jobs, .. } = setup(Act::GiveUp, fast());
         jobs.enqueue_as::<Probe>("g".into()).await.unwrap();
         jobs.drain(test_http()).run().await.unwrap();
-        assert_eq!(jobs.dead(10).await.unwrap()[0].reason, DeadReason::GaveUp);
+        assert_eq!(dead_jobs(&jobs).await[0].reason, DeadReason::GaveUp);
     }
 
     #[tokio::test(start_paused = true)]

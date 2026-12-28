@@ -171,7 +171,7 @@ impl Drop for Active<'_> {
 /// now or changing its schedule affects the runs of this process only,
 /// and lasts until the process ends (it is not saved).
 ///
-/// - A [singleton](super::TaskOptions::singleton) runs only in the
+/// - A [singleton](super::TaskScope::Singleton) runs only in the
 ///   process that holds its lease. Paused there, it keeps the lease and
 ///   its runs stop everywhere, until it is resumed or the process ends;
 ///   paused in another process, the pause takes effect if that process

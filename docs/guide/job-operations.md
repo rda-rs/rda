@@ -59,8 +59,10 @@ example after an incompatible change to the payload type), it moves to
 the dead jobs with its payload, the reason and its last ten errors:
 
 ```rust
+use rda::jobs::JobFilter;
+
 # let jobs: rda::jobs::Jobs = any();
-for job in jobs.dead(50).await? {
+for job in jobs.list_dead(&JobFilter::new()).await?.items {
     println!("{} {:?}: {}", job.id, job.name, job.reason);
     for error in &job.errors {
         println!("  attempt {}: {}", error.attempt, error.message);
@@ -70,17 +72,17 @@ for job in jobs.dead(50).await? {
 
 Once the cause is fixed, `jobs.retry_dead(id)` puts a job back on the
 queue with all its attempts available again, and
-`jobs.retry_all_dead(Some("remind"), None)` does so for every dead job
-of a type (`None` for all of them; give a time instead of the second
-`None` to put back only the jobs that died since then);
+`jobs.retry_all_dead(&JobFilter::new().name("remind"))` does so for every
+dead job of a type (without `name` for all of them, with `.died_since(time)`
+only for those that died since then);
 `jobs.delete_dead(id)` removes one. A job that saved a
 [checkpoint](bulk-jobs.md) goes on from it; when the new code cannot read
 that checkpoint, `jobs.restart_dead(id)` (`rda jobs retry <ID> --from-start`)
 runs the job from its beginning, which repeats what it already did. Dead jobs are deleted after 30
 days; change that with the worker's `dead_retention`.
 
-`jobs.dead(50)` gives the first 50; `jobs.list_dead(&filter)` pages
-through all of them, as `jobs.list` does below.
+`jobs.list_dead` gives 50 at a time and pages through all of them, as
+`jobs.list` does below.
 
 ## Looking into the queue
 

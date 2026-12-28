@@ -301,7 +301,7 @@
 //! A job that cannot succeed (its attempts are used up, it returned
 //! [`GiveUp`], or its saved payload cannot be read) is not dropped: it
 //! moves to the dead set (a dead-letter queue) with its payload, the
-//! reason ([`DeadReason`]) and its newest errors. [`Jobs::dead`] lists the
+//! reason ([`DeadReason`]) and its newest errors. [`Jobs::list_dead`] lists the
 //! dead jobs, [`Jobs::retry_dead`] runs one again once the cause is fixed,
 //! and [`Jobs::delete_dead`] removes one. [`Jobs::list_dead`] pages
 //! through them, optionally of one job type, and [`Jobs::retry_all_dead`]
@@ -666,7 +666,7 @@ impl fmt::Display for DeadReason {
     }
 }
 
-/// A job in the dead set, from [`Jobs::dead`].
+/// A job in the dead set, from [`Jobs::list_dead`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DeadJob {
@@ -1002,10 +1002,16 @@ impl JobOptions {
         self
     }
 
-    /// Sets [`unique_args`](Self::unique_args).
+    /// Turns [`unique_args`](Self::unique_args) on.
     #[must_use]
-    pub const fn unique_args(mut self, unique: bool) -> Self {
-        self.unique_args = unique;
+    pub const fn unique_args(self) -> Self {
+        self.unique_args_if(true)
+    }
+
+    /// Sets [`unique_args`](Self::unique_args) to `condition`.
+    #[must_use]
+    pub const fn unique_args_if(mut self, condition: bool) -> Self {
+        self.unique_args = condition;
         self
     }
 
@@ -1737,39 +1743,6 @@ impl Jobs {
             }
         }
         Ok(enqueued)
-    }
-
-    /// Up to `limit` jobs of the dead set, oldest ID first: jobs that ran
-    /// out of attempts, gave up or could not be read. See the
-    /// [module docs](self#dead-jobs); page through all of them, or only
-    /// those of one job type, with [`list_dead`](Self::list_dead).
-    ///
-    /// # Errors
-    ///
-    /// The store's error.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # async fn demo(jobs: rda::jobs::Jobs) -> rda::Result {
-    /// for job in jobs.dead(50).await? {
-    ///     let last = job.errors.last().map_or("", |error| &*error.message);
-    ///     println!("{} ({:?}): {} after {} attempts: {last}", job.id, job.name, job.reason, job.attempt);
-    /// }
-    /// # Ok(()) }
-    /// ```
-    pub async fn dead(&self, limit: usize) -> Result<Vec<DeadJob>> {
-        let store = self.shared.store.queues();
-        let queues = self.store_queues(None);
-        let dead = queues::merged(
-            &queues,
-            None,
-            limit,
-            |queue, _, limit| store.dead(queue, limit),
-            |job| job.id,
-        )
-        .await?;
-        Ok(dead.into_iter().map(DeadJob::from_store).collect())
     }
 
     /// Puts dead job `id` back on the queue to run at once, with all its

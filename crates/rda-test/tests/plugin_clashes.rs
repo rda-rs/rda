@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use rda::client::{BuildError, Client, ClientBuilder};
 use rda::plugin::{PluginToggles, Toggle};
 use rda::prelude::*;
-use rda::tasks::{TaskOptions, Tasks};
+use rda::tasks::{TaskErrorCtx, TaskOptions, Tasks};
 use rda_base::time::{Clock, Wall};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -383,9 +383,9 @@ async fn a_plugins_tasks_keep_their_error_handler() {
             .add(name, rarely, async |_: TaskCtx| {
                 Err(Error::internal("the run failed"))
             })
-            .on_error(move |_: Error, ctx: TaskCtx| async move {
-                let failed = ctx.state::<Failed>()?;
-                failed.lock().unwrap().push((by, ctx.name().to_owned()));
+            .on_error(move |run: TaskErrorCtx| async move {
+                let failed = run.ctx().state::<Failed>()?;
+                failed.lock().unwrap().push((by, run.task().to_owned()));
                 Ok(())
             })
     }

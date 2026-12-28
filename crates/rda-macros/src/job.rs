@@ -220,7 +220,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         options = quote!(#options.priority(#private::JobPriority::#priority));
     }
     if args.unique_args {
-        options = quote!(#options.unique_args(true));
+        options = quote!(#options.unique_args());
     }
     if let Some(queue) = &args.queue {
         options = quote!(#options.queue(#queue));
@@ -473,7 +473,7 @@ mod tests {
         assert!(output.contains("const VERSION : u32 = 3u32"), "{output}");
         assert!(output.contains("1u32 =>"), "{output}");
         assert!(output.contains("let value : V2 ="), "{output}");
-        assert!(output.contains("unique_args (true)"), "{output}");
+        assert!(output.contains("unique_args ()"), "{output}");
         let output = expand_with(quote!(version = 2, migrate_from = OnlyOne));
         assert!(
             output.contains("1u32 =>") && !output.contains("2u32 =>"),

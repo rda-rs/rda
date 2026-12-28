@@ -13,7 +13,7 @@ a **singleton**:
 ```rust
 # async fn fetch_new_items() -> Result<Vec<String>> { Ok(Vec::new()) }
 # async fn post(item: String) -> Result { Ok(()) }
-#[task(every = mins(1), singleton)]
+#[task(every = mins(1), scope = singleton)]
 async fn poll_feed(ctx: TaskCtx) -> Result {
     for item in fetch_new_items().await? {
         ctx.guard().await?; // still the leader?
@@ -90,14 +90,14 @@ comes back later with the same schedule does have missed occurrences. Give it
 `misfire = skip`, or a new name, when it should not catch up.
 
 A cluster task cannot use `fixed_delay`, `start_after`, `overlap` or
-`singleton`: each occurrence is a job of its own.
+`lease_ttl`: each occurrence is a job of its own.
 
 ## Choosing
 
 | You want | Use |
 |---|---|
 | Something every few minutes in each process (refresh a local cache) | a plain task |
-| Exactly one process doing it, continuously (poll a feed, hold a connection) | `singleton` |
+| Exactly one process doing it, continuously (poll a feed, hold a connection) | `scope = singleton` |
 | Each scheduled run done once, wherever (reports, syncs, clean-ups) | `scope = cluster` |
 | One run at a given time, set by a user (a reminder) | a [job](jobs.md) with `.after(..)` |
 

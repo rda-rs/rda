@@ -14,6 +14,12 @@ use rda_rt::test::TestClock;
 use rda_store::queue::NewJob;
 use serde::{Deserialize, Serialize};
 
+/// The first page of the dead jobs.
+async fn dead_jobs(jobs: &Jobs) -> Vec<rda::jobs::DeadJob> {
+    let page = jobs.list_dead(&rda::jobs::JobFilter::new()).await;
+    page.unwrap().items
+}
+
 /// What the jobs below saw, in order.
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -123,12 +129,12 @@ async fn older_payload_versions_are_migrated_and_newer_ones_wait() {
     let queued = jobs.store().queues().list("rda:jobs", 10).await.unwrap();
     assert_eq!(queued.len(), 1, "the job of a newer version waits");
     assert_eq!(queued[0].attempt, 0, "without using an attempt");
-    assert!(jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&jobs).await.is_empty());
 
     // A payload that does not parse as its version's type is dead.
     save_raw(&jobs, r#"{"k":"greet","v":1,"a":7}"#).await;
     run_for(&clock, &jobs, 5).await;
-    let too_old = jobs.dead(10).await.unwrap();
+    let too_old = dead_jobs(&jobs).await;
     assert_eq!(too_old.len(), 1);
     assert_eq!(too_old[0].reason, DeadReason::Undecodable);
     assert_eq!(too_old[0].version, 1);

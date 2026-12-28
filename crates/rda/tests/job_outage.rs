@@ -10,7 +10,7 @@ use rda::ext::ChannelIdExt as _;
 use rda::jobs::{DeadReason, Job, JobCtx, JobHandler, Jobs};
 use rda::prelude::ChannelId;
 use rda::store::Store;
-use rda::tasks::{TaskCtx, TaskOccurrences, TaskOptions, TaskScope, Tasks};
+use rda::tasks::{TaskCtx, TaskErrorCtx, TaskOccurrences, TaskOptions, TaskScope, Tasks};
 use rda_base::time::{Clock, Wall, hours, mins};
 use rda_http::client::Http;
 use rda_http::route::Method;
@@ -23,6 +23,12 @@ use rda_test::mock::{MockDiscord, MockResponse};
 const START: i64 = 1_800_000_000_000;
 const MESSAGES: &str = "/channels/{channel_id}/messages";
 const CHANNEL: &str = "/channels/{channel_id}";
+
+/// The first page of the dead jobs.
+async fn dead_jobs(jobs: &Jobs) -> Vec<rda::jobs::DeadJob> {
+    let page = jobs.list_dead(&rda::jobs::JobFilter::new()).await;
+    page.unwrap().items
+}
 
 /// Sends a message, like a reminder.
 #[rda::job(max_attempts = 5)]
@@ -108,7 +114,7 @@ async fn a_reminder_outlives_an_hour_without_a_connection() {
     s.enqueue(remind).await;
     s.start();
     s.clock.sleep(hours(1)).await;
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     let tries = s.discord.calls_to(Method::Post, MESSAGES).len();
     // Each run sends its request up to three times.
     assert!(tries < 120, "the runs slow down: {tries}");
@@ -120,7 +126,7 @@ async fn a_reminder_outlives_an_hour_without_a_connection() {
         tries + 1,
         "it runs once, soon after the outage"
     );
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -133,7 +139,7 @@ async fn server_errors_cost_attempts() {
     s.enqueue(clean).await;
     s.start();
     s.clock.sleep(hours(1)).await;
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 2, "Discord got the requests: {dead:?}");
     assert!(
         dead.iter()
@@ -169,7 +175,7 @@ async fn an_unreadable_answer_repeats_nothing() {
         5,
         "reading again does no harm"
     );
-    let mut dead = s.jobs.dead(10).await.unwrap();
+    let mut dead = dead_jobs(&s.jobs).await;
     dead.sort_by_key(|job| job.attempt);
     let ends: Vec<_> = dead
         .iter()
@@ -198,8 +204,8 @@ async fn an_unreadable_answer_is_reported_by_a_cluster_task() {
             channel.send(ctx.http(), "Hello!").await?;
             Ok(())
         })
-        .on_error(move |error, ctx: TaskCtx| {
-            let line = format!("{}: {error}", ctx.name());
+        .on_error(move |failed: TaskErrorCtx| {
+            let line = format!("{}: {}", failed.task(), failed.error());
             noted.lock().unwrap().push(line);
             async { Ok(()) }
         });
@@ -226,7 +232,7 @@ async fn a_rate_limit_is_waited_out_without_an_attempt() {
     s.enqueue(remind).await;
     s.start();
     s.clock.sleep(mins(19)).await;
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     let sent = s.discord.calls_to(Method::Post, MESSAGES).len();
     assert!(sent <= 2, "no try before the limit ends: {sent}");
     s.fail(Method::Post, MESSAGES, created());
@@ -249,9 +255,9 @@ async fn an_outage_beyond_the_limit_ends_the_job() {
     s.enqueue(remind).await;
     s.start();
     s.clock.sleep(mins(29)).await;
-    assert!(s.jobs.dead(10).await.unwrap().is_empty());
+    assert!(dead_jobs(&s.jobs).await.is_empty());
     s.clock.sleep(mins(12)).await;
-    let dead = s.jobs.dead(10).await.unwrap();
+    let dead = dead_jobs(&s.jobs).await;
     assert_eq!(dead.len(), 1, "the other job waits up to a day");
     assert_eq!(dead[0].name.as_deref(), Some("notify"));
     assert_eq!(dead[0].reason, DeadReason::AttemptsExhausted);
@@ -264,5 +270,5 @@ async fn an_outage_beyond_the_limit_ends_the_job() {
     );
 
     s.clock.sleep(hours(24)).await;
-    assert_eq!(s.jobs.dead(10).await.unwrap().len(), 2);
+    assert_eq!(dead_jobs(&s.jobs).await.len(), 2);
 }

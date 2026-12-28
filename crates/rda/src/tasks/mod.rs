@@ -46,7 +46,7 @@
 //! A bot that runs in several processes runs every task in each of them.
 //! For work that must happen in one place only (polling a feed and
 //! posting new items, a long-lived connection to another service), make
-//! the task a [singleton](TaskOptions::singleton): it runs only in the
+//! the task a [singleton](TaskScope::Singleton): it runs only in the
 //! process that holds its *lease* in the bot's [`Store`](crate::store::Store),
 //! which the runner needs then ([`Runner::store`]; the client gives it
 //! the store of [`ClientBuilder::store`](crate::client::ClientBuilder::store)).
@@ -136,7 +136,7 @@
 //!
 //! # Tracing
 //!
-//! Every run of a plain or [singleton](TaskOptions::singleton) task is a
+//! Every run of a plain or [singleton](TaskScope::Singleton) task is a
 //! `task.run` span that starts a trace of its own (nothing outside asked
 //! for the run), recording the task's name (`task`), its own `trace_id`
 //! and its `outcome` (`ok`, or `error` or `panic` with the span status
@@ -186,7 +186,7 @@ pub use self::cron::{Cron, CronError};
 pub use self::ctx::{TaskCtx, TaskStopped};
 pub use self::runner::Runner;
 #[cfg(feature = "cron")]
-pub use self::zone::{LocalTime, TimeZone, UnknownTimeZone};
+pub use self::zone::{LocalTime, TimeZone, UnknownTimeZone, Weekday};
 use crate::error::{Error, Result};
 use crate::unwind::CatchPanic;
 
@@ -275,6 +275,9 @@ pub enum TaskScope {
     /// In every process, on its own schedule (the default).
     #[default]
     Process,
+    /// In one process at a time: the one that holds the task's lease in the
+    /// store; see [singletons](self#singletons).
+    Singleton,
     /// Once per occurrence across all processes that share the store; see
     /// [cluster tasks](self#cluster-tasks).
     Cluster,
@@ -330,17 +333,14 @@ pub struct TaskOptions {
     pub overlap: Overlap,
     /// The longest random delay added before each run. Default none.
     pub jitter: Duration,
-    /// Whether the task runs in only one process at a time: the one that
-    /// holds its lease in the store (see [singletons](self#singletons)).
-    /// Default `false`: every process runs the task.
-    pub singleton: bool,
-    /// How long a [singleton](Self::singleton)'s lease lasts without being
+    /// Where the task runs when the bot runs in several processes: in every
+    /// one, in one at a time or once across them. Default
+    /// [`TaskScope::Process`].
+    pub scope: TaskScope,
+    /// How long a [singleton](TaskScope::Singleton)'s lease lasts without being
     /// renewed (default 15 seconds, at least 3). It is renewed every third
     /// of that; it bounds how long a crashed holder blocks the task.
     pub lease_ttl: Duration,
-    /// Whether the task runs in every process or once across them.
-    /// Default [`TaskScope::Process`].
-    pub scope: TaskScope,
     /// What a [cluster](TaskScope::Cluster) task does with missed
     /// occurrences. Default [`TaskMisfire::Coalesce`].
     pub misfire: TaskMisfire,
@@ -400,9 +400,8 @@ impl TaskOptions {
             start_after: Duration::ZERO,
             overlap: Overlap::Skip,
             jitter: Duration::ZERO,
-            singleton: false,
-            lease_ttl: LEASE_TTL,
             scope: TaskScope::Process,
+            lease_ttl: LEASE_TTL,
             misfire: TaskMisfire::Coalesce,
             count: None,
             retries: 0,
@@ -430,21 +429,6 @@ impl TaskOptions {
     #[must_use]
     pub const fn jitter(mut self, jitter: Duration) -> Self {
         self.jitter = jitter;
-        self
-    }
-
-    /// Makes the task a [singleton](Self::singleton): it runs in one
-    /// process at a time.
-    #[must_use]
-    pub const fn singleton(self) -> Self {
-        self.singleton_if(true)
-    }
-
-    /// Makes the task a [singleton](Self::singleton) if `condition` is true
-    /// and lets every process run it if it is false.
-    #[must_use]
-    pub const fn singleton_if(mut self, condition: bool) -> Self {
-        self.singleton = condition;
         self
     }
 
@@ -480,7 +464,7 @@ impl TaskOptions {
     /// Runs `hook` once before the task's first run in this process: to
     /// warm a cache up, or to wait until something the task needs is
     /// ready. The schedule starts when it returns (a `start_after` delay
-    /// counts from then). A [singleton](Self::singleton) runs it each time
+    /// counts from then). A [singleton](TaskScope::Singleton) runs it each time
     /// this process takes the lease.
     ///
     /// When the hook fails, the error is logged and the task does not run
@@ -550,7 +534,7 @@ impl TaskOptions {
     /// Runs `hook` once after the task's last run in this process, when
     /// the runs that were going on have ended: at shutdown, after its
     /// [`count`](Self::count) of runs, and for a
-    /// [singleton](Self::singleton) when this process loses or gives up
+    /// [singleton](TaskScope::Singleton) when this process loses or gives up
     /// the lease. It gets the runner's
     /// [grace period](Runner::shutdown_grace) to finish, and its context
     /// is not stopping (a singleton that lost its lease still fails
@@ -592,11 +576,6 @@ impl TaskOptions {
                     return Some(
                         "a cluster task needs a fixed schedule (`every` or a cron pattern), \
                          not `fixed_delay`",
-                    );
-                }
-                _ if self.singleton => {
-                    return Some(
-                        "a cluster task runs once per occurrence already; drop `singleton`",
                     );
                 }
                 _ if self.overlap != Overlap::Skip || !self.start_after.is_zero() => {
@@ -725,7 +704,37 @@ pub struct Tasks {
 }
 
 /// What [`Tasks::on_error`] was given.
-type OnError = Arc<dyn Fn(Error, TaskCtx) -> BoxFuture<'static, Result> + Send + Sync>;
+type OnError = Arc<dyn Fn(TaskErrorCtx) -> BoxFuture<'static, Result> + Send + Sync>;
+
+/// A failed run of a task, for [`Tasks::on_error`].
+#[derive(Debug)]
+pub struct TaskErrorCtx {
+    error: Error,
+    ctx: TaskCtx,
+}
+
+impl TaskErrorCtx {
+    /// Why the run failed.
+    pub fn error(&self) -> &Error {
+        &self.error
+    }
+
+    /// The [name](TaskCtx::name) of the task.
+    pub fn task(&self) -> &str {
+        self.ctx.name()
+    }
+
+    /// The context the run had: the shared values and the REST client. Pass
+    /// it to the message helpers, as in `channel.send(failed.ctx(), ..)`.
+    pub fn ctx(&self) -> &TaskCtx {
+        &self.ctx
+    }
+
+    /// The error, to keep or to hand on.
+    pub fn into_error(self) -> Error {
+        self.error
+    }
+}
 
 impl Tasks {
     /// No tasks yet.
@@ -794,8 +803,7 @@ impl Tasks {
         // singleton under the name. Which task gets the plain name depends on
         // the order of the plugins, so another order would hand one task's
         // progress to the other.
-        let shared =
-            |entry: &Entry| entry.options.scope == TaskScope::Cluster || entry.options.singleton;
+        let shared = |entry: &Entry| entry.options.scope != TaskScope::Process;
         for entry in other.entries.iter() {
             let same = self.entries.iter().find(|known| known.name == entry.name);
             assert!(
@@ -861,9 +869,9 @@ impl Tasks {
         self
     }
 
-    /// Runs `handler` for every run that failed: with its error, or an
-    /// internal error when it panicked, and the run's context, whose
-    /// [`name`](TaskCtx::name) says which task it was.
+    /// Runs `handler` for every run that failed: [`TaskErrorCtx`] has its
+    /// error (an internal error when it panicked), the task's name and the
+    /// run's context.
     ///
     /// A task with [`retry`](TaskOptions::retry) comes here only when its
     /// last repetition failed too, a [cluster](TaskScope::Cluster) task
@@ -883,16 +891,16 @@ impl Tasks {
     /// # Examples
     ///
     /// ```
-    /// use rda::Error;
     /// use rda::model::id::ChannelId;
     /// use rda::prelude::*;
-    /// use rda::tasks::{TaskCtx, TaskOptions, Tasks};
+    /// use rda::tasks::{TaskCtx, TaskErrorCtx, TaskOptions, Tasks};
     ///
     /// # let log = ChannelId::new(1).unwrap();
     /// let tasks = Tasks::new()
     ///     .add("digest", TaskOptions::every(hours(24)), async |_: TaskCtx| Ok(()))
-    ///     .on_error(move |error: Error, ctx: TaskCtx| async move {
-    ///         log.send(&ctx, format!("Task {} failed: {error}", ctx.name())).await?;
+    ///     .on_error(move |failed: TaskErrorCtx| async move {
+    ///         let text = format!("Task {} failed: {}", failed.task(), failed.error());
+    ///         log.send(failed.ctx(), text).await?;
     ///         Ok(())
     ///     });
     /// # let _ = tasks;
@@ -900,10 +908,10 @@ impl Tasks {
     #[must_use]
     pub fn on_error<F, Fut>(mut self, handler: F) -> Self
     where
-        F: Fn(Error, TaskCtx) -> Fut + Send + Sync + 'static,
+        F: Fn(TaskErrorCtx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
-        self.on_error = Some(Arc::new(move |error, ctx| Box::pin(handler(error, ctx))));
+        self.on_error = Some(Arc::new(move |failed| Box::pin(handler(failed))));
         self
     }
 
@@ -921,7 +929,7 @@ impl Tasks {
         let Some(handler) = self.error_handler(&name) else {
             return;
         };
-        match CatchPanic::call(|| handler(error, ctx)).await {
+        match CatchPanic::call(|| handler(TaskErrorCtx { error, ctx })).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 tracing::error!(task = %name, %error, "the tasks' `on_error` handler failed");
@@ -955,7 +963,7 @@ impl Tasks {
     pub(crate) fn needing_a_store(&self) -> Vec<&str> {
         self.entries
             .iter()
-            .filter(|entry| entry.options.singleton || entry.options.scope == TaskScope::Cluster)
+            .filter(|entry| entry.options.scope != TaskScope::Process)
             .map(|entry| &*entry.name)
             .collect()
     }

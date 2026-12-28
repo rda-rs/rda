@@ -19,6 +19,7 @@ struct Args {
     start_after: Option<Expr>,
     jitter: Option<Expr>,
     overlap: Option<syn::Ident>,
+    /// `scope = singleton`.
     singleton: bool,
     lease_ttl: Option<Expr>,
     /// `scope = cluster`.
@@ -34,8 +35,8 @@ struct Args {
     krate: Path,
 }
 
-const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, singleton, lease_ttl, \
-                    scope, misfire, count, retry, before, after, name or crate";
+const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, scope, lease_ttl, \
+                    misfire, count, retry, before, after, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -87,17 +88,20 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
                 args.overlap = Some(overlap);
             }
-            "singleton" => args.singleton = true,
+            "singleton" => {
+                return Err(meta.error("a singleton is a scope: write `scope = singleton`"));
+            }
             "lease_ttl" => args.lease_ttl = Some(meta.value()?.parse()?),
             "scope" => {
                 let scope: syn::Ident = meta.value()?.parse()?;
                 match scope.to_string().as_str() {
                     "cluster" => args.cluster = Some(scope),
-                    "process" => args.cluster = None,
+                    "singleton" => args.singleton = true,
+                    "process" => {}
                     _ => {
                         return Err(syn::Error::new(
                             scope.span(),
-                            "a task scope is `process` (the default) or `cluster`",
+                            "a task scope is `process` (the default), `singleton` or `cluster`",
                         ));
                     }
                 }
@@ -245,11 +249,11 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
         options = quote!(#options.overlap(#private::Overlap::#overlap));
     }
     if args.singleton {
-        options = quote!(#options.singleton());
+        options = quote!(#options.scope(#private::TaskScope::Singleton));
     }
     if let Some(ttl) = &args.lease_ttl {
         if !args.singleton {
-            errors.at(ttl.span(), "`lease_ttl` needs `singleton`");
+            errors.at(ttl.span(), "`lease_ttl` needs `scope = singleton`");
         }
         options = quote!(#options.lease_ttl(#ttl));
     }
@@ -263,12 +267,6 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 cluster.span(),
                 "a cluster task needs a fixed schedule: `every`, not `fixed_delay` \
                  (each process would compute other times)",
-            );
-        }
-        if args.singleton {
-            errors.at(
-                cluster.span(),
-                "a cluster task runs once per occurrence already; drop `singleton`",
             );
         }
         if args.overlap.is_some() || args.start_after.is_some() {
@@ -471,12 +469,12 @@ mod tests {
             }
         );
         let output = expand(
-            quote!(every = secs(30), singleton, lease_ttl = secs(20)),
+            quote!(every = secs(30), scope = singleton, lease_ttl = secs(20)),
             item.clone(),
         )
         .to_string();
         assert!(
-            output.contains(". singleton () . lease_ttl (secs (20))"),
+            output.contains("TaskScope :: Singleton) . lease_ttl (secs (20))"),
             "{output}"
         );
         let output = expand(
@@ -552,7 +550,7 @@ mod tests {
             (quote!(every = secs(1), retries = 3), "unknown"),
             (
                 quote!(every = secs(1), lease_ttl = secs(30)),
-                "needs `singleton`",
+                "needs `scope = singleton`",
             ),
             (quote!(every = secs(1), scope = galaxy), "task scope"),
             (quote!(cron = "0 9 * * *"), "needs its time zone"),
@@ -562,8 +560,8 @@ mod tests {
                 "fixed schedule",
             ),
             (
-                quote!(every = secs(1), scope = cluster, singleton),
-                "drop `singleton`",
+                quote!(every = secs(1), singleton),
+                "write `scope = singleton`",
             ),
             (
                 quote!(every = secs(1), misfire = skip),

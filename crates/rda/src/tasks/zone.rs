@@ -67,8 +67,67 @@ pub struct LocalTime {
     pub minute: u8,
     /// The second.
     pub second: u8,
-    /// The day of the week, from 1 for Monday to 7 for Sunday.
-    pub weekday: u8,
+    /// The day of the week.
+    pub weekday: Weekday,
+}
+
+/// A day of the week, in [`LocalTime::weekday`]. Its `Display` form is the
+/// English name.
+///
+/// The days are in the order of ISO 8601, from Monday to Sunday, so
+/// `weekday >= Weekday::Saturday` is the weekend in many countries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// Exhaustive on purpose: a week has seven days, and a match should name them.
+pub enum Weekday {
+    /// Monday, the first day of the week in ISO 8601.
+    Monday,
+    /// Tuesday.
+    Tuesday,
+    /// Wednesday.
+    Wednesday,
+    /// Thursday.
+    Thursday,
+    /// Friday.
+    Friday,
+    /// Saturday.
+    Saturday,
+    /// Sunday, the last day of the week in ISO 8601.
+    Sunday,
+}
+
+impl Weekday {
+    /// The number of the day in ISO 8601: 1 for Monday to 7 for Sunday.
+    pub const fn number(self) -> u8 {
+        self as u8 + 1
+    }
+}
+
+impl fmt::Display for Weekday {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Monday => "Monday",
+            Self::Tuesday => "Tuesday",
+            Self::Wednesday => "Wednesday",
+            Self::Thursday => "Thursday",
+            Self::Friday => "Friday",
+            Self::Saturday => "Saturday",
+            Self::Sunday => "Sunday",
+        })
+    }
+}
+
+impl From<jiff::civil::Weekday> for Weekday {
+    fn from(day: jiff::civil::Weekday) -> Self {
+        match day {
+            jiff::civil::Weekday::Monday => Self::Monday,
+            jiff::civil::Weekday::Tuesday => Self::Tuesday,
+            jiff::civil::Weekday::Wednesday => Self::Wednesday,
+            jiff::civil::Weekday::Thursday => Self::Thursday,
+            jiff::civil::Weekday::Friday => Self::Friday,
+            jiff::civil::Weekday::Saturday => Self::Saturday,
+            jiff::civil::Weekday::Sunday => Self::Sunday,
+        }
+    }
 }
 
 /// How many names [`TimeZone::suggest`] gives.
@@ -240,7 +299,7 @@ impl TimeZone {
             hour: part(moment.hour()),
             minute: part(moment.minute()),
             second: part(moment.second()),
-            weekday: part(moment.weekday().to_monday_one_offset()),
+            weekday: moment.weekday().into(),
         }
     }
 
@@ -408,6 +467,8 @@ mod tests {
         let local = berlin().local(at("2027-01-31T23:30:05Z"));
         assert_eq!((local.year, local.month, local.day), (2027, 2, 1));
         assert_eq!((local.hour, local.minute, local.second), (0, 30, 5));
-        assert_eq!(local.weekday, 1);
+        assert_eq!(local.weekday, Weekday::Monday);
+        assert_eq!((local.weekday.number(), Weekday::Sunday.number()), (1, 7));
+        assert_eq!(local.weekday.to_string(), "Monday");
     }
 }

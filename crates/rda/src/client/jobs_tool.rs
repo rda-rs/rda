@@ -184,20 +184,18 @@ async fn answer(
         },
         "retry_all" => {
             // Only the jobs that died within this many seconds, if given.
-            let since = match get("died_within_secs") {
-                Some(age) => {
-                    let age = age
-                        .parse()
-                        .map_err(|_| format!("`died_within_secs` is not a number: {age}"))?;
-                    let since = jobs.store_now().saturating_sub(Duration::from_secs(age));
-                    Some(timestamp(since))
-                }
-                None => None,
-            };
-            let count = jobs
-                .retry_all_dead(get("name"), since)
-                .await
-                .map_err(store_error)?;
+            let mut filter = JobFilter::new();
+            if let Some(age) = get("died_within_secs") {
+                let age = age
+                    .parse()
+                    .map_err(|_| format!("`died_within_secs` is not a number: {age}"))?;
+                let since = jobs.store_now().saturating_sub(Duration::from_secs(age));
+                filter = filter.died_since(timestamp(since));
+            }
+            if let Some(name) = get("name") {
+                filter = filter.name(name);
+            }
+            let count = jobs.retry_all_dead(&filter).await.map_err(store_error)?;
             Json::object([("retried", Json::Int(count.into()))])
         }
         "cancel" => {

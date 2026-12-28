@@ -1362,9 +1362,10 @@ pub use rda_macros::job;
 /// `fixed_delay = delay` or `cron = "pattern", tz = "Zone/Name"` (feature
 /// `cron`, see [`Cron`]; an invalid pattern or zone
 /// panics when the task is registered); `start_after`, `jitter`, `overlap = Skip`,
-/// `Queue1` or `Allow`; `singleton` (one process at a time, see
-/// [singletons](crate::tasks#singletons)) with `lease_ttl`;
-/// `scope = process` (every process runs the task, the default) or
+/// `Queue1` or `Allow`;
+/// `scope = process` (every process runs the task, the default),
+/// `scope = singleton` (one process at a time, see
+/// [singletons](crate::tasks#singletons)) with `lease_ttl`, or
 /// `scope = cluster` (once per occurrence across processes, see
 /// [cluster tasks](crate::tasks#cluster-tasks)) with `misfire = coalesce`,
 /// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));

@@ -93,7 +93,7 @@ impl Runner {
     }
 
     /// The store that holds the leases of
-    /// [singleton](super::TaskOptions::singleton) tasks; without one they
+    /// [singleton](super::TaskScope::Singleton) tasks; without one they
     /// do not run (an error is logged). Processes that share a task's
     /// singleton must share the store.
     #[must_use]
@@ -154,7 +154,7 @@ impl Runner {
                 loops.spawn(super::cluster::run(entry, common, stop, jobs.clone()));
                 continue;
             }
-            if entry.options.singleton {
+            if entry.options.scope == TaskScope::Singleton {
                 let store = self.store.as_ref().or(self.jobs.as_ref().map(Jobs::store));
                 let Some(store) = store else {
                     tracing::error!(

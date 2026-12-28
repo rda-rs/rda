@@ -90,7 +90,7 @@ To hear about failures in Discord, give the tasks an error handler. It
 runs when a run and its repetitions failed:
 
 ```rust
-use rda::tasks::Tasks;
+use rda::tasks::{TaskErrorCtx, Tasks};
 
 # let log = ChannelId::new(1).unwrap();
 #[task(every = hours(1), retry(3, secs(5)))]
@@ -98,8 +98,9 @@ async fn sync_shop(ctx: TaskCtx) -> Result {
     Ok(())
 }
 
-let tasks = Tasks::new().register(sync_shop).on_error(move |error, ctx| async move {
-    log.send(&ctx, format!("`{}` failed: {error}", ctx.name())).await?;
+let tasks = Tasks::new().register(sync_shop).on_error(move |failed: TaskErrorCtx| async move {
+    let text = format!("`{}` failed: {}", failed.task(), failed.error());
+    log.send(failed.ctx(), text).await?;
     Ok(())
 });
 let client = Client::from_env()?.tasks(tasks).build()?;

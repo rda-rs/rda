@@ -6466,12 +6466,12 @@ mod tests {
 
     #[test]
     fn tasks_that_need_a_store_are_warned_about() {
-        use crate::tasks::{TaskCtx, TaskOptions};
+        use crate::tasks::{TaskCtx, TaskOptions, TaskScope};
         let options = TaskOptions::every(std::time::Duration::from_secs(60));
         let run = async |_: TaskCtx| Ok(());
         let tasks = cluster_tasks("report")
             .add("plain", options.clone(), run)
-            .add("single", options.singleton(), run);
+            .add("single", options.scope(TaskScope::Singleton), run);
         let warning = task_store_warning(&tasks, false).unwrap();
         assert!(warning.contains("`report`, `single`"), "{warning}");
         assert_eq!(task_store_warning(&tasks, true), None);
