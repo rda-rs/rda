@@ -112,13 +112,34 @@ fn time(samples: u64) -> Duration {
     Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(u64::MAX))
 }
 
-/// The audio packets of the first logical stream of an Ogg Opus file.
-// RFC 3533 (pages) and RFC 7845 (the two header packets).
+/// What [`Packets::next_page`] found.
+enum Page {
+    /// Another page of the stream.
+    Same,
+    /// The first page of the Opus stream that follows it.
+    NewStream,
+    End,
+}
+
+/// The bit of a page's header type that marks the first page of a stream.
+// RFC 3533, section 6.
+const FIRST_PAGE: u8 = 2;
+
+/// The audio packets of an Ogg Opus file: of its first logical stream, and of
+/// the Opus streams that come after it, as live stations send one for each
+/// title.
+// RFC 3533 (pages; section 4, "chained" streams) and RFC 7845 (the two header
+// packets).
 #[derive(Clone)]
 struct Packets<R> {
     input: R,
-    /// The number of the logical stream, from the first page.
+    /// The number of the logical stream, from its first page.
     serial: Option<u32>,
+    /// Whether the first pages of the streams that play side by side are
+    /// over: another first page starts what comes after them.
+    started: bool,
+    /// Whether the stream is over and the next Opus stream is looked for.
+    looking: bool,
     /// The lacing values of the current page, and its data.
     segments: Vec<u8>,
     segment: usize,
@@ -136,6 +157,8 @@ impl<R: Read> Packets<R> {
         let mut packets = Self {
             input,
             serial: None,
+            started: false,
+            looking: false,
             segments: Vec::new(),
             segment: 0,
             body: Vec::new(),
@@ -154,8 +177,8 @@ impl<R: Read> Packets<R> {
         Ok(packets)
     }
 
-    /// Moves to the next page of the stream; `false` at the end.
-    fn next_page(&mut self) -> Result<bool, InputError> {
+    /// Moves to the next page of the stream, or of the one after it.
+    fn next_page(&mut self) -> Result<Page, InputError> {
         loop {
             let mut header = [0; PAGE_HEADER_LEN];
             let read = fill(&mut self.input, &mut header)?;
@@ -164,7 +187,7 @@ impl<R: Read> Packets<R> {
                 return Err(InputError::new("the data is not an Ogg file"));
             }
             if !whole {
-                return Ok(false);
+                return Ok(Page::End);
             }
             if !header.starts_with(CAPTURE) {
                 return Err(InputError::new("the Ogg file is malformed"));
@@ -179,11 +202,32 @@ impl<R: Read> Packets<R> {
             if table < self.segments.len() || fill(&mut self.input, &mut self.body)? < length {
                 return Err(InputError::new("the Ogg file is cut off"));
             }
+            // RFC 3533, section 4: streams that play side by side have their
+            // first pages before all others, so one that comes later starts
+            // the next part. A file may repeat a number that was used before,
+            // though it should not.
+            let first = header[5] & FIRST_PAGE != 0;
+            if first && self.started {
+                self.started = false;
+                self.looking = true;
+            } else if !first {
+                self.started = true;
+            }
+            if self.looking {
+                if !(first && self.body.starts_with(b"OpusHead")) {
+                    continue;
+                }
+                self.looking = false;
+                self.serial = Some(serial);
+                self.segment = 0;
+                self.position = 0;
+                return Ok(Page::NewStream);
+            }
             // Pages of other logical streams (multiplexed files) are skipped.
             if serial == *self.serial.get_or_insert(serial) {
                 self.segment = 0;
                 self.position = 0;
-                return Ok(true);
+                return Ok(Page::Same);
             }
         }
     }
@@ -192,10 +236,17 @@ impl<R: Read> Packets<R> {
     fn packet(&mut self, packet: &mut Vec<u8>) -> Result<bool, InputError> {
         loop {
             while self.segment >= self.segments.len() {
-                if !self.next_page()? {
-                    // A packet cut off by the end of the file is dropped.
-                    packet.clear();
-                    return Ok(false);
+                match self.next_page()? {
+                    Page::Same => {}
+                    // A packet cut off by the end of the stream is dropped.
+                    Page::NewStream => {
+                        packet.clear();
+                        self.headers_left = 2;
+                    }
+                    Page::End => {
+                        packet.clear();
+                        return Ok(false);
+                    }
                 }
             }
             let length = usize::from(self.segments[self.segment]);
@@ -237,29 +288,115 @@ impl<R: Read> Packets<R> {
     }
 }
 
-/// How long the Ogg file with the end `end` plays, from the position that the
-/// last page of the stream `serial` states.
+impl Packets<Cursor<Vec<u8>>> {
+    /// Goes back to the start.
+    fn restart(&mut self) {
+        self.input.set_position(0);
+        self.serial = None;
+        self.started = false;
+        self.looking = false;
+        self.segments.clear();
+        self.segment = 0;
+        self.headers_left = 2;
+    }
+}
+
+/// How long an Ogg file plays, from the position that the last page of its
+/// first stream states, which is in `end`, the end of the file; `None` when
+/// the file ends with a page of another stream, whose time says nothing about
+/// this one.
 // RFC 7845, section 4: the granule position counts samples at 48 kHz,
 // including the pre-skip.
-fn duration(serial: Option<u32>, pre_skip: Option<u16>, end: &[u8]) -> Option<Duration> {
+fn duration_from_end(serial: Option<u32>, pre_skip: Option<u16>, end: &[u8]) -> Option<Duration> {
     let serial = serial?.to_le_bytes();
-    let position = (0..end.len()).rev().find_map(|at| {
+    let (last, position) = (0..end.len()).rev().find_map(|at| {
         let header = end.get(at..at + PAGE_HEADER_LEN)?;
         // The version is 0.
         let is_page = header.starts_with(CAPTURE) && header[4] == 0;
         let position = u64::from_le_bytes(header[6..14].try_into().ok()?);
         // The highest number: no packet ends on this page.
-        (is_page && header[14..18] == serial && position != u64::MAX).then_some(position)
+        (is_page && position != u64::MAX).then(|| (&header[14..18], position))
     })?;
+    if last != serial {
+        return None;
+    }
     let samples = position.checked_sub(u64::from(pre_skip?))?;
     (samples > 0).then(|| time(samples))
+}
+
+/// How long the Opus streams of an Ogg file play one after the other, from
+/// the headers of all its pages. A file that is cut off counts as far as it
+/// goes.
+fn duration(input: &mut (impl Read + Seek)) -> Option<Duration> {
+    /// The Opus stream that is counted.
+    struct Stream {
+        serial: [u8; 4],
+        pre_skip: u64,
+        /// The position its last page states.
+        end: u64,
+    }
+
+    let samples = |stream: Option<Stream>| {
+        stream.map_or(0, |stream| stream.end.saturating_sub(stream.pre_skip))
+    };
+    let mut total = 0_u64;
+    let mut stream: Option<Stream> = None;
+    let mut started = false;
+    let mut segments = Vec::new();
+    loop {
+        let mut header = [0; PAGE_HEADER_LEN];
+        if fill(input, &mut header).ok()? < PAGE_HEADER_LEN || !header.starts_with(CAPTURE) {
+            break;
+        }
+        segments.resize(usize::from(header[PAGE_HEADER_LEN - 1]), 0);
+        if fill(input, &mut segments).ok()? < segments.len() {
+            break;
+        }
+        let length: usize = segments.iter().map(|value| usize::from(*value)).sum();
+        // As in `Packets::next_page`.
+        let first = header[5] & FIRST_PAGE != 0;
+        if first && started {
+            total = total.saturating_add(samples(stream.take()));
+        }
+        started = !first;
+        let serial = [header[14], header[15], header[16], header[17]];
+        if stream.is_none() {
+            let mut body = vec![0; length];
+            if fill(input, &mut body).ok()? < length {
+                break;
+            }
+            // RFC 7845, section 5.1.
+            if body.starts_with(b"OpusHead")
+                && let Some(skip) = body.get(10..12)
+            {
+                stream = Some(Stream {
+                    serial,
+                    pre_skip: u64::from(u16::from_le_bytes([skip[0], skip[1]])),
+                    end: 0,
+                });
+            }
+            continue;
+        }
+        input.seek_relative(i64::try_from(length).ok()?).ok()?;
+        let position = u64::from_le_bytes(header[6..14].try_into().ok()?);
+        if let Some(stream) = &mut stream
+            && stream.serial == serial
+            && position != u64::MAX
+        {
+            stream.end = position;
+        }
+    }
+    total = total.saturating_add(samples(stream));
+    (total > 0).then(|| time(total))
 }
 
 /// An Ogg Opus file in memory, played packet by packet without decoding.
 ///
 /// Reads the pages of the file's first logical stream (RFC 3533), skips
 /// the `OpusHead` and `OpusTags` header packets (RFC 7845) and hands out
-/// the audio packets. Page checksums are not verified.
+/// the audio packets. Opus streams that follow it in the same file, as in a
+/// recording of a live station or in files put together, are played after
+/// it. Page checksums are not verified.
 ///
 /// Discord wants packets of 20 ms, the default of `opusenc` and of
 /// `ffmpeg`'s libopus encoder. A file with longer or shorter packets has to
@@ -344,20 +481,16 @@ impl OggOpus {
 }
 
 impl OpusSource for OggOpus {
-    /// From the position the last page states.
+    /// From the positions the pages state.
     fn duration(&self) -> Option<Duration> {
-        let packets = &self.packets;
-        duration(packets.serial, packets.pre_skip, packets.input.get_ref())
+        duration(&mut Cursor::new(self.packets.input.get_ref()))
     }
 
     fn seek(&mut self, position: Duration) -> Result<(), SeekError> {
         // discord: voice-connections.mdx, "Transport Encryption and
         // Sending Voice": one packet is 20 ms of audio.
         let skip = position.as_millis() / 20;
-        self.packets.input.set_position(0);
-        self.packets.segments.clear();
-        self.packets.segment = 0;
-        self.packets.headers_left = 2;
+        self.packets.restart();
         let mut frame = Vec::new();
         for _ in 0..skip {
             frame.clear();
@@ -398,7 +531,10 @@ pub(super) fn file(path: PathBuf) -> Result<Input, InputError> {
         .seek(SeekFrom::End(0))
         .and_then(|length| file.seek(SeekFrom::Start(length.saturating_sub(END_LEN))))
         .and_then(|_| (&mut file).take(END_LEN).read_to_end(&mut end));
-    let duration = duration(serial, pre_skip, &end);
+    let duration = duration_from_end(serial, pre_skip, &end).or_else(|| {
+        file.seek(SeekFrom::Start(0)).ok()?;
+        duration(&mut BufReader::new(&mut file))
+    });
     let open = move || -> Result<Box<dyn Read + Send>, InputError> {
         Ok(Box::new(BufReader::new(open_file(&path)?)))
     };
@@ -732,6 +868,56 @@ mod tests {
         assert_eq!(OggOpus::new(data.clone()).unwrap().duration(), second);
         let file = TempFile::new("length.opus", &data);
         assert_eq!(super::file(file.0.clone()).unwrap().duration(), second);
+    }
+
+    /// The Opus stream `serial` with `count` packets numbered from `from`,
+    /// which says that it plays for `seconds`.
+    fn stream(serial: u32, from: u8, count: u8, seconds: u64) -> Vec<u8> {
+        let mut data = page(serial, &[b"OpusHead\x01\x02\0\0\0\0\0\0\0\0\0"], false);
+        data[5] = FIRST_PAGE;
+        data.extend(page(serial, &[b"OpusTags"], false));
+        for number in from..from + count {
+            let mut audio = page(serial, &[&[0xF8, number, 1]], false);
+            audio[6..14].copy_from_slice(&(seconds * 48_000).to_le_bytes());
+            data.extend(audio);
+        }
+        data
+    }
+
+    #[test]
+    fn streams_that_follow_each_other_play_one_after_the_other() {
+        let mut data = stream(1, 0, 30, 2);
+        // Its last packet is cut off by what follows.
+        let mut cut = page(1, &[&[0xF8; 255]], true);
+        cut[6..14].fill(0xFF);
+        data.extend(cut);
+        // A stream that is not Opus is left out.
+        let mut other = page(7, &[b"\x01vorbis"], false);
+        other[5] = FIRST_PAGE;
+        data.extend(other);
+        data.extend(page(7, &[&[1, 2, 3]], false));
+        data.extend(stream(2, 30, 20, 3));
+        // The same number again, as in two copies of a file put together.
+        data.extend(stream(2, 50, 10, 4));
+        let length = Some(Duration::from_secs(9));
+
+        let mut source = OggOpus::new(data.clone()).unwrap();
+        assert_eq!(source.duration(), length);
+        assert_eq!(rest(&mut source).unwrap(), packets(60));
+        source.seek(Duration::from_millis(900)).unwrap();
+        assert_eq!(rest(&mut source).unwrap(), packets(60)[45..]);
+        source.seek(Duration::ZERO).unwrap();
+        assert_eq!(rest(&mut source).unwrap(), packets(60));
+
+        let file = TempFile::new("streams.opus", &data);
+        let input = super::file(file.0.clone()).unwrap();
+        assert_eq!(input.duration(), length);
+        let mut source = passed_on(input);
+        source.seek(Duration::from_millis(700)).unwrap();
+        assert_eq!(rest(&mut *source).unwrap(), packets(60)[35..]);
+
+        let live = reader(Cursor::new(data)).unwrap();
+        assert_eq!(frames(live).unwrap(), packets(60));
     }
 
     #[test]

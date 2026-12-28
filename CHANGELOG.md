@@ -1704,6 +1704,10 @@ need none of it.
 
 ### Fixed
 
+- Ogg Opus made of several streams, one after the other, plays to its end:
+  files put together with `cat`, and live stations that start a new stream for
+  each title. A file ended after its first part, and a live source went on in
+  silence. The length of such a file is that of all parts.
 - `EditTracking::track_deletion` also deletes the bot's answers when the
   invoking messages are deleted in bulk, as purge commands and moderation bots
   do. Until now only a message deleted on its own took its answer along.
