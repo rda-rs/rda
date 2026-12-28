@@ -463,6 +463,10 @@ need none of it.
   `ModerationBlock` and `Obstacle`, too. Where your own code makes one, use a
   function: `ArgErrorKind::invalid("a number")` instead of
   `ArgErrorKind::Invalid { expected: "a number" }`.
+- **The interaction endpoints of `Http::api` take their body by value**, like
+  all others: `create_interaction_response(id, token, response)` instead of
+  `&response`. The first response can be the request type itself, without
+  `.into()`.
 
 ### Added
 

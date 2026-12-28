@@ -18,7 +18,9 @@ use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::interaction::InteractionResponse;
 use rda_model::id::{ApplicationId, InteractionId, MessageId};
-use rda_model::interaction::{InteractionCallbackResource, InteractionCallbackType};
+use rda_model::interaction::{
+    InteractionCallback, InteractionCallbackResource, InteractionCallbackType,
+};
 use rda_model::message::{Message, MessageFlags};
 
 use super::reply::ReplyHandle;
@@ -696,10 +698,9 @@ impl Responder {
                 // the handler promised it, and an answer meant for one user
                 // must not become public.
                 if ephemeral || !wanted {
-                    let body = reply.into();
                     let message = http
                         .api()
-                        .update_original_interaction_response(application, token, &body)
+                        .update_original_interaction_response(application, token, reply.into())
                         .files(&files)
                         .await
                         .map_err(ResponseError::Http)?;
@@ -844,7 +845,7 @@ impl Responder {
                     .inner
                     .http
                     .api()
-                    .update_original_interaction_response(application, token, &reply.into())
+                    .update_original_interaction_response(application, token, reply.into())
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
@@ -857,7 +858,7 @@ impl Responder {
                     .inner
                     .http
                     .api()
-                    .update_followup_message(application, token, source, &reply.into())
+                    .update_followup_message(application, token, source, reply.into())
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
@@ -1382,7 +1383,7 @@ impl Responder {
             .inner
             .http
             .api()
-            .create_followup_message(application, token, &reply.into())
+            .create_followup_message(application, token, reply.into())
             .files(files)
             .await
             .map_err(ResponseError::Http)?;
@@ -1540,14 +1541,14 @@ impl Inner {
             let result = if wanted {
                 self.http
                     .api()
-                    .create_interaction_response_with_callback(id, token, body)
+                    .__interaction_callback::<InteractionCallback>(id, token, body, true)
                     .callback_files(files)
                     .await
                     .map(|callback| callback.resource)
             } else {
                 self.http
                     .api()
-                    .create_interaction_response(id, token, body)
+                    .__interaction_callback::<()>(id, token, body, false)
                     .callback_files(files)
                     .await
                     .map(|()| None)

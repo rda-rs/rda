@@ -400,7 +400,7 @@ impl Deferrer {
         let sent = self
             .http
             .api()
-            .create_interaction_response(id, &pending.interaction.token, &body.into())
+            .create_interaction_response(id, &pending.interaction.token, body)
             .await;
         // The claim settles before the outcome is counted, so whoever
         // watches the counters finds it settled.

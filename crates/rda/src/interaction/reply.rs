@@ -650,7 +650,7 @@ impl ReplyHandle {
                 responder
                     .http()
                     .api()
-                    .update_original_interaction_response(application, token, &reply.into())
+                    .update_original_interaction_response(application, token, reply.into())
                     .files(&files)
                     .await?
             }
@@ -658,7 +658,7 @@ impl ReplyHandle {
                 responder
                     .http()
                     .api()
-                    .update_followup_message(application, token, id, &reply.into())
+                    .update_followup_message(application, token, id, reply.into())
                     .files(&files)
                     .await?
             }

@@ -59,7 +59,7 @@ async fn interaction_requests_use_the_token_and_no_bot_authorization() {
         InteractionCallbackType::DeferredChannelMessageWithSource,
     ));
     http.api()
-        .create_interaction_response(interaction, "tok", &defer)
+        .create_interaction_response(interaction, "tok", defer)
         .await
         .unwrap();
     let message = http
@@ -67,7 +67,7 @@ async fn interaction_requests_use_the_token_and_no_bot_authorization() {
         .create_followup_message(
             application,
             "tok",
-            &IncomingWebhookRequestPartial::new().content("done"),
+            IncomingWebhookRequestPartial::new().content("done"),
         )
         .await
         .unwrap();
@@ -118,7 +118,7 @@ async fn with_response_returns_the_created_message() {
     ));
     let callback = http
         .api()
-        .create_interaction_response_with_callback(InteractionId::new(7).unwrap(), "tok", &reply)
+        .create_interaction_response_with_callback(InteractionId::new(7).unwrap(), "tok", reply)
         .await
         .unwrap();
     assert!(callback.resource.is_some());

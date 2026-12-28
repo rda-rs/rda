@@ -183,7 +183,9 @@ fn callback_route(interaction: InteractionId, token: &str) -> Route {
 
 impl<'a> Api<'a> {
     /// `POST /interactions/{interaction_id}/{interaction_token}/callback`:
-    /// the initial response to an interaction.
+    /// the initial response to an interaction. `body` is an
+    /// [`InteractionResponse`] or one of the callback bodies it is built
+    /// from.
     ///
     /// Send it within three seconds of receiving the interaction, and only
     /// once: a second initial response fails with error code 40060
@@ -197,9 +199,9 @@ impl<'a> Api<'a> {
         self,
         interaction: InteractionId,
         token: &str,
-        body: &InteractionResponse,
+        body: impl Into<InteractionResponse>,
     ) -> Request<'a, ()> {
-        Request::new(self.http, callback_route(interaction, token)).json(body)
+        self.__interaction_callback(interaction, token, &body.into(), false)
     }
 
     /// Like [`create_interaction_response`](Self::create_interaction_response),
@@ -215,11 +217,27 @@ impl<'a> Api<'a> {
         self,
         interaction: InteractionId,
         token: &str,
-        body: &InteractionResponse,
+        body: impl Into<InteractionResponse>,
     ) -> Request<'a, InteractionCallback> {
-        Request::new(self.http, callback_route(interaction, token))
-            .json(body)
-            .query("with_response", true)
+        self.__interaction_callback(interaction, token, &body.into(), true)
+    }
+
+    /// Both forms of the initial response, for a caller that may send the
+    /// same body again and so keeps it.
+    #[doc(hidden)]
+    pub fn __interaction_callback<T>(
+        self,
+        interaction: InteractionId,
+        token: &str,
+        body: &InteractionResponse,
+        with_response: bool,
+    ) -> Request<'a, T> {
+        let request = Request::new(self.http, callback_route(interaction, token)).json(body);
+        if with_response {
+            request.query("with_response", true)
+        } else {
+            request
+        }
     }
 
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/@original`:
@@ -258,7 +276,7 @@ impl<'a> Api<'a> {
         self,
         application: ApplicationId,
         token: &str,
-        body: &IncomingWebhookUpdateRequestPartial,
+        body: IncomingWebhookUpdateRequestPartial,
     ) -> Request<'a, Message> {
         let route = route(
             Method::Patch,
@@ -267,7 +285,7 @@ impl<'a> Api<'a> {
             token,
             webhook_path(application, token, "/messages/@original"),
         );
-        Request::new(self.http, route).json(body)
+        Request::new(self.http, route).json(&body)
     }
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/@original`:
@@ -316,7 +334,7 @@ impl<'a> Api<'a> {
         self,
         application: ApplicationId,
         token: &str,
-        body: &IncomingWebhookRequestPartial,
+        body: IncomingWebhookRequestPartial,
     ) -> Request<'a, Message> {
         let route = route(
             Method::Post,
@@ -325,7 +343,7 @@ impl<'a> Api<'a> {
             token,
             webhook_path(application, token, ""),
         );
-        Request::new(self.http, route).json(body)
+        Request::new(self.http, route).json(&body)
     }
 
     /// `GET /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
@@ -366,7 +384,7 @@ impl<'a> Api<'a> {
         application: ApplicationId,
         token: &str,
         message: MessageId,
-        body: &IncomingWebhookUpdateRequestPartial,
+        body: IncomingWebhookUpdateRequestPartial,
     ) -> Request<'a, Message> {
         let rest = join(&[&"/messages/", &message.get()]);
         let route = route(
@@ -376,7 +394,7 @@ impl<'a> Api<'a> {
             token,
             webhook_path(application, token, &rest),
         );
-        Request::new(self.http, route).json(body)
+        Request::new(self.http, route).json(&body)
     }
 
     /// `DELETE /webhooks/{application_id}/{interaction_token}/messages/{message_id}`:
