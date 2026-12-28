@@ -32,7 +32,7 @@ fn run_against(discord: &MockDiscord, args: &[&str], place: Place) -> (u8, Strin
         .build()
         .unwrap();
     let options = options(args);
-    let manifest = manifest::parse(MANIFEST).unwrap();
+    let local = manifest::parse(MANIFEST).unwrap().at(place, None);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = runtime.block_on(async {
         let (http, _limiter) = Http::builder(Token::new("abc.def").unwrap())
@@ -47,7 +47,7 @@ fn run_against(discord: &MockDiscord, args: &[&str], place: Place) -> (u8, Strin
             err: &mut err,
         };
         let application = ApplicationId::new(1).unwrap();
-        compare_and_sync(&http, application, place, &manifest, &options, &mut streams).await
+        compare_and_sync(&http, application, place, &local, &options, &mut streams).await
     });
     (
         code,

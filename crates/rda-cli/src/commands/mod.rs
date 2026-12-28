@@ -20,16 +20,17 @@ use std::sync::Arc;
 
 use rda_http::client::Http;
 use rda_http::commands::SyncError;
+use rda_model::command::NormalizedCommand;
 use rda_model::id::{ApplicationId, GuildId};
 use rda_model::secret::Token;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 use crate::args::Args;
 use crate::config::{self, Settings};
-use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, usage_error};
+use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, rest, usage_error};
 
 use self::diff::Place;
-use self::manifest::{Commands, Manifest};
+use self::manifest::Commands;
 
 /// The help text of `rda commands`.
 pub(crate) const USAGE: &str = "\
@@ -218,6 +219,13 @@ fn execute(
             return EXIT_FAILED;
         }
     };
+    let local = match settings.dev_guild() {
+        Ok(dev_guild) => manifest.at(place, dev_guild),
+        Err(message) => {
+            let _ = writeln!(streams.err, "error: {message}");
+            return EXIT_FAILED;
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -250,10 +258,8 @@ fn execute(
             Ok(None) => match http.api().get_my_application().await {
                 Ok(application) => application.id,
                 Err(error) => {
-                    let _ = writeln!(
-                        streams.err,
-                        "error: cannot read the application (is the token right?): {error}"
-                    );
+                    let why = rest::unread("the application", &error);
+                    let _ = writeln!(streams.err, "error: {why}");
                     return EXIT_FAILED;
                 }
             },
@@ -262,23 +268,22 @@ fn execute(
                 return EXIT_FAILED;
             }
         };
-        let code = compare_and_sync(&http, application, place, &manifest, options, streams).await;
+        let code = compare_and_sync(&http, application, place, &local, options, streams).await;
         tasks.cancellation().cancel();
         code
     })
 }
 
-/// Compares the commands at `place` with `manifest`'s, prints the
+/// Compares the commands at `place` with `local`, prints the
 /// differences and, in apply mode, syncs.
 async fn compare_and_sync(
     http: &Http,
     application: ApplicationId,
     place: Place,
-    manifest: &Manifest,
+    local: &[NormalizedCommand],
     options: &Options,
     streams: &mut Streams<'_>,
 ) -> u8 {
-    let local = place.filter(&manifest.commands);
     let remote = match diff::registered(http, application, place).await {
         Ok(remote) => remote,
         Err(message) => {
@@ -286,7 +291,7 @@ async fn compare_and_sync(
             return EXIT_FAILED;
         }
     };
-    let changes = diff::compare(&local, &remote);
+    let changes = diff::compare(local, &remote);
     let _ = write!(streams.out, "{}", diff::render(&place.describe(), &changes));
     let pending = changes
         .iter()
@@ -300,7 +305,7 @@ async fn compare_and_sync(
         sync = sync.dry_run();
     }
     match http
-        .sync_normalized_commands(application, &sync, &local)
+        .sync_normalized_commands(application, &sync, local)
         .await
     {
         Ok(report) if options.mode == Mode::Apply => {

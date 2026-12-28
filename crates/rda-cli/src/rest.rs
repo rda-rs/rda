@@ -56,10 +56,7 @@ pub(crate) fn run<'s>(
             Ok(None) => match http.api().get_my_application().await {
                 Ok(application) => application.id,
                 Err(error) => {
-                    return fail(
-                        streams,
-                        &format!("cannot read the application (is the token right?): {error}"),
-                    );
+                    return fail(streams, &unread("the application", &error));
                 }
             },
             Err(message) => return fail(streams, &message),
@@ -80,8 +77,51 @@ pub(crate) fn failure(what: &str, error: &HttpError) -> String {
     }
 }
 
+/// Says why `what` (such as `the application`) could not be read: Discord does
+/// not know the token, could not be reached, or refused it.
+pub(crate) fn unread(what: &str, error: &HttpError) -> String {
+    let offline = matches!(error, HttpError::Transport { .. });
+    unread_because(what, offline, error.status(), error)
+}
+
+/// The text of [`unread`], from what it needs to know of the error.
+fn unread_because(
+    what: &str,
+    offline: bool,
+    status: Option<u16>,
+    error: &dyn std::fmt::Display,
+) -> String {
+    match status {
+        _ if offline => format!(
+            "cannot read {what}, because Discord could not be reached; check the network, and \
+             HTTPS_PROXY if it needs a proxy: {error}"
+        ),
+        Some(401) => format!(
+            "cannot read {what}, because Discord does not accept the token; copy the current one \
+             from the \"Bot\" page of the Developer Portal: {error}"
+        ),
+        _ => format!("cannot read {what}: {error}"),
+    }
+}
+
 /// Prints `message` as an error; returns the exit code for it.
 fn fail(streams: &mut Streams<'_>, message: &str) -> u8 {
     let _ = writeln!(streams.err, "error: {message}");
     EXIT_FAILED
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_refused_token_is_blamed() {
+        let text = unread_because("the application", true, None, &"no route");
+        assert!(text.contains("could not be reached"), "{text}");
+        assert!(!text.contains("token"), "{text}");
+        let text = unread_because("the application", false, Some(401), &"401");
+        assert!(text.contains("does not accept the token"), "{text}");
+        let text = unread_because("the application", false, Some(500), &"500");
+        assert!(!text.contains("token"), "{text}");
+    }
 }

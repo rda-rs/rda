@@ -172,7 +172,8 @@ async fn execute(http: &Http, action: &Action, streams: &mut Streams<'_>) -> u8 
     let application = match http.api().get_my_application().await {
         Ok(application) => application,
         Err(error) => {
-            let _ = writeln!(streams.err, "error: cannot read the application: {error}");
+            let why = rest::unread("the application", &error);
+            let _ = writeln!(streams.err, "error: {why}");
             return EXIT_FAILED;
         }
     };

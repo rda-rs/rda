@@ -113,7 +113,7 @@ async fn list(http: &Http, application: ApplicationId) -> Result<Vec<Sku>, Strin
     http.api()
         .list_skus(application)
         .await
-        .map_err(|error| format!("cannot read the SKUs: {error}"))
+        .map_err(|error| rest::unread("the SKUs", &error))
 }
 
 /// The lock file word for a kind the lock holds.

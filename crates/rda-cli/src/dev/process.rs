@@ -79,7 +79,9 @@ pub(crate) fn copy_path(executable: &Path, generation: u64) -> PathBuf {
     let stem = executable
         .file_stem()
         .map_or_else(|| "bot".into(), |stem| stem.to_string_lossy().into_owned());
-    let mut name = format!("{stem}-{generation}");
+    // Two `rda dev` for one bot must not want the same file: Windows does not
+    // let a program that runs be replaced.
+    let mut name = format!("{stem}-{}-{generation}", std::process::id());
     if let Some(extension) = executable.extension() {
         name.push('.');
         name.push_str(&extension.to_string_lossy());
@@ -179,13 +181,14 @@ mod tests {
     #[test]
     fn copies_live_next_to_the_build_with_a_unique_name() {
         let dir = Path::new("target").join("debug");
+        let own = std::process::id();
         assert_eq!(
             copy_path(&dir.join("my-bot.exe"), 3),
-            dir.join("rda-dev").join("my-bot-3.exe")
+            dir.join("rda-dev").join(format!("my-bot-{own}-3.exe"))
         );
         assert_eq!(
             copy_path(&dir.join("my-bot"), 4),
-            dir.join("rda-dev").join("my-bot-4")
+            dir.join("rda-dev").join(format!("my-bot-{own}-4"))
         );
     }
 

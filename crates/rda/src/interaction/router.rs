@@ -558,6 +558,12 @@ impl Home {
         guild.is_some_and(|guild| self.all().any(|own| own == guild))
     }
 
+    /// The servers the bot has named.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn named(&self) -> &[GuildId] {
+        &self.guilds
+    }
+
     /// The servers, the dev guild included.
     pub(crate) fn all(&self) -> impl Iterator<Item = GuildId> + '_ {
         self.guilds.iter().chain(self.dev_guild.get()).copied()

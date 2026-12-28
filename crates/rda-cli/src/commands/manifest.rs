@@ -9,16 +9,19 @@
 //! manifest or a `commands.lock` file can be given instead (`--from`),
 //! for CI jobs that should not build the bot again.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use rda_model::command::NormalizedCommand;
+use rda_model::id::GuildId;
 use rda_model::permissions::Permissions;
 use rda_model::secret::TOKEN_VARIABLES;
 use serde_json::Value;
 
+use super::diff::Place;
 use crate::args::Args;
 use crate::dev::build::{self, Target};
 use crate::jobs::private_dir;
@@ -48,9 +51,35 @@ pub(crate) const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) struct Manifest {
     /// The normalized commands.
     pub(crate) commands: Vec<NormalizedCommand>,
+    /// The commands that exist only in some servers, by server.
+    pub(crate) of_guilds: BTreeMap<GuildId, Vec<NormalizedCommand>>,
     /// The union of the commands' declared bot permissions; `None` when
     /// the source does not say (a `commands.lock` file).
     pub(crate) bot_permissions: Option<Permissions>,
+}
+
+impl Manifest {
+    /// The commands the bot has at `place`: in the development guild
+    /// `dev_guild` all of them, as in a debug build; in a server with
+    /// commands of its own just these; in another one the global ones, for a
+    /// test.
+    pub(crate) fn at(&self, place: Place, dev_guild: Option<GuildId>) -> Vec<NormalizedCommand> {
+        let own = match place {
+            Place::Global => None,
+            Place::Guild(guild) if Some(guild) == dev_guild => {
+                let mut all = self.commands.clone();
+                for command in self.of_guilds.values().flatten() {
+                    // One of several servers comes up in each.
+                    if !all.contains(command) {
+                        all.push(command.clone());
+                    }
+                }
+                return place.filter(&all);
+            }
+            Place::Guild(guild) => self.of_guilds.get(&guild),
+        };
+        place.filter(own.unwrap_or(&self.commands))
+    }
 }
 
 /// Reads a manifest: the bot's JSON object, or a `commands.lock` array.
@@ -62,6 +91,7 @@ pub(crate) struct Manifest {
 pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|error| format!("not valid JSON: {error}"))?;
+    let mut of_guilds = BTreeMap::new();
     let (commands, bot_permissions) = match value {
         Value::Array(commands) => (commands, None),
         Value::Object(mut object) => {
@@ -83,20 +113,37 @@ pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
             let Some(Value::Array(commands)) = object.remove("commands") else {
                 return Err("the manifest's `commands` is missing or not a list".to_owned());
             };
+            let guilds = match object.remove("guild_commands") {
+                Some(Value::Object(guilds)) => guilds,
+                Some(_) => {
+                    return Err("the manifest's `guild_commands` is not an object".to_owned());
+                }
+                None => serde_json::Map::new(),
+            };
+            for (guild, commands) in guilds {
+                let (Ok(guild), Value::Array(commands)) = (guild.parse::<GuildId>(), commands)
+                else {
+                    return Err("the manifest's `guild_commands` cannot be read".to_owned());
+                };
+                of_guilds.insert(guild, normalized(commands)?);
+            }
             (commands, Some(Permissions::from_bits_retain(bits)))
         }
         _ => return Err("expected a command manifest or a commands.lock list".to_owned()),
     };
+    Ok(Manifest {
+        commands: normalized(commands)?,
+        of_guilds,
+        bot_permissions,
+    })
+}
+
+fn normalized(commands: Vec<Value>) -> Result<Vec<NormalizedCommand>, String> {
     if let Some(index) = commands.iter().position(|command| !command.is_object()) {
         return Err(format!("command {} is not an object", index + 1));
     }
-    Ok(Manifest {
-        commands: commands
-            .into_iter()
-            .map(NormalizedCommand::from_value)
-            .collect(),
-        bot_permissions,
-    })
+    let commands = commands.into_iter().map(NormalizedCommand::from_value);
+    Ok(commands.collect())
 }
 
 /// Reads the manifest or `commands.lock` file at `path`.
@@ -304,6 +351,30 @@ mod tests {
         assert_eq!(manifest.commands[0].name(), "ping");
         // Normalized: the default `nsfw` is dropped.
         assert!(manifest.commands[0].as_value().get("nsfw").is_none());
+    }
+
+    #[test]
+    fn a_server_is_compared_with_the_commands_it_gets() {
+        let manifest = parse(
+            r#"{"format": 1, "bot_permissions": "0",
+                "commands": [{"type": 1, "name": "ping", "description": "Pong"}],
+                "guild_commands": {
+                    "7": [{"type": 1, "name": "status", "description": "Status"}],
+                    "8": [{"type": 1, "name": "status", "description": "Status"},
+                          {"type": 1, "name": "deploy", "description": "Deploys"}]}}"#,
+        )
+        .unwrap();
+        let dev = GuildId::new(9);
+        let at = |place, dev| -> Vec<String> {
+            let commands = manifest.at(place, dev);
+            commands.iter().map(|c| c.name().to_owned()).collect()
+        };
+        let guild = |id| Place::Guild(GuildId::new(id).unwrap());
+        assert_eq!(at(Place::Global, dev), ["ping"]);
+        assert_eq!(at(guild(7), dev), ["status"]);
+        assert_eq!(at(guild(8), None), ["status", "deploy"]);
+        assert_eq!(at(guild(9), dev), ["ping", "status", "deploy"]);
+        assert_eq!(at(guild(9), None), ["ping"], "a test server");
     }
 
     #[test]

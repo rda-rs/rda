@@ -3848,9 +3848,20 @@ impl Client {
     /// union of the commands' declared `bot_permissions` as a decimal
     /// string, what a least-privilege invite link asks for (see
     /// [`PermissionsExt::from_commands`](crate::ext::PermissionsExt::from_commands)).
+    /// A bot with [`guild_commands`](ClientBuilder::guild_commands) also has
+    /// `guild_commands`, an object with the list of commands of each server
+    /// under its ID.
     /// `format` changes only when the layout changes incompatibly.
     pub fn command_manifest(&self) -> String {
-        crate::manifest::manifest(&self.inner.commands, self.inner.router.bot_permissions())
+        let router = &self.inner.router;
+        let mut of_guilds = std::collections::BTreeMap::<GuildId, Vec<CommandSpec>>::new();
+        for (home, spec) in router.guild_specs() {
+            for guild in home.named() {
+                of_guilds.entry(*guild).or_default().push(spec.clone());
+            }
+        }
+        let permissions = router.bot_permissions();
+        crate::manifest::manifest(&self.inner.commands, &of_guilds, permissions)
     }
 
     /// Calls `watch` for each interaction that is over (see

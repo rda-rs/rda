@@ -185,6 +185,8 @@ Dry run: nothing was changed. Run the same command with `--apply` to apply.
 
 - The target is `RDA_DEV_GUILD` unless `--guild <ID>` or `--global` is
   given. A global sync is never the default.
+- A server that has [commands of its own](server-commands.md) is compared with
+  these. `RDA_DEV_GUILD` gets all of them, as from a debug build.
 - `sync` is a dry run unless `--apply` is given. Both run the same sync
   engine as the bot, so the preview and the real sync agree: one bulk
   overwrite, and only when something changed.

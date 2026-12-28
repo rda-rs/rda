@@ -22,7 +22,7 @@ use crate::args::Args;
 use crate::commands::manifest::Commands;
 use crate::config::{self, Settings};
 use crate::perms;
-use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, Streams, rest, usage_error};
 
 /// The help text of `rda invite`.
 pub(crate) const USAGE: &str = "\
@@ -203,10 +203,8 @@ fn fetch_application_id(settings: &Settings) -> Result<ApplicationId, String> {
                 Arc::new(RealClock::new()),
             )
             .map_err(|error| format!("cannot create the HTTP client: {error}"))?;
-        let application =
-            http.api().get_my_application().await.map_err(|error| {
-                format!("cannot read the application (is the token right?): {error}")
-            });
+        let application = http.api().get_my_application().await;
+        let application = application.map_err(|error| rest::unread("the application", &error));
         tasks.cancellation().cancel();
         Ok(application?.id)
     })

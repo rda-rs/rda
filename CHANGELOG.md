@@ -1731,6 +1731,13 @@ need none of it.
 
 ### Fixed
 
+- `rda commands diff` and `sync` know the commands that belong to servers
+  (`guild_commands`): a server is compared with its own ones, and the dev
+  guild with all of them. Before, they were shown as commands to remove.
+  `Client::command_manifest` has them under `guild_commands`. - The `rda` tool
+  suspects the token only when Discord refused it. Without a connection it
+  says so, in every command. - Two `rda dev` for the same bot no longer want
+  the same copy of its program, which failed on Windows.
 - The starboard of the community template shows messages from an
   age-restricted channel only on a board that is age-restricted too, and posts
   a message whose copy was lost when the bot stopped half-way.

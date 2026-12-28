@@ -1020,7 +1020,13 @@ fn export(router: &Router) -> Result {
     if !problems.is_empty() {
         return Err(BuildError::new(problems).into());
     }
-    let manifest = || crate::manifest::manifest(router.specs(), router.bot_permissions());
+    let manifest = || {
+        crate::manifest::manifest(
+            router.specs(),
+            &std::collections::BTreeMap::new(),
+            router.bot_permissions(),
+        )
+    };
     crate::manifest::export_if_requested(manifest).unwrap_or_else(|| {
         std::io::stdout()
             .write_all(manifest().as_bytes())
@@ -1105,7 +1111,11 @@ impl HttpBot {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn manifest(&self) -> String {
-        crate::manifest::manifest(&self.specs, self.router.bot_permissions())
+        crate::manifest::manifest(
+            &self.specs,
+            &std::collections::BTreeMap::new(),
+            self.router.bot_permissions(),
+        )
     }
 
     /// The clock the bot times requests by.

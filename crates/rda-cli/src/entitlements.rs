@@ -176,7 +176,7 @@ async fn application_owner(http: &Http) -> Result<UserId, String> {
         .api()
         .get_my_application()
         .await
-        .map_err(|error| format!("cannot read the application's owner: {error}"))?;
+        .map_err(|error| rest::unread("the application's owner", &error))?;
     match (application.team, application.owner) {
         (Some(team), _) => Ok(team.owner_user_id),
         (None, Some(owner)) => Ok(owner.id),

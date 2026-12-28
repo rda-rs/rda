@@ -1,11 +1,13 @@
 //! The command manifest: a bot's commands as a file for the `rda`
 //! command-line tool, written by the bot itself.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
 
 use rda_model::command::CommandSpec;
 use rda_model::command_lock;
+use rda_model::id::GuildId;
 use rda_model::permissions::Permissions;
 
 use crate::error::{Error, Result};
@@ -17,12 +19,27 @@ pub(crate) const EXPORT_COMMANDS_ENV: &str = "RDA_EXPORT_COMMANDS";
 /// The version of the manifest format, raised on incompatible changes.
 const MANIFEST_FORMAT: u32 = 1;
 
-/// The command manifest of `commands`; see `Client::command_manifest`.
-pub(crate) fn manifest(commands: &[CommandSpec], bot_permissions: Permissions) -> String {
+/// The command manifest of `commands` and, for the commands that belong to
+/// servers, of `of_guilds`; see `Client::command_manifest`.
+pub(crate) fn manifest(
+    commands: &[CommandSpec],
+    of_guilds: &BTreeMap<GuildId, Vec<CommandSpec>>,
+    bot_permissions: Permissions,
+) -> String {
+    let guilds: Vec<String> = of_guilds
+        .iter()
+        .map(|(guild, own)| format!("\"{guild}\": {}", command_lock::render(own).trim_end()))
+        .collect();
+    // Left out when there is none.
+    let guilds = if guilds.is_empty() {
+        String::new()
+    } else {
+        format!(",\n\"guild_commands\": {{{}}}", guilds.join(",\n"))
+    };
     // The lock rendering is the normalized, stably ordered command list;
     // the manifest wraps it with what the tool needs besides.
     format!(
-        "{{\n\"format\": {MANIFEST_FORMAT},\n\"bot_permissions\": \"{}\",\n\"commands\": {}}}\n",
+        "{{\n\"format\": {MANIFEST_FORMAT},\n\"bot_permissions\": \"{}\",\n\"commands\": {}{guilds}}}\n",
         bot_permissions.bits(),
         command_lock::render(commands).trim_end()
     )
@@ -66,8 +83,11 @@ mod tests {
             CommandSpec::slash("ban", "Ban a member")
                 .default_member_permissions(Permissions::BAN_MEMBERS),
         ];
+        let guild = GuildId::new(7).unwrap();
+        let of_guilds = BTreeMap::from([(guild, vec![CommandSpec::slash("status", "Status")])]);
         let text = manifest(
             &commands,
+            &of_guilds,
             Permissions::BAN_MEMBERS | Permissions::SEND_MESSAGES,
         );
         let value: Value = serde_json::from_str(&text).unwrap();
@@ -84,7 +104,11 @@ mod tests {
         assert_eq!(listed[0]["name"], "ban");
         assert_eq!(listed[0]["default_member_permissions"], "4");
 
-        let empty: Value = serde_json::from_str(&manifest(&[], Permissions::empty())).unwrap();
+        assert_eq!(value["guild_commands"]["7"][0]["name"], "status");
+
+        let empty = manifest(&[], &BTreeMap::new(), Permissions::empty());
+        let empty: Value = serde_json::from_str(&empty).unwrap();
+        assert!(empty.get("guild_commands").is_none());
         assert_eq!(empty["commands"], Value::Array(Vec::new()));
         assert_eq!(empty["bot_permissions"], "0");
     }

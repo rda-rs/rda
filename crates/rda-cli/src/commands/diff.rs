@@ -220,7 +220,7 @@ pub(crate) async fn registered(
     let response = Request::<RawResponse>::new(http, route)
         .query("with_localizations", true)
         .await
-        .map_err(|error| format!("cannot read the registered commands: {error}"))?;
+        .map_err(|error| crate::rest::unread("the registered commands", &error))?;
     match serde_json::from_slice::<Value>(response.bytes()) {
         Ok(Value::Array(items)) => Ok(items
             .into_iter()
