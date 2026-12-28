@@ -22,7 +22,7 @@ use rda::http::oauth::{ClientSecret, OAuth};
 use rda::model::application::OAuth2Scope;
 use rda::oauth::{OAuthManager, TokenKey};
 # let (http, application_id): (Http, rda::model::id::ApplicationId) = any();
-# let (store, query): (rda::store::Store, &str) = any();
+# let (store, query, cookie): (rda::store::Store, &str, &str) = any();
 
 let oauth = OAuth::new(&http, application_id)
     .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))
@@ -31,11 +31,12 @@ let manager = OAuthManager::builder(oauth, &store)
     .token_key(TokenKey::from_env("OAUTH_TOKEN_KEY")?)
     .build();
 
-// The login page: send the user to `login.url()`.
+// The login page: send the user to `login.url()`, and keep
+// `login.state()` in an HTTP-only cookie.
 let login = manager.authorize().scopes([OAuth2Scope::Identify, OAuth2Scope::Guilds]).await?;
 
 // The redirect page: `query` is the query string of the request.
-let grant = manager.callback(query).await?;
+let grant = manager.callback(query).session_state(cookie).await?;
 let me = grant.http().get_my_user().await?;
 manager.save(me.id, grant.token()).await?;
 
@@ -43,8 +44,10 @@ manager.save(me.id, grant.token()).await?;
 let guilds = manager.http(me.id).await?.list_my_guilds().await?;
 ```
 
+The cookie ties the login to the browser that started it. Without it, someone
+could log a visitor in to the wrong account with a link.
 `OAuthError::Reauthorize` means that the user has to log in again. The rest of
-this page explains each step, for an application that does it all itself.
+this page is for an application that does it all itself.
 
 ## The flow at a glance
 
@@ -81,13 +84,11 @@ let (oauth, _task) = OAuth::builder(application_id)
     .build(&runtime, clock)?;
 ```
 
-Keep the client secret out of your source code. Token requests are
-authenticated with it (HTTP Basic authentication) and never carry the bot
-token.
+Keep the client secret out of your source code. Token requests carry it,
+never the bot token.
 
 An application that cannot keep a secret (a desktop app, a CLI) is a
-*public client*: leave out `client_secret`. It then must use PKCE, and RDA
-refuses a code exchange without a verifier before sending it.
+*public client*: leave out `client_secret`. It then must use PKCE.
 
 ## Step 1: the authorization URL
 
@@ -228,8 +229,7 @@ if grant.expires_within(http.clock().wall(), secs(60)) {
 }
 ```
 
-Never refresh the same token twice at the same time: the old one may stop
-working.
+Never refresh the same token twice at the same time.
 
 When a user disconnects your application on your side, call
 `oauth.revoke_refresh_token(..)`: Discord revokes the whole authorization.
