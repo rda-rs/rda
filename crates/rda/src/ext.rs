@@ -1315,7 +1315,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     ///     .create_invite(&ctx)
     ///     .max_age(Duration::from_secs(60 * 60))
     ///     .max_uses(1)
-    ///     .unique(true)
+    ///     .unique()
     ///     .reason("Invite for a new member")
     ///     .await?;
     /// ctx.reply(format!("https://discord.gg/{}", invite.code)).await?;

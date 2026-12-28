@@ -80,19 +80,30 @@ impl CreateInvite {
         self
     }
 
-    /// Whether the invite grants only temporary membership: members who
-    /// joined with it are kicked when they disconnect, unless they were
-    /// given a role.
-    pub fn temporary(mut self, temporary: bool) -> Self {
-        self.temporary = Some(temporary);
+    /// Grants only temporary membership: members who joined with the invite
+    /// are kicked when they disconnect, unless they were given a role.
+    pub fn temporary(self) -> Self {
+        self.temporary_if(true)
+    }
+
+    /// Grants [temporary membership](Self::temporary) if `condition` is true,
+    /// and a lasting one (the default) if it is false.
+    pub fn temporary_if(mut self, condition: bool) -> Self {
+        self.temporary = Some(condition);
         self
     }
 
-    /// Whether to always create a new invite. Without it Discord may
-    /// return an existing invite with the same settings; set it when
-    /// handing out many one-time invites.
-    pub fn unique(mut self, unique: bool) -> Self {
-        self.unique = Some(unique);
+    /// Always creates a new invite. Without this Discord may return an
+    /// existing invite with the same settings; use it to hand out many
+    /// one-time invites.
+    pub fn unique(self) -> Self {
+        self.unique_if(true)
+    }
+
+    /// Always creates a [new invite](Self::unique) if `condition` is true,
+    /// and lets Discord return an existing one (the default) if it is false.
+    pub fn unique_if(mut self, condition: bool) -> Self {
+        self.unique = Some(condition);
         self
     }
 

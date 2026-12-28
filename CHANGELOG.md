@@ -306,6 +306,11 @@ need none of it.
   does, and the message as a `MessageId`: the two could be swapped without
   anybody noticing.
 - `Router::flows` replaces `Router::flow`, as on the client.
+- Five more switches that are off by default take no `bool`: `temporary()`
+  and `unique()` of a new invite, `Locales::isolating()`,
+  `BotPresence::afk()`, `MemberRequest::presences()` and
+  `ChannelPosition::lock_permissions()`. Each has an `.._if(..)` for a
+  condition.
 - **One trait for the parameters of every handler**: a type of your own that
   implements `FromContext` is a parameter of commands (also with a prefix form),
   components, forms, events, tasks, jobs and flows. `Extract` and

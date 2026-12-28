@@ -434,8 +434,8 @@ async fn invites_are_created_listed_and_deleted() {
         .create_invite(&http)
         .max_age(Duration::from_secs(3600))
         .max_uses(1)
-        .temporary(false)
-        .unique(true)
+        .temporary_if(false)
+        .unique()
         .reason("New member")
         .await
         .unwrap();

@@ -127,8 +127,15 @@ impl ChannelPosition {
 
     /// When the entry moves the channel to a new parent, also copies the
     /// parent's permission overwrites to the channel (needs Manage Roles).
-    pub const fn lock_permissions(mut self, lock: bool) -> Self {
-        self.lock_permissions = Some(lock);
+    pub const fn lock_permissions(self) -> Self {
+        self.lock_permissions_if(true)
+    }
+
+    /// Copies the parent's overwrites, as
+    /// [`lock_permissions`](Self::lock_permissions), if `condition` is true;
+    /// leaves the channel its own (the default) if it is false.
+    pub const fn lock_permissions_if(mut self, condition: bool) -> Self {
+        self.lock_permissions = Some(condition);
         self
     }
 
@@ -277,7 +284,7 @@ mod tests {
             ChannelPosition::new(channel(7)).position(2),
             ChannelPosition::new(channel(8))
                 .parent(None)
-                .lock_permissions(true),
+                .lock_permissions(),
             ChannelPosition::new(channel(9)).parent(Some(channel(1))),
         ];
         assert_eq!(

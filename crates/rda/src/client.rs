@@ -2412,7 +2412,7 @@ fn start_chunking(
                 return auto::Attempt::Skip;
             };
             let presences = inner.intents.contains(Intents::GUILD_PRESENCES);
-            let request = crate::members::MemberRequest::all(guild).presences(presences);
+            let request = crate::members::MemberRequest::all(guild).presences_if(presences);
             auto::Attempt::of(Client { inner }.request_members(request).await)
         })
     });

@@ -124,15 +124,22 @@ impl Locales {
         std::iter::once(self).chain(more)
     }
 
-    /// Whether arguments are wrapped in Unicode isolation marks, for
-    /// every locale, loaded or added later. Default `false`; see
+    /// Wraps arguments in Unicode isolation marks, for every locale, loaded
+    /// or added later. See
     /// [Bidirectional isolation](Self#bidirectional-isolation) for when
     /// to turn it on and why it breaks Discord markup.
     #[must_use]
-    pub fn isolating(mut self, isolating: bool) -> Self {
-        self.isolating = isolating;
+    pub fn isolating(self) -> Self {
+        self.isolating_if(true)
+    }
+
+    /// Wraps arguments in [isolation marks](Self::isolating) if `condition`
+    /// is true, and leaves them as they are (the default) if it is false.
+    #[must_use]
+    pub fn isolating_if(mut self, condition: bool) -> Self {
+        self.isolating = condition;
         for bundle in self.bundles.values_mut() {
-            bundle.set_use_isolating(isolating);
+            bundle.set_use_isolating(condition);
         }
         self
     }
@@ -660,10 +667,10 @@ mod tests {
         for isolated in [
             Locales::new("en-US")
                 .unwrap()
-                .isolating(true)
+                .isolating()
                 .add("en-US", source)
                 .unwrap(),
-            plain.isolating(true),
+            plain.isolating(),
         ] {
             assert_eq!(
                 isolated.message(None, "pinged", &args),

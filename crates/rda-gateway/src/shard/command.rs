@@ -276,10 +276,17 @@ impl BotPresence {
         self.activity(BotActivity::custom(text))
     }
 
-    /// Marks the bot as away from keyboard. Default `false`.
+    /// Marks the bot as away from keyboard.
     #[must_use]
-    pub fn afk(mut self, afk: bool) -> Self {
-        self.afk = afk;
+    pub fn afk(self) -> Self {
+        self.afk_if(true)
+    }
+
+    /// Marks the bot as [away](Self::afk) if `condition` is true, and as
+    /// present (the default) if it is false.
+    #[must_use]
+    pub fn afk_if(mut self, condition: bool) -> Self {
+        self.afk = condition;
         self
     }
 
@@ -439,10 +446,17 @@ impl MemberRequest {
     }
 
     /// Also sends the members' presences. Needs the GUILD_PRESENCES
-    /// intent. Default `false`.
+    /// intent.
     #[must_use]
-    pub fn presences(mut self, presences: bool) -> Self {
-        self.presences = presences;
+    pub fn presences(self) -> Self {
+        self.presences_if(true)
+    }
+
+    /// Also sends the members' [presences](Self::presences) if `condition`
+    /// is true; without them (the default) if it is false.
+    #[must_use]
+    pub fn presences_if(mut self, condition: bool) -> Self {
+        self.presences = condition;
         self
     }
 
@@ -812,7 +826,7 @@ mod tests {
                 "https://twitch.tv/example",
             ))
             .activity(BotActivity::custom("Über alles erhaben"))
-            .afk(true)
+            .afk()
             .since(Wall::from_unix_millis(91_879_201));
         assert_eq!(
             text(&presence.payload().unwrap()),
@@ -840,7 +854,7 @@ mod tests {
 
     #[test]
     fn member_requests_serialize_as_opcode_8() {
-        let all = MemberRequest::all(guild()).presences(true).nonce("n1");
+        let all = MemberRequest::all(guild()).presences().nonce("n1");
         assert!(all.is_full_list());
         assert_eq!(
             text(&all.payload().unwrap()),
@@ -886,7 +900,7 @@ mod tests {
         );
         assert_eq!(
             MemberRequest::query(guild(), "a", 1)
-                .presences(true)
+                .presences()
                 .validate(members),
             Err(MemberRequestError::MissingPresencesIntent)
         );
