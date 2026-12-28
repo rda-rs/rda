@@ -440,7 +440,7 @@ impl Purge {
 
 /// Deletes one message. Returns whether there was one to delete: false when
 /// somebody else deleted it first.
-pub(super) async fn delete_one(
+async fn delete_one(
     http: &Http,
     channel: ChannelId,
     message: MessageId,
@@ -459,23 +459,11 @@ pub(super) async fn delete_one(
     }
 }
 
-/// Deletes `messages`, none older than two weeks, 100 per request.
-pub(super) async fn delete_recent(
-    http: &Http,
-    channel: ChannelId,
-    messages: &[MessageId],
-    reason: Option<&str>,
-) -> Result {
-    for batch in messages.chunks(BULK_DELETE_MAX) {
-        delete_batch(http, channel, batch, reason).await?;
-    }
-    Ok(())
-}
-
-/// Deletes 1 to 100 messages, none older than two weeks, with one request.
+/// Deletes 1 to 100 messages with one request. Only a single one may be older
+/// than two weeks.
 /// Returns whether there was something to delete, as far as Discord tells:
 /// false only for a single message that was gone already.
-async fn delete_batch(
+pub(super) async fn delete_batch(
     http: &Http,
     channel: ChannelId,
     batch: &[MessageId],
@@ -916,13 +904,13 @@ impl IntoFuture for CreatePost {
     /// # Errors
     ///
     /// The middleware's error when an outgoing middleware stopped the
-    /// message (nothing is created then); a user error, before anything is sent, for a name that is empty or
-    /// longer than 100 characters, a first message with nothing in it
-    /// (no text, embed, component or file) or with a poll, more than 5
-    /// tags or a slowmode of more than 6 hours; a validation error when
-    /// the message breaks one of Discord's limits; a `MissingPermissions`
-    /// user error when the preflight knows the bot cannot send messages
-    /// in the channel; otherwise when Discord rejects it, for example in
+    /// message (nothing is created then); a user error, before anything is
+    /// sent, for a name that is empty or longer than 100 characters, a
+    /// first message with nothing in it (no text, embed, component or file)
+    /// or with a poll, more than 5 tags or a slowmode of more than 6 hours;
+    /// a validation error when the message breaks one of Discord's limits; a
+    /// `MissingPermissions` user error when the preflight knows the bot
+    /// cannot send messages in the channel; otherwise when Discord rejects it, for example in
     /// a channel that is not a forum or media channel, or without a tag
     /// in a channel that requires one.
     fn into_future(self) -> Self::IntoFuture {

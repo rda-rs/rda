@@ -13,7 +13,9 @@ use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::{BulkOutcome, EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff, channels};
+use super::{
+    BULK_DELETE_MAX, BulkOutcome, EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff, channels,
+};
 use crate::error::{Error, Result};
 
 /// The deletion of a message, from
@@ -162,7 +164,8 @@ impl IntoFuture for PinMessage {
 
 /// The deletion of several messages, from
 /// [`ChannelIdExt::bulk_delete`](super::ChannelIdExt::bulk_delete); await it to
-/// delete them.
+/// delete them, or call [`outcome`](Self::outcome) to learn also what a
+/// deletion that failed halfway has deleted.
 #[must_use = "nothing is deleted until it is awaited"]
 pub struct BulkDelete {
     http: Http,
@@ -195,6 +198,85 @@ impl BulkDelete {
     }
 }
 
+impl BulkDelete {
+    /// Deletes the messages like awaiting the builder does, and returns
+    /// those that were deleted and those that were not, both in the order in
+    /// which they are deleted: first those older than two weeks, then the
+    /// others.
+    ///
+    /// Many messages, and old ones, take several requests. When a later one
+    /// fails, awaiting the builder gives only the error; this tells what is
+    /// gone already. The deletion stops at the failure: the messages that are
+    /// left count as [`failed`](BulkOutcome::failed), and the error is
+    /// logged. A message that somebody deleted already is in neither list, as
+    /// far as Discord tells.
+    ///
+    /// # Errors
+    ///
+    /// Those of awaiting the [`BulkDelete`], when nothing was deleted before
+    /// the failure.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, spam: Vec<rda::model::id::MessageId>) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let deleted = ctx.channel_id().bulk_delete(&ctx, spam).outcome().await?;
+    /// println!("{} deleted, {} left", deleted.ok.len(), deleted.failed.len());
+    /// # Ok(()) }
+    /// ```
+    pub fn outcome(self) -> BoxFuture<'static, Result<BulkOutcome<MessageId>>> {
+        Box::pin(async move {
+            let channel = self.channel;
+            let (outcome, error) = self.sweep().await?;
+            match error {
+                Some(error) if outcome.ok.is_empty() => Err(error),
+                Some(error) => {
+                    // An error would hide what is deleted already.
+                    tracing::warn!(%channel, left = outcome.failed.len(), %error, "a bulk delete stopped before every message was deleted");
+                    Ok(outcome)
+                }
+                None => Ok(outcome),
+            }
+        })
+    }
+
+    /// Deletes the messages up to the first failure, which comes with what
+    /// was done before it.
+    async fn sweep(self) -> Result<(BulkOutcome<MessageId>, Option<Error>)> {
+        let (http, channel) = (&self.http, self.channel);
+        let reason = self.reason.as_deref();
+        // A single message may be the bot's own, which needs no
+        // permission; a bulk delete always needs Manage Messages.
+        if self.messages.len() > 1 {
+            let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
+            self.gate.channel(channel, required)?;
+        }
+        // A bulk delete refuses messages older than two weeks; those are
+        // deleted one at a time instead.
+        let cutoff = bulk_delete_cutoff(http);
+        let (recent, old): (Vec<MessageId>, Vec<MessageId>) = self
+            .messages
+            .into_iter()
+            .partition(|id| id.created_at().as_unix_millis() > cutoff);
+        let mut outcome = BulkOutcome::default();
+        let mut batches = old.chunks(1).chain(recent.chunks(BULK_DELETE_MAX));
+        while let Some(batch) = batches.next() {
+            match channels::delete_batch(http, channel, batch, reason).await {
+                Ok(true) => outcome.ok.extend_from_slice(batch),
+                Ok(false) => {}
+                Err(error) => {
+                    outcome.failed.extend_from_slice(batch);
+                    outcome.failed.extend(batches.flatten());
+                    return Ok((outcome, Some(error)));
+                }
+            }
+        }
+        Ok((outcome, None))
+    }
+}
+
 impl fmt::Debug for BulkDelete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BulkDelete")
@@ -218,26 +300,10 @@ impl IntoFuture for BulkDelete {
     /// somebody deleted already is no error.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let (http, channel) = (&self.http, self.channel);
-            let reason = self.reason.as_deref();
-            // A single message may be the bot's own, which needs no
-            // permission; a bulk delete always needs Manage Messages.
-            if self.messages.len() > 1 {
-                let required = ChannelAction::Require(Permissions::MANAGE_MESSAGES);
-                self.gate.channel(channel, required)?;
+            match self.sweep().await? {
+                (_, Some(error)) => Err(error),
+                (_, None) => Ok(()),
             }
-            // A bulk delete refuses messages older than two weeks; those are
-            // deleted one at a time instead.
-            let cutoff = bulk_delete_cutoff(http);
-            let (recent, old): (Vec<MessageId>, Vec<MessageId>) = self
-                .messages
-                .into_iter()
-                .partition(|id| id.created_at().as_unix_millis() > cutoff);
-            for message in old {
-                channels::delete_one(http, channel, message, reason).await?;
-            }
-            channels::delete_recent(http, channel, &recent, reason).await?;
-            Ok(())
         })
     }
 }

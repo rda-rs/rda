@@ -925,9 +925,10 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     ///
     /// # Errors
     ///
-    /// When Discord rejects a request (batches before it stay deleted), or
-    /// a `MissingPermissions` user error from the preflight. A message that
-    /// somebody deleted already is no error.
+    /// When Discord rejects a request (batches before it stay deleted;
+    /// [`BulkDelete::outcome`] tells which), or a `MissingPermissions` user
+    /// error from the preflight. A message that somebody deleted already is
+    /// no error.
     ///
     /// # Examples
     ///
@@ -6051,8 +6052,8 @@ const DELETE_MESSAGES_MAX: Duration = Duration::from_secs(604_800);
 const DELETE_MESSAGES_TOO_LONG: &str = "A ban deletes messages of at most the last 7 days.";
 
 /// What a bulk operation did: the items it handled and those it could
-/// not. Returned by [`GuildIdExt::bulk_ban`], [`Purge::outcome`] and
-/// [`MoveMembers::outcome`].
+/// not. Returned by [`GuildIdExt::bulk_ban`], [`Purge::outcome`],
+/// [`BulkDelete::outcome`] and [`MoveMembers::outcome`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BulkOutcome<T> {

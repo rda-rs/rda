@@ -8,7 +8,7 @@ use rda::ext::{ChannelIdExt as _, GuildIdExt as _, Purge};
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::route::Method;
-use rda_model::id::{ChannelId, GuildId, UserId};
+use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::message::Message;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
@@ -111,6 +111,29 @@ async fn a_message_somebody_else_deleted_counts_as_neither() {
     let purge = ChannelId::new(20).unwrap().purge(&http, 1);
     let outcome = purge.outcome().await.unwrap();
     assert!(outcome.ok.is_empty() && outcome.failed.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bulk_delete_that_fails_halfway_says_what_is_deleted() {
+    let messages: Vec<MessageId> = (1..=250).map(|id| MessageId::new(id).unwrap()).collect();
+    let channel = ChannelId::new(20).unwrap();
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+
+    discord.respond(Method::Post, BULK_DELETE, MockResponse::no_content());
+    discord.respond(Method::Post, BULK_DELETE, denied());
+    let outcome = channel.bulk_delete(&http, messages.clone()).outcome();
+    let outcome = outcome.await.unwrap();
+    assert_eq!(outcome.ok, messages[..100]);
+    assert_eq!(outcome.failed, messages[100..]);
+    // It stops at the failure.
+    assert_eq!(discord.calls_to(Method::Post, BULK_DELETE).len(), 2);
+
+    // Nothing was deleted: the caller gets the reason.
+    discord.respond(Method::Post, BULK_DELETE, denied());
+    let error = channel.bulk_delete(&http, messages).outcome();
+    let error = error.await.unwrap_err();
+    assert_eq!(error.discord_code(), Some(50013));
 }
 
 #[tokio::test(start_paused = true)]
