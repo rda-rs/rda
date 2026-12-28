@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use rda_base::time::{Mono, Wall};
+use rda_base::time::{Boot, Wall};
 use rda_store::queue::{ClaimedJob, JobId, JobPriority};
 
 use super::envelope;
@@ -21,7 +21,7 @@ use super::envelope;
 pub(super) struct Waiting {
     pub(super) claim: ClaimedJob,
     /// When the request of the last successful claim or renewal was sent.
-    pub(super) renewed: Mono,
+    pub(super) renewed: Boot,
 }
 
 impl Waiting {
@@ -68,7 +68,7 @@ impl Ready {
 
     /// Adds a claimed job. A job that already waits (its claim lapsed and
     /// the store handed it out again) takes the new claim.
-    pub(super) fn push(&mut self, claim: ClaimedJob, renewed: Mono) {
+    pub(super) fn push(&mut self, claim: ClaimedJob, renewed: Boot) {
         self.remove(claim.id);
         let partition = envelope::partition(&claim.payload);
         let waiting = Waiting { claim, renewed };
@@ -179,12 +179,12 @@ mod tests {
         let mut ready = Ready::default();
         // One heavy partition claimed first, then three light ones.
         for id in 0..20 {
-            ready.push(job(id, Some(1), JobPriority::Normal, 0), Mono::ZERO);
+            ready.push(job(id, Some(1), JobPriority::Normal, 0), Boot::ZERO);
         }
         for (id, partition) in (20..26).zip([2, 3, 4, 2, 3, 4]) {
-            ready.push(job(id, Some(partition), JobPriority::Normal, 0), Mono::ZERO);
+            ready.push(job(id, Some(partition), JobPriority::Normal, 0), Boot::ZERO);
         }
-        ready.push(job(26, None, JobPriority::Normal, 0), Mono::ZERO);
+        ready.push(job(26, None, JobPriority::Normal, 0), Boot::ZERO);
         assert_eq!(ready.len(), 27);
         let order: Vec<_> = std::iter::from_fn(|| ready.next(now()))
             .map(|waiting| partition_of(&waiting))
@@ -211,9 +211,9 @@ mod tests {
     #[test]
     fn within_a_partition_jobs_keep_the_claim_order() {
         let mut ready = Ready::default();
-        ready.push(job(3, Some(1), JobPriority::Normal, 300), Mono::ZERO);
-        ready.push(job(1, Some(1), JobPriority::Normal, 100), Mono::ZERO);
-        ready.push(job(2, Some(1), JobPriority::Normal, 100), Mono::ZERO);
+        ready.push(job(3, Some(1), JobPriority::Normal, 300), Boot::ZERO);
+        ready.push(job(1, Some(1), JobPriority::Normal, 100), Boot::ZERO);
+        ready.push(job(2, Some(1), JobPriority::Normal, 100), Boot::ZERO);
         let ids: Vec<_> = std::iter::from_fn(|| ready.next(now()))
             .map(|waiting| waiting.claim.id.0)
             .collect();
@@ -223,9 +223,9 @@ mod tests {
     #[test]
     fn higher_effective_priorities_go_first() {
         let mut ready = Ready::default();
-        ready.push(job(1, Some(1), JobPriority::Low, 0), Mono::ZERO);
-        ready.push(job(2, Some(2), JobPriority::High, 0), Mono::ZERO);
-        ready.push(job(3, Some(3), JobPriority::Normal, 0), Mono::ZERO);
+        ready.push(job(1, Some(1), JobPriority::Low, 0), Boot::ZERO);
+        ready.push(job(2, Some(2), JobPriority::High, 0), Boot::ZERO);
+        ready.push(job(3, Some(3), JobPriority::Normal, 0), Boot::ZERO);
         let ids: Vec<_> = std::iter::from_fn(|| ready.next(now()))
             .map(|waiting| waiting.claim.id.0)
             .collect();
@@ -235,9 +235,9 @@ mod tests {
         let later = now().saturating_add(JobPriority::AGING * 2);
         ready.push(
             job(5, Some(2), JobPriority::Normal, 1_200_000 + 500),
-            Mono::ZERO,
+            Boot::ZERO,
         );
-        ready.push(job(4, Some(1), JobPriority::Low, 0), Mono::ZERO);
+        ready.push(job(4, Some(1), JobPriority::Low, 0), Boot::ZERO);
         assert_eq!(ready.next(later).map(|waiting| waiting.claim.id.0), Some(4));
         assert_eq!(ready.next(later).map(|waiting| waiting.claim.id.0), Some(5));
     }
@@ -245,11 +245,11 @@ mod tests {
     #[test]
     fn a_job_claimed_again_replaces_its_waiting_claim() {
         let mut ready = Ready::default();
-        ready.push(job(1, Some(1), JobPriority::Normal, 0), Mono::ZERO);
-        ready.push(job(2, Some(2), JobPriority::Normal, 0), Mono::ZERO);
+        ready.push(job(1, Some(1), JobPriority::Normal, 0), Boot::ZERO);
+        ready.push(job(2, Some(2), JobPriority::Normal, 0), Boot::ZERO);
         let mut again = job(1, Some(1), JobPriority::Normal, 0);
         again.claim = 7;
-        ready.push(again, Mono::ZERO.saturating_add(Duration::from_secs(1)));
+        ready.push(again, Boot::ZERO.saturating_add(Duration::from_secs(1)));
         assert_eq!(ready.len(), 2);
         assert_eq!(ready.oldest_due(), Some(Wall::from_unix_millis(START)));
         assert!(ready.remove(JobId(2)).is_some());
@@ -257,7 +257,7 @@ mod tests {
         let waiting = ready.next(now()).unwrap();
         assert_eq!((waiting.claim.id, waiting.claim.claim), (JobId(1), 7));
         assert!(ready.next(now()).is_none());
-        ready.push(job(3, None, JobPriority::Normal, 0), Mono::ZERO);
+        ready.push(job(3, None, JobPriority::Normal, 0), Boot::ZERO);
         assert_eq!(ready.take_all().len(), 1);
         assert!(ready.is_empty() && ready.oldest_due().is_none());
     }

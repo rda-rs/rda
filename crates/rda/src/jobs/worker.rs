@@ -10,7 +10,7 @@ use std::time::Duration;
 use rda_base::error::RetryClass;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono, Wall};
+use rda_base::time::{Boot, Clock, Mono, Wall};
 use rda_http::client::Http;
 use rda_rt::tokio::Cancellation;
 use rda_store::queue::{ClaimedJob, QueueListener, Retry};
@@ -147,8 +147,9 @@ struct Running {
     /// attempt too many.
     adopted: bool,
     /// When the request of the last successful claim or renewal was sent:
-    /// the claim lasts at least the visibility from then.
-    renewed: Mono,
+    /// the claim lasts at least the visibility from then. The time the
+    /// system is suspended counts, as it does in the store.
+    renewed: Boot,
     /// When the run started, for its duration.
     started: Mono,
     name: &'static str,
@@ -439,6 +440,26 @@ async fn within<T>(
     }
 }
 
+/// Completes once a claim whose request was sent at `renewed` has gone
+/// without a renewal for `fence`.
+///
+/// It counts the time the system was suspended, as far as `clock` reports its
+/// jumps: a timer alone may stand still meanwhile, while the claim runs on in
+/// the store.
+async fn past_fence(clock: &dyn Clock, renewed: Boot, fence: Duration) {
+    let mut jumps = clock.subscribe_jumps();
+    loop {
+        let left = fence.saturating_sub(clock.boot().saturating_duration_since(renewed));
+        if left.is_zero() {
+            return;
+        }
+        tokio::select! {
+            Some(_) = jumps.next() => {}
+            () = clock.sleep(left) => {}
+        }
+    }
+}
+
 /// Completes when `listener` is signalled; never without one.
 async fn signalled(listener: Option<&mut QueueListener>) {
     match listener {
@@ -604,7 +625,7 @@ impl Pool<'_> {
     /// Claims up to `max` due jobs into the ready buffer; a job that is
     /// still running here is adopted at once (see [`start`](Self::start)).
     async fn claim(&mut self, max: usize) -> Result<(), StoreError> {
-        let sent = self.clock.mono();
+        let (sent, asked) = (self.clock.mono(), self.clock.boot());
         let claim = self
             .queues
             .claim(&self.store_queue, &self.name, max, self.worker.visibility);
@@ -627,9 +648,9 @@ impl Pool<'_> {
             let claimed_at = store_time::claimed_at(&claim, self.worker.visibility);
             settle::observe_lag(self.sink(), &self.worker.queue, &claim, claimed_at);
             if self.running.contains_key(&claim.id) {
-                self.start(claim, sent).await;
+                self.start(claim, asked).await;
             } else {
-                self.ready.push(claim, sent);
+                self.ready.push(claim, asked);
             }
         }
         Ok(())
@@ -741,9 +762,9 @@ impl Pool<'_> {
     }
 
     /// Starts a claimed job in its own task, or settles it at once when it
-    /// cannot run here. `sent` is when the request of its claim, or of the
+    /// cannot run here. `asked` is when the request of its claim, or of the
     /// last renewal while it waited, was sent.
-    async fn start(&mut self, claim: ClaimedJob, sent: Mono) {
+    async fn start(&mut self, claim: ClaimedJob, asked: Boot) {
         if let Some(run) = self.running.get_mut(&claim.id) {
             // The claim of a job still running here lapsed (renewals failed,
             // or the wall clock jumped) and the store handed the job out
@@ -753,7 +774,7 @@ impl Pool<'_> {
             run.token.store(claim.claim, Ordering::Release);
             run.claim = claim;
             run.adopted = true;
-            run.renewed = sent;
+            run.renewed = asked;
             return;
         }
         if let Some(index) = self
@@ -840,7 +861,7 @@ impl Pool<'_> {
                 token,
                 run: number,
                 adopted: false,
-                renewed: sent,
+                renewed: asked,
                 started: self.clock.mono(),
                 name,
                 options,
@@ -907,6 +928,9 @@ impl Pool<'_> {
     /// holding the fence back until the claim has lapsed. The jobs are
     /// renewed in the order of their fences, so a hanging call for one job
     /// cannot carry another job past its earlier fence either.
+    ///
+    /// The time the system was suspended counts towards the fence: the claim
+    /// ran on in the store, and another worker may have the job by now.
     async fn renew(&mut self) {
         let visibility = self.worker.visibility;
         let fence = visibility / 5 * FENCE_FIFTHS;
@@ -924,20 +948,19 @@ impl Pool<'_> {
             }
             let job = run.claim.id;
             let id = &job;
-            let sent = self.clock.mono();
-            let deadline = run.renewed.saturating_add(fence);
+            let (sent, asked) = (self.clock.mono(), self.clock.boot());
             // Biased towards the store, so an answer that is ready when
             // the fence has already passed still counts.
             let result = tokio::select! {
                 biased;
                 result = self.queues.heartbeat(&run.claim, visibility) => result,
-                () = self.clock.sleep_until(deadline) => Err(StoreError::unavailable(
+                () = past_fence(&*self.clock, run.renewed, fence) => Err(StoreError::unavailable(
                     "the store did not answer a claim renewal in time",
                 )),
             };
             match result {
                 Ok(locked_until) => {
-                    run.renewed = sent;
+                    run.renewed = asked;
                     renewed = Some((sent, locked_until));
                 }
                 Err(error) if error.is_conflict() => {
@@ -949,7 +972,7 @@ impl Pool<'_> {
                     }
                 }
                 Err(error) => {
-                    let unrenewed = self.clock.mono().saturating_duration_since(run.renewed);
+                    let unrenewed = self.clock.boot().saturating_duration_since(run.renewed);
                     if unrenewed >= fence {
                         tracing::warn!(job = %id, name = run.name, %error, ?unrenewed, "could not renew a job's claim for too long; stopping the job before the claim lapses and another worker runs it");
                         fenced.push(*id);
@@ -987,19 +1010,18 @@ impl Pool<'_> {
         let fence = visibility / 5 * FENCE_FIFTHS;
         let mut dropped = Vec::new();
         for waiting in self.ready.iter_mut() {
-            let sent = self.clock.mono();
-            let deadline = waiting.renewed.saturating_add(fence);
+            let asked = self.clock.boot();
             let result = tokio::select! {
                 biased;
                 result = self.queues.heartbeat(&waiting.claim, visibility) => result,
-                () = self.clock.sleep_until(deadline) => Err(StoreError::unavailable(
+                () = past_fence(&*self.clock, waiting.renewed, fence) => Err(StoreError::unavailable(
                     "the store did not answer a claim renewal in time",
                 )),
             };
             match result {
-                Ok(_) => waiting.renewed = sent,
+                Ok(_) => waiting.renewed = asked,
                 Err(error) => {
-                    let unrenewed = self.clock.mono().saturating_duration_since(waiting.renewed);
+                    let unrenewed = self.clock.boot().saturating_duration_since(waiting.renewed);
                     if error.is_conflict() || unrenewed >= fence {
                         tracing::debug!(job = %waiting.claim.id, %error, "dropping a claimed job that waited to start; its claim was lost or could not be renewed");
                         dropped.push(waiting.claim.id);

@@ -1091,6 +1091,39 @@ async fn a_job_whose_renewal_hangs_is_stopped_at_the_fence() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_suspend_uses_up_the_claim_of_a_job() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    faulty
+        .heartbeat_fails
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    // The timers stood still, the claim did not: 7 of its 9 s are over, and
+    // the renewal tried at once fails.
+    s.clock.suspend(secs(6));
+    s.clock.sleep(Duration::from_millis(10)).await;
+    assert_eq!(s.jobs.counters().lost, 1, "past the fence at 5.4 s");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_suspend_during_a_hanging_renewal_counts() {
+    let (s, faulty) = setup_faulty(Act::Work(secs(100), false), fast());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(1)).await;
+    faulty
+        .heartbeat_hangs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    // The renewal sent at 3 s never answers.
+    s.clock.sleep(secs(3)).await;
+    assert_eq!(s.jobs.counters().lost, 0, "the fence is at 5.4 s");
+    s.clock.suspend(secs(2));
+    s.clock.sleep(Duration::from_millis(10)).await;
+    assert_eq!(s.jobs.counters().lost, 1, "stopped at the fence");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_claim_that_hangs_does_not_stop_renewals_or_the_shutdown() {
     let (s, faulty) = setup_faulty(Act::Work(secs(20), false), fast());
     let (stop, worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
