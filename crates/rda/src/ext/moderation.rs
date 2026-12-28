@@ -20,6 +20,8 @@ use crate::error::{Error, Result};
 pub(super) const TIMEOUT_MAX: Duration = Duration::from_secs(28 * 24 * 60 * 60);
 
 /// A ban from [`GuildIdExt::ban`]; await it to send.
+///
+/// [`GuildIdExt::ban`]: super::GuildIdExt::ban
 #[must_use = "nobody is banned until it is awaited"]
 pub struct Ban {
     http: Http,
@@ -90,14 +92,11 @@ impl IntoFuture for Ban {
             if seconds > 0 {
                 body = body.delete_message_seconds(seconds);
             }
-            let mut request = self
-                .http
+            self.http
                 .api()
-                .ban_user_from_guild(self.guild, self.user, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .ban_user_from_guild(self.guild, self.user, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(())
         })
     }
@@ -124,6 +123,8 @@ const NICKNAME_MAX: usize = rda_model::limits::NICKNAME;
 
 /// An unban, a kick, a timeout change, a role change or a nickname change
 /// from [`GuildIdExt`]; await it to send.
+///
+/// [`GuildIdExt`]: super::GuildIdExt
 #[must_use = "nothing happens until it is awaited"]
 pub struct Moderation {
     http: Http,
@@ -189,35 +190,31 @@ impl IntoFuture for Moderation {
                 // Ban": needs BAN_MEMBERS.
                 Act::Unban(user) => {
                     gate.guild(guild, Permissions::BAN_MEMBERS)?;
-                    let mut request = http.api().unban_user_from_guild(guild, user);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    http.api()
+                        .unban_user_from_guild(guild, user)
+                        .reason(reason.unwrap_or_default())
+                        .await?;
                 }
                 Act::Kick(user) => {
                     gate.member(guild, user, MemberAction::Kick)?;
-                    let mut request = http.api().delete_guild_member(guild, user);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    http.api()
+                        .delete_guild_member(guild, user)
+                        .reason(reason.unwrap_or_default())
+                        .await?;
                 }
                 Act::AddRole(user, role) => {
                     gate.role(guild, role, RoleAction::Assign)?;
-                    let mut request = http.api().add_guild_member_role(guild, user, role);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    http.api()
+                        .add_guild_member_role(guild, user, role)
+                        .reason(reason.unwrap_or_default())
+                        .await?;
                 }
                 Act::RemoveRole(user, role) => {
                     gate.role(guild, role, RoleAction::Remove)?;
-                    let mut request = http.api().delete_guild_member_role(guild, user, role);
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    http.api()
+                        .delete_guild_member_role(guild, user, role)
+                        .reason(reason.unwrap_or_default())
+                        .await?;
                 }
                 // A nickname or timeout is a member edit of one field.
                 Act::Nickname(user, nick) => {
@@ -244,11 +241,11 @@ impl IntoFuture for Moderation {
                         Some(nick) => body.nick(nick),
                         None => body.clear_nick(),
                     };
-                    let mut request = http.api().update_my_guild_member(guild, body).idempotent();
-                    if let Some(reason) = reason {
-                        request = request.reason(reason);
-                    }
-                    request.await?;
+                    http.api()
+                        .update_my_guild_member(guild, body)
+                        .idempotent()
+                        .reason(reason.unwrap_or_default())
+                        .await?;
                 }
             }
             Ok(())
@@ -329,6 +326,11 @@ const DELETE_MESSAGES_TOO_LONG: &str = "A ban deletes messages of at most the la
 /// What a bulk operation did: the items it handled and those it could
 /// not. Returned by [`GuildIdExt::bulk_ban`], [`Purge::outcome`],
 /// [`BulkDelete::outcome`] and [`MoveMembers::outcome`].
+///
+/// [`GuildIdExt::bulk_ban`]: super::GuildIdExt::bulk_ban
+/// [`Purge::outcome`]: super::Purge::outcome
+/// [`BulkDelete::outcome`]: super::BulkDelete::outcome
+/// [`MoveMembers::outcome`]: super::MoveMembers::outcome
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BulkOutcome<T> {
@@ -348,6 +350,8 @@ impl<T> Default for BulkOutcome<T> {
 }
 
 /// A bulk ban from [`GuildIdExt::bulk_ban`]; await it to send.
+///
+/// [`GuildIdExt::bulk_ban`]: super::GuildIdExt::bulk_ban
 #[must_use = "nobody is banned until it is awaited"]
 pub struct BulkBan {
     http: Http,
@@ -452,11 +456,11 @@ impl IntoFuture for BulkBan {
                 if seconds > 0 {
                     body = body.delete_message_seconds(seconds);
                 }
-                let mut request = self.http.api().bulk_ban_users_from_guild(self.guild, body);
-                if let Some(reason) = &self.reason {
-                    request = request.reason(reason);
-                }
-                match request.await {
+                let request = self.http.api().bulk_ban_users_from_guild(self.guild, body);
+                match request
+                    .reason(self.reason.as_deref().unwrap_or_default())
+                    .await
+                {
                     Ok(result) => {
                         outcome.ok.extend(result.banned_users);
                         outcome.failed.extend(result.failed_users);

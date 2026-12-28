@@ -153,11 +153,12 @@ impl IntoFuture for CreateWebhook {
             if let Some(avatar) = avatar {
                 body = body.avatar(avatar);
             }
-            let mut request = self.http.api().create_webhook(self.channel, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_webhook(self.channel, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -327,15 +328,13 @@ impl IntoFuture for EditWebhook {
             if let Some(image) = &self.avatar {
                 body = body.avatar(image_data(image, AVATAR_MAX, "webhook avatar")?);
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_webhook(self.webhook, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -369,11 +368,12 @@ impl IntoFuture for DeleteWebhook {
     /// the bot lacks Manage Webhooks.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut request = self.http.api().delete_webhook(self.webhook);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .delete_webhook(self.webhook)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

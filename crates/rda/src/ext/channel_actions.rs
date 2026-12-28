@@ -74,14 +74,12 @@ impl IntoFuture for DeleteOverwrite {
         Box::pin(async move {
             let required = ChannelAction::Require(Permissions::MANAGE_ROLES);
             self.gate.channel(self.channel, required)?;
-            let mut request = self
+            Ok(self
                 .http
                 .api()
-                .delete_channel_permission_overwrite(self.channel, self.target.id());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .delete_channel_permission_overwrite(self.channel, self.target.id())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -145,11 +143,12 @@ impl IntoFuture for FollowChannel {
             let required = ChannelAction::Require(Permissions::MANAGE_WEBHOOKS);
             self.gate.channel(self.target, required)?;
             let body = FollowChannelRequest::new(self.target);
-            let mut request = self.http.api().follow_channel(self.channel, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .follow_channel(self.channel, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -220,7 +219,7 @@ impl IntoFuture for SetVoiceStatus {
             self.gate.channel(self.channel, required)?;
             let body = UpdateVoiceChannelStatusRequest::new();
             let api = self.http.api();
-            let mut request = if self.status.is_empty() {
+            let request = if self.status.is_empty() {
                 // The request type cannot say `null`.
                 api.update_voice_channel_status(self.channel, body)
                     .idempotent()
@@ -229,10 +228,9 @@ impl IntoFuture for SetVoiceStatus {
                 api.update_voice_channel_status(self.channel, body.status(self.status))
                     .idempotent()
             };
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

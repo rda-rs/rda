@@ -168,15 +168,13 @@ impl IntoFuture for EditWidget {
                 Some(None) => body.clear_channel_id(),
                 None => body,
             };
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_widget_settings(self.guild, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -236,14 +234,12 @@ impl IntoFuture for DeleteIntegration {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
-            let mut request = self
+            Ok(self
                 .http
                 .api()
-                .delete_guild_integration(self.guild, self.integration);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .delete_guild_integration(self.guild, self.integration)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

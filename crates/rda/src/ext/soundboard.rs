@@ -153,14 +153,12 @@ impl IntoFuture for CreateSoundboardSound {
                     None => body.emoji_name(emoji.to_string()),
                 };
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
-                .create_guild_soundboard_sound(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .create_guild_soundboard_sound(self.guild, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -280,15 +278,13 @@ impl IntoFuture for EditSoundboardSound {
                 None => {}
             }
             self.gate.edit_sound(self.guild, self.sound)?;
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_soundboard_sound(self.guild, self.sound, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -348,14 +344,11 @@ impl IntoFuture for DeleteSoundboardSound {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             self.gate.edit_sound(self.guild, self.sound)?;
-            let mut request = self
-                .http
+            self.http
                 .api()
-                .delete_guild_soundboard_sound(self.guild, self.sound);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .delete_guild_soundboard_sound(self.guild, self.sound)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(())
         })
     }

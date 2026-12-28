@@ -317,15 +317,13 @@ impl IntoFuture for EditGuildProfile {
                     None => body.clear_banner(),
                 };
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_my_guild_member(self.guild, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

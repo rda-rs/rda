@@ -431,11 +431,12 @@ impl IntoFuture for EditOnboarding {
                 self.guild,
                 Permissions::MANAGE_GUILD | Permissions::MANAGE_ROLES,
             )?;
-            let mut request = self.http.api().update_guild_onboarding(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .update_guild_onboarding(self.guild, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -604,15 +605,13 @@ impl IntoFuture for EditWelcomeScreen {
             // discord: developers/resources/guild.mdx, "Modify Guild
             // Welcome Screen" (MANAGE_GUILD, X-Audit-Log-Reason).
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_welcome_screen(self.guild, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

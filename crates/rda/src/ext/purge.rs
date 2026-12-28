@@ -353,11 +353,8 @@ async fn delete_one(
     message: MessageId,
     reason: Option<&str>,
 ) -> Result<bool> {
-    let mut request = http.api().delete_message(channel, message);
-    if let Some(reason) = reason {
-        request = request.reason(reason);
-    }
-    match request.await {
+    let request = http.api().delete_message(channel, message);
+    match request.reason(reason.unwrap_or_default()).await {
         Ok(_) => Ok(true),
         // discord: developers/topics/opcodes-and-status-codes.mdx, 10008
         // "Unknown message".
@@ -383,11 +380,11 @@ pub(super) async fn delete_batch(
     // discord: developers/resources/message.mdx, "Bulk Delete Messages":
     // messages that do not exist are no error, so after a failure the
     // same request is safe to send again.
-    let mut request = http.api().bulk_delete_messages(channel, body).idempotent();
-    if let Some(reason) = reason {
-        request = request.reason(reason);
-    }
-    request.await?;
+    http.api()
+        .bulk_delete_messages(channel, body)
+        .idempotent()
+        .reason(reason.unwrap_or_default())
+        .await?;
     Ok(true)
 }
 

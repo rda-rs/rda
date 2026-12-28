@@ -200,11 +200,10 @@ impl IntoFuture for Prune {
             if !self.compute_prune_count {
                 body = body.compute_prune_count(false);
             }
-            let mut request = self.http.api().prune_guild(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            let result = request.await?;
+            let request = self.http.api().prune_guild(self.guild, body);
+            let result = request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(result.pruned.and_then(|count| u64::try_from(count).ok()))
         })
     }

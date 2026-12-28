@@ -150,11 +150,12 @@ impl IntoFuture for CreateSticker {
             let file = Upload::bytes(self.file_name()?, self.file);
             let form = CreateGuildStickerRequest::new(self.name, self.tags, file)
                 .description(self.description);
-            let mut request = self.http.api().create_guild_sticker(self.guild, form);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_guild_sticker(self.guild, form)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -264,15 +265,13 @@ impl IntoFuture for EditSticker {
                     None => body.clear_description(),
                 };
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_sticker(self.guild, self.sticker, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -328,14 +327,12 @@ impl IntoFuture for DeleteSticker {
     // discord: developers/resources/sticker.mdx, "Delete Guild Sticker".
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut request = self
+            Ok(self
                 .http
                 .api()
-                .delete_guild_sticker(self.guild, self.sticker);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .delete_guild_sticker(self.guild, self.sticker)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

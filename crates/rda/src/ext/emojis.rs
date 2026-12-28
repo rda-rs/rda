@@ -122,11 +122,12 @@ impl IntoFuture for CreateEmoji {
             if !self.roles.is_empty() {
                 body = body.roles(unique_roles(self.roles));
             }
-            let mut request = self.http.api().create_guild_emoji(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_guild_emoji(self.guild, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -220,15 +221,13 @@ impl IntoFuture for EditEmoji {
             if let Some(roles) = self.roles {
                 body = body.roles(unique_roles(roles));
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_emoji(self.guild, self.emoji, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -283,11 +282,11 @@ impl IntoFuture for DeleteEmoji {
     /// unknown emoji.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut request = self.http.api().delete_guild_emoji(self.guild, self.emoji);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            self.http
+                .api()
+                .delete_guild_emoji(self.guild, self.emoji)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(())
         })
     }

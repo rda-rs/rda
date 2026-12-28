@@ -74,14 +74,12 @@ impl IntoFuture for DeleteMessage {
                 self.gate
                     .others_message(message.channel_id, author, required)?;
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
-                .delete_message(message.channel_id, message.id);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .delete_message(message.channel_id, message.id)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -144,17 +142,13 @@ impl IntoFuture for PinMessage {
             let api = self.http.api();
             let reason = self.reason.as_deref();
             if self.pin {
-                let mut request = api.create_pin(channel, message);
-                if let Some(reason) = reason {
-                    request = request.reason(reason);
-                }
-                request.await?;
+                api.create_pin(channel, message)
+                    .reason(reason.unwrap_or_default())
+                    .await?;
             } else {
-                let mut request = api.delete_pin(channel, message);
-                if let Some(reason) = reason {
-                    request = request.reason(reason);
-                }
-                request.await?;
+                api.delete_pin(channel, message)
+                    .reason(reason.unwrap_or_default())
+                    .await?;
             }
             Ok(())
         })
@@ -395,13 +389,13 @@ impl MoveMembers {
         let mut outcome = BulkOutcome::default();
         let mut users = self.users.into_iter();
         while let Some(user) = users.next() {
-            let mut request =
+            let request =
                 EditMember::new(self.http.clone(), self.gate.clone(), self.guild, user)
                     .move_to(self.channel);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            match request.await {
+            match request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await
+            {
                 Ok(_) => outcome.ok.push(user),
                 Err(error) => {
                     outcome.failed.push(user);
@@ -520,11 +514,10 @@ impl IntoFuture for SwitchInvites {
                 features.push(GuildFeature::InvitesDisabled);
             }
             let body = UpdateGuildRequest::new().features(features);
-            let mut request = api.update_guild(self.guild, body).idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            api.update_guild(self.guild, body)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(true)
         })
     }

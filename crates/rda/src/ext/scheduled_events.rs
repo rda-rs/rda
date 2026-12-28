@@ -531,11 +531,11 @@ impl IntoFuture for CreateScheduledEvent {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let (body, http, guild, reason) = self.body()?;
-            let mut request = http.api().create_guild_scheduled_event(guild, body);
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(http
+                .api()
+                .create_guild_scheduled_event(guild, body)
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -808,15 +808,13 @@ impl IntoFuture for EditScheduledEvent {
             // Guild Scheduled Event Status Transitions": none leads from a
             // status to itself, so a repeat would fail although the first
             // try worked.
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_scheduled_event(self.guild, self.event, body.into())
-                .idempotent_if(self.status.is_none());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent_if(self.status.is_none())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

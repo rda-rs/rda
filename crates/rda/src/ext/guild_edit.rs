@@ -330,11 +330,13 @@ impl IntoFuture for EditGuild {
                 body = body.discovery_splash(image_data(&image, NO_LIMIT, "discovery image")?);
             }
             self.gate.guild(self.guild, Permissions::MANAGE_GUILD)?;
-            let mut request = self.http.api().update_guild(self.guild, body).idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .update_guild(self.guild, body)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

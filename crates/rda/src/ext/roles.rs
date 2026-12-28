@@ -219,11 +219,12 @@ impl IntoFuture for CreateRole {
             if let Some(emoji) = unicode_emoji {
                 body = body.unicode_emoji(emoji);
             }
-            let mut request = self.http.api().create_guild_role(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_guild_role(self.guild, body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -435,15 +436,13 @@ impl IntoFuture for EditRole {
             if self.clear_unicode_emoji {
                 body = body.clear_unicode_emoji();
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_guild_role(self.guild, self.role, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -509,11 +508,11 @@ impl IntoFuture for DeleteRole {
             // discord: developers/resources/guild.mdx, "Delete Guild Role"
             // (MANAGE_ROLES, X-Audit-Log-Reason).
             self.gate.role(self.guild, self.role, RoleAction::Delete)?;
-            let mut request = self.http.api().delete_guild_role(self.guild, self.role);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            self.http
+                .api()
+                .delete_guild_role(self.guild, self.role)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(())
         })
     }

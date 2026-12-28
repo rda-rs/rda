@@ -130,11 +130,12 @@ impl IntoFuture for CreateStageInstance {
             if let Some(event) = self.event {
                 body = body.guild_scheduled_event_id(event);
             }
-            let mut request = self.http.api().create_stage_instance(body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_stage_instance(body)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -206,15 +207,13 @@ impl IntoFuture for EditStageInstance {
             }
             self.gate
                 .channel(self.channel, ChannelAction::Require(MODERATOR))?;
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_stage_instance(self.channel, body)
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -271,11 +270,11 @@ impl IntoFuture for DeleteStageInstance {
         Box::pin(async move {
             self.gate
                 .channel(self.channel, ChannelAction::Require(MODERATOR))?;
-            let mut request = self.http.api().delete_stage_instance(self.channel);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            self.http
+                .api()
+                .delete_stage_instance(self.channel)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(())
         })
     }

@@ -156,28 +156,21 @@ impl IntoFuture for EditOverwrite {
             }
             let reason = self.reason.as_deref();
             if merged.is_empty() {
-                let mut request = self
-                    .http
+                self.http
                     .api()
-                    .delete_channel_permission_overwrite(self.channel, self.target.id());
-                if let Some(reason) = reason {
-                    request = request.reason(reason);
-                }
-                request.await?;
+                    .delete_channel_permission_overwrite(self.channel, self.target.id())
+                    .reason(reason.unwrap_or_default())
+                    .await?;
                 return Ok(None);
             }
             let body = SetChannelPermissionOverwriteRequest::new(self.target.kind())
                 .allow(merged.allow)
                 .deny(merged.deny);
-            let mut request = self.http.api().set_channel_permission_overwrite(
-                self.channel,
-                self.target.id(),
-                body,
-            );
-            if let Some(reason) = reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            self.http
+                .api()
+                .set_channel_permission_overwrite(self.channel, self.target.id(), body)
+                .reason(reason.unwrap_or_default())
+                .await?;
             Ok(Some(merged))
         })
     }

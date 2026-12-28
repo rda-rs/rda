@@ -181,14 +181,13 @@ impl IntoFuture for CloneChannel {
             if let Some(parent) = self.parent {
                 body = body.parent_id(parent);
             }
-            let mut request = self
+            let request = self
                 .http
                 .api()
                 .create_guild_channel(original.guild_id, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            let copy = request.await?;
+            let copy = request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             let flags = original.flags & COPIED_FLAGS;
             Ok(with_flags(&self.http, copy, flags, self.reason.as_deref()).await)
         })
@@ -269,11 +268,11 @@ impl IntoFuture for SyncOverwrites {
             };
             let body =
                 UpdateGuildChannelRequest::new().permission_overwrites(overwrites_of(&category));
-            let mut request = api.update_channel(self.channel, body.into()).idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            match request.await? {
+            let request = api.update_channel(self.channel, body.into()).idempotent();
+            match request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?
+            {
                 Channel::Guild(channel) => Ok(channel),
                 _ => Err(Error::internal("a server's channel became something else")),
             }

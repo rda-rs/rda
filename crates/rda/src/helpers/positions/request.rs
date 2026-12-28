@@ -185,14 +185,11 @@ impl IntoFuture for SetRolePosition {
             if plan.is_empty() {
                 return Ok(plan);
             }
-            let mut request = self
-                .http
+            self.http
                 .api()
-                .bulk_update_guild_roles(self.guild, plan.clone());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .bulk_update_guild_roles(self.guild, plan.clone())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(plan)
         })
     }
@@ -308,14 +305,11 @@ impl IntoFuture for SetChannelPosition {
             if plan.is_empty() {
                 return Ok(plan);
             }
-            let mut request = self
-                .http
+            self.http
                 .api()
-                .bulk_update_guild_channels(guild, plan.clone());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .bulk_update_guild_channels(guild, plan.clone())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(plan)
         })
     }

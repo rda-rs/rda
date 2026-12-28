@@ -484,11 +484,10 @@ impl IntoFuture for CreateChannel {
                         .deny(merged.deny)
                 }));
             }
-            let mut request = self.http.api().create_guild_channel(self.guild, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            let created = request.await?;
+            let request = self.http.api().create_guild_channel(self.guild, body);
+            let created = request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?;
             Ok(with_flags(&self.http, created, self.flags, self.reason.as_deref()).await)
         })
     }
@@ -507,14 +506,11 @@ pub(super) async fn with_flags(
         return channel;
     }
     let body = UpdateGuildChannelRequest::new().flags(channel.flags | flags);
-    let mut request = http
+    let request = http
         .api()
         .update_channel(channel.id, body.into())
         .idempotent();
-    if let Some(reason) = reason {
-        request = request.reason(reason);
-    }
-    match request.await {
+    match request.reason(reason.unwrap_or_default()).await {
         Ok(Channel::Guild(changed)) => changed,
         Ok(_) => channel,
         Err(error) => {
@@ -961,15 +957,13 @@ impl IntoFuture for EditChannel {
             if let Some(position) = position {
                 body = body.position(position.into());
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_channel(self.channel, body.into())
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -1022,11 +1016,12 @@ impl IntoFuture for DeleteChannel {
     /// community updates channels).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut request = self.http.api().delete_channel(self.channel);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .delete_channel(self.channel)
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

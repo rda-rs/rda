@@ -328,14 +328,12 @@ impl EditMember {
             };
         }
 
-        let mut request = http
+        Ok(http
             .api()
             .update_guild_member(guild, user, body)
-            .idempotent();
-        if let Some(reason) = &reason {
-            request = request.reason(reason);
-        }
-        Ok(request.await?)
+            .idempotent()
+            .reason(reason.as_deref().unwrap_or_default())
+            .await?)
     }
 }
 
@@ -498,25 +496,21 @@ impl AddRoles {
             let mut all = current;
             all.extend(missing);
             let body = UpdateGuildMemberRequest::new().roles(all);
-            let mut request = http
-                .api()
+            http.api()
                 .update_guild_member(guild, user, body)
-                .idempotent();
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .idempotent()
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?;
             return Ok(());
         }
         for role in &roles {
             gate.role(guild, *role, RoleAction::Assign)?;
         }
         for role in roles {
-            let mut request = http.api().add_guild_member_role(guild, user, role);
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            http.api()
+                .add_guild_member_role(guild, user, role)
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?;
         }
         Ok(())
     }
@@ -615,13 +609,11 @@ impl ChangeRoles {
             self.gate.role(self.guild, role, RoleAction::Assign)?;
         }
         let body = UpdateGuildMemberRequest::new().roles(roles);
-        let mut request = api
+        Ok(api
             .update_guild_member(self.guild, self.user, body)
-            .idempotent();
-        if let Some(reason) = &self.reason {
-            request = request.reason(reason);
-        }
-        Ok(request.await?)
+            .idempotent()
+            .reason(self.reason.as_deref().unwrap_or_default())
+            .await?)
     }
 }
 
@@ -723,22 +715,18 @@ impl RemoveRoles {
         if let Some(current) = current {
             let left = current.into_iter().filter(|role| !roles.contains(role));
             let body = UpdateGuildMemberRequest::new().roles(left);
-            let mut request = http
-                .api()
+            http.api()
                 .update_guild_member(guild, user, body)
-                .idempotent();
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+                .idempotent()
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?;
             return Ok(());
         }
         for role in roles {
-            let mut request = http.api().delete_guild_member_role(guild, user, role);
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            request.await?;
+            http.api()
+                .delete_guild_member_role(guild, user, role)
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?;
         }
         Ok(())
     }

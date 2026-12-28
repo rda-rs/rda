@@ -254,14 +254,14 @@ impl IntoFuture for CreateInvite {
                     .target_user_id(user),
                 None => body,
             };
-            let mut request = self
+            let request = self
                 .http
                 .api()
                 .create_channel_invite(self.channel, body.into());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            match request.await? {
+            match request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?
+            {
                 Invite::Guild(invite) => Ok(invite),
                 // A channel invite always leads to a guild.
                 other => Err(Error::internal(format!(
@@ -341,11 +341,12 @@ impl IntoFuture for DeleteInvite {
             // discord: developers/resources/invite.mdx, "Delete Invite"
             // (MANAGE_CHANNELS on its channel or MANAGE_GUILD,
             // X-Audit-Log-Reason).
-            let mut request = self.http.api().delete_invite(code.as_str());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .delete_invite(code.as_str())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }

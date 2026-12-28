@@ -166,11 +166,12 @@ impl IntoFuture for CreateThread {
             if let Some(after) = self.auto_archive {
                 body = body.auto_archive_duration(after);
             }
-            let mut request = self.http.api().create_thread(self.channel, body.into());
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(self
+                .http
+                .api()
+                .create_thread(self.channel, body.into())
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -274,14 +275,13 @@ impl IntoFuture for CreateMessageThread {
             // announcement threads)
             let required = ChannelAction::Require(Permissions::CREATE_PUBLIC_THREADS);
             self.gate.channel(self.channel, required)?;
-            let mut request =
+            let request =
                 self.http
                     .api()
                     .create_thread_from_message(self.channel, self.message, body);
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+            Ok(request
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -468,14 +468,12 @@ impl IntoFuture for CreatePost {
             if let Some(slowmode) = slowmode {
                 body = body.rate_limit_per_user(slowmode);
             }
-            let mut request = http
+            Ok(http
                 .api()
                 .create_thread(channel, body.into())
-                .post_files(&files);
-            if let Some(reason) = &reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .post_files(&files)
+                .reason(reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
@@ -735,15 +733,13 @@ impl IntoFuture for EditThread {
             if let Some(after) = self.auto_archive {
                 body = body.auto_archive_duration(after);
             }
-            let mut request = self
+            Ok(self
                 .http
                 .api()
                 .update_channel(self.thread, body.into())
-                .idempotent();
-            if let Some(reason) = &self.reason {
-                request = request.reason(reason);
-            }
-            Ok(request.await?)
+                .idempotent()
+                .reason(self.reason.as_deref().unwrap_or_default())
+                .await?)
         })
     }
 }
