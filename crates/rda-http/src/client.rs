@@ -35,7 +35,7 @@ use crate::proxy::{
 use crate::ratelimit::{
     AcquireError, BrakeLevel, DEFAULT_GLOBAL_PER_SECOND, ForbiddenGuilds, INVALID_REQUEST_LIMIT,
     InvalidRequests, RateLimitHeaders, RateLimitStats, RateLimiter, SublimitKey, Sublimits,
-    TooManyKind, classify_429, limiter_holds_retry,
+    TooManyKind, asked_wait, classify_429, limiter_holds_retry,
 };
 use crate::retry_budget::RetryBudget;
 use crate::route::{Major, Method, Route, RouteKind};
@@ -1849,10 +1849,9 @@ impl Http {
                     .acquire(route, priority, max_wait)
                     .await
                     .map_err(|error| match error {
-                        AcquireError::RateLimited { retry_after } => HttpError::RateLimited {
-                            route: route.to_string(),
-                            retry_after,
-                        },
+                        AcquireError::RateLimited { retry_after } => {
+                            HttpError::__rate_limited(route.to_string(), retry_after)
+                        }
                         _ => HttpError::RateLimiterUnavailable {
                             route: route.to_string(),
                         },
@@ -2053,7 +2052,11 @@ impl Http {
                 }
                 return Err(HttpError::RateLimited {
                     route: route.to_string(),
-                    retry_after: too_many.retry_after,
+                    retry_after: asked_wait(lookup, &bytes),
+                    kind: Some(too_many.kind),
+                    // Most answers are only about the wait. A code of 0 says
+                    // nothing either.
+                    error: DiscordError::parse(&bytes).filter(|error| error.code != 0),
                 });
             }
             if let Some(permit) = permit {
@@ -2214,10 +2217,7 @@ impl Inner {
             // sublimit that keeps moving cannot hold the request longer.
             let waited = now.saturating_duration_since(started);
             if waited.saturating_add(remaining) > max_wait {
-                return Err(HttpError::RateLimited {
-                    route: route.to_string(),
-                    retry_after: remaining,
-                });
+                return Err(HttpError::__rate_limited(route.to_string(), remaining));
             }
             tracing::debug!(?remaining, "waiting for a sublimit to reset");
             self.clock.sleep(remaining).await;
@@ -2514,10 +2514,7 @@ impl Inner {
             let turn = guard.background_next.max(now);
             let wait = turn.saturating_duration_since(now);
             if wait > max_wait {
-                return Err(HttpError::RateLimited {
-                    route: route.to_string(),
-                    retry_after: wait,
-                });
+                return Err(HttpError::__rate_limited(route.to_string(), wait));
             }
             guard.background_next = turn + self.background_spacing;
             turn
@@ -2959,12 +2956,12 @@ fn proxy_outcome(route: &Route, response: &http::Response<Bytes>) -> Option<Prox
     let status = response.status().as_u16();
     let route = route.to_string();
     Some(match ProxyRefusal::parse(refusal) {
-        Some(ProxyRefusal::RateLimited) => ProxyOutcome::Fail(HttpError::RateLimited {
+        Some(ProxyRefusal::RateLimited) => ProxyOutcome::Fail(HttpError::__rate_limited(
             route,
-            retry_after: header(RETRY_AFTER.as_str())
+            header(RETRY_AFTER.as_str())
                 .and_then(crate::ratelimit::seconds)
                 .unwrap_or(Duration::from_secs(1)),
-        }),
+        )),
         Some(ProxyRefusal::Brake) => ProxyOutcome::Fail(HttpError::InvalidRequestBrake {
             route,
             count: header(INVALID_REQUESTS_HEADER)

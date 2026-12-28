@@ -16,6 +16,7 @@ use crate::builders::ValidationError;
 use crate::circuit::CircuitClass;
 use crate::oauth::LinkedRolesError;
 use crate::proxy::ProxyRefusal;
+use crate::ratelimit::TooManyKind;
 use crate::transport::{TransportError, TransportErrorKind};
 
 /// The most field errors kept of one response.
@@ -209,8 +210,18 @@ pub enum HttpError {
     RateLimited {
         /// The route, as `METHOD /template`.
         route: String,
-        /// When the request could go.
+        /// When the request could go. For some limits that is much later
+        /// than a request can wait, such as the next day.
         retry_after: Duration,
+        /// Which kind of limit Discord's last answer was about. `None` when
+        /// the request was not sent, because its wait was known already.
+        kind: Option<TooManyKind>,
+        /// What Discord said, when it named an
+        /// [error code](crate::error::codes) for the limit, such as
+        /// [`SLOWMODE_RATE_LIMIT`](codes::SLOWMODE_RATE_LIMIT) or
+        /// [`MAX_DAILY_COMMAND_CREATES`](codes::MAX_DAILY_COMMAND_CREATES);
+        /// [`code`](Self::code) gives it too. Most limits have none.
+        error: Option<DiscordError>,
     },
     /// Cloudflare is blocking this IP after too many invalid requests; nothing
     /// but interaction responses should be sent until `retry_after` has passed.
@@ -459,6 +470,8 @@ impl HttpError {
         Self::RateLimited {
             route: route.into(),
             retry_after,
+            kind: None,
+            error: None,
         }
     }
 
@@ -541,13 +554,17 @@ impl HttpError {
         }
     }
 
-    /// Discord's JSON error code, for an answer with a JSON error body.
+    /// Discord's JSON error code, for an answer with a JSON error body, also
+    /// one that names the [limit](Self::RateLimited) a request hit.
     ///
     /// `Some(0)` is Discord's general error, which says no more than the
     /// [status](Self::status); a body that names no code reads the same.
     pub fn code(&self) -> Option<u32> {
         match self {
             Self::Status {
+                error: Some(error), ..
+            }
+            | Self::RateLimited {
                 error: Some(error), ..
             } => Some(error.code),
             _ => None,
@@ -603,10 +620,17 @@ impl fmt::Debug for RedactedBody {
 impl fmt::Debug for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RateLimited { route, retry_after } => f
+            Self::RateLimited {
+                route,
+                retry_after,
+                kind,
+                error,
+            } => f
                 .debug_struct("RateLimited")
                 .field("route", route)
                 .field("retry_after", retry_after)
+                .field("kind", kind)
+                .field("error", error)
                 .finish(),
             Self::CloudflareBan { route, retry_after } => f
                 .debug_struct("CloudflareBan")
@@ -857,12 +881,22 @@ impl HttpError {
 impl fmt::Display for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RateLimited { route, retry_after } => {
-                write!(
-                    f,
-                    "{route} is rate limited for another {retry_after:?}; retry later"
-                )
-            }
+            Self::RateLimited {
+                route,
+                retry_after,
+                error: Some(error),
+                ..
+            } => write!(
+                f,
+                "{route} is rate limited for another {retry_after:?}: {} (code {}); retry later",
+                error.message, error.code
+            ),
+            Self::RateLimited {
+                route, retry_after, ..
+            } => write!(
+                f,
+                "{route} is rate limited for another {retry_after:?}; retry later"
+            ),
             Self::CloudflareBan { route, retry_after } => write!(
                 f,
                 "{route} failed: Cloudflare blocked this IP for {retry_after:?} after too many invalid requests \
@@ -1142,10 +1176,7 @@ mod tests {
             transport(TransportErrorKind::Timeout).culprit(),
             Culprit::Network
         );
-        let rate_limited = HttpError::RateLimited {
-            route: "GET /users/@me".to_owned(),
-            retry_after: Duration::from_secs(2),
-        };
+        let rate_limited = HttpError::__rate_limited("GET /users/@me", Duration::from_secs(2));
         assert_eq!(
             rate_limited.retry_class(),
             RetryClass::After(Duration::from_secs(2))

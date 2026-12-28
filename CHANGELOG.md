@@ -658,6 +658,10 @@ need none of it.
 
 ### Added
 
+- `HttpError::RateLimited` says which kind of limit was hit (`kind`) and what
+  Discord wrote about it (`error`), and `code()` gives the code: a channel's
+  slowmode or the daily limit of new commands can be told from an ordinary
+  limit. `retry_after` is no longer cut to an hour.
 - `transport::ResponseLimit`: a request to a `Transport` can say how large its
   response may be.
 - `Resolver::any_channel` and `find_any_channel` look up an ID that may be a

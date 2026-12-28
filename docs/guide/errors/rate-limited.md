@@ -18,6 +18,9 @@ to an interaction never waits.
   role changes in a loop): batch the requests, or move the work to a
   [job](../jobs.md), which may wait.
 - For work that can wait, raise the request's limit with `.max_wait(..)`.
+- Some limits have a code of their own: `error.http_error()` and its
+  `code()` tell a channel's slowmode (20016) or the daily limit of new
+  commands (30034) from the others.
 - `error.retry_class()` is `RetryClass::After(retry_after)`, so a job
   retries at the right time.
 - To answer differently, look for it in your bot's [error

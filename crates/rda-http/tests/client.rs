@@ -9,8 +9,9 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall, secs};
 use rda_http::api::CreateMessageInteractionCallbackRequest;
 use rda_http::client::{Body, Http};
-use rda_http::error::HttpError;
+use rda_http::error::{HttpError, codes};
 use rda_http::local::{LocalRequest, LocalResponse};
+use rda_http::ratelimit::TooManyKind;
 use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
 use rda_model::id::{ApplicationId, InteractionId, MessageId};
@@ -231,6 +232,29 @@ async fn a_sublimit_429_is_retried_after_its_wait_within_max_wait() {
         3,
         "no retry past max_wait"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_with_a_code_of_its_own_is_told_in_the_error() {
+    let daily = response(
+        429,
+        &[("via", "1.1 google")],
+        r#"{"message": "Max number of daily application command creates has been reached (200)",
+            "code": 30034, "retry_after": 40000.5, "global": false}"#,
+    );
+    let (http, _clock) = client(&Script::new([daily]));
+    let route = route(Method::Post, RouteKind::Standard);
+    let error = http.request(&route, None, secs(5)).await.unwrap_err();
+    assert_eq!(error.code(), Some(codes::MAX_DAILY_COMMAND_CREATES));
+    assert!(error.to_string().contains("daily"), "{error}");
+    let HttpError::RateLimited {
+        kind, retry_after, ..
+    } = error
+    else {
+        panic!("{error}");
+    };
+    assert_eq!(kind, Some(TooManyKind::Sublimit));
+    assert_eq!(retry_after, Duration::from_millis(40_000_500));
 }
 
 #[tokio::test(start_paused = true)]

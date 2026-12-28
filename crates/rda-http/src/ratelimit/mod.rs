@@ -17,8 +17,8 @@ pub use brakes::{
     BrakeLevel, INVALID_REQUEST_LIMIT, InvalidRequests, SharedCounters, SharedCountersError,
 };
 pub(crate) use forbidden::ForbiddenGuilds;
-pub(crate) use headers::seconds;
 pub use headers::{RateLimitHeaders, Scope, TooMany, TooManyKind, classify_429};
+pub(crate) use headers::{asked_wait, seconds};
 pub(crate) use state::limiter_holds_retry;
 pub use stats::RateLimitStats;
 pub(crate) use sublimit::{SublimitKey, Sublimits};

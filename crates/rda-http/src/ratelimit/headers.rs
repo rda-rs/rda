@@ -129,6 +129,10 @@ const DEFAULT_BAN: Duration = Duration::from_secs(3600);
 /// until the process restarts.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
 
+/// The longest wait an error reports: more than any limit of Discord, and
+/// no value a program cannot add to the time.
+const MAX_ASKED_WAIT: Duration = Duration::from_secs(7 * 24 * 3600);
+
 /// What kind of 429 a response is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -199,13 +203,9 @@ impl TooMany {
 pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &[u8]) -> TooMany {
     let json = body_retry_after(body);
     let headers = RateLimitHeaders::parse(header);
-    let retry_header = header("retry-after").and_then(|value| value.trim().parse::<u64>().ok());
-    let retry_after = json
-        .and_then(|value| value.retry_after)
-        .or(retry_header.map(Duration::from_secs))
-        .or(headers.as_ref().map(|headers| headers.reset_after))
-        .unwrap_or(DEFAULT_RETRY_AFTER)
-        .min(MAX_RETRY_AFTER);
+    let retry_header = retry_header(header);
+    let retry_after =
+        wait_of(json, retry_header, || Some(headers.as_ref()?.reset_after)).min(MAX_RETRY_AFTER);
     let global = json.is_some_and(|value| value.global);
     let shared = header("x-ratelimit-scope").is_some_and(|scope| scope == "shared");
     let kind = match &headers {
@@ -234,6 +234,36 @@ pub fn classify_429<'a>(header: impl Fn(&str) -> Option<&'a str> + Copy, body: &
         None => TooManyKind::Sublimit,
     };
     TooMany { kind, retry_after }
+}
+
+/// How long a 429 response asks to wait, also when that is longer than
+/// anything is closed for: a daily limit may say hours. The parameters are those of [`classify_429`].
+pub(crate) fn asked_wait<'a>(
+    header: impl Fn(&str) -> Option<&'a str> + Copy,
+    body: &[u8],
+) -> Duration {
+    wait_of(body_retry_after(body), retry_header(header), || {
+        Some(RateLimitHeaders::parse(header)?.reset_after)
+    })
+}
+
+/// The wait the body, the `Retry-After` header or the bucket headers ask for,
+/// the first of them that names one.
+fn wait_of(
+    body: Option<Body>,
+    retry_header: Option<u64>,
+    reset_after: impl FnOnce() -> Option<Duration>,
+) -> Duration {
+    body.and_then(|value| value.retry_after)
+        .or_else(|| retry_header.map(Duration::from_secs))
+        .or_else(reset_after)
+        .unwrap_or(DEFAULT_RETRY_AFTER)
+        .min(MAX_ASKED_WAIT)
+}
+
+/// The whole seconds of the `Retry-After` header.
+fn retry_header<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<u64> {
+    header("retry-after").and_then(|value| value.trim().parse().ok())
 }
 
 #[derive(Clone, Copy)]
