@@ -2,7 +2,8 @@
 
 use std::fmt;
 use std::future::poll_fn;
-use std::pin::Pin;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
@@ -31,7 +32,8 @@ pub enum AcquireError {
         /// When the request could have gone.
         retry_after: Duration,
     },
-    /// The rate limiter task is gone (it was shut down or crashed).
+    /// The rate limiter task is gone (it was shut down), or it crashed
+    /// while the request waited; it starts again then, for later requests.
     Unavailable,
 }
 
@@ -112,6 +114,9 @@ enum Message {
     },
     /// A grant was never delivered: give its slots back.
     Refund { key: RouteKey, kind: RouteKind },
+    /// Makes the limiter panic.
+    #[cfg(test)]
+    Break,
 }
 
 /// Hands out permits to send REST requests within Discord's rate limits.
@@ -121,6 +126,10 @@ enum Message {
 /// only one request through on a route whose bucket is unknown, applies the
 /// global limit and releases waiters in order. The work for a request does
 /// not grow with the number of requests that wait on other routes.
+///
+/// Should the task panic, which is a bug, the requests that wait fail with
+/// [`AcquireError::Unavailable`] and the limiter goes on with an empty
+/// state: it learns the buckets again from the next responses.
 ///
 /// Cloning gives another handle to the same limiter. The task ends when the
 /// last handle and the last permit are dropped; waiting requests then fail
@@ -143,12 +152,13 @@ impl RateLimiter {
         let task = Actor {
             mailbox: mailbox.clone(),
             clock: Arc::clone(&clock),
+            global_per_second,
             limiter: Limiter::new(global_per_second),
             waiting: Waiting::default(),
             next_seq: 0,
             shares: Shares::default(),
         };
-        let handle = runtime.spawn(Box::pin(task.run()));
+        let handle = runtime.spawn(Box::pin(task.keep_running()));
         (Self { mailbox, clock }, handle)
     }
 
@@ -310,6 +320,7 @@ fn look() {
 struct Actor {
     mailbox: Mailbox<Message>,
     clock: Arc<dyn Clock>,
+    global_per_second: u32,
     limiter: Limiter,
     waiting: Waiting,
     next_seq: u64,
@@ -325,7 +336,32 @@ impl Drop for Actor {
 }
 
 impl Actor {
-    async fn run(mut self) {
+    /// Runs the limiter, starting over after a panic: every request of the
+    /// client asks this task, so it must not stay down.
+    async fn keep_running(mut self) {
+        while !self.runs_to_its_end().await {
+            // What the panic left behind may be half changed. The requests
+            // that waited are told so by dropping their replies.
+            self.limiter = Limiter::new(self.global_per_second);
+            self.waiting = Waiting::default();
+            self.shares = Shares::default();
+        }
+    }
+
+    /// Whether [`run`](Self::run) returned, rather than panicked.
+    async fn runs_to_its_end(&mut self) -> bool {
+        let mut running = pin!(self.run());
+        poll_fn(
+            |cx| match catch_unwind(AssertUnwindSafe(|| running.as_mut().poll(cx))) {
+                Ok(polled) => polled.map(|()| true),
+                // The panic hook has reported it.
+                Err(_) => Poll::Ready(false),
+            },
+        )
+        .await
+    }
+
+    async fn run(&mut self) {
         let mut sleep = self.clock.sleep_until(Mono::from_nanos(u64::MAX));
         loop {
             let message = poll_fn(|cx| {
@@ -389,6 +425,8 @@ impl Actor {
                     self.limiter.refund(key, kind);
                     self.bucket_changed(key, now);
                 }
+                #[cfg(test)]
+                Some(Message::Break) => panic!("the limiter broke"),
                 None => fired = true,
             }
             if !self.waiting.is_empty() {
@@ -577,6 +615,39 @@ mod tests {
             _ => None,
         })
         .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_limiter_that_panicked_starts_over() {
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let runtime = TokioRuntime::new(TaskTracker::new());
+        let (limiter, _task) = RateLimiter::spawn(&runtime, clock, 50);
+        let route = Route::new(
+            Method::Get,
+            "/channels/{channel_id}",
+            Major::Channel(1),
+            RouteKind::Standard,
+            "/channels/1".to_owned(),
+        );
+        let ask = || {
+            let (limiter, route) = (limiter.clone(), route.clone());
+            tokio::spawn(async move { limiter.acquire(&route, Priority::Realtime, secs(60)).await })
+        };
+        // The bucket is unknown, so the second request waits for the first.
+        let first = ask().await.unwrap().unwrap();
+        let waiting = ask();
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        assert!(limiter.mailbox.push(Message::Break).is_ok());
+        assert_eq!(
+            waiting.await.unwrap().unwrap_err(),
+            AcquireError::Unavailable
+        );
+        let later = ask().await.unwrap().expect("the limiter runs again");
+        // The response to a request from before says nothing wrong.
+        first.complete(Some(headers()), None);
+        later.complete(Some(headers()), None);
+        assert!(ask().await.unwrap().is_ok());
     }
 
     /// How often the limiter looks at a route for each request, while
