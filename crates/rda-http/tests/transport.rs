@@ -99,6 +99,19 @@ async fn bodies_over_the_limit_fail_without_the_url_in_the_error() {
     server.join().unwrap();
 }
 
+#[tokio::test]
+async fn a_connection_that_takes_too_long_was_never_made() {
+    let mut config = TransportConfig::default();
+    config.connect_timeout = Duration::from_millis(50);
+    let transport = ReqwestTransport::new(&config).unwrap();
+    // An address for documentation, where nobody answers.
+    let error = transport
+        .send(request("http://192.0.2.1:81/"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), TransportErrorKind::Connect);
+}
+
 /// Sends one `POST` to the API at `base_url`, which cannot be reached; the
 /// metrics the client reported.
 async fn metrics_of_a_failed_request(base_url: &str) -> Arc<Registry> {

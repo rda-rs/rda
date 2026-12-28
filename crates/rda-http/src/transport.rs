@@ -431,7 +431,7 @@ mod native {
     /// Like [`strip`], and names the proxy when a tunnel through one could
     /// not be made: "check the network" does not lead anyone to it.
     fn explain(error: reqwest::Error, proxy: Option<String>) -> TransportError {
-        let (true, false, Some(proxy)) = (error.is_connect(), error.is_timeout(), proxy) else {
+        let (true, Some(proxy)) = (error.is_connect(), proxy) else {
             return strip(error);
         };
         let error = error.without_url();
@@ -454,14 +454,16 @@ mod native {
 
     /// Classifies a reqwest error and drops its URL, which may hold a token.
     fn strip(error: reqwest::Error) -> TransportError {
-        let timeout = error.is_timeout();
-        let connect = error.is_connect();
-        let error = error.without_url();
-        let kind = match (timeout, connect) {
-            (true, _) => TransportErrorKind::Timeout,
-            (_, true) => TransportErrorKind::Connect,
-            _ => TransportErrorKind::Other,
+        // A connection that took too long is both, and what counts is that
+        // the request was never sent.
+        let kind = if error.is_connect() {
+            TransportErrorKind::Connect
+        } else if error.is_timeout() {
+            TransportErrorKind::Timeout
+        } else {
+            TransportErrorKind::Other
         };
+        let error = error.without_url();
         TransportError::new(kind, Some(Box::new(error)))
     }
 

@@ -1613,6 +1613,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- A connection that could not be made in time fails with
+  `TransportErrorKind::Connect` instead of `Timeout`. The request was never
+  sent, so it is tried again, also a `POST`.
 - One unusually long rate limit window no longer makes all later windows of
   its bucket as long, which let requests wait, or fail, that Discord would have
   accepted.
