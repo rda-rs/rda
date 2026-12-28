@@ -8,7 +8,8 @@ it; closing archives and locks the thread.
 **Needs:** no intents. In the panel's channel, which must be a normal text
 channel (Discord allows private threads only there), the bot needs
 **Create Private Threads**, **Send Messages in Threads** and **Manage
-Threads** (to lock the thread). "Staff" means members with Manage Threads:
+Threads** (to lock the thread). `/ticket-panel` posts no panel where one of
+these is missing, and says what is wrong. "Staff" means members with Manage Threads:
 they see every private thread in the channel without being added. See
 [Give the bot a permission](how-do-i.md#give-the-bot-a-permission). For a
 ticket in a channel of its own, see
@@ -26,6 +27,12 @@ use rda::prelude::*;
     bot_permissions = CREATE_PRIVATE_THREADS | SEND_MESSAGES_IN_THREADS | MANAGE_THREADS,
 )]
 async fn ticket_panel(ctx: Ctx) -> Result {
+    // discord: developers/topics/threads.mdx, "Public & Private Threads".
+    rda::ensure!(
+        ctx.channel().await?.kind() == ChannelType::GuildText,
+        "A ticket is a private thread, which only a text channel can have. \
+         Use the command in one."
+    );
     ctx.reply("Need help? Open a ticket and the team will answer you privately.")
         .component(Component::row([Button::primary(
             "Open a ticket",

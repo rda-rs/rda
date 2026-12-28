@@ -17,6 +17,12 @@ use rda::prelude::*;
     bot_permissions = CREATE_PRIVATE_THREADS | SEND_MESSAGES_IN_THREADS | MANAGE_THREADS,
 )]
 async fn ticket_panel(ctx: Ctx) -> Result {
+    // discord: developers/topics/threads.mdx, "Public & Private Threads".
+    rda::ensure!(
+        ctx.channel().await?.kind() == ChannelType::GuildText,
+        "A ticket is a private thread, which only a text channel can have. \
+         Use the command in one."
+    );
     ctx.reply("Need help? Open a ticket and the team will answer you privately.")
         .component(Component::row([Button::primary(
             "Open a ticket",
