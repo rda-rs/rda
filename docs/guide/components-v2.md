@@ -87,6 +87,9 @@ message's rules, and RDA checks them before sending:
       .file(Upload::bytes("report.txt", text.into_bytes()))
   ```
 
+  Debug builds log a warning when no component of a new message shows a
+  file, or when one refers to a file the message does not have.
+
 - Up to 40 components in all, nested ones and section texts included,
   and up to 4000 characters across all text displays.
 - Buttons and overflow menus sit in action rows or as a section's

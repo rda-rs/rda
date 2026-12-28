@@ -70,8 +70,9 @@ Going the other way, `Mention::parse("<@!80351110224678912>")` reads a
 user, role or channel mention (`UserId::from_mention` and its siblings
 read one kind), `InviteCode::parse` (in `rda::model::utils::args`)
 takes an invite code or a `discord.gg` / `discord.com/invite` link,
-`Mention::find_all(text)` and `CustomEmoji::find_all(text)` go through all
-mentions or custom emojis of a text, and
+`Mention::find_all(text)`, `CustomEmoji::find_all(text)` and
+`InviteCode::find_all(text)` go through all mentions, custom emojis or
+invite links of a text, and
 `strip_markdown` removes the markdown markers from text while keeping
 the text, for logs and other places where markdown does not render.
 

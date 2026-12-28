@@ -94,7 +94,8 @@ channel.send(&ctx, Reply::new().content("The log:").file(log)).await?;
 
 - File names are cleaned to the characters Discord keeps (`error
   log.txt` becomes `error_log.txt`); use `upload.name()` for the
-  `attachment://` reference so it matches.
+  `attachment://` reference so it matches. Debug builds log a warning when
+  a new message refers to a file it does not have.
 - To send a file from another website, download it with a
   [`Fetcher`](web-requests.md) and give the bytes to `Upload::bytes`.
 - `description` is the alt text screen readers read.
