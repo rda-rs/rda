@@ -730,6 +730,41 @@ mod tests {
         assert_eq!(global.key(user, guild, None), CooldownKey::Global);
     }
 
+    #[test]
+    fn every_scope_counts_for_whom_its_name_says() {
+        let user = UserId::new(1).unwrap();
+        let guild = GuildId::new(2).unwrap();
+        let channel = ChannelId::new(3).unwrap();
+        let of_user = CooldownKey::User(user);
+        let of_channel = CooldownKey::Channel(channel);
+        for (scope, in_a_server, in_a_dm) in [
+            (
+                CooldownScope::Global,
+                CooldownKey::Global,
+                CooldownKey::Global,
+            ),
+            (CooldownScope::User, of_user, of_user),
+            (
+                CooldownScope::Member,
+                CooldownKey::Member(guild, user),
+                of_user,
+            ),
+            (CooldownScope::Channel, of_channel, of_channel),
+            (CooldownScope::Guild, CooldownKey::Guild(guild), of_user),
+        ] {
+            let key = key_for(scope, user, Some(guild), Some(channel));
+            assert_eq!(key, in_a_server, "{scope:?} in a server");
+            let key = key_for(scope, user, None, Some(channel));
+            assert_eq!(key, in_a_dm, "{scope:?} in a DM");
+            let key = key_for(scope, user, Some(guild), None);
+            let expected = match scope {
+                CooldownScope::Channel => of_user,
+                _ => in_a_server,
+            };
+            assert_eq!(key, expected, "{scope:?} without a channel");
+        }
+    }
+
     /// Two processes' cooldowns on one store share a burst of two uses per
     /// ten seconds by the store's clock.
     ///
