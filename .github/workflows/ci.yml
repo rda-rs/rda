@@ -158,8 +158,9 @@ jobs:
       - name: Check rda with one feature at a time
         run: |
           failed=""
-          for feature in anyhow cache framework i18n local-store metrics-025 oauth \
-              otel-033 postgres redis redis-cluster telemetry webhook-events; do
+          for feature in anyhow cache cron flows framework i18n kafka lavalink \
+              local-store metrics-025 nats oauth otel-033 persist postgres record \
+              redis redis-broker redis-cluster telemetry voice webhook-events; do
             echo "::group::$feature"
             cargo +stable check -p rda --no-default-features --features "$feature,tls-aws-lc" \
               || failed="$failed $feature"
