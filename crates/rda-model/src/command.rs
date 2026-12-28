@@ -1303,6 +1303,18 @@ fn check_options(options: &[CommandOption], parent: &str, depth: u8) -> Result<(
         {
             return Err(CommandError::new(&path, "a group holds only subcommands"));
         }
+        // discord: developers/interactions/application-commands.mdx,
+        // "Subcommands and Subcommand Groups": subcommands in a group are
+        // "the only kind of nesting supported".
+        if option.kind == OptionKind::SubCommand
+            && option.options.iter().any(|sub| sub.kind.is_subcommand())
+        {
+            return Err(CommandError::new(
+                &path,
+                "a subcommand holds only parameters; subcommands nest as command, subcommand \
+                 group and subcommand",
+            ));
+        }
         if !option.kind.is_subcommand() {
             if option.required && optional_seen {
                 return Err(CommandError::new(&path, "required options must come first"));
@@ -1965,6 +1977,20 @@ mod tests {
         assert!(grouped.normalized().to_json().contains(r#""type":2"#));
         assert_ne!(renamed.normalized(), ban().normalized());
         assert_eq!(ban().normalized().name(), "ban");
+    }
+
+    #[test]
+    fn a_subcommand_holds_no_subcommands() {
+        let option = |kind, name: &str| CommandOption::new(kind, name, "Text");
+        for inner in [OptionKind::SubCommand, OptionKind::SubCommandGroup] {
+            let outer = option(OptionKind::SubCommand, "outer").option(option(inner, "inner"));
+            let error = CommandSpec::slash("mod", "Moderation")
+                .option(outer)
+                .validate()
+                .unwrap_err();
+            assert_eq!(error.path, "mod outer");
+            assert!(error.what.contains("group"), "{error}");
+        }
     }
 
     #[test]
