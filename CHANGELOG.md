@@ -1464,6 +1464,9 @@ need none of it.
 
 ### Changed
 
+- Template `community`: only administrators can turn on `/server-log`. It
+  reports the deleted and edited messages of every channel the bot sees, and
+  Manage Server alone does not let a member see those.
 - **Edits and new messages survive a short failure at Discord.** The helpers
   of `rda::ext`, replies and followup edits send an edit again after a network
   error or a server error, up to three times. New channel messages are sent

@@ -1,7 +1,9 @@
 //! Reports what happens in a server to one of its channels: what moderators
 //! do, changed settings, deleted and edited messages, and who joins and
 //! leaves. Each server chooses the channel with `/server-log`; keep it
-//! private, since it shows deleted messages.
+//! private, since it shows deleted messages. It reports every channel the
+//! bot sees, also those that a moderator does not, so only administrators
+//! can turn it on.
 //!
 //! Needs the View Audit Log permission and the Server Members and Message
 //! Content intents. The text of a deleted message is known only while the
@@ -53,7 +55,9 @@ pub fn plugin(app: &mut App<'_>) -> Result {
     name = "server-log",
     guild_only,
     ephemeral,
-    default_permissions = MANAGE_GUILD,
+    default_permissions = ADMINISTRATOR,
+    // A server can give the command to other roles; the bot checks again.
+    user_permissions = ADMINISTRATOR,
     // Discord reports what moderators do only to bots that may see it.
     bot_permissions = VIEW_AUDIT_LOG
 )]
@@ -96,7 +100,7 @@ async fn audit_log_entry(entry: GuildAuditLogEntryCreate, ctx: EventCtx) -> Resu
     // Deleted messages are reported from their own events.
     if matches!(
         entry.action_type,
-        Action::MessageDelete | Action::MessageBulkDelete
+        Some(Action::MessageDelete | Action::MessageBulkDelete)
     ) {
         return Ok(());
     }
@@ -197,8 +201,11 @@ fn about(title: &str, color: Color, user: &User) -> Embed {
 
 /// The action in words: `ChannelOverwriteCreate` is "Channel overwrite
 /// created".
-fn title(action: AuditLogActionType) -> String {
+fn title(action: Option<AuditLogActionType>) -> String {
     use AuditLogActionType as Action;
+    let Some(action) = action else {
+        return "Something changed".to_owned();
+    };
     match action {
         Action::MemberBanAdd => return "Member banned".to_owned(),
         Action::MemberBanRemove => return "Member unbanned".to_owned(),
@@ -235,8 +242,8 @@ fn title(action: AuditLogActionType) -> String {
 }
 
 /// The entry's target as a mention where Discord has one for it.
-fn target(action: AuditLogActionType, id: GenericId) -> String {
-    let name = format!("{action:?}");
+fn target(action: Option<AuditLogActionType>, id: GenericId) -> String {
+    let name = action.map_or_else(String::new, |action| format!("{action:?}"));
     let id = id.get();
     if name.starts_with("Member") || name == "BotAdd" {
         format!("<@{id}>")
@@ -349,7 +356,7 @@ mod tests {
             (Action::RoleUpdate, "Role changed"),
             (Action::MessageUnpin, "Message unpinned"),
         ] {
-            assert_eq!(title(action), words);
+            assert_eq!(title(Some(action)), words);
         }
     }
 
