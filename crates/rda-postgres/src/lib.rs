@@ -220,9 +220,10 @@ impl PostgresStore {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
-    /// cannot be reached or refuses the login, or the tables cannot be
-    /// created; (`Corrupt`) when the schema was written by a newer version
+    /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
+    /// without a TLS feature; (`Unavailable`) when the server cannot be
+    /// reached or refuses the login, or the tables cannot be created;
+    /// (`Corrupt`) when the schema was written by a newer version
     /// of this crate. The message never contains the password.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
@@ -504,9 +505,10 @@ impl PostgresStoreBuilder {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL is invalid, the server
-    /// cannot be reached or refuses the login, or the tables cannot be
-    /// created or do not have the needed version; (`Corrupt`) when the
+    /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
+    /// without a TLS feature; (`Unavailable`) when the server cannot be
+    /// reached or refuses the login, or the tables cannot be created or do
+    /// not have the needed version; (`Corrupt`) when the
     /// schema was written by a newer version of this crate. The message
     /// never contains the password.
     pub async fn connect(self) -> Result<PostgresStore, StoreError> {

@@ -311,9 +311,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL
-    /// is invalid or the server cannot be reached. The message never
-    /// contains the URL.
+    /// [`StoreError`]: `Invalid` when the URL is invalid or the server
+    /// refuses the login, `Unavailable` when it cannot be reached. The
+    /// message never contains the URL.
     ///
     /// # Examples
     ///
@@ -374,9 +374,9 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the URL
-    /// is invalid, the server cannot be reached or the tables cannot be
-    /// created. The message never contains the password.
+    /// [`StoreError`]: `Invalid` when the URL is invalid, `Unavailable` when
+    /// the server cannot be reached or refuses the login, or the tables
+    /// cannot be created. The message never contains the password.
     ///
     /// # Examples
     ///
