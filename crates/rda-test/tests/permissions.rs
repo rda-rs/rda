@@ -98,6 +98,50 @@ fn bot() -> (TestBot, Runs) {
 }
 
 #[tokio::test(start_paused = true)]
+async fn owners_pass_the_user_requirement_only_when_the_bot_lets_them() {
+    use rda::interaction::command::Owners;
+
+    const OWNER: u64 = 77;
+
+    for skip in [false, true] {
+        let runs = Runs::default();
+        let state = runs.clone();
+        let bot = TestBot::new(move |router| {
+            let owners = Owners::new([rda_model::id::UserId::new(OWNER).unwrap()]);
+            router
+                .state(state)
+                .state(owners.with_skip_permissions(skip))
+                .register(ban)
+                .register(purge)
+        });
+        let content = async |command: &str, user: u64, app: Permissions| {
+            let out = bot
+                .slash(command)
+                .guild(GUILD)
+                .user(user)
+                .member_permissions(Permissions::SEND_MESSAGES)
+                .app_permissions(app)
+                .send()
+                .await;
+            out.reply().unwrap().content().unwrap().to_owned()
+        };
+        let owner = content("purge", OWNER, Permissions::empty()).await;
+        if skip {
+            assert_eq!(owner, "Purged");
+        } else {
+            assert!(owner.contains("You need the Manage Messages"), "{owner}");
+        }
+        let other = content("purge", 78, Permissions::empty()).await;
+        assert!(other.contains("You need the Manage Messages"), "{other}");
+        // What the bot needs, it needs for its owner too.
+        let refused = content("ban", OWNER, Permissions::SEND_MESSAGES).await;
+        let who = if skip { "❌ I need" } else { "❌ You need" };
+        assert!(refused.starts_with(who), "{refused}");
+        assert_eq!(runs.count(), usize::from(skip));
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_missing_bot_permission_is_refused_with_its_name() {
     let (bot, runs) = bot();
     let out = bot

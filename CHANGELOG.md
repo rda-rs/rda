@@ -677,6 +677,11 @@ need none of it.
 
 ### Added
 
+- `owners_skip_permissions(true)` on the client's and the HTTP bot's builder
+  lets the bot's owners use commands without the `user_permissions` these ask
+  for. It is off by default, never covers what the bot itself needs, and each
+  such use is logged. `Owners::with_skip_permissions` does the same for a
+  router in tests.
 - `cooldown = ..` can be repeated on a command, a group and a component, and
   `.cooldown(..)` on their builders adds another limit instead of replacing
   the first: once per 10 seconds per user and 20 times a minute per server,

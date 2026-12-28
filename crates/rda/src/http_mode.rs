@@ -264,6 +264,8 @@ pub struct HttpBotBuilder {
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
     config: WorkerConfig,
+    /// Whether the owners need no `user_permissions`.
+    owners_skip_permissions: bool,
     replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(not(target_arch = "wasm32"))]
     health_path: Option<String>,
@@ -441,6 +443,21 @@ impl HttpBotBuilder {
     /// ```
     pub fn owners(self, users: impl IntoIterator<Item = rda_model::id::UserId>) -> Self {
         self.state(crate::interaction::command::Owners::new(users))
+    }
+
+    /// Lets the [`owners`](Self::owners) use commands without the
+    /// permissions these ask of their users (`user_permissions`). Off by
+    /// default, and a no-op without a list of owners.
+    ///
+    /// Think twice before turning it on: such a command does what it does
+    /// with the bot's permissions, so an owner can ban or purge through the
+    /// bot in every server it is in. Each use that passes this way is logged
+    /// at info level. What the bot itself needs, required SKUs, `check`
+    /// functions and what Discord enforces before the bot hears of a use
+    /// still count.
+    pub fn owners_skip_permissions(mut self, skip: bool) -> Self {
+        self.owners_skip_permissions = skip;
+        self
     }
 
     /// Uses `locales` for translations (see [`i18n`](mod@crate::i18n)):
@@ -766,6 +783,14 @@ impl HttpBotBuilder {
         for warning in self.router.missing_states() {
             tracing::warn!("{warning}");
         }
+        if self.owners_skip_permissions
+            && let Ok(owners) = self
+                .router
+                .states()
+                .get::<crate::interaction::command::Owners>()
+        {
+            owners.set_skip_permissions(true);
+        }
         if let Some(warning) = missing_owners(&self.router) {
             tracing::warn!("{warning}");
         }
@@ -909,6 +934,7 @@ impl HttpBot {
             #[cfg(feature = "i18n")]
             locales: None,
             config: WorkerConfig::default(),
+            owners_skip_permissions: false,
             replay_store: None,
             #[cfg(not(target_arch = "wasm32"))]
             health_path: None,

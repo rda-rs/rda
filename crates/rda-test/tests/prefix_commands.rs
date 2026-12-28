@@ -596,9 +596,8 @@ async fn the_interaction_is_absent_for_messages_and_present_for_slash_uses() {
     running.stop_within(LIMIT).await;
 }
 
-#[tokio::test]
-async fn permissions_and_owners_are_checked_for_messages() {
-    let mut running = start(PrefixConfig::new().prefix("!")).await;
+/// The fixture's server with a role `MOD` that may manage messages.
+fn guild_with_a_mod_role() -> String {
     let role = |id: u64, name: &str, permissions: Permissions| {
         format!(
             r#"{{"id":"{id}","name":"{name}","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,
@@ -614,14 +613,19 @@ async fn permissions_and_owners_are_checked_for_messages() {
         ),
         role(MOD, "Mod", Permissions::MANAGE_MESSAGES),
     ];
-    let guild = FIXTURE.replacen(
+    FIXTURE.replacen(
         "\n  \"roles\": [],",
         &format!("\n  \"roles\": [{}],", roles.join(",")),
         1,
-    );
+    )
+}
+
+#[tokio::test]
+async fn permissions_and_owners_are_checked_for_messages() {
+    let mut running = start(PrefixConfig::new().prefix("!")).await;
     running
         .connection
-        .dispatch("GUILD_CREATE", &guild)
+        .dispatch("GUILD_CREATE", &guild_with_a_mod_role())
         .await
         .unwrap();
     send(&mut running, 100, 40, "!purge", &in_guild(&[])).await;
@@ -646,6 +650,29 @@ async fn permissions_and_owners_are_checked_for_messages() {
     assert_eq!(content(2), "❌ Only the bot's owners can use this.");
     assert_eq!(content(3), "❌ This only works in a server.");
     assert_eq!(content(4), format!("server {GUILD}"));
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn an_owner_can_be_let_past_the_permissions_of_the_user() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .owners_skip_permissions(true)
+        // Naming the owners afterwards keeps the setting.
+        .owners([UserId::new(40).unwrap()])
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running
+        .connection
+        .dispatch("GUILD_CREATE", &guild_with_a_mod_role())
+        .await
+        .unwrap();
+    send(&mut running, 100, 40, "!purge", &in_guild(&[])).await;
+    send(&mut running, 101, 41, "!purge", &in_guild(&[])).await;
+    let bodies = posted(&running, 2).await;
+    assert_eq!(reply_to(&bodies, "100"), "purged 7");
+    let refused = reply_to(&bodies, "101");
+    assert!(refused.starts_with("❌ You need"), "{refused}");
     running.stop_within(LIMIT).await;
 }
 

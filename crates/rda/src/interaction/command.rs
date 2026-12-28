@@ -43,7 +43,7 @@ use rda_model::raw::RawValue;
 
 use super::IncomingInteraction;
 use super::autocomplete::{AutocompleteCtx, Suggestion};
-use super::ctx::GUILD_ONLY;
+use super::ctx::{GUILD_ONLY, States};
 use super::resolved::Resolved;
 use super::scope::Scope;
 use crate::error::{Error, Result};
@@ -163,6 +163,8 @@ struct OwnerList {
     users: Vec<UserId>,
     #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     fixed: bool,
+    /// Whether they need no `user_permissions`.
+    skip_permissions: bool,
 }
 
 impl Owners {
@@ -171,7 +173,31 @@ impl Owners {
         Self(Arc::new(std::sync::RwLock::new(OwnerList {
             users: users.into_iter().collect(),
             fixed: true,
+            skip_permissions: false,
         })))
+    }
+
+    /// Whether the owners may use commands without the permissions these ask
+    /// of their users (`user_permissions`), as set with the method
+    /// `owners_skip_permissions` of the client's or the HTTP bot's builder.
+    pub fn skip_permissions(&self) -> bool {
+        self.read().skip_permissions
+    }
+
+    /// The same list with [`skip_permissions`](Self::skip_permissions) set to
+    /// `skip`, for a router without one of these builders, as in tests.
+    #[must_use]
+    pub fn with_skip_permissions(self, skip: bool) -> Self {
+        self.set_skip_permissions(skip);
+        self
+    }
+
+    /// Sets [`skip_permissions`](Self::skip_permissions) for all clones.
+    pub(crate) fn set_skip_permissions(&self, skip: bool) {
+        self.0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .skip_permissions = skip;
     }
 
     /// Whether `user` is an owner.
@@ -201,6 +227,34 @@ impl Owners {
         self.0
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Whether `user`, who lacks permissions a command asks of them (`error`), may
+/// use it all the same, as an owner of a bot that
+/// [lets them](Owners::skip_permissions).
+pub(crate) fn owner_passes(states: &States, user: UserId, error: &Error) -> bool {
+    let passes = states
+        .get::<Owners>()
+        .is_ok_and(|owners| owners.skip_permissions() && owners.contains(user));
+    if passes {
+        tracing::info!(%user, %error, "an owner of the bot uses a command without the permissions it asks for");
+    }
+    passes
+}
+
+/// Permissions as Discord sends them in an interaction.
+fn read_permissions(value: Option<&RawValue>) -> Option<Permissions> {
+    let bits = value?.as_str()?.parse::<u128>().ok()?;
+    Some(Permissions::from_bits_retain(bits))
+}
+
+/// `required` without what `granted` covers; nothing for an administrator.
+pub(crate) fn missing(required: Permissions, granted: Permissions) -> Permissions {
+    if granted.contains(Permissions::ADMINISTRATOR) {
+        Permissions::empty()
+    } else {
+        required.difference(granted)
     }
 }
 
@@ -375,6 +429,8 @@ impl RequiredPermissions {
     ///   Discord instead.
     /// - `ADMINISTRATOR` satisfies every requirement, as it does on
     ///   Discord.
+    /// - The bot's owners pass the user requirement when
+    ///   [`Owners::skip_permissions`] is on.
     ///
     /// # Errors
     ///
@@ -386,10 +442,15 @@ impl RequiredPermissions {
     /// owners-only command, and [`Error::missing_sku`] for the first SKU
     /// without an active entitlement.
     pub fn check(&self, interaction: &IncomingInteraction) -> Result<()> {
-        self.check_payload(&interaction.payload)?;
+        let user = invoking_user(&interaction.payload);
+        if let Err(error) = self.check_user(&interaction.payload)
+            && !user.is_some_and(|user| owner_passes(&interaction.states, user, &error))
+        {
+            return Err(error);
+        }
+        self.check_bot(&interaction.payload)?;
         if self.owners_only {
             let owners = interaction.states.get::<Owners>().ok();
-            let user = invoking_user(&interaction.payload);
             // Without a known owner list nobody passes: authority is never
             // assumed.
             if !user.is_some_and(|user| owners.is_some_and(|owners| owners.contains(user))) {
@@ -406,18 +467,8 @@ impl RequiredPermissions {
         Ok(())
     }
 
-    fn check_payload(&self, payload: &RawValue) -> Result<()> {
-        fn read(value: Option<&RawValue>) -> Option<Permissions> {
-            let bits = value?.as_str()?.parse::<u128>().ok()?;
-            Some(Permissions::from_bits_retain(bits))
-        }
-        fn missing(required: Permissions, granted: Permissions) -> Permissions {
-            if granted.contains(Permissions::ADMINISTRATOR) {
-                Permissions::empty()
-            } else {
-                required.difference(granted)
-            }
-        }
+    /// Checks what the user needs.
+    fn check_user(&self, payload: &RawValue) -> Result<()> {
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Object": `member` is sent only in a guild, and
         // developers/resources/guild.mdx, "Guild Member Object": its
@@ -427,19 +478,25 @@ impl RequiredPermissions {
         if !self.user.is_empty()
             && let Some(member) = payload.get("member")
         {
-            let granted = read(member.get("permissions")).unwrap_or_else(Permissions::empty);
+            let granted =
+                read_permissions(member.get("permissions")).unwrap_or_else(Permissions::empty);
             let lacking = missing(self.user, granted);
             if !lacking.is_empty() {
                 return Err(Error::missing_user_permissions(lacking));
             }
         }
+        Ok(())
+    }
+
+    /// Checks what the bot needs.
+    fn check_bot(&self, payload: &RawValue) -> Result<()> {
         // discord: developers/interactions/receiving-and-responding.mdx,
         // "Interaction Object": `app_permissions` is not optional; it is
         // the app's permissions "in the source location of the
         // interaction", and in (G)DMs includes ATTACH_FILES | EMBED_LINKS
         // | MENTION_EVERYONE (plus USE_EXTERNAL_EMOJIS in the bot's DM).
         if !self.bot.is_empty()
-            && let Some(granted) = read(payload.get("app_permissions"))
+            && let Some(granted) = read_permissions(payload.get("app_permissions"))
         {
             let lacking = missing(self.bot, granted);
             if !lacking.is_empty() {

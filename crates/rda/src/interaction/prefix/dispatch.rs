@@ -21,7 +21,7 @@ use super::{MessageSource, PrefixConfig, PrefixSpec};
 use crate::error::{Error, ErrorKind, Result};
 #[cfg(feature = "gateway")]
 use crate::event::EventCtx;
-use crate::interaction::command::{Command, Owners, RequiredPermissions};
+use crate::interaction::command::{Command, Owners, RequiredPermissions, missing, owner_passes};
 use crate::interaction::ctx::{Ctx, DM_ONLY, GUILD_ONLY};
 use crate::interaction::router::{
     ErrorHandler, ErrorSource, Home, RouteOrigin, Router, run_error_handlers,
@@ -816,7 +816,10 @@ fn check(spec: &PrefixSpec, required: &RequiredPermissions, ctx: &Ctx) -> Result
         let granted = member_permissions(ctx, message)?;
         let lacking = missing(user, granted);
         if !lacking.is_empty() {
-            return Err(Error::missing_user_permissions(lacking));
+            let error = Error::missing_user_permissions(lacking);
+            if !owner_passes(ctx.states(), message.author.id, &error) {
+                return Err(error);
+            }
         }
     }
     if in_guild
@@ -836,15 +839,6 @@ fn check(spec: &PrefixSpec, required: &RequiredPermissions, ctx: &Ctx) -> Result
         }
     }
     Ok(())
-}
-
-/// `required` without what `granted` covers; nothing for an administrator.
-fn missing(required: Permissions, granted: Permissions) -> Permissions {
-    if granted.contains(Permissions::ADMINISTRATOR) {
-        Permissions::empty()
-    } else {
-        required.difference(granted)
-    }
 }
 
 /// The author's permissions in the message's channel: the roles from the

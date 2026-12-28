@@ -1240,7 +1240,39 @@ impl ClientBuilder {
     /// application without a team has its owner. Use this to choose other
     /// people, such as only some of the team's members, or in tests.
     pub fn owners(mut self, users: impl IntoIterator<Item = UserId>) -> Self {
+        let skip = self.owners.skip_permissions();
         self.owners = crate::interaction::command::Owners::new(users);
+        self.owners.set_skip_permissions(skip);
+        self
+    }
+
+    /// Lets the bot's [`owners`](Self::owners) use commands without the
+    /// permissions these ask of their users (`user_permissions`, and the
+    /// `default_permissions` of prefix commands). Off by default.
+    ///
+    /// It helps the people who run the bot to look at its commands in a
+    /// server where they have no special role. Think twice before turning
+    /// it on: such a command does what it does with the bot's permissions,
+    /// so an owner can ban or purge through the bot in every server it is
+    /// in, and the server's admins do not know. Each use that passes this
+    /// way is logged at info level.
+    ///
+    /// Everything else still counts: what the bot itself needs
+    /// (`bot_permissions`), required SKUs, `check` functions, `guild_only`,
+    /// and what Discord enforces for slash commands before the bot hears
+    /// of them (`default_permissions` and the server's own settings).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// # fn build() -> Result {
+    /// let client = Client::from_env()?.owners_skip_permissions(true);
+    /// # Ok(()) }
+    /// ```
+    pub fn owners_skip_permissions(self, skip: bool) -> Self {
+        self.owners.set_skip_permissions(skip);
         self
     }
 

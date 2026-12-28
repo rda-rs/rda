@@ -145,12 +145,9 @@ async fn rules(ctx: Ctx) -> Result {
 }
 ```
 
-These fields are read like the options: a field Discord sends in a shape
-RDA does not expect is `None` and never stops the command, and it counts
-in the worker's `parse_partial` statistic. `interaction.entitlements()`
-has the entitlements typed the same way (an unreadable one is
-`Parsed::Unparsed`), and the raw `interaction.payload` keeps everything as
-sent.
+A field Discord sends in a shape RDA does not expect is `None` and never
+stops the command. `interaction.entitlements()` has the entitlements, and
+the raw `interaction.payload` keeps everything as sent.
 
 ### Apps that only the user installed
 
@@ -183,6 +180,10 @@ starts; `ClientBuilder::owners([..])` sets the list yourself. An
 `HttpBotBuilder::owners([..])`, or the command refuses everyone. Everyone
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.
+
+With `owners_skip_permissions(true)` on the builder, owners also pass
+`user_permissions`, in every server. They then act there through the bot
+without the admins knowing, so leave it off unless you need it.
 
 ## Premium commands
 
