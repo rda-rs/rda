@@ -1,5 +1,10 @@
+use super::build::{
+    hidden_text_warning, old_value_notes, own_member_warning, privileged_cache_gap,
+};
+use super::commands::sync_failed;
 use super::*;
 use crate::interaction::command::Command;
+use crate::interaction::component::Component;
 
 fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
     move |name| {
@@ -485,10 +490,10 @@ fn build_lists_every_problem() {
 #[test]
 fn a_message_handler_without_message_text_is_warned_about() {
     let guilds = Intents::GUILD_MESSAGES;
-    assert!(super::hidden_text_warning(true, guilds).is_some());
-    assert!(super::hidden_text_warning(false, guilds).is_none());
-    assert!(super::hidden_text_warning(true, guilds | Intents::MESSAGE_CONTENT).is_none());
-    assert!(super::hidden_text_warning(true, Intents::DIRECT_MESSAGES).is_none());
+    assert!(hidden_text_warning(true, guilds).is_some());
+    assert!(hidden_text_warning(false, guilds).is_none());
+    assert!(hidden_text_warning(true, guilds | Intents::MESSAGE_CONTENT).is_none());
+    assert!(hidden_text_warning(true, Intents::DIRECT_MESSAGES).is_none());
 }
 
 #[test]
