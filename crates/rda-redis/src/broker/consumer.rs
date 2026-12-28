@@ -1365,8 +1365,29 @@ impl Run {
     /// Claims the pending entries of `partition` in `scope` with IDs up to
     /// `end` (an ID, exclusive with a leading `(`, or `+`), in ID order;
     /// moves those delivered too often to quarantine.
+    ///
+    /// When that fails halfway, nothing is delivered, and the entries claimed
+    /// until then get their delivery counts back: the claim is repeated, and
+    /// each try would otherwise bring them closer to quarantine.
     async fn claim(
         &self,
+        partition: u32,
+        scope: Scope,
+        end: &str,
+    ) -> Result<Vec<Entry>, StoreError> {
+        let mut taken = Vec::new();
+        let claimed = self.claim_into(&mut taken, partition, scope, end).await;
+        if claimed.is_err() {
+            self.uncount(partition, &taken).await;
+        }
+        claimed
+    }
+
+    /// [`claim`](Self::claim), noting each entry claimed and how often it
+    /// was delivered before in `taken`.
+    async fn claim_into(
+        &self,
+        taken: &mut Vec<(String, u32)>,
         partition: u32,
         scope: Scope,
         end: &str,
@@ -1425,6 +1446,11 @@ impl Run {
                 .query_async(&mut connection)
                 .await
                 .map_err(unavailable)?;
+            taken.extend(
+                foreign
+                    .iter()
+                    .map(|(id, _, count)| (id.clone(), u32::try_from(*count).unwrap_or(u32::MAX))),
+            );
             for StreamEntry {
                 id,
                 data,
@@ -1825,11 +1851,7 @@ impl Run {
     /// consumer's pending list, in order and before any new entry, once the
     /// lease was renewed (or claimed by the next owner if it is not).
     ///
-    /// Their delivery counts are set back to what they were before this
-    /// consumer took them, so a delivery that never reached a handler does
-    /// not count towards [`max_attempts`](RedisConsumer::max_attempts). An
-    /// entry another consumer claimed meanwhile is left alone. When that
-    /// fails, the counts stay one higher; delivery goes on.
+    /// Their delivery counts are [set back](Self::uncount).
     async fn leave_pending(&self, partition: u32, entries: &[(String, u32)], why: Stop) {
         if entries.is_empty() {
             return;
@@ -1842,6 +1864,16 @@ impl Run {
                 }
             }
         }
+        self.uncount(partition, entries).await;
+    }
+
+    /// Sets the delivery counts of `entries` of `partition` (each ID with its
+    /// count) back to what they were before this consumer took them, so a
+    /// delivery that never reached a handler does not count towards
+    /// [`max_attempts`](RedisConsumer::max_attempts). An entry another
+    /// consumer claimed meanwhile is left alone. When that fails, the counts
+    /// stay one higher; delivery goes on.
+    async fn uncount(&self, partition: u32, entries: &[(String, u32)]) {
         let broker = &self.config.broker;
         for entries in entries.chunks(RESET_BATCH) {
             let mut call = UNCOUNT.key(broker.stream(partition));
@@ -2750,6 +2782,54 @@ mod tests {
         }
         assert_eq!(attempts, [(3, 0), (4, 0)]);
         new.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_claim_that_fails_does_not_count_as_a_delivery() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-failed-claim").await;
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        broker.publish(&[event(1, 0), event(2, 0)]).await.unwrap();
+        // A consumer that is gone took both, the first one too often, and
+        // Redis refuses the quarantine.
+        let quarantine = broker.quarantine(0);
+        let setup = "redis.call('XGROUP', 'CREATE', KEYS[1], 'bot', '0') \
+                     local read = redis.call('XREADGROUP', 'GROUP', 'bot', 'gone', \
+                       'STREAMS', KEYS[1], '>')[1][2] \
+                     redis.call('XCLAIM', KEYS[1], 'bot', 'gone', 0, read[1][1], \
+                       'RETRYCOUNT', 9) \
+                     redis.call('SET', KEYS[2], 'no stream')";
+        let () = Script::new(setup)
+            .key(broker.stream(0))
+            .key(&quarantine)
+            .invoke_async(&mut store.connection())
+            .await
+            .unwrap();
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(1))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let mut running = start(consumer);
+        // More tries than deliveries are allowed; each takes both events.
+        eventually(|| stats.claimed() >= 4).await;
+        let () = redis::cmd("DEL")
+            .arg(&quarantine)
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        let second = timeout(LIMIT, running.received.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((second.envelope.seq, second.envelope.attempt), (2, 1));
+        assert_eq!(stats.quarantined(), 1);
+        drop(second);
+        running.stop().await;
         delete(&store, &prefix).await;
     }
 }
