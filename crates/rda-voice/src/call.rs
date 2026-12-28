@@ -533,11 +533,14 @@ impl Call {
     }
 
     /// Starts a track playing `input` and ends every other track
-    /// ([`TrackEnd::Replaced`]). Resumes a paused call. A
-    /// [`queue`](Self::queue) that was playing is paused: its songs wait
-    /// until [`Queue::resume`]. The song that played counts as skipped, so it
-    /// is gone unless the queue repeats
-    /// ([`Repeat::Queue`](crate::queue::Repeat::Queue)).
+    /// ([`TrackEnd::Replaced`]). Resumes a paused call.
+    ///
+    /// The songs that wait in the [`queue`](Self::queue) go on waiting until
+    /// [`Queue::resume`]. The song that played counts as skipped, so it is
+    /// gone unless the queue repeats
+    /// ([`Repeat::Queue`](crate::queue::Repeat::Queue)). When no song is left
+    /// the queue is not paused: one pushed later starts right away, mixed with
+    /// `input` if that still plays.
     pub fn play_only(&self, input: impl Into<Input>) -> TrackHandle {
         if let Some(queue) = self.queue.get() {
             queue.interrupt();

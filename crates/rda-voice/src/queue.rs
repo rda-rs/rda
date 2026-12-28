@@ -486,7 +486,8 @@ impl fmt::Debug for Queue {
 
 impl Queue {
     /// Adds a song at the end and returns how many songs come before it:
-    /// 0 when it plays right away.
+    /// 0 when it plays right away, or as soon as a
+    /// [paused](Self::is_paused) queue goes on.
     pub fn push(&self, song: Song) -> usize {
         self.add(|state| {
             state.upcoming.push_back(song);
@@ -571,7 +572,9 @@ impl Queue {
         self.shared.changed.notify_one();
     }
 
-    /// Whether the queue is paused.
+    /// Whether the queue is paused: by [`pause`](Self::pause), or because
+    /// songs wait since [`Call::play_only`](crate::Call::play_only) took over.
+    /// A pause of the [whole call](crate::Call::pause) is not included.
     pub fn is_paused(&self) -> bool {
         self.shared.state().paused
     }
@@ -728,13 +731,21 @@ impl Queue {
     }
 
     /// Another track takes over the call: the current song ends and the
-    /// others wait.
+    /// others wait. Without others the queue is not paused, or a song pushed
+    /// later would never start.
     pub(crate) fn interrupt(&self) {
         let mut state = self.shared.state();
-        if state.current.is_none() && state.upcoming.is_empty() {
-            return;
-        }
-        state.paused = true;
+        let waits = match &state.current {
+            None if state.upcoming.is_empty() => return,
+            None => true,
+            // Not started yet, so it waits itself.
+            Some(now) if now.track.is_none() && matches!(now.fate, Fate::Play | Fate::Wait) => true,
+            Some(now) => {
+                let comes_back = state.repeat == Repeat::Queue && now.fate != Fate::Drop;
+                comes_back || !state.upcoming.is_empty()
+            }
+        };
+        state.paused = waits;
         if state.track().is_none() {
             // Not started yet, so it waits with the others.
             state.end_current(Fate::Wait);
@@ -1070,13 +1081,9 @@ impl Shared {
             TrackEnd::Finished if state.repeat == Repeat::Song => {
                 state.upcoming.push_front(again);
             }
-            TrackEnd::Finished | TrackEnd::Stopped => {
-                if state.repeat == Repeat::Queue {
-                    state.upcoming.push_back(again);
-                }
-            }
-            TrackEnd::Replaced => {
-                state.paused = true;
+            // Whether the queue goes on after `Replaced` was decided when the
+            // other track took over.
+            TrackEnd::Finished | TrackEnd::Stopped | TrackEnd::Replaced => {
                 if state.repeat == Repeat::Queue {
                     state.upcoming.push_back(again);
                 }

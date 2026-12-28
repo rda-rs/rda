@@ -330,6 +330,32 @@ async fn songs_wait_for_a_track_that_takes_over() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_queue_without_waiting_songs_goes_on_after_a_take_over() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    // The next song comes before and after the queue noticed the end.
+    for wait in [false, true] {
+        queue.push(song("a"));
+        assert_eq!(fake.next_song(GUILD).await.title(), "a");
+        let track = queue.track().unwrap();
+        call.play_only(silence(50));
+        if wait {
+            RealClock::new().sleep(Duration::from_secs(1)).await;
+            assert!(queue.current().is_none());
+        }
+        assert!(!queue.is_paused());
+        assert_eq!(queue.push(song("b")), usize::from(!wait));
+        assert_eq!(fake.next_song(GUILD).await.title(), "b");
+        assert_eq!(track.end(), Some(TrackEnd::Replaced));
+        queue.stop();
+        while queue.current().is_some() {
+            RealClock::new().sleep(Duration::from_secs(1)).await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_repeating_queue_keeps_the_song_that_was_taken_over() {
     let fake = FakeVoice::new();
     let call = fake.voice().join(guild(), channel(1)).await.unwrap();
