@@ -151,8 +151,8 @@ impl Session {
         let mut waited = Waited::default();
         let deadline = self.clock.mono().saturating_add(wait);
         while let Some(event) = next_before(&*self.clock, deadline, &mut self.guilds).await {
+            waited.drift.extend(scan("GUILD_CREATE", event.payload()));
             if event.id() == guild {
-                waited.drift.extend(scan("GUILD_CREATE", event.payload()));
                 waited.found = true;
                 self.guild_seen = true;
                 break;
@@ -166,8 +166,8 @@ impl Session {
         let mut waited = Waited::default();
         let deadline = self.clock.mono().saturating_add(wait);
         while let Some(event) = next_before(&*self.clock, deadline, &mut self.messages).await {
+            waited.drift.extend(scan("MESSAGE_CREATE", event.payload()));
             if event.payload().id == message {
-                waited.drift.extend(scan("MESSAGE_CREATE", event.payload()));
                 waited.found = true;
                 break;
             }
