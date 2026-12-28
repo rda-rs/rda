@@ -102,7 +102,8 @@ async fn main() -> Result {
 ```
 
 `rda::shutdown_signal()` completes on Ctrl-C and on `SIGTERM`, which
-`docker stop`, Kubernetes and systemd send. The bot then stops taking
+`docker stop`, Kubernetes and systemd send; on Windows also on Ctrl-Break
+and a closed console window. The bot then stops taking
 requests, answers those it has and gives running handlers up to ten
 seconds. Give it more time than that before it is killed: Docker waits ten
 seconds, and `docker stop --time 20` waits longer.

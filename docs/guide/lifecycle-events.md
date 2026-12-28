@@ -17,8 +17,9 @@ handled like any other. Two are about the whole bot:
 })
 ```
 
-- `Shutdown` arrives once when a running client begins to stop (Ctrl-C,
-  `SIGTERM`, `client.shutdown()`, or a shard that stopped for good). The
+- `Shutdown` arrives once when a running client begins to stop: on Ctrl-C,
+  `SIGTERM` or [another signal](updating.md#graceful-shutdown), after
+  `client.shutdown()`, or when a shard stopped for good. The
   REST client still works; the handlers count against the shutdown
   allowance like every other running handler, so keep them short.
 - `Reload` arrives on `SIGHUP` under `client.run()` on Unix, and on

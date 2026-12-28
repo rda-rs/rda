@@ -8,9 +8,17 @@ What to watch for in the code you deploy is on
 
 ## Graceful shutdown
 
-`run()` runs until Ctrl-C or, on Linux and macOS, `SIGTERM`, which is
-how service managers and container runtimes (systemd, Docker,
-Kubernetes) stop a process. On shutdown the client stops taking new
+`run()` runs until the program is asked to stop:
+
+- everywhere by Ctrl-C;
+- on Linux and macOS also by `SIGTERM`, which is how service managers and
+  container runtimes (systemd, Docker, Kubernetes) stop a process;
+- on Windows also by Ctrl-Break, by closing the console window and, for a
+  service, by the shutdown of the system. After a closed window Windows
+  waits only a few seconds, so stop a bot with slow handlers with Ctrl-C.
+  A second Ctrl-C ends the process at once.
+
+On shutdown the client stops taking new
 work, closes its gateway connections and gives running handlers up to
 ten seconds to finish before it returns. It waits longer when a job worker
 or the tasks have a longer `shutdown_grace`; `.shutdown_grace(secs(30))` on
@@ -58,8 +66,7 @@ let client = Client::from_env()?
 client.run().await?;
 ```
 
-What happens on a graceful shutdown (Ctrl-C, `SIGTERM`,
-`client.shutdown()`):
+What happens on a [graceful shutdown](#graceful-shutdown):
 
 1. Each shard closes its connection in a way that keeps the session
    valid on Discord's side.
