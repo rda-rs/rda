@@ -77,8 +77,8 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
             let mut events = events;
             while let Some(event) = events.next().await {
                 let message = match event {
-                    CallEvent::SongStart { song } => format!("Now playing {}.", name(&song)),
-                    CallEvent::SongFailed { song, error } => {
+                    CallEvent::SongStart { song, .. } => format!("Now playing {}.", name(&song)),
+                    CallEvent::SongFailed { song, error, .. } => {
                         format!("Skipped {}: {error}.", name(&song))
                     }
                     _ => continue,
