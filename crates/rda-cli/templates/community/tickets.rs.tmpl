@@ -130,8 +130,9 @@ async fn open_ticket(ctx: ComponentCtx, staff: u64, log: u64) -> Result {
     Ok(())
 }
 
-/// A click on "Close", by the member who opened the ticket or the staff.
-#[component("ticket-close:{opener}:{staff}:{log}")]
+/// A click on "Close", by the member who opened the ticket or the staff. One at
+/// a time in a ticket, so that a double click saves it once.
+#[component("ticket-close:{opener}:{staff}:{log}", concurrency = per_channel(1))]
 async fn close_ticket(ctx: ComponentCtx, opener: UserId, staff: u64, log: u64) -> Result {
     let closer = ctx.user_id();
     let is_staff = ctx.member().is_ok_and(|member| {

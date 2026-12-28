@@ -922,11 +922,18 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
     running.interaction(&other).await;
     running.callbacks(5).await;
     assert!(discord.calls_to(Method::Patch, CHANNEL).is_empty());
-    // The staff's role is enough.
-    let staff = click(5, 0, 903, &close)
-        .replace(r#""id":"7""#, r#""id":"8""#)
-        .replace(r#""roles":[]"#, r#""roles":["30"]"#);
-    running.interaction(&staff).await;
+    // The staff's role is enough. A double click closes the ticket once.
+    for id in [5, 50] {
+        let staff = click(id, 0, 903, &close)
+            .replace(r#""id":"7""#, r#""id":"8""#)
+            .replace(r#""roles":[]"#, r#""roles":["30"]"#);
+        running.interaction(&staff).await;
+    }
+    let answers = running.callbacks(7).await;
+    assert!(
+        answers.iter().any(|text| text.contains("already running")),
+        "{answers:?}"
+    );
     let locked = calls(&discord, Method::Patch, CHANNEL, 1).await[0].json();
     assert_eq!(
         (&locked["archived"], &locked["locked"]),
