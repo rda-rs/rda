@@ -804,10 +804,15 @@ impl IntoFuture for EditScheduledEvent {
         Box::pin(async move {
             let body = self.body()?;
             self.gate.edit_event(self.guild, self.event)?;
-            let mut request =
-                self.http
-                    .api()
-                    .update_guild_scheduled_event(self.guild, self.event, body.into());
+            // discord: developers/resources/guild-scheduled-event.mdx, "Valid
+            // Guild Scheduled Event Status Transitions": none leads from a
+            // status to itself, so a repeat would fail although the first
+            // try worked.
+            let mut request = self
+                .http
+                .api()
+                .update_guild_scheduled_event(self.guild, self.event, body.into())
+                .idempotent_if(self.status.is_none());
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
