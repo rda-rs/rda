@@ -1619,6 +1619,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- A shard that starts a new session while the bot's event queues are full keeps
+  the session. It gave up on it after two seconds and tried again each minute,
+  which could use up the day's session starts.
 - Jobs that come faster than the catch-up pace no longer keep a queue behind
   for good: the pace rises until the worker gains on the queue, and a warning
   says so. A pace set with `CatchUp::rate` is kept.

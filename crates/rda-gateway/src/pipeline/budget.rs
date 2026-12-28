@@ -266,6 +266,18 @@ impl ShardBudget {
         })
     }
 
+    /// Charges `bytes` whether there is room for them or not: the budgets
+    /// may end up over their limits, and refuse the next frame.
+    pub(crate) fn overdraw(&self, bytes: usize) -> Charge {
+        let mut charge = Charge {
+            kib: 0,
+            process: Arc::clone(&self.process),
+            shard: Arc::clone(&self.shard),
+        };
+        charge.raise_to(bytes);
+        charge
+    }
+
     /// Charges `bytes` as soon as there is room for them.
     ///
     /// Dropping the future charges nothing. Shards that wait for the process

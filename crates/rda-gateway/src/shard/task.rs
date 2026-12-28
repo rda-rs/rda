@@ -1532,8 +1532,17 @@ impl Shard {
                 }
             }
             (0, ..) => {
-                let Some(charge) = charge.or_else(|| self.budget.try_charge(frame.len()).ok())
-                else {
+                let charge = charge
+                    .or_else(|| self.budget.try_charge(frame.len()).ok())
+                    .or_else(|| {
+                        // The READY of a new session does not wait for room.
+                        // Giving up on it would throw away a session start,
+                        // of which Discord allows only so many a day; once
+                        // there is a session, a resume costs nothing.
+                        let identifying = self.session.phase() == Phase::Identifying;
+                        identifying.then(|| self.budget.overdraw(frame.len()))
+                    });
+                let Some(charge) = charge else {
                     self.held = Some(frame);
                     return Ok(Step::None);
                 };
