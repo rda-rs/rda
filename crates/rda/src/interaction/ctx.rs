@@ -2425,11 +2425,7 @@ impl Extract for CurrentChannel {
 
 impl<E: Extract> Extract for Option<E> {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        match E::extract(ctx).await {
-            Ok(value) => Ok(Some(value)),
-            Err(error) if error.is_absence() => Ok(None),
-            Err(error) => Err(error),
-        }
+        E::extract(ctx).await.map(Some).or_else(Error::absent)
     }
 }
 

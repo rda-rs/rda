@@ -560,6 +560,17 @@ impl Error {
         }
     }
 
+    /// The value of an optional handler parameter that failed with `self`:
+    /// `None` for an [absence](Self::is_absence).
+    #[cfg(feature = "framework")]
+    pub(crate) fn absent<T>(self) -> Result<Option<T>> {
+        if self.is_absence() {
+            Ok(None)
+        } else {
+            Err(self)
+        }
+    }
+
     fn new(kind: ErrorKind, message: Option<String>, source: Option<Box<ErrorSource>>) -> Self {
         Self {
             inner: Box::new(Inner {

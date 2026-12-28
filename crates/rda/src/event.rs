@@ -2150,8 +2150,8 @@ impl fmt::Debug for EventCtx {
 }
 
 /// A value an event handler can take after the event: [`EventCtx`],
-/// [`State<T>`], [`Http`] or a type of your own that implements
-/// [`FromContext`]. Implement this trait only for a value that needs the
+/// [`State<T>`], [`Http`], a type of your own that implements
+/// [`FromContext`], or `Option` of one of these. Implement this trait only for a value that needs the
 /// [`EventCtx`] itself, such as its shard, or that makes a request.
 #[diagnostic::on_unimplemented(
     message = "an event handler can't take `{Self}`",
@@ -2192,6 +2192,17 @@ impl<T: FromContext + Send> FromEventCtx for T {
 
     fn needs_states(needs: &mut StateNeeds) {
         <T as FromContext>::needs_states(needs);
+    }
+}
+
+/// `None` when there is no such value, as `Option<State<T>>` is when no `T`
+/// was provided.
+impl<T: FromEventCtx> FromEventCtx for Option<T> {
+    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
+        T::from_event_ctx(ctx)
+            .await
+            .map(Some)
+            .or_else(Error::absent)
     }
 }
 

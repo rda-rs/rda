@@ -407,7 +407,7 @@ pub(crate) fn state_bindings(states: &[Type], private: &TokenStream) -> Vec<Toke
             // Spanned, so that a type that cannot be one is marked itself.
             let span = ty.span().resolved_at(Span::call_site());
             quote_spanned! {span=>
-                let #value = <#ty as #private::FromContext>::from_context(&ctx)?;
+                let #value = <#ty as #private::ContextParam>::context_param(&ctx)?;
             }
         })
         .collect()
@@ -455,8 +455,9 @@ mod tests {
         assert!(output.contains(". jitter (secs (5))"), "{output}");
         assert!(output.contains("Overlap :: Queue1"), "{output}");
         assert!(
-            output
-                .contains("< State < Db > as :: rda :: __private :: FromContext > :: from_context"),
+            output.contains(
+                "< State < Db > as :: rda :: __private :: ContextParam > :: context_param"
+            ),
             "{output}"
         );
         assert!(
@@ -598,7 +599,7 @@ mod tests {
         );
         let output = expand(quote!(every = secs(1)), extra).to_string();
         assert!(
-            output.contains("< u32 as :: rda :: __private :: FromContext >"),
+            output.contains("< u32 as :: rda :: __private :: ContextParam >"),
             "the compiler says what is wrong with the type: {output}"
         );
     }

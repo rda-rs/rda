@@ -183,7 +183,10 @@ async fn report(
     resolver: Resolver,
     http: Http,
     services: Services,
+    none: Option<State<u8>>,
+    some: Option<State<Db>>,
 ) -> Result {
+    assert!(none.is_none() && some.is_some());
     let guild = guild_id();
     let _ = (http.api(), ctx.scheduled_for());
     assert!(Arc::ptr_eq(&cache, &ctx.cache()?));
@@ -216,8 +219,15 @@ async fn which(ctx: Ctx, services: Services, none: Option<State<u8>>) -> Result 
     Ok(())
 }
 
-async fn joined(join: GuildMemberAdd, services: Services, notes: State<Notes>) -> Result {
-    let note = format!("{} {}", join.user.id, services.db.name);
+async fn joined(
+    join: GuildMemberAdd,
+    services: Services,
+    notes: State<Notes>,
+    none: Option<State<u8>>,
+    some: Option<State<Db>>,
+) -> Result {
+    let there = (none.is_some(), some.is_some());
+    let note = format!("{} {} {there:?}", join.user.id, services.db.name);
     notes.lock().unwrap().push(note);
     Ok(())
 }
@@ -234,7 +244,7 @@ async fn one_implementation_serves_every_handler() {
     })
     .await;
     bot.member_join(GUILD, 7).await;
-    assert_eq!(*notes.lock().unwrap(), ["7 db"]);
+    assert_eq!(*notes.lock().unwrap(), ["7 db (false, true)"]);
     bot.stop().await;
 }
 

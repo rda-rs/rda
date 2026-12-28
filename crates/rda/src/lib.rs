@@ -1724,7 +1724,7 @@ pub mod __private {
     #[cfg(not(target_arch = "wasm32"))]
     pub use crate::main_entry::{MainOutput, run_main, run_main_fn};
 
-    pub use crate::context::FromContext;
+    pub use crate::context::ContextParam;
     pub use crate::error::bail::{UserError, UserErrorFromMessage, UserErrorFromText};
 
     pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};

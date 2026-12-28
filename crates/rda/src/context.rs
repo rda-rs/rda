@@ -109,7 +109,7 @@ use rda_model::permissions::Permissions;
 use rda_model::timestamp::Timestamp;
 use rda_model::user::{Locale, User};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ext::AsHttp;
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::background;
@@ -481,6 +481,10 @@ impl CanUpdate for ModalCtx {
 /// forms) or `FromEventCtx` (events) instead. A type has one of them, not
 /// both.
 ///
+/// Every handler takes `Option` of one too: it is `None` when there is no
+/// such value, such as `Option<State<T>>` in a bot that provided no `T`, and
+/// nothing warns about the missing value then.
+///
 /// # Examples
 ///
 /// ```
@@ -535,6 +539,32 @@ pub trait FromContext: Sized {
     #[doc(hidden)]
     fn needs_states(needs: &mut StateNeeds) {
         let _ = needs;
+    }
+}
+
+/// What a `#[task]`, `#[job]` or `#[flow]` takes after its context: a
+/// [`FromContext`] value or `Option` of one. Not a public API: the generated
+/// code calls it, so that `FromContext` itself has no `Option` impl, which
+/// would overlap with the one of `Extract`.
+#[doc(hidden)]
+pub trait ContextParam: Sized {
+    /// Builds the parameter.
+    ///
+    /// # Errors
+    ///
+    /// As [`FromContext::from_context`].
+    fn context_param(ctx: &impl Context) -> Result<Self>;
+}
+
+impl<T: FromContext> ContextParam for T {
+    fn context_param(ctx: &impl Context) -> Result<Self> {
+        T::from_context(ctx)
+    }
+}
+
+impl<T: FromContext> ContextParam for Option<T> {
+    fn context_param(ctx: &impl Context) -> Result<Self> {
+        T::from_context(ctx).map(Some).or_else(Error::absent)
     }
 }
 

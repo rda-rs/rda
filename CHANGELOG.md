@@ -509,6 +509,8 @@ need none of it.
   `Form::title`, `relabel` and `describe`.
 - `channel.create_webhook(&ctx, "Deploys").client().await?` makes a webhook and
   gives the client that posts with it.
+- Events, tasks, jobs and flows take `Option<State<T>>`, and `Option` of the
+  other values, as commands do.
 - A `#[derive(Args)]` group with `#[args(prefix)]` works in commands with a
   prefix form.
 - `flow.pick::<Plan>("plan", "Which plan?")` asks with a button per variant of

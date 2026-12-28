@@ -167,7 +167,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
                 #[allow(unused_imports)]
                 use #private::{hours, ms, mins, secs};
                 #builder.run(|flow: #private::Flow| async move {
-                    #(let #names = <#types as #private::FromContext>::from_context(&flow)?;)*
+                    #(let #names = <#types as #private::ContextParam>::context_param(&flow)?;)*
                     #ident::run(flow, #(#names),*)
                         .await
                         .map_err(::core::convert::Into::<#private::Error>::into)
