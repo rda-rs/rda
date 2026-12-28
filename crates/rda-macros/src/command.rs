@@ -822,7 +822,9 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         if !option.is_known_option() {
             continue;
         }
-        if !option.optional && optional_seen {
+        // Text that is no value of an optional option is left for the next
+        // one, so a command that Discord never sees can have any order.
+        if !option.optional && optional_seen && !args.prefix_only {
             errors.at(
                 option.span,
                 "required options must come before optional ones (Discord rejects the command)",
@@ -2346,6 +2348,32 @@ mod tests {
                 "{output}"
             );
         }
+    }
+
+    #[test]
+    fn a_prefix_only_command_has_its_options_in_any_order() {
+        let warn = |attr: TokenStream| {
+            expand(
+                attr,
+                quote! {
+                    /// Warns a member, or the author of the message replied to
+                    async fn warn(
+                        ctx: Ctx,
+                        user: Option<UserId>,
+                        #[option(rest)] reason: String,
+                    ) -> R { Ok(()) }
+                },
+            )
+            .to_string()
+        };
+        let output = warn(quote!(prefix_only));
+        assert!(!output.contains("compile_error"), "{output}");
+        // This one has a slash form too.
+        let output = warn(quote!(prefix));
+        assert!(
+            output.contains("required options must come before"),
+            "{output}"
+        );
     }
 
     #[test]
