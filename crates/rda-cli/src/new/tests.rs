@@ -192,7 +192,9 @@ fn the_worker_template_builds_for_workers_without_secrets_in_files() {
         manifest.contains("\ncrate-type = [\"cdylib\", \"rlib\"]\n"),
         "{manifest}"
     );
-    assert!(file(&files, "src/bin/commands.rs").contains("(edge_bot::commands())"));
+    let commands = file(&files, "src/bin/commands.rs");
+    assert!(commands.contains("(edge_bot::commands())"));
+    assert!(commands.contains("export_commands_with"));
     assert!(
         manifest.contains("default-features = false, features = [\"worker-09\"] }\n"),
         "{manifest}"
@@ -355,6 +357,13 @@ fn the_plugin_template_is_a_tested_library() {
 #[test]
 fn the_community_template_has_one_file_per_feature() {
     let files = render(Template::Community, "club-bot", &Source::Registry).unwrap();
+    // Escaped braces around a word in the source look like a placeholder.
+    for (path, content) in files.iter().filter(|(path, _)| path.ends_with(".rs")) {
+        assert!(
+            !content.contains("club-bot"),
+            "{path} has the name filled in"
+        );
+    }
     let main = file(&files, "src/main.rs");
     for feature in ["giveaways", "server_log", "starboard", "tickets", "welcome"] {
         assert!(

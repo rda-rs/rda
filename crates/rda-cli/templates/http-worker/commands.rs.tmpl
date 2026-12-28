@@ -2,6 +2,9 @@
 //! computer. It is not part of the Worker.
 
 fn main() -> rda::Result {
+    // A bot with translations (feature `i18n`) calls `export_commands_with`
+    // here, with the same `Locales` as the Worker. Otherwise a sync registers
+    // the commands in one language only.
     #[cfg(not(target_arch = "wasm32"))]
     rda::http_mode::export_commands({{crate_name}}::commands())?;
     Ok(())
