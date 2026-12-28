@@ -1310,7 +1310,7 @@ impl<'a> RunningAction<'a> {
         Self {
             slot,
             clock,
-            _turn: slot.turns.begin(),
+            _turn: slot.turns.begin(None),
         }
     }
 }

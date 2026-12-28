@@ -33,9 +33,20 @@ const PATIENCE: Duration = Duration::from_secs(2);
 #[derive(Debug, Default)]
 pub(crate) struct Turns(Mutex<Option<Running>>);
 
-/// The handler that has its turn.
+/// The handler that has its turn, and whose click it handles.
 #[derive(Debug)]
-struct Running(Option<Arc<Waits>>);
+struct Running {
+    waits: Option<Arc<Waits>>,
+    // Only the persistent Views ask for it.
+    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+    user: Option<UserId>,
+}
+
+impl Running {
+    fn is_waiting(&self) -> bool {
+        self.waits.as_ref().is_some_and(|waits| waits.is_open())
+    }
+}
 
 /// A click's turn, which ends when this is dropped.
 #[derive(Debug)]
@@ -52,10 +63,13 @@ impl Turns {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes that the handler this is called in has its turn. Call it with
-    /// the View's lock held.
-    pub(crate) fn begin(&self) -> Turn<'_> {
-        *self.lock() = Some(Running(crate::waiting::current()));
+    /// Notes that the handler this is called in, for a click of `user`, has
+    /// its turn. Call it with the View's lock held.
+    pub(crate) fn begin(&self, user: Option<UserId>) -> Turn<'_> {
+        *self.lock() = Some(Running {
+            waits: crate::waiting::current(),
+            user,
+        });
         Turn(self)
     }
 
@@ -67,10 +81,16 @@ impl Turns {
     /// Whether the action that runs now does nothing but wait for somebody,
     /// such as for the answer to a question.
     fn is_waiting(&self) -> bool {
+        self.lock().as_ref().is_some_and(Running::is_waiting)
+    }
+
+    /// Whether the action that runs now was not started by `user` and does
+    /// nothing but wait for somebody.
+    #[cfg(feature = "gateway")]
+    pub(crate) fn waits_for_another(&self, user: Option<UserId>) -> bool {
         self.lock()
             .as_ref()
-            .and_then(|running| running.0.as_ref())
-            .is_some_and(|waits| waits.is_open())
+            .is_some_and(|running| running.user != user && running.is_waiting())
     }
 
     /// Waits for `lock`, the lock of the View, and gives the handler's place

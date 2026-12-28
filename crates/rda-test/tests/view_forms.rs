@@ -75,6 +75,33 @@ fn hall() -> Room {
     }
 }
 
+/// A room whose state is kept in the store.
+#[derive(Serialize, Deserialize)]
+struct StoredRoom(Room);
+
+impl View for StoredRoom {
+    type Action = String;
+
+    fn render(&self, ui: &mut Ui<Self>) {
+        ui.content(format!("{}: {}", self.0.name, self.0.visits));
+        ui.buttons([("Rename", "rename"), ("Visit", "visit"), ("Ask", "ask")]);
+    }
+
+    async fn on_action(&mut self, ctx: ComponentCtx, action: String) -> Result {
+        match action.as_str() {
+            "rename" => self.0.name = ctx.modal::<Rename>().await?.0.name,
+            "ask" => drop(ctx.modal::<Rename>().await?),
+            _ => self.0.visits += 1,
+        }
+        Ok(())
+    }
+}
+
+impl PersistentView for StoredRoom {
+    const NAME: &'static str = "stored-room";
+    const STATE_IN_KV: bool = true;
+}
+
 /// Opens a room anyone may use
 #[command]
 async fn room(ctx: Ctx) -> Result {
@@ -90,6 +117,15 @@ async fn lasting_room(ctx: Ctx) -> Result {
     Ok(())
 }
 
+/// Opens a room that is kept in the store
+#[command]
+async fn stored_room(ctx: Ctx) -> Result {
+    ctx.reply_persistent_view(StoredRoom(hall()))
+        .anyone()
+        .await?;
+    Ok(())
+}
+
 fn bot() -> TestBot {
     TestBot::new(|router| {
         let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
@@ -101,6 +137,8 @@ fn bot() -> TestBot {
             .state(signer)
             .state(rda::store::Store::in_memory_with_clock(Arc::new(clock)))
             .view::<Room>()
+            .view::<StoredRoom>()
+            .register(stored_room)
             .register(room)
             .register(lasting_room)
     })
@@ -112,9 +150,10 @@ fn button(outcome: &TestOutcome, label: &str) -> String {
     message.button(label).unwrap().custom_id.clone().unwrap()
 }
 
-async fn a_closed_form_gives_the_view_back(command: &str) {
+#[tokio::test(start_paused = true)]
+async fn a_closed_form_does_not_freeze_a_view() {
     let bot = bot();
-    let opened = bot.slash(command).send().await;
+    let opened = bot.slash("room").send().await;
     let (rename, visit) = (button(&opened, "Rename"), button(&opened, "Visit"));
     let form = bot.click(&rename, MESSAGE).answered().await;
     assert!(form.modal().is_some(), "{form:?}");
@@ -135,13 +174,86 @@ async fn a_closed_form_gives_the_view_back(command: &str) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_closed_form_does_not_freeze_a_view() {
-    a_closed_form_gives_the_view_back("room").await;
+async fn a_form_on_a_persistent_view_holds_nobody_else_up() {
+    for command in ["lasting_room", "stored_room"] {
+        let bot = bot();
+        let opened = bot.slash(command).send().await;
+        let (rename, visit) = (button(&opened, "Rename"), button(&opened, "Visit"));
+        let form = bot.click(&rename, MESSAGE).answered().await;
+        assert!(form.modal().is_some(), "{command}: {form:?}");
+        let other = bot.click(&visit, MESSAGE).user(8).answered().await;
+        assert_eq!(
+            other.reply().unwrap().content(),
+            Some("Hall: 1"),
+            "{command}"
+        );
+        // The user closed the form, which Discord does not tell, and clicks
+        // on: on the message they saw, or on the state in the store.
+        sleep(Duration::from_secs(5)).await;
+        let own = bot.click(&visit, MESSAGE).answered().await;
+        let expected = match command {
+            "stored_room" => "Hall: 2",
+            _ => "Hall: 1",
+        };
+        assert_eq!(own.reply().unwrap().content(), Some(expected), "{command}");
+    }
+}
+
+/// The ID of the form in `outcome`.
+fn form_id(outcome: &TestOutcome) -> String {
+    let id = &outcome.modal().unwrap()["custom_id"];
+    id.as_str().unwrap().to_owned()
+}
+
+/// The requests so far that carry `text`.
+fn sent(bot: &TestBot, text: &str) -> usize {
+    let calls = bot.discord().calls();
+    calls
+        .iter()
+        .filter(|call| format!("{call:?}").contains(text))
+        .count()
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_closed_form_does_not_freeze_a_persistent_view() {
-    a_closed_form_gives_the_view_back("lasting_room").await;
+async fn a_form_never_undoes_what_others_did_meanwhile() {
+    let bot = bot();
+    let opened = bot.slash("stored_room").send().await;
+    let visit = button(&opened, "Visit");
+
+    // Its action changes the state, which is another one by now.
+    let form = bot
+        .click(&button(&opened, "Rename"), MESSAGE)
+        .answered()
+        .await;
+    for (user, text) in [(8, "Hall: 1"), (9, "Hall: 2")] {
+        let other = bot.click(&visit, MESSAGE).user(user).answered().await;
+        assert_eq!(other.reply().unwrap().content(), Some(text));
+    }
+    let sent_form = bot
+        .submit(&form_id(&form), &[("name", "Kitchen")])
+        .on_message(MESSAGE)
+        .answered()
+        .await;
+    assert_eq!(
+        sent_form.reply().unwrap().content(),
+        Some("This menu changed in the meantime. Please try again.")
+    );
+    assert_eq!(sent(&bot, "Kitchen: 0"), 0);
+
+    // Its action leaves the state alone: the message keeps what it shows.
+    let form = bot.click(&button(&opened, "Ask"), MESSAGE).answered().await;
+    let other = bot.click(&visit, MESSAGE).user(8).answered().await;
+    assert_eq!(other.reply().unwrap().content(), Some("Hall: 3"));
+    let shown = sent(&bot, "Hall: 2");
+    bot.submit(&form_id(&form), &[("name", "Kitchen")])
+        .on_message(MESSAGE)
+        .answered()
+        .await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(sent(&bot, "Hall: 2"), shown);
+    assert_eq!(sent(&bot, "in the meantime"), 1);
+    let last = bot.click(&visit, MESSAGE).answered().await;
+    assert_eq!(last.reply().unwrap().content(), Some("Hall: 4"));
 }
 
 #[tokio::test(start_paused = true)]

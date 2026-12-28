@@ -88,13 +88,26 @@
 //!
 //! # Concurrency
 //!
-//! Clicks on one message run one at a time in a process, as those on a View
-//! in memory (see [`View::on_action`]). A state kept in
-//! the store is written with a compare-and-set, so two processes never
-//! lose each other's change (the later click fails instead). A state kept
-//! in the custom ID is the state the clicked message showed: a click that
-//! raced another one on the same message works on the older state. Set
-//! [`STATE_IN_KV`](PersistentView::STATE_IN_KV) where that matters.
+//! The clicks of one person on a message run one at a time in a process, as
+//! those on a View in memory (see [`View::on_action`]). On a View that
+//! [anyone](ReplyPersistentView::anyone) may click, people do not hold each
+//! other up, also while one of them fills in a form. What happens to the
+//! state then depends on where it is kept:
+//!
+//! - **In the custom ID**, it is the state the clicked message showed. A
+//!   click that raced another one on the same message works on the older
+//!   state, and the last one to end wins.
+//! - **In the store**, no change is lost: actions still take turns, except
+//!   that nobody waits for an action that itself waits for somebody (a form
+//!   from `ctx.modal`, `ctx.confirm(..)`). When the state changed
+//!   meanwhile, there or in another process, the action that ends later does
+//!   not save its change, and its user is asked to try again (key
+//!   `rda-view-changed`). Set
+//!   [`STATE_IN_KV`](PersistentView::STATE_IN_KV) for a state that several
+//!   people change.
+//!
+//! An action that leaves the state as it was, such as one that opens a
+//! ticket, is not affected: the message keeps what it shows by then.
 //!
 //! # Changing a View type
 //!
@@ -112,6 +125,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::BuildHasher;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -159,6 +173,7 @@ const ID_LEN: usize = 11;
 const EXPIRED: &str = "This menu expired.";
 const INVALID: &str = "This button is no longer valid.";
 const NOT_YOURS: &str = "This menu isn't yours.";
+const CHANGED: &str = "This menu changed in the meantime. Please try again.";
 
 /// A [`View`] whose state lives in its message, so that it keeps working
 /// after a restart. See the [module docs](self).
@@ -721,23 +736,40 @@ async fn click<T: PersistentView>(
         return Ok(());
     };
     let user = interaction.core.user_id;
-    let mut turn = locks.enter(interaction.core.message_id);
-    let form = Arc::clone(&turn.lock.form);
-    let opened = match form.clicked(user, interaction.responder.clock().mono()) {
-        Clicked::Go(opened) => opened,
-        Clicked::Double => return Ok(interaction.responder.defer_update().await?),
-        Clicked::Busy => return super::view::busy(&interaction).await,
+    let place = locks.enter(interaction.core.message_id);
+    // A state in the custom ID is the clicked message's: taking turns with
+    // others would not make it newer.
+    let alone = matches!(payload, Payload::Inline { owner: None, .. });
+    let in_store = matches!(payload, Payload::Record { .. });
+    let mut row = 0;
+    let (turn, form, opened) = loop {
+        let mut turn = place.turn((user.filter(|_| alone), row));
+        let form = Arc::clone(&turn.lock.form);
+        // A state in the store: nobody waits for an action that waits.
+        let passes = || in_store && turn.lock.turns.waits_for_another(user);
+        match form.clicked(user, interaction.responder.clock().mono()) {
+            Clicked::Double => return Ok(interaction.responder.defer_update().await?),
+            Clicked::Busy if !in_store => return super::view::busy(&interaction).await,
+            Clicked::Go(opened) if !passes() => {
+                if turn.wait(interaction.responder.clock()).await {
+                    break (turn, form, opened);
+                }
+                if form.opened_since(opened, user) {
+                    // The second half of a double click that opened a form.
+                    return Ok(interaction.responder.defer_update().await?);
+                }
+                if !(in_store && turn.lock.turns.waits_for_another(user)) {
+                    return super::view::waits(&interaction).await;
+                }
+            }
+            Clicked::Busy | Clicked::Go(_) => {}
+        }
+        row += 1;
     };
     let lock = Arc::clone(&turn.lock.turns);
-    if !turn.wait(interaction.responder.clock()).await {
-        if form.opened_since(opened, user) {
-            // The second half of a double click that opened a form.
-            return Ok(interaction.responder.defer_update().await?);
-        }
-        return super::view::waits(&interaction).await;
-    }
     // Ends before `turn` gives the lock to the next click.
-    let _action: Turn<'_> = lock.begin();
+    let _action: Turn<'_> = lock.begin(user);
+    let shown = place.message.shown.load(Ordering::Acquire);
     let loaded = match payload {
         Payload::Inline { owner, state } => decode(state)
             .and_then(|mut json| state_from::<T>(&mut json))
@@ -749,10 +781,11 @@ async fn click<T: PersistentView>(
         note(&interaction, texts::VIEW_EXPIRED, EXPIRED).await;
         return Ok(());
     };
-    if owner.is_some() && owner != interaction.core.user_id {
+    if owner.is_some() && owner != user {
         note(&interaction, texts::NOT_YOURS, NOT_YOURS).await;
         return Ok(());
     }
+    let before = rda_model::json::to_vec(&view)?;
     let responder = interaction.responder.clone();
     let (channel, message) = (interaction.core.channel_id, interaction.core.message_id);
     let Some(action) = T::Action::parse(action) else {
@@ -766,10 +799,35 @@ async fn click<T: PersistentView>(
         return Ok(responder.defer_update().await?);
     }
     interaction.view_click = Some(ViewClick::new(form, false));
-    let ctx = ComponentCtx::new(Ctx::new(interaction)?)?;
+    let ctx = ComponentCtx::new(Ctx::new(interaction.clone())?)?;
     view.check(&ctx).await?;
     view.on_action(ctx, action).await?;
-    let reply = views.render_with(&view, owner, record).await?;
+    // One render at a time, so that an older one never replaces a newer one.
+    let _showing = place.message.showing.lock().await;
+    let unchanged = before == rda_model::json::to_vec(&view)?;
+    if unchanged && place.message.shown.load(Ordering::Acquire) != shown {
+        // Somebody else's click updated the message meanwhile.
+        responder.auto_defer(false).await?;
+        return Ok(());
+    }
+    let reply = match views.render_with(&view, owner, record).await {
+        Ok(reply) => reply,
+        Err(error) if is_conflict(&error) => {
+            if unchanged {
+                responder.auto_defer(false).await?;
+            } else {
+                tracing::debug!(view = T::NAME, "the saved state changed during an action");
+                // The user waits where they sent the form, if there was one.
+                if let Some(form) = interaction.this_use.unanswered_submission().await {
+                    interaction.responder = form;
+                }
+                note(&interaction, texts::VIEW_CHANGED, CHANGED).await;
+            }
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    place.message.shown.fetch_add(1, Ordering::AcqRel);
     // If the action answered already, the responder edits the View's
     // message by its ID instead.
     if let Err(error) = responder.update(reply).await.map_err(Error::from) {
@@ -784,6 +842,15 @@ async fn click<T: PersistentView>(
         views.expire_later(&view, channel, message).await;
     }
     Ok(())
+}
+
+/// Whether `error` is the store's refusal of a write that expected an older
+/// version of the record.
+fn is_conflict(error: &Error) -> bool {
+    error
+        .causes()
+        .filter_map(|cause| cause.downcast_ref::<rda_store::StoreError>())
+        .any(|cause| cause.kind() == rda_store::StoreErrorKind::Conflict)
 }
 
 /// Reads a View's state; `None`, with a warning in the log, when it does
@@ -832,12 +899,28 @@ async fn load_record<T: PersistentView>(
     Ok(Some((view, owner, Some((id.to_owned(), entry.version)))))
 }
 
-/// One lock per message, so that clicks on one View run one at a time.
+/// The messages with Views that are clicked now.
 #[derive(Default)]
-struct MessageLocks(Mutex<HashMap<u64, MessageLock>>);
+struct MessageLocks(Mutex<HashMap<u64, Arc<ClickedMessage>>>);
+
+/// One message with a View, while clicks on it are handled.
+#[derive(Default)]
+struct ClickedMessage {
+    /// The rows the clicks stand in: each row runs one at a time.
+    rows: Mutex<HashMap<Row, RowLock>>,
+    /// How many times the message was rendered again.
+    shown: AtomicU64,
+    /// Held while the message is rendered again and updated.
+    showing: tokio::sync::Mutex<()>,
+}
+
+/// A row: whose it is, for people who do not take turns with each other,
+/// and its number, for those who do. The next row is for clicks that go past
+/// an action which waits for somebody.
+type Row = (Option<UserId>, u32);
 
 #[derive(Clone, Default)]
-struct MessageLock {
+struct RowLock {
     turn: Arc<tokio::sync::Mutex<()>>,
     /// The action that runs now.
     turns: Arc<Turns>,
@@ -845,36 +928,71 @@ struct MessageLock {
     form: Arc<OpenForm>,
 }
 
-/// A click's place at a message's lock, and the lock once it is its turn;
-/// removes the lock from the map when nobody else is there.
-struct MessageTurn<'a> {
+/// A click's place at a message; removes the message from the map when no
+/// other click is there.
+struct Place<'a> {
     locks: &'a MessageLocks,
-    message: u64,
-    lock: MessageLock,
+    id: u64,
+    message: Arc<ClickedMessage>,
+}
+
+/// A click's place in a row, and the lock once it is its turn; removes the
+/// row when nobody else stands in it.
+struct RowTurn<'a> {
+    message: &'a ClickedMessage,
+    row: Row,
+    lock: RowLock,
     guard: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl MessageLocks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<ClickedMessage>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// A place for a click on `message`.
-    fn enter(&self, message: Option<MessageId>) -> MessageTurn<'_> {
-        let message = message.map_or(0, MessageId::get);
-        let lock = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(message)
-            .or_default()
-            .clone();
-        MessageTurn {
+    fn enter(&self, message: Option<MessageId>) -> Place<'_> {
+        let id = message.map_or(0, MessageId::get);
+        let message = Arc::clone(self.lock().entry(id).or_default());
+        Place {
             locks: self,
+            id,
             message,
+        }
+    }
+}
+
+impl ClickedMessage {
+    fn rows(&self) -> std::sync::MutexGuard<'_, HashMap<Row, RowLock>> {
+        self.rows.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Place<'_> {
+    /// A place in `row`.
+    fn turn(&self, row: Row) -> RowTurn<'_> {
+        let lock = self.message.rows().entry(row).or_default().clone();
+        RowTurn {
+            message: &self.message,
+            row,
             lock,
             guard: None,
         }
     }
 }
 
-impl MessageTurn<'_> {
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut locks = self.locks.lock();
+        // Two are the map's and this one's: whoever comes next enters
+        // through the map, which is locked here.
+        if Arc::strong_count(&self.message) == 2 {
+            locks.remove(&self.id);
+        }
+    }
+}
+
+impl RowTurn<'_> {
     /// Waits for the clicks before this one; `false` when the action before
     /// waits for somebody (see [`Turns::wait`]).
     async fn wait(&mut self, clock: &dyn rda_base::time::Clock) -> bool {
@@ -884,17 +1002,13 @@ impl MessageTurn<'_> {
     }
 }
 
-impl Drop for MessageTurn<'_> {
+impl Drop for RowTurn<'_> {
     fn drop(&mut self) {
         drop(self.guard.take());
-        let mut locks = self.locks.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // Two are the map's and this one's: whoever comes next enters
-        // through the map, which is locked here.
-        if locks
-            .get(&self.message)
-            .is_some_and(|lock| Arc::strong_count(&lock.turn) == 2)
-        {
-            locks.remove(&self.message);
+        let mut rows = self.message.rows();
+        // As for the message: the map's and this one's.
+        if Arc::strong_count(&self.lock.turn) == 2 {
+            rows.remove(&self.row);
         }
     }
 }

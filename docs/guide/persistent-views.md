@@ -89,9 +89,11 @@ ID carries only the record's key.
   Each render then schedules the removal of its message's components at
   its expiry; a later click moves it. A failed edit is tried again. A
   message made of components alone keeps them, grayed out.
-- An action that waits for a click or a message (`ctx.confirm(..)`) blocks
-  the message's buttons until then, as in a
-  [View in memory](views.md).
+- On a View anyone may click, people do not wait for each other, also while
+  one of them fills in a form. Two clicks at the same moment work on the same
+  state, and one change is lost. Set `state_in_kv` for a state that several
+  people change: then nothing is lost, and somebody whose state changed
+  during a form is asked to try again.
 - `ctx.modal::<M>()` works in its actions as in a View in memory;
   `ctx.close_view()` does not: render the closed state without buttons.
 - Signing proves a custom ID came from the bot, not that the clicker may

@@ -1393,6 +1393,12 @@ need none of it.
 
 ### Changed
 
+- People no longer wait for each other on a persistent View that anyone may
+  click, also while one of them fills in a form its action opened. One person
+  who closed such a form kept a ticket panel busy for everybody for up to ten
+  minutes. An action that leaves the state as it was no longer puts an older
+  one back; when a state in the store changed meanwhile, the user is asked to
+  try again (`rda-view-changed`).
 - **Breaking:** `Args::complete` returns a `Result` of the suggestions. The
   derive macro writes it; only hand-written implementations change.
 - A REST request costs less CPU: the rate limiter wakes up once for a request
