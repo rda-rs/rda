@@ -677,6 +677,9 @@ need none of it.
 
 ### Added
 
+- `Embed` implements `Serialize` and `Deserialize` in Discord's own JSON
+  shape, so an embed can be a field of a settings file, a database column or
+  stored state, and what embed editors on the web make can be read as it is.
 - `AsHttp` is implemented for references and for `Arc<T>`, so
   `channel.send(&self.http, ..)` works for an `Arc` of anything that reaches
   Discord, and generic helpers take `&&ctx`.

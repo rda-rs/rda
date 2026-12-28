@@ -58,6 +58,20 @@ if let Some(received) = report.embeds.first() {
 
 `insert_field`, `remove_field` and `clear_fields` change the other fields.
 
+An `Embed` can be a field of your settings or of what you store: it is
+read and written in Discord's own JSON shape, which embed editors on the
+web make too.
+
+(Run `cargo add serde --features derive` first.)
+
+```rust
+#[derive(serde::Deserialize)]
+struct Welcome {
+    channel: ChannelId,
+    embed: Embed,
+}
+```
+
 The [`embeds` example](../../examples/examples/embeds.rs) shows a few
 complete embeds.
 

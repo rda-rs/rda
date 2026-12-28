@@ -96,6 +96,14 @@ pub const MAX_TOTAL_CHARS: usize = 6000;
 /// provider or video, an image's size) are set on the [`RichEmbed`]
 /// after converting.
 ///
+/// It is written and read with serde in the shape Discord uses for embeds,
+/// so it can stand in a configuration file, a column of a database or the
+/// stored data of a bot as it is, next to what embed editors on the web
+/// make. Reading takes what the conversion from a received
+/// [`MessageEmbed`] takes and ignores other keys. It needs a format that
+/// describes itself, such as JSON, TOML, YAML or MessagePack with named
+/// fields.
+///
 /// # Examples
 ///
 /// ```
@@ -116,6 +124,17 @@ pub const MAX_TOTAL_CHARS: usize = 6000;
 /// let json = serde_json::to_value(RichEmbed::from(embed)).unwrap();
 /// assert_eq!(json["fields"][0]["inline"], true);
 /// assert_eq!(json["color"], 0x57F287);
+/// ```
+///
+/// An embed from a file:
+///
+/// ```
+/// use rda_http::builders::Embed;
+///
+/// let text = r#"{"title": "Welcome!", "description": "Say hello.", "color": 5763719}"#;
+/// let embed: Embed = serde_json::from_str(text)?;
+/// assert_eq!(serde_json::from_str::<Embed>(&serde_json::to_string(&embed)?)?, embed);
+/// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[must_use]
@@ -465,6 +484,18 @@ impl From<&MessageEmbed> for Embed {
 impl From<MessageEmbed> for Embed {
     fn from(embed: MessageEmbed) -> Self {
         Self::from(&embed)
+    }
+}
+
+impl serde_core::Serialize for Embed {
+    fn serialize<S: serde_core::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        RichEmbed::from(self.clone()).serialize(serializer)
+    }
+}
+
+impl<'de> serde_core::Deserialize<'de> for Embed {
+    fn deserialize<D: serde_core::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        MessageEmbed::deserialize(deserializer).map(Self::from)
     }
 }
 
@@ -993,6 +1024,33 @@ mod tests {
 
     fn received(json: &str) -> MessageEmbed {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn an_embed_can_be_stored_and_read() {
+        let embed = Embed::new()
+            .title("Info")
+            .url("https://example.com")
+            .description("About \"it\"")
+            .color(Color::BLURPLE)
+            .timestamp(Timestamp::from_unix_millis(1_700_000_000_000).unwrap())
+            .field("Members", "42")
+            .inline_field("Online", "7")
+            .footer(EmbedFooter::new("Anna").icon("https://example.com/a.png"))
+            .author("Bot")
+            .image(EmbedImage::new("https://example.com/i.png").description("A chart"))
+            .thumbnail("https://example.com/t.png");
+        let text = serde_json::to_string(&embed).unwrap();
+        assert_eq!(serde_json::from_str::<Embed>(&text).unwrap(), embed);
+        // By way of a value, as formats with their own document types do.
+        let value = serde_json::to_value(&embed).unwrap();
+        assert_eq!(value, json(embed.clone()), "the shape of a request");
+        assert_eq!(serde_json::from_value::<Embed>(value).unwrap(), embed);
+
+        let empty: Embed = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, Embed::new());
+        assert_eq!(serde_json::to_string(&empty).unwrap(), "{}");
+        assert!(serde_json::from_str::<Embed>(r#"{"title": 5}"#).is_err());
     }
 
     #[test]
