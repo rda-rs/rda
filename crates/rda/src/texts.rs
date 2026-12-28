@@ -96,6 +96,7 @@
 //! | `rda-value-too-large` | `$option`, `$max` | `sides` must be at most 100. |
 //! | `rda-value-too-short` | `$option`, `$min` | `name` must be at least 2 characters long. |
 //! | `rda-value-too-long` | `$option`, `$max` | `name` must be at most 20 characters long. |
+//! | `rda-value-not-a-choice` | `$option`, `$choices` | `color` must be one of: `red`, `green`. |
 //! | `rda-choose-subcommand` | `$names` | Choose a subcommand: `add`, `list`. |
 //!
 //! The texts of the ready-made commands have `rda-help-`, `rda-ping-`,
@@ -347,6 +348,10 @@ pub const VALUE_TOO_SHORT: &str = "rda-value-too-short";
 /// The key of the text for an option of a prefix command longer than its
 /// `max_length`, with the variables `$option`, `$max`.
 pub const VALUE_TOO_LONG: &str = "rda-value-too-long";
+/// The key of the text for an option of a prefix command that is none of its
+/// `choices`, with the variables `$option`, `$choices` (each in backticks,
+/// separated by commas).
+pub const VALUE_NOT_A_CHOICE: &str = "rda-value-not-a-choice";
 /// The key of the text for a command group used as a prefix command without
 /// a subcommand, with the variable `$names`.
 pub const CHOOSE_SUBCOMMAND: &str = "rda-choose-subcommand";
@@ -678,6 +683,11 @@ fn german(text: &Text) -> Option<String> {
             words(text, "option"),
             number(text, "max")
         ),
+        VALUE_NOT_A_CHOICE => format!(
+            "`{}` muss einer dieser Werte sein: {}.",
+            words(text, "option"),
+            words(text, "choices")
+        ),
         CHOOSE_SUBCOMMAND => format!("Wähle einen Unterbefehl: {}.", words(text, "names")),
         COOLDOWN => {
             let seconds = number(text, "seconds");
@@ -978,6 +988,21 @@ mod tests {
 
     fn text(key: &'static str, args: Vec<(&'static str, Value)>) -> Text {
         Text { key, args }
+    }
+
+    #[test]
+    fn german_lists_the_choices_of_an_option() {
+        let refused = text(
+            VALUE_NOT_A_CHOICE,
+            vec![
+                ("option", Value::Text("farbe".to_owned())),
+                ("choices", Value::Text("`rot`, `blau`".to_owned())),
+            ],
+        );
+        assert_eq!(
+            german(&refused).as_deref(),
+            Some("`farbe` muss einer dieser Werte sein: `rot`, `blau`.")
+        );
     }
 
     #[test]

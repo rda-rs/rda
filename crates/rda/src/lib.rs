@@ -748,7 +748,9 @@ pub use rda_base::metrics;
 /// ```
 ///
 /// Option keys (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
-/// `max`, `min_length`, `max_length`, `channel_types = [text, voice]` (the
+/// `max`, `min_length`, `max_length`, `choices = ["red", "blue"]` or
+/// `choices = [1, 5, 10]` (the only values of a `String`, integer or `f64`
+/// option, at most 25; see below), `channel_types = [text, voice]` (the
 /// channel types a channel option offers: `text`, `dm`, `voice`,
 /// `group_dm`, `category`, `announcement`, `announcement_thread`,
 /// `public_thread`, `private_thread`, `stage_voice` (or `stage`),
@@ -780,6 +782,31 @@ pub use rda_base::metrics;
 /// before the completer, and a user who fails them gets no suggestions;
 /// `checks = false` next to `autocomplete` skips them for that option (see
 /// [`Command::autocomplete_checks_at`](crate::interaction::command::Command::autocomplete_checks_at)).
+///
+/// With `choices`, Discord lets users pick one of the values and nothing
+/// else. In a prefix use a text may be typed in any case and reaches the
+/// handler as the list has it; anything that is not listed is refused with
+/// the allowed values, or left for the parameters after it when the option
+/// is optional. Discord shows each value as it is: for names of their own,
+/// or a type that the compiler checks a `match` on, derive
+/// [`Choice`](macro@Choice) on an enum.
+///
+/// ```
+/// use rda::prelude::*;
+///
+/// /// Buys tickets: `/tickets` and `!tickets window 5`
+/// #[command(prefix)]
+/// async fn tickets(
+///     ctx: Ctx,
+///     #[option(choices = ["window", "aisle"])] seat: String,
+///     #[option(choices = [1, 2, 5], default = 1)] count: u8,
+/// ) -> Result {
+///     ctx.reply(format!("{count} at the {seat}")).await?;
+///     Ok(())
+/// }
+/// # let _ = tickets;
+/// ```
+///
 /// Names, descriptions and option counts are checked at compile time. That
 /// optional options come last is too for the plain types; the client checks
 /// it for all when it is built.
@@ -1568,7 +1595,8 @@ pub use rda_macros::include_skus;
 /// and described by the first paragraph of its doc comment (or
 /// `#[option(desc)]`; the field name if neither). The field keys are those
 /// of `#[command]` parameters (`min`, `max`, `min_length`, `max_length`,
-/// `channel_types`, `types`, `default`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
+/// `choices`, `channel_types`, `types`, `default`, `autocomplete`,
+/// `checks`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
 ///
@@ -1765,6 +1793,9 @@ pub mod __private {
     pub use crate::interaction::needs::StateNeeds;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
+    pub use crate::interaction::prefix::choices::{
+        check_choice, known_choice, prefix_choice, prefix_optional_choice,
+    };
     pub use crate::interaction::prefix::param::{
         PrefixGreedy, PrefixGroup, PrefixParam, PrefixRest, check_bounds, prefix_args,
         prefix_finish, prefix_flag_value, prefix_flags, prefix_only_option, prefix_required_flag,

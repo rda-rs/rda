@@ -160,14 +160,18 @@ fn generate(input: &DeriveInput, krate: &Path, prefix: bool, errors: &mut Errors
         let ty = option.read_ty();
         let check = file_type_check(option, krate);
         let bounds = duration_bounds(option, &private);
+        let known = option
+            .choices()
+            .map(|choices| choices.known(option, &private));
         let fill = option.fill_default();
-        if check.is_none() && bounds.is_none() && fill.is_none() {
+        if check.is_none() && bounds.is_none() && known.is_none() && fill.is_none() {
             return quote!(#binding: options.get::<#ty>(#name)?);
         }
         quote!(#binding: {
             let #binding = options.get::<#ty>(#name)?;
             #check
             #bounds
+            #known
             #fill
             #binding
         })
@@ -247,6 +251,12 @@ fn prefix_group(input: &DeriveInput, options: &[OptionParam], krate: &Path) -> T
     let reads = options.iter().map(|option| {
         let binding = &option.binding;
         let ty = option.read_ty();
+        if let Some(choices) = option.choices() {
+            // The command may have parameters after the group.
+            let read = choices.read(option, &quote!(__args), false, &private);
+            let fill = option.fill_default();
+            return quote!(let #binding: #ty = #read; #fill);
+        }
         let files = file_type_check(option, krate);
         let bounds = prefix_bounds(option, &private);
         let fill = option.fill_default();

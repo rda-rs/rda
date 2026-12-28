@@ -1188,6 +1188,12 @@ impl OptionError {
         )
     }
 
+    /// The error a handler sees for the option `name`.
+    pub(crate) fn into_error_of(mut self, name: &str) -> Error {
+        self.name = name.to_owned();
+        self.into_error()
+    }
+
     /// The error a handler sees: internal for a mismatch, a user error
     /// otherwise.
     fn into_error(self) -> Error {
@@ -1677,10 +1683,7 @@ impl<'a> Options<'a> {
     /// only works in a server."), a user who is not a member, or a value
     /// the option rejects (see [`OptionErrorKind`]).
     pub fn get<T: SlashOption>(&self, name: &str) -> Result<T> {
-        T::from_resolved(self.raw(name), &self.resolved).map_err(|mut error| {
-            error.name = name.to_owned();
-            error.into_error()
-        })
+        T::from_resolved(self.raw(name), &self.resolved).map_err(|error| error.into_error_of(name))
     }
 }
 

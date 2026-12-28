@@ -142,6 +142,50 @@ async fn choice_enums_register_choices_and_parse_values() {
 
 const CITIES: [&str; 4] = ["Paris", "Parma", "Berlin", "Porto"];
 
+/// Paints the wall
+#[rda::command]
+async fn paint(
+    ctx: rda::interaction::ctx::Ctx,
+    #[option(choices = ["red", "dark blue"])] color: String,
+    #[option(choices = [1, 2, 5])] coats: Option<u8>,
+    #[option(choices = [0.5, 1], default = 1.0)] width: f64,
+) -> rda::Result {
+    let coats = coats.unwrap_or(1);
+    ctx.reply(format!("{coats}x {color}, {width} wide")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn inline_choices_are_registered_and_checked() {
+    let spec = paint.spec();
+    assert_eq!(spec.validate(), Ok(()));
+    let json = spec.normalized().to_json();
+    for choice in [
+        r#"{"name":"dark blue","value":"dark blue"}"#,
+        r#"{"name":"5","value":5}"#,
+        r#""name":"0.5","value":0.5"#,
+    ] {
+        assert!(json.contains(choice), "{choice}: {json}");
+    }
+    assert!(!json.contains("max_value"), "{json}");
+    assert_eq!(json.matches(r#""required":true"#).count(), 1, "{json}");
+
+    let bot = TestBot::new(|router| router.register(paint));
+    let out = bot
+        .slash("paint")
+        .option("color", "dark blue")
+        .option("coats", 5)
+        .send()
+        .await;
+    assert_eq!(out.reply().unwrap().content(), Some("5x dark blue, 1 wide"));
+    let out = bot.slash("paint").option("color", "green").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("This command was changed. Please try again in a moment."),
+        "a value of an older registration"
+    );
+}
+
 async fn city_names(
     ctx: rda::interaction::autocomplete::AutocompleteCtx,
     typed: String,

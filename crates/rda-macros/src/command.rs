@@ -13,6 +13,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Attribute, Expr, FnArg, ItemFn, Lit, LitStr, Meta, Pat, Path, Type};
 
+use crate::inline_choices::{self, InlineChoices};
 use crate::limits::{COMMAND_DESCRIPTION, COMMAND_NAME, COMMAND_OPTIONS};
 use crate::settings::{KEYS, TopLevel};
 
@@ -55,6 +56,8 @@ pub(crate) struct OptionParam {
     max_length: Option<Expr>,
     /// `channel_types = [..]`, as the names of the `ChannelType` variants.
     channel_types: Option<Vec<&'static str>>,
+    /// `choices = [..]`: the only values a text or number option has.
+    choices: Option<InlineChoices>,
     /// `types = [..]`: the file types an attachment option allows.
     pub(crate) file_types: Option<Vec<String>>,
     pub(crate) autocomplete: Option<Path>,
@@ -137,6 +140,7 @@ impl OptionParam {
             min_length: None,
             max_length: None,
             channel_types: None,
+            choices: None,
             file_types: None,
             autocomplete: None,
             checks: None,
@@ -193,6 +197,16 @@ impl OptionParam {
         }
     }
 
+    /// Its `choices`, if it has any.
+    pub(crate) fn choices(&self) -> Option<&InlineChoices> {
+        self.choices.as_ref()
+    }
+
+    /// Whether the option can be left out.
+    pub(crate) fn is_optional(&self) -> bool {
+        self.optional
+    }
+
     /// Whether the parameter is a plain `bool`; a `flag` of any other type
     /// takes a value.
     fn is_bool(&self) -> bool {
@@ -213,6 +227,7 @@ impl OptionParam {
             || self.min_length.is_some()
             || self.max_length.is_some()
             || self.channel_types.is_some()
+            || self.choices.is_some()
             || self.file_types.is_some()
             || self.autocomplete.is_some()
             || self.default.is_some()
@@ -236,6 +251,9 @@ impl OptionParam {
 
 /// The option definition expression for `option` as a `SlashOption`.
 pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
+    if let Some(choices) = &option.choices {
+        return choices.spec(option, krate);
+    }
     let OptionParam { name, desc, .. } = option;
     let ty = option.read_ty();
     let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
@@ -984,9 +1002,16 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
         } else if option.is_single() {
             let check = file_type_check(option, krate);
             let bounds = duration_bounds(option, &private(krate));
+            let known = option
+                .choices
+                .as_ref()
+                .map(|choices| choices.known(option, &private(krate)));
             let read_ty = option.read_ty();
             let fill = option.fill_default();
-            quote!(let #binding: #read_ty = __ctx.options().get::<#read_ty>(#name)?; #check #bounds #fill)
+            quote! {
+                let #binding: #read_ty = __ctx.options().get::<#read_ty>(#name)?;
+                #check #bounds #known #fill
+            }
         } else {
             quote! {
                 let #binding: #ty =
@@ -1209,6 +1234,10 @@ fn prefix_methods(
         .map(|option| prefix_arg(option, &private));
     let rules = args.top.prefix_rules(&private);
     let bindings: Vec<_> = options.iter().map(|option| &option.binding).collect();
+    // What is left after it is read is left for nothing else.
+    let last_text = options
+        .iter()
+        .rfind(|option| !option.extractor_only && !option.flag);
     let reads = options.iter().map(|option| {
         let OptionParam { binding, .. } = option;
         let ty = option.read_ty();
@@ -1218,6 +1247,16 @@ fn prefix_methods(
                     &__ctx, &mut __args,
                 ).await?;
             };
+        }
+        if let Some(choices) = option
+            .choices
+            .as_ref()
+            .filter(|_| !option.rest && !option.flag)
+        {
+            let last = last_text.is_some_and(|last| std::ptr::eq(last, option));
+            let read = choices.read(option, &quote!(&mut __args), last, &private);
+            let fill = option.fill_default();
+            return quote!(let #binding: #ty = #read; #fill);
         }
         let read = if option.rest {
             quote!(<#ty as #private::PrefixRest<_>>::prefix_rest(&__ctx, &mut __args)?)
@@ -1231,6 +1270,10 @@ fn prefix_methods(
             read_flag(option, index, &private)
         } else {
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
+        };
+        let read = match &option.choices {
+            Some(choices) => choices.check(option, &read, &private),
+            None => read,
         };
         let files = file_type_check(option, krate);
         let bounds = prefix_bounds(option, &private);
@@ -1450,7 +1493,7 @@ pub(crate) fn innermost_segment(ty: &Type) -> Option<String> {
 }
 
 /// The `T` of an `Option<T>`.
-fn option_value(ty: &Type) -> Option<&Type> {
+pub(crate) fn option_value(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = ty else {
         return None;
     };
@@ -1501,6 +1544,9 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             "channel_types" => {
                 option.channel_types = Some(parse_channel_types(meta.value()?)?);
             }
+            "choices" => {
+                option.choices = Some(inline_choices::parse(meta.value()?, &option.ty)?);
+            }
             "types" => option.file_types = Some(parse_file_types(meta.value()?)?),
             "rest" => option.rest = true,
             "greedy" => option.greedy = true,
@@ -1509,8 +1555,8 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             _ => {
                 return Err(meta.error(
                     "unknown `#[option]` key; expected name, desc, min, max, min_length, \
-                     max_length, channel_types, types, autocomplete, checks, default, rest, \
-                     greedy or flag",
+                     max_length, choices, channel_types, types, autocomplete, checks, default, \
+                     rest, greedy or flag",
                 ));
             }
         }
@@ -1547,6 +1593,22 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
         }
         // With a default the option may be left out.
         option.optional = true;
+    }
+    if option.choices.is_some()
+        && (option.min.is_some()
+            || option.max.is_some()
+            || option.min_length.is_some()
+            || option.max_length.is_some()
+            || option.channel_types.is_some()
+            || option.file_types.is_some()
+            || option.autocomplete.is_some()
+            || option.greedy)
+    {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "`choices` already are the only values of the option; next to them only `name`, \
+             `desc`, `default`, `rest` and `flag` make sense",
+        ));
     }
     if option.checks.is_some() && option.autocomplete.is_none() {
         return Err(syn::Error::new_spanned(

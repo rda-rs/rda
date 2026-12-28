@@ -86,6 +86,7 @@
 mod attachment;
 #[cfg(feature = "cache")]
 mod channel;
+pub(crate) mod choices;
 #[cfg(feature = "cache")]
 mod message;
 #[cfg(feature = "cache")]

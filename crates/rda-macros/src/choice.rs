@@ -22,7 +22,7 @@ use crate::limits::{CHOICE_NAME, COMMAND_CHOICES};
 // discord: developers/interactions/application-commands.mdx, "Application
 // Command Option Choice Structure" (string values are at most 100
 // characters).
-const CHOICE_VALUE_MAX: usize = 100;
+pub(crate) const CHOICE_VALUE_MAX: usize = 100;
 
 struct Variant {
     ident: syn::Ident,
@@ -44,7 +44,7 @@ enum Kind {
 // discord: developers/interactions/application-commands.mdx, "Application
 // Command Option Type" (INTEGER: "Any integer between -2^53+1 and
 // 2^53-1").
-const INTEGER_LIMIT: i128 = (1 << 53) - 1;
+pub(crate) const INTEGER_LIMIT: i128 = (1 << 53) - 1;
 
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let input = match syn::parse2::<DeriveInput>(input) {

@@ -461,6 +461,74 @@ async fn a_choice_is_typed_by_its_value_or_name() {
     running.stop_within(LIMIT).await;
 }
 
+/// How a wall is painted
+#[derive(rda::Args)]
+#[args(prefix)]
+struct Layers {
+    /// How many layers
+    #[option(choices = [1, 2])]
+    coats: Option<u8>,
+}
+
+/// Paints a wall
+#[command(prefix)]
+async fn paint(
+    ctx: Ctx,
+    #[option(choices = ["red", "blue"])] color: String,
+    layers: Layers,
+    #[option(choices = ["living room", "hall"], default = "hall", rest)] room: String,
+) -> Result {
+    let coats = layers.coats.unwrap_or(1);
+    ctx.reply(format!("{coats}x {color} in the {room}")).await?;
+    Ok(())
+}
+
+/// Sets the volume
+#[command(prefix)]
+async fn volume(
+    ctx: Ctx,
+    #[option(choices = [50, 100])] percent: Option<u8>,
+    #[option(choices = ["left", "right"], flag)] side: Option<String>,
+) -> Result {
+    let side = side.unwrap_or_else(|| "both".to_owned());
+    ctx.reply(format!("{percent:?} {side}")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_option_with_choices_takes_only_those() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((paint, volume))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let script = [
+        ("!paint RED 2 living room", "2x red in the living room"),
+        ("!paint blue", "1x blue in the hall"),
+        ("!paint green", "❌ `color` must be one of: `red`, `blue`."),
+        (
+            "!paint red 3",
+            "❌ `room` must be one of: `living room`, `hall`.",
+        ),
+        ("!volume 50 --side LEFT", "Some(50) left"),
+        ("!volume", "None both"),
+        ("!volume 60", "❌ `percent` must be one of: `50`, `100`."),
+        (
+            "!volume --side up",
+            "❌ `side` must be one of: `left`, `right`.",
+        ),
+    ];
+    for (offset, (content, _)) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    for (offset, (content, expected)) in script.iter().enumerate() {
+        let id = (100 + offset).to_string();
+        assert_eq!(&reply_to(&bodies, &id), expected, "{content}");
+    }
+    running.stop_within(LIMIT).await;
+}
+
 #[tokio::test]
 async fn bad_input_is_answered_with_what_is_wrong() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;

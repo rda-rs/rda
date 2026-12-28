@@ -16,6 +16,7 @@ mod component;
 mod flow;
 mod group;
 mod i18n;
+mod inline_choices;
 mod job;
 mod main_fn;
 mod modal;
