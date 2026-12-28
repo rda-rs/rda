@@ -1642,7 +1642,7 @@ pub use rda_macros::Args;
 ///
 /// | Exit code | When |
 /// |---|---|
-/// | 0 | `main` returned `Ok` (a normal shutdown, after Ctrl-C, SIGTERM or one of the Windows signals of [`shutdown_signal`](client::shutdown_signal)) |
+/// | 0 | `main` returned `Ok` (a normal shutdown, after Ctrl-C, SIGTERM or on Windows Ctrl-Break, a closed console or a system shutdown) |
 /// | 78 (`EX_CONFIG`) | the configuration is at fault: a missing or invalid token, an invalid `RDA_DEV_GUILD` or other setting, a privileged intent the application may not use, an invalid shard setup, a setup the client builder refuses |
 /// | 75 (`EX_TEMPFAIL`) | trying again later may work: the daily session start limit is used up, the store is unreachable, Discord rate-limits the bot |
 /// | 70 (`EX_SOFTWARE`) | any other error |
@@ -1754,11 +1754,11 @@ macro_rules! __test_runtime {
 pub mod __private {
     pub use crate::interaction::worker::Onward;
     // Runs a `Router` without a client: for `rda-test` and RDA's own tests.
+    #[cfg(feature = "test-util")]
+    pub use crate::interaction::router::ErrorWatch;
     pub use crate::interaction::worker::{
         InteractionHandler, InteractionWorker, WorkerConfig, WorkerStats,
     };
-    #[cfg(feature = "test-util")]
-    pub use crate::interaction::router::ErrorWatch;
     pub use rda_base::rt::BoxFuture;
 
     #[cfg(any(feature = "test-util", not(target_arch = "wasm32")))]

@@ -677,6 +677,12 @@ need none of it.
 
 ### Added
 
+- `#[option(choices = ["red", "blue"])]` and `choices = [1, 5, 10]`: the only
+  values of a `String`, integer or `f64` option, without an enum, in commands
+  and `#[derive(Args)]` structs. Slash commands show them as Discord's
+  choices; a prefix use takes a text in any case and is answered with the
+  allowed values when nothing fits. The text key is `rda-value-not-a-choice`
+  (English and German).
 - `TestOutcome::error` has the error a handler ended with, with its causes.
   `assert_replied_with`, `submit_form` and the answers of a `FlowHarness` name
   it when they fail.
@@ -1860,6 +1866,10 @@ need none of it.
 
 ### Fixed
 
+- The log names an error handler that returned without an answer also when the
+  command's own handler was named for that before.
+- `builtins::servers`: a long server name full of markdown characters no
+  longer breaks the bold text around it.
 - When messages with prefix commands are deleted in bulk, the request that
   deletes the answers is sent again after a server error or a dropped
   connection.

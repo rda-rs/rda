@@ -2,13 +2,13 @@
 
 Some work runs on a schedule while the bot runs: refresh a status every
 five minutes, post a digest every morning at nine, sync with another
-service every hour. RDA runs such work as **tasks**. Unlike
+service every hour. Such work runs as **tasks**. Unlike
 [jobs](jobs.md), which run once each and are saved in the store, a task
-is part of the bot's code and runs again and again.
+is part of the bot and runs again and again.
 
 ## A task
 
-Write the task as an async function with `#[task]`. It gets a `TaskCtx`
+Write an async function with `#[task]`. It gets a `TaskCtx`
 and, after it, any values it needs: `State<T>`, `Arc<Cache>`, `Resolver`,
 `Http`, or a type of yours that implements `rda::context::FromContext`
 (which commands, events, jobs and flows take too):
@@ -190,5 +190,4 @@ Without the macro, `TaskOptions::every(..).count(3).before(..).after(..)`
 does the same. Cluster tasks run as separate jobs with three attempts
 each, so `count`, `retry`, `before` and `after` do not apply to them.
 
-See the [`scheduled_tasks`](../../examples/examples/scheduled_tasks.rs)
-example.
+[A complete example](../../examples/examples/scheduled_tasks.rs)

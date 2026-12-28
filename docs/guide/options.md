@@ -73,8 +73,10 @@ async fn roll(
 ```
 
 Keys: `name`, `desc`, `min`, `max` (numbers), `min_length`, `max_length`
-(text), `channel_types` (channels), `types` (files), `default`, and
-[`autocomplete`](autocomplete.md). Discord enforces the limits in its client, so
+(text), `channel_types` (channels), `types` (files), `default`,
+[`choices`](option-choices.md#choices) (`["red", "blue"]` or `[1, 5]`: the
+only values) and [`autocomplete`](autocomplete.md). A doc comment on the
+parameter describes the option too; `desc` wins over it. Discord enforces the limits in its client, so
 the handler only sees valid values. Required options must come before
 optional ones; the macro tells you if they do not.
 
