@@ -22,6 +22,7 @@ use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::{Health, HealthMonitor};
+use crate::unwind::CatchUnwind;
 
 /// The largest request head read; longer requests get `400 Bad Request`.
 const MAX_REQUEST: usize = 8 * 1024;
@@ -73,12 +74,10 @@ pub(crate) async fn run(
                 () = clock.sleep(ACCEPT_BACKOFF) => continue,
             }
         };
-        if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            open.fetch_sub(1, Ordering::AcqRel);
+        let Some(slot) = Slot::take(&open) else {
             continue;
-        }
-        let (open, monitor, metrics, clock, cancel) = (
-            Arc::clone(&open),
+        };
+        let (monitor, metrics, clock, cancel) = (
             Arc::clone(&monitor),
             metrics.clone(),
             Arc::clone(&clock),
@@ -86,16 +85,37 @@ pub(crate) async fn run(
         );
         // Tracked: shutdown waits for it, and it ends with `cancel`.
         let _ = tracker.spawn(async move {
+            // Given back however the task ends.
+            let _slot = slot;
             let timeout = clock.sleep(REQUEST_TIMEOUT);
             tokio::select! {
                 () = cancel.cancelled() => {}
                 () = timeout => {}
                 _ = serve(stream, &monitor, metrics.as_ref(), detailed) => {}
             }
-            open.fetch_sub(1, Ordering::AcqRel);
         });
     }
     monitor.set_address(None);
+}
+
+/// One of the [`MAX_CONNECTIONS`] connection slots, given back when
+/// dropped: also when the connection's task panics or is aborted.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// A free slot of `open`, the count of slots taken; `None` when all
+    /// are taken.
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        let slot = Self(Arc::clone(open));
+        // Dropping the slot gives the count back when it was too high.
+        (open.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS).then_some(slot)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// Reads one request from `stream` and writes the response.
@@ -117,12 +137,25 @@ async fn serve(
         }
     }
     let request = &request[..length];
-    // Rendered only when asked for: it reads the client's state.
+    // Rendered only when asked for: it reads the client's state, and the
+    // bot's store, whose code may be the user's own and panic.
     let rendered = match metrics {
-        Some(render) if path(request) == Some("/metrics") => Some(render().await),
+        Some(render) if path(request) == Some("/metrics") => Some(CatchUnwind(render()).await),
         _ => None,
     };
-    let response = respond(request, &monitor.snapshot(), rendered.as_deref(), detailed);
+    let response = match rendered {
+        Some(Err(())) => {
+            tracing::error!("reading the metrics for `/metrics` panicked");
+            response(
+                "500 Internal Server Error",
+                "",
+                b"the metrics cannot be read\n",
+                true,
+            )
+        }
+        Some(Ok(text)) => respond(request, &monitor.snapshot(), Some(&text), detailed),
+        None => respond(request, &monitor.snapshot(), None, detailed),
+    };
     let mut written = 0;
     while written < response.len() {
         stream.writable().await?;
@@ -262,6 +295,65 @@ mod tests {
 
     fn text(response: Vec<u8>) -> String {
         String::from_utf8(response).unwrap()
+    }
+
+    /// Sends `GET path` and returns the whole answer.
+    async fn get(address: SocketAddr, path: &str) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await.unwrap();
+        text(answer)
+    }
+
+    async fn broken_metrics() -> String {
+        panic!("a broken store")
+    }
+
+    #[tokio::test]
+    async fn metrics_that_panic_answer_500_and_do_not_use_up_the_connections() {
+        let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
+        let monitor = Arc::new(HealthMonitor::new(Arc::clone(&clock)));
+        let metrics: MetricsSource = Arc::new(|| Box::pin(broken_metrics()));
+        let tracker = TaskTracker::new();
+        let cancel = tracker.cancellation().child();
+        let server = tokio::spawn(run(
+            listener,
+            monitor,
+            Some(metrics),
+            clock,
+            tracker,
+            cancel.clone(),
+        ));
+        for round in 0..=MAX_CONNECTIONS {
+            let answer = get(address, "/metrics").await;
+            assert!(
+                answer.starts_with("HTTP/1.1 500 "),
+                "round {round}: {answer}"
+            );
+        }
+        // The client does not run, but the server still answers.
+        let answer = get(address, "/healthz").await;
+        assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+        cancel.cancel();
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn connection_slots_are_limited_and_given_back() {
+        let open = Arc::new(AtomicUsize::new(0));
+        let mut slots: Vec<_> = (0..MAX_CONNECTIONS)
+            .map(|_| Slot::take(&open).unwrap())
+            .collect();
+        assert!(Slot::take(&open).is_none());
+        assert!(Slot::take(&open).is_none(), "a refusal takes no slot");
+        slots.pop();
+        assert!(Slot::take(&open).is_some());
     }
 
     #[test]
