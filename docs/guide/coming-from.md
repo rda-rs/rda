@@ -52,7 +52,7 @@ saves the most surprises:
 | `new Client({ intents })`, `client.login(token)` | `Client::from_env()?.commands(..).run().await` reads the token from `RDA_TOKEN`; intents come from your handlers ([Your first bot](first-bot.md)) |
 | `client.commands = new Collection()` and a command handler file per command | One `#[command] async fn` per command, registered with `.commands(..)` ([Commands](commands.md)) |
 | `deploy-commands.js` with `REST` and `Routes` | Nothing: the client syncs at start-up; `rda commands diff` and `rda commands sync` from [the `rda` tool](cli.md) when you want to see or apply changes by hand |
-| `SlashCommandBuilder` options (`addStringOption`, `setRequired`, `setMinValue`, `addChoices`) | Typed parameters: `Option<T>` for optional ones, `#[option(min = .., max = ..)]`, `#[derive(Choice)]` enums ([Options](options.md)) |
+| `SlashCommandBuilder` options (`addStringOption`, `setRequired`, `setMinValue`, `addChoices`) | Typed parameters: `Option<T>` for optional ones, `#[option(min = .., max = ..)]`, `#[option(choices = [..])]` or `#[derive(Choice)]` enums ([Options](options.md)) |
 | `interaction.reply({ content, ephemeral })` | `ctx.reply("..").ephemeral().await?` |
 | `deferReply()`, `editReply()`, `followUp()` | Automatic defer; `handle.edit(..)` on the returned `ReplyHandle`; `ctx.followup(..)` ([Answering](replying.md)) |
 | `client.on(Events.InteractionCreate)` with `isButton()` and `customId` checks | `#[component("prefix:{field}")]` handlers, routed by custom ID ([Handling clicks](components-and-modals.md#handling-clicks)) |
@@ -120,9 +120,9 @@ saves the most surprises:
 | discord.py | RDA |
 |---|---|
 | `@app_commands.command()`, `@bot.tree.command()` | `#[command]` |
-| `@app_commands.describe(x="..")` | `#[option(desc = "..")]` on the parameter; the function's doc comment describes the command |
+| `@app_commands.describe(x="..")` | A doc comment on the parameter, or `#[option(desc = "..")]`; the function's doc comment describes the command |
 | `app_commands.Range[int, 1, 10]` | `#[option(min = 1, max = 10)]` |
-| `@app_commands.choices(..)`, an `Enum` parameter | `#[derive(Choice)]` on an enum ([Choices](option-choices.md#choices)) |
+| `Literal[..]`, `@app_commands.choices(..)`, an `Enum` parameter | `#[option(choices = ["a", "b"])]`, or `#[derive(Choice)]` on an enum ([Choices](option-choices.md#choices)) |
 | `@app_commands.autocomplete(x=..)` | `#[option(autocomplete = complete_x)]` ([Autocomplete](autocomplete.md)) |
 | `app_commands.Transformer` | Implement `SlashOption` (`rda::interaction::command`) for a type of your own, or use `#[derive(Args)]` for a group of options ([Option groups](option-choices.md#option-groups)) |
 | `app_commands.Group` | `#[group(subcommands(..))]` ([Groups and subcommands](command-groups.md#groups-and-subcommands)) |
@@ -175,7 +175,7 @@ The keys mostly keep their meaning:
 | `Context<'_, Data, Error>` | `Ctx`; errors are `rda::Error`, so no error type parameter |
 | `ctx.data()` (the `Data` struct from `setup`) | `State<T>` parameters for any number of values given with `.state(..)` ([Shared state](commands.md#shared-state)) |
 | `ctx.say(..)`, `ctx.send(CreateReply::default()..)` | `ctx.reply(..)` with a string or a `Reply` |
-| `#[description = ".."]` or a doc comment | A doc comment; `#[option(desc = "..")]` for options |
+| `#[description = ".."]` or a doc comment | A doc comment on the function or parameter, or `desc = ".."` |
 | `subcommands("add", "remove")` | `#[group(subcommands(add, remove))]` |
 | `check = "fn"`, `FrameworkOptions::command_check` | `check = fn`; a global check is command [middleware](middleware.md) on the client |
 | `required_permissions`, `required_bot_permissions`, `default_member_permissions` | `user_permissions`, `bot_permissions`, `default_permissions` |
@@ -196,6 +196,7 @@ The keys mostly keep their meaning:
 | `?` in a function with an error type of your own | `.map_err(rda::Error::into_boxed)?`, or the feature `anyhow` ([Errors](command-errors.md)) |
 | `PrefixFrameworkOptions::ignore_bots = false` | `.allow_bots([..])` with the IDs of the bots and webhooks ([Choose the prefix](prefix-triggers.md)) |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
+| `#[choices("a", "b")]` | `#[option(choices = ["a", "b"])]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
 | `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](ready-made-commands.md)) |
 | `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](prompts.md)) |

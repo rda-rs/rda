@@ -592,7 +592,9 @@ pub use rda_base::metrics;
 /// #[rda::command]
 /// async fn roll(
 ///     interaction: IncomingInteraction,
-///     #[option(desc = "Number of sides", min = 2, max = 100)] sides: Option<i64>,
+///     /// Number of sides
+///     #[option(min = 2, max = 100)]
+///     sides: Option<i64>,
 /// ) -> rda::Result {
 ///     let _ = (interaction, sides.unwrap_or(6));
 ///     Ok(())
@@ -747,8 +749,12 @@ pub use rda_base::metrics;
 /// command-names = "kebab-case"
 /// ```
 ///
-/// Option keys (`#[option(..)]`): `name`, `desc` (default: the parameter name), `min`,
-/// `max`, `min_length`, `max_length`, `choices = ["red", "blue"]` or
+/// An option is described by the first paragraph of the doc comment on its
+/// parameter, or `desc = ".."`; with neither, by the parameter's name. Rust
+/// itself allows no doc comment there: the macro takes it off.
+///
+/// Option keys (`#[option(..)]`): `name`, `desc`, `min`, `max`,
+/// `min_length`, `max_length`, `choices = ["red", "blue"]` or
 /// `choices = [1, 5, 10]` (the only values of a `String`, integer or `f64`
 /// option, at most 25; see below), `channel_types = [text, voice]` (the
 /// channel types a channel option offers: `text`, `dm`, `voice`,
@@ -808,8 +814,10 @@ pub use rda_base::metrics;
 /// ```
 ///
 /// Names, descriptions and option counts are checked at compile time. That
-/// optional options come last is too for the plain types; the client checks
-/// it for all when it is built.
+/// optional options come last, as Discord demands, is too for the plain
+/// types; the client checks it for all when it is built. The options of a
+/// `prefix_only` command, which Discord never sees, can have any order: a
+/// word that is no value of an optional one is left for the next.
 #[cfg(feature = "framework")]
 pub use rda_macros::command;
 

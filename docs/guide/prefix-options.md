@@ -8,7 +8,8 @@ with RDA's argument reader (`rda::model::utils::args`):
 - Words are separated by spaces; quotes group them: `!tag "release notes"`.
 - `Option<T>` options may be left out; when the next word does not parse
   as `T`, it is left for the next option. So is a quote that is never
-  closed, as in `'tis the season`.
+  closed, as in `'tis the season`. In a `prefix_only` command they may stand
+  before required ones.
 - `#[option(rest)]` on the last option takes the rest of the text as typed:
 
   ```rust
@@ -81,7 +82,9 @@ with RDA's argument reader (`rda::model::utils::args`):
   "Argument 1: expected an integer, got `abc`."
 
 For a `#[derive(Choice)]` enum, users type a choice's value or its name, in
-any case; a name with spaces needs quotes.
+any case; a name with spaces needs quotes. With `choices = [..]` they type
+one of the values; anything else is answered with the list, such as
+"`seat` must be one of: `window`, `aisle`."
 
 Option types must work both ways: strings, integers, `f64`, `bool`,
 `Duration`, `UserId`, `ChannelId` and `RoleId` (a mention or an ID),
@@ -102,8 +105,9 @@ in this order:
 2. Otherwise a name, compared without case: for users and members their
    username, display name or server nickname, found with Discord's
    member search (one request per lookup, so mentions are cheaper); for
-   roles the role name, from the cache or else from Discord. Only exact
-   names count: `ale` does not find `alex`. A name several members or
+   roles the role name, from the cache or else from Discord. `@alex` typed
+   as text counts as `alex`. Only exact names count: `ale` does not find
+   `alex`. A name several members or
    roles share is refused with "use a mention or an ID".
 
 `Member` and `Role` need a server: in a DM a required one answers

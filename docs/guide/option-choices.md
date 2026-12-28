@@ -5,8 +5,32 @@ commands share the same [options](options.md).
 
 ## Choices
 
-A fieldless enum with `#[derive(Choice)]` is an option with one choice per
-variant. The user sees the variant name (or `#[choice(name = "..")]`);
+For a few texts or numbers, list them where the option is:
+
+```rust
+/// Buys tickets
+#[command]
+async fn tickets(
+    ctx: Ctx,
+    /// Where to sit
+    #[option(choices = ["window", "aisle"])]
+    seat: String,
+    /// How many tickets
+    #[option(choices = [1, 2, 5], default = 1)]
+    count: u8,
+) -> Result {
+    ctx.reply(format!("{count} at the {seat}")).await?;
+    Ok(())
+}
+```
+
+The list goes with a `String`, an integer or an `f64`. Discord shows the
+values as they are and lets users pick nothing else.
+
+When the names should differ from the values, or a `match` should cover every
+choice, use an enum. A fieldless enum with `#[derive(Choice)]` is an option
+with one choice per variant. The user sees the variant name (or
+`#[choice(name = "..")]`);
 Discord sends back a stable value, the variant name in snake_case (or
 `#[choice(value = "..")]`), so reordering variants is safe.
 
@@ -36,8 +60,8 @@ async fn greet(
 }
 ```
 
-`tone.choice_name()` gives the name shown for a value. An enum can have at
-most 25 variants; use autocomplete for longer lists.
+`tone.choice_name()` gives the name shown for a value. A list or an enum has
+at most 25 choices; use autocomplete for more.
 
 The enum also works in other places:
 

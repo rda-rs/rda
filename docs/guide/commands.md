@@ -28,6 +28,8 @@ async fn ping(ctx: Ctx) -> Result {
 - The first parameter is the context, `Ctx`. It knows who used the
   command and where (`ctx.user_id()`, `ctx.guild_id()`,
   `ctx.channel_id()`) and answers the interaction.
+- Every parameter after it is an [option](options.md), described by its own
+  doc comment (or `#[option(desc = "...")]`).
 - The return type is `rda::Result`. Returning an error answers the user
   for you; see [Errors](command-errors.md).
 
