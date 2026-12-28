@@ -4,6 +4,7 @@
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_model::utils::args::{ArgError, ArgErrorKind, ArgToken, Args, FromArg};
 
+use super::usage::PrefixArg;
 use crate::error::{Error, Result};
 use crate::interaction::ctx::{Ctx, HybridExtract};
 use crate::texts::{self, Value};
@@ -12,6 +13,8 @@ use crate::texts::{self, Value};
 pub struct ArgMarker;
 /// Marks optional parameters (`Option<T>` of a [`FromArg`] type).
 pub struct OptionalMarker;
+/// Marks groups of parameters ([`PrefixGroup`]).
+pub struct GroupMarker;
 /// Marks extractor parameters ([`HybridExtract`]).
 pub struct ExtractMarker;
 /// Marks parameters that name a Discord object (a user, a member, a
@@ -30,13 +33,19 @@ pub struct ObjectMarker;
             ChannelId, RoleId, MessageLink) or `Option` of one; a `Choice` enum; `User`, `Member`, \
             `Role`, a channel type or `Message` (with the `cache` feature) or `Option` of \
             one; `Attachment` for a file of the message; or an extractor implementing \
-            `HybridExtract`; `#[derive(Args)]` groups, modals and interaction-only extractors need an \
-            interaction"
+            `HybridExtract`; a `#[derive(Args)]` group with `#[args(prefix)]`; modals and \
+            interaction-only extractors need an interaction"
 )]
 pub trait PrefixParam<M>: Sized {
     /// How the parameter is typed, for the usage line of the help (see
     /// [`FromArg::USAGE_HINT`]).
     const USAGE_HINT: Option<&'static str> = None;
+
+    /// What the help shows for the parameter `arg`: itself, with the hint,
+    /// or the parameters of a group.
+    fn usage(arg: PrefixArg) -> Vec<PrefixArg> {
+        vec![arg.hint_if(Self::USAGE_HINT)]
+    }
 
     /// Reads the parameter for one use.
     ///
@@ -67,6 +76,30 @@ impl<T: FromArg + MaybeSend + 'static> PrefixParam<OptionalMarker> for Option<T>
 impl<T: HybridExtract + MaybeSend + 'static> PrefixParam<ExtractMarker> for T {
     fn prefix_read<'a>(ctx: &'a Ctx, _: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
         Box::pin(T::extract(ctx))
+    }
+}
+
+/// A `#[derive(Args)]` struct with `#[args(prefix)]`: its fields are read one
+/// after the other, as if they were parameters of the command.
+pub trait PrefixGroup: Sized {
+    /// The fields, as the help shows them.
+    fn group_usage() -> Vec<PrefixArg>;
+
+    /// Reads the fields for one use.
+    ///
+    /// # Errors
+    ///
+    /// The first error of a field.
+    fn group_read<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>>;
+}
+
+impl<T: PrefixGroup + MaybeSend + 'static> PrefixParam<GroupMarker> for T {
+    fn usage(_: PrefixArg) -> Vec<PrefixArg> {
+        T::group_usage()
+    }
+
+    fn prefix_read<'a>(ctx: &'a Ctx, args: &'a mut Args<'_>) -> BoxFuture<'a, Result<Self>> {
+        T::group_read(ctx, args)
     }
 }
 

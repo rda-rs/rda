@@ -231,7 +231,7 @@ mod commands {
 
     pub async fn city_names(ctx: AutocompleteCtx, input: String) -> Vec<&'static str> {
         // The value typed so far in a sibling option, if any.
-        let _country: Option<String> = ctx.option("country");
+        let _country: Option<String> = ctx.partial("country");
         let input = input.to_lowercase();
         CITIES
             .iter()

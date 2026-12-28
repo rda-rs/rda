@@ -286,20 +286,7 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
     assert_eq!(*handled.lock().unwrap(), 1);
     assert!(collector.end_reason().is_none());
 
-    let waiting = tokio::spawn({
-        let waiters = waiters.clone();
-        async move {
-            wait_for_component(
-                &waiters,
-                message,
-                Some(UserId::new(42).unwrap()),
-                Duration::from_secs(60),
-            )
-            .await
-            .unwrap()
-        }
-    });
-    tokio::task::yield_now().await;
+    let mut theirs = clicks_of(Some(42), 60);
     worker.accept(frame(&*clock, CLICK));
     let click = waiting.await.unwrap().expect("the click");
     assert_eq!(click.core.custom_id.as_deref(), Some("yes"));
@@ -312,8 +299,7 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
     );
 
     // A collector that times out ends with `None`.
-    let timed_out = wait_for_component(&waiters, message, None, Duration::from_secs(1)).await;
-    assert!(timed_out.unwrap().is_none());
+    assert!(clicks_of(None, 1).next().await.is_none());
     drop(collector);
 }
 

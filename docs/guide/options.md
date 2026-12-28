@@ -147,17 +147,17 @@ same syntax.
 #[command(guild_only)]
 async fn slowmode(
     ctx: Ctx,
-    #[option(desc = "Time between messages, such as 30s or 5m")] interval: Duration,
-) -> Result {
     // Discord allows up to 6 hours.
-    rda::ensure!(interval <= hours(6), "At most 6 hours, please.");
+    #[option(desc = "Time between messages, such as 30s or 5m", max = hours(6))]
+    interval: Duration,
+) -> Result {
     ctx.reply(format!("Slow mode: {} seconds.", interval.as_secs()))
         .await?;
     Ok(())
 }
 ```
 
-`0s` is a valid duration; check the range the command allows in the
-handler, as above.
+`0s` is a valid duration; `min` and `max` say what the command allows, and
+a user who writes something else is told the limit.
 
 For a fixed list of values, see [Choices and option groups](option-choices.md).

@@ -44,6 +44,7 @@ use super::command::Options;
 use super::needs::StateNeeds;
 use super::reply::{ReplyBuilder, ReplyHandle, ReplyKind};
 use super::worker::Invoker;
+use crate::context::FromContext;
 use crate::error::{Error, Result};
 use crate::sync::SharedAny;
 
@@ -1475,11 +1476,9 @@ impl Ctx {
         views.open_with_states(view, Some(self.user_id()), Some(self.states().clone()))
     }
 
-    /// Opens `view` as with [`open_view`](Self::open_view) and answers
-    /// with its first render. Clicks on its components run the View's
-    /// actions, one at a time, and update the message to the new render.
-    /// Returns the handle of the sent message, as [`reply`](Self::reply)
-    /// does.
+    /// Opens `view` and answers with its first render, once awaited. Clicks
+    /// on its components run the View's actions, one at a time, and update the
+    /// message to the new render.
     ///
     /// For a View anyone may click, or one that changes without a click,
     /// use [`start_view`](Self::start_view).
@@ -2097,7 +2096,10 @@ impl fmt::Debug for Ctx {
 
 /// A command parameter filled from the [`Ctx`] instead of an option.
 ///
-/// Implement it for your own types to share lookups between commands:
+/// Implement it for your own types to share lookups between commands. A
+/// value that needs nothing of the command itself, such as a pair of shared
+/// states, implements [`FromContext`] instead and then works in events,
+/// tasks, jobs and flows too.
 ///
 /// ```
 /// use rda::interaction::ctx::{Ctx, Extract};
@@ -2147,22 +2149,15 @@ pub trait Extract: Sized {
     }
 }
 
-impl<T: MaybeSend + MaybeSync + 'static> Extract for State<T> {
+/// What every context has: [`State<T>`], the REST client, the cache, the
+/// resolver and your own [`FromContext`] types.
+impl<T: FromContext> Extract for T {
     async fn extract(ctx: &Ctx) -> Result<Self> {
-        ctx.state()
+        T::from_context(ctx)
     }
 
     fn needs_states(needs: &mut StateNeeds) {
-        needs.state::<T>();
-    }
-}
-
-/// The client's in-memory cache. Fails with an internal error when the
-/// cache was turned off.
-#[cfg(feature = "cache")]
-impl Extract for Arc<rda_cache::Cache> {
-    async fn extract(ctx: &Ctx) -> Result<Self> {
-        cache_from(ctx.states())
+        <T as FromContext>::needs_states(needs);
     }
 }
 
@@ -2182,22 +2177,6 @@ pub(crate) fn cache_off() -> Error {
         "the cache is off; remove `ClientBuilder::without_cache` to use it in handlers (a bot \
          without a gateway connection has none)",
     )
-}
-
-/// The resolver chain (cache, external store, REST); the same as
-/// [`Ctx::resolve`].
-#[cfg(feature = "cache")]
-impl Extract for crate::resolve::Resolver {
-    async fn extract(ctx: &Ctx) -> Result<Self> {
-        Ok(ctx.resolve())
-    }
-}
-
-/// The REST client.
-impl Extract for rda_http::client::Http {
-    async fn extract(ctx: &Ctx) -> Result<Self> {
-        Ok(ctx.http().clone())
-    }
 }
 
 /// The user or message a context-menu command was used on: take
@@ -2501,12 +2480,7 @@ impl<E: Extract> Extract for Option<E> {
 )]
 pub trait HybridExtract: Extract {}
 
-impl<T: MaybeSend + MaybeSync + 'static> HybridExtract for State<T> {}
-
-#[cfg(feature = "cache")]
-impl HybridExtract for Arc<rda_cache::Cache> {}
-
-impl HybridExtract for rda_http::client::Http {}
+impl<T: FromContext> HybridExtract for T {}
 
 impl HybridExtract for Author {}
 
@@ -2515,9 +2489,6 @@ impl HybridExtract for CurrentGuild {}
 
 #[cfg(feature = "cache")]
 impl HybridExtract for CurrentChannel {}
-
-#[cfg(feature = "cache")]
-impl HybridExtract for crate::resolve::Resolver {}
 
 impl<E: HybridExtract> HybridExtract for Option<E> {}
 
@@ -2609,7 +2580,7 @@ pub struct StartView<'a, V> {
 }
 
 /// A change to a View's first render.
-type ChangeReply<'a> = Box<dyn crate::sync::SendFnOnce<Reply, Reply> + 'a>;
+pub(super) type ChangeReply<'a> = Box<dyn crate::sync::SendFnOnce<Reply, Reply> + 'a>;
 
 impl<V> fmt::Debug for StartView<'_, V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -78,3 +78,6 @@ async fn point(ctx: Ctx, target: Target) -> Result {
     Ok(())
 }
 ```
+
+With `#[args(prefix)]` on the struct, commands with a prefix form take the
+group too and read its fields from the message in order.

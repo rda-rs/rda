@@ -404,7 +404,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             let check = quote_spanned!(ty.span()=> #private::field_within::<#ty>);
             quote!(#field: {
                 #[allow(unused_imports)]
-                use #private::{hours, mins, ms, secs};
+                use #private::{days, hours, mins, ms, secs};
                 #check(#value, #label, #min, #max)?
             })
         } else if item.optional {

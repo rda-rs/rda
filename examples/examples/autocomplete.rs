@@ -50,7 +50,7 @@ enum Kind {
 async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
     // The other options arrive as partial values, read with the same
     // types as the command's parameters (`None` until they are filled in).
-    let list = match ctx.option::<Kind>("kind") {
+    let list = match ctx.partial::<Kind>("kind") {
         Some(Kind::Vegetable) => VEGETABLES,
         _ => FRUITS,
     };

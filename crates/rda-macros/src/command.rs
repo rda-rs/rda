@@ -157,6 +157,12 @@ impl OptionParam {
         last_segment(&self.ty).is_some_and(|name| name == "bool")
     }
 
+    /// Whether the parameter is a `Duration`, whose `min` and `max` are
+    /// durations too and are checked by the framework.
+    fn is_duration(&self) -> bool {
+        innermost_segment(&self.ty).is_some_and(|name| name == "Duration")
+    }
+
     /// Whether a key that only a single option can take is set; such a
     /// parameter is read as a `SlashOption`, never as `Args`.
     fn is_single(&self) -> bool {
@@ -224,10 +230,12 @@ pub(crate) fn option_spec(option: &OptionParam, krate: &Path) -> TokenStream {
     let mut spec = quote!(<#ty as #krate::__private::SlashOption>::option(#name, #desc));
     // Each bound is set on its own, so one bound keeps the other one the
     // type already set (an integer type's range, for example).
-    if let Some(min) = &option.min {
+    // Discord sends a duration as text, which it cannot compare.
+    let is_number = !option.is_duration();
+    if let Some(min) = option.min.as_ref().filter(|_| is_number) {
         spec = quote!(#spec.min_value((#min) as f64));
     }
-    if let Some(max) = &option.max {
+    if let Some(max) = option.max.as_ref().filter(|_| is_number) {
         spec = quote!(#spec.max_value((#max) as f64));
     }
     if let Some(min) = &option.min_length {
@@ -879,9 +887,10 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
             quote!(let #binding: #ty = #krate::__private::prefix_only_option(#name)?;)
         } else if option.is_single() {
             let check = file_type_check(option, krate);
+            let bounds = duration_bounds(option, &private(krate));
             let read_ty = option.read_ty();
             let fill = option.fill_default();
-            quote!(let #binding: #read_ty = __ctx.options().get::<#read_ty>(#name)?; #check #fill)
+            quote!(let #binding: #read_ty = __ctx.options().get::<#read_ty>(#name)?; #check #bounds #fill)
         } else {
             quote! {
                 let #binding: #ty =
@@ -1127,9 +1136,10 @@ fn prefix_methods(
         } else {
             quote!(<#ty as #private::PrefixParam<_>>::prefix_read(&__ctx, &mut __args).await?)
         };
+        let files = file_type_check(option, krate);
         let bounds = prefix_bounds(option, &private);
         let fill = option.fill_default();
-        quote!(let #binding: #ty = #read; #bounds #fill)
+        quote!(let #binding: #ty = #read; #files #bounds #fill)
     });
     let prepare = args.top.checks_around(
         &private,
@@ -1163,7 +1173,9 @@ fn prefix_methods(
             ::core::option::Option::Some(
                 #private::PrefixSpec::new(#name)
                     .aliases::<&str>([#(#aliases),*])
-                    .args([#(#usage),*])
+                    .args(::std::vec::Vec::<::std::vec::Vec<#private::PrefixArg>>::from([
+                        #(#usage),*
+                    ]).concat())
                     #rules
             )
         }
@@ -1202,8 +1214,9 @@ fn read_flag(option: &OptionParam, index: usize, private: &TokenStream) -> Token
     }
 }
 
-/// The `PrefixArg` of an option: how the help shows it in the usage line.
-fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
+/// The `PrefixArg`s of a parameter, as a `Vec`: how the help shows it in the
+/// usage line. Only a group has more than one.
+pub(crate) fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
     let OptionParam { name, desc, .. } = option;
     let ty = option.read_ty();
     let (kind, hint) = if option.rest {
@@ -1226,27 +1239,36 @@ fn prefix_arg(option: &OptionParam, private: &TokenStream) -> TokenStream {
             )
         }
     } else {
-        (
-            quote!(One),
-            quote!(<#ty as #private::PrefixParam<_>>::USAGE_HINT),
-        )
+        let required = !option.optional && option.default.is_none();
+        return quote! {
+            <#ty as #private::PrefixParam<_>>::usage(
+                #private::PrefixArg::new(#name, #private::PrefixArgKind::One)
+                    .description(#desc)
+                    .required_if(#required),
+            )
+        };
     };
     let required = !option.optional && option.default.is_none();
     quote! {
-        #private::PrefixArg::new(#name, #private::PrefixArgKind::#kind)
-            .description(#desc)
-            .required_if(#required)
-            .hint_if(#hint)
+        ::std::vec![
+            #private::PrefixArg::new(#name, #private::PrefixArgKind::#kind)
+                .description(#desc)
+                .required_if(#required)
+                .hint_if(#hint)
+        ]
     }
 }
 
 /// A check of the option's `min`, `max`, `min_length` and `max_length`,
 /// which Discord enforces only for slash commands.
-fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStream> {
+pub(crate) fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStream> {
     let bound = |expr: Option<&Expr>, cast: TokenStream| match expr {
         Some(expr) => quote!(::core::option::Option::Some((#expr) as #cast)),
         None => quote!(::core::option::Option::None),
     };
+    if option.is_duration() {
+        return duration_bounds(option, private);
+    }
     if option.min.is_none()
         && option.max.is_none()
         && option.min_length.is_none()
@@ -1261,6 +1283,27 @@ fn prefix_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStr
     let max_length = bound(option.max_length.as_ref(), quote!(usize));
     Some(quote! {
         #private::check_bounds(&#binding, #name, #min, #max, #min_length, #max_length)?;
+    })
+}
+
+/// A check of the `min` and `max` of a `Duration` option, for the slash form
+/// as well as the prefix form. The bounds can be written as `mins(5)`.
+pub(crate) fn duration_bounds(option: &OptionParam, private: &TokenStream) -> Option<TokenStream> {
+    if !option.is_duration() || (option.min.is_none() && option.max.is_none()) {
+        return None;
+    }
+    let bound = |expr: &Option<Expr>| match expr {
+        Some(expr) => quote!(::core::option::Option::Some(#expr)),
+        None => quote!(::core::option::Option::None),
+    };
+    let OptionParam { binding, name, .. } = option;
+    let (min, max) = (bound(&option.min), bound(&option.max));
+    Some(quote! {
+        let #binding = {
+            #[allow(unused_imports)]
+            use #private::{days, hours, mins, ms, secs};
+            #private::field_within(#binding, #name, #min, #max)?
+        };
     })
 }
 
@@ -1533,7 +1576,7 @@ impl Seen {
         if self.0.iter().any(|seen| seen == known) {
             return Err(meta.error(format!("`{key}` is given twice")));
         }
-        self.0.push(key);
+        self.0.push(known.to_owned());
         Ok(())
     }
 }

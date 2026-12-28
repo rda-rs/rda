@@ -1181,6 +1181,57 @@ async fn prefix_only_commands_answer_messages_and_stay_off_discord() {
     running.stop_within(LIMIT).await;
 }
 
+/// Who and how long
+#[derive(rda::Args)]
+#[args(prefix)]
+struct Punishment {
+    /// Who
+    user: UserId,
+    /// How long
+    #[option(max = hours(2))]
+    length: Duration,
+    /// How many points
+    #[option(default = 1, max = 5)]
+    points: u8,
+}
+
+/// Punishes someone
+#[command(prefix)]
+async fn punish(ctx: Ctx, target: Punishment, #[option(rest)] why: Option<String>) -> Result {
+    let Punishment {
+        user,
+        length,
+        points,
+    } = target;
+    let why = why.unwrap_or_default();
+    ctx.reply(format!("{user} {} {points} {why}", length.as_secs()))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_group_of_options_is_read_from_a_message() {
+    use rda::interaction::command::Command as _;
+    let args = punish.prefix().unwrap().args.unwrap();
+    let usage: Vec<_> = args.iter().map(ToString::to_string).collect();
+    assert_eq!(usage, ["<user>", "<length>", "[points]", "[why...]"]);
+
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(punish)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    send(&mut running, 100, 40, "!punish <@7> 1h 3 for spam", "").await;
+    send(&mut running, 101, 40, "!punish <@7> 3h", "").await;
+    send(&mut running, 102, 40, "!punish <@7> 10m 9", "").await;
+    let bodies = posted(&running, 3).await;
+    assert_eq!(reply_to(&bodies, "100"), "7 3600 3 for spam");
+    let (long, many) = (reply_to(&bodies, "101"), reply_to(&bodies, "102"));
+    assert!(long.contains("`length` must be at most 2"), "{long}");
+    assert!(many.contains("`points` must be at most 5"), "{many}");
+    running.stop_within(LIMIT).await;
+}
+
 #[test]
 fn names_used_twice_do_not_build() {
     /// Rolls two dice

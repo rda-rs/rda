@@ -1448,7 +1448,7 @@ pub use rda_macros::task;
 ///
 /// The first parameter is the [`Flow`](crate::flow::Flow); each further
 /// one is a `State<T>` (or another
-/// [`FlowExtract`](crate::flow::FlowExtract)), read again on every run.
+/// [`FromContext`](crate::context::FromContext)), read again on every run.
 /// Keys: `name = "..."` (the saved name; the function's name by default),
 /// `version = n` (from 1; raise it when the steps change), `idle` and
 /// `ttl` (see [`FlowBuilder`](crate::flow::FlowBuilder); durations use
@@ -1566,6 +1566,11 @@ pub use rda_macros::include_skus;
 /// `channel_types`, `types`, `default`, `autocomplete`, `checks`). Several `Args` and plain options can be mixed in one
 /// command; overlapping option names are rejected when the command is
 /// validated. `#[args(crate = path)]` changes the `rda` path.
+///
+/// `#[args(prefix)]` makes the group usable in commands with a
+/// [prefix form](macro@command) too: its fields are read from the message one
+/// after the other, where the group stands among the parameters. Each field is
+/// then of a type a message can hold, as a parameter of such a command.
 #[cfg(feature = "framework")]
 pub use rda_macros::Args;
 
@@ -1725,7 +1730,7 @@ pub mod __private {
     pub use crate::interaction::command::{Defer, RequiredPermissions, ResponseSettings};
     pub use crate::interaction::concurrency::Concurrency;
     pub use crate::interaction::cooldown::Cooldown;
-    pub use rda_base::time::{hours, mins, ms, secs};
+    pub use rda_base::time::{days, hours, mins, ms, secs};
     pub use rda_http::builders::component::SelectOption;
     pub use rda_model::application::ApplicationIntegrationType;
     pub use rda_model::channel::ChannelType;
@@ -1733,10 +1738,10 @@ pub mod __private {
     pub use rda_model::interaction::InteractionContextType;
     pub use rda_model::permissions::Permissions;
     pub use rda_model::raw::RawValue;
-    pub use rda_model::utils::args::{ArgErrorKind, FromArg};
+    pub use rda_model::utils::args::{ArgErrorKind, Args as PrefixText, FromArg};
 
     #[cfg(feature = "flows")]
-    pub use crate::flow::{Flow, FlowBuilder, FlowDef, FlowExtract, IntoFlow};
+    pub use crate::flow::{Flow, FlowBuilder, FlowDef, IntoFlow};
     pub use crate::interaction::IncomingInteraction;
     pub use crate::interaction::autocomplete::{
         AutocompleteCtx, IntoSuggestions, Suggestion, suggest,
@@ -1754,8 +1759,9 @@ pub mod __private {
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;
     pub use crate::interaction::prefix::param::{
-        PrefixGreedy, PrefixParam, PrefixRest, check_bounds, prefix_args, prefix_finish,
-        prefix_flag_value, prefix_flags, prefix_only_option, prefix_required_flag, prefix_text,
+        PrefixGreedy, PrefixGroup, PrefixParam, PrefixRest, check_bounds, prefix_args,
+        prefix_finish, prefix_flag_value, prefix_flags, prefix_only_option, prefix_required_flag,
+        prefix_text,
     };
     pub use crate::interaction::prefix::{
         PrefixArg, PrefixArgKind, PrefixSpec, prefix_started, prefix_subcommand_at,

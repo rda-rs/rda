@@ -149,7 +149,7 @@ async fn city_names(
     typed: String,
 ) -> Vec<String> {
     assert_eq!(ctx.focused().raw, typed);
-    let country: Option<String> = ctx.option("country");
+    let country: Option<String> = ctx.partial("country");
     CITIES
         .iter()
         .filter(|city| city.to_lowercase().starts_with(&typed.to_lowercase()))
@@ -1542,12 +1542,12 @@ async fn produce_names(
     ctx: rda::interaction::autocomplete::AutocompleteCtx,
     typed: String,
 ) -> Vec<&'static str> {
-    let list: &[&'static str] = match ctx.option::<Produce>("kind") {
+    let list: &[&'static str] = match ctx.partial::<Produce>("kind") {
         Some(Produce::Vegetable) => &["Carrot", "Leek", "Pepper"],
         _ => &["Apple", "Pineapple", "Apricot"],
     };
     let limit = ctx
-        .option::<i64>("limit")
+        .partial::<i64>("limit")
         .map_or(25, |limit| limit as usize);
     let mut found = rda::interaction::autocomplete::filter(list.iter().copied(), &typed);
     found.truncate(limit);

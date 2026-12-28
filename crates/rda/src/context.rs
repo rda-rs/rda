@@ -116,6 +116,7 @@ use crate::interaction::background;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::{Ctx, State};
 use crate::interaction::modal::ModalCtx;
+use crate::interaction::needs::StateNeeds;
 use crate::interaction::reply::ReplyBuilder;
 use crate::interaction::resolved::Member;
 use crate::interaction::router::ErrorCtx;
@@ -463,15 +464,22 @@ impl CanUpdate for ModalCtx {
     }
 }
 
-/// What a `#[task]` can take after its context, and a `#[job]` after its
-/// payload: a value made from the context alone.
+/// A value made from any context: what every handler can take as a
+/// parameter, a command as well as an event, a `#[task]`, a `#[job]` and a
+/// `#[flow]`.
 ///
 /// Implemented for [`State<T>`](State), the REST client [`Http`] and, with
 /// the `cache` feature, `Arc<Cache>` and `Resolver`.
-/// Implement it for a type of your own to give several tasks the same few
-/// values at once. Commands have [`Extract`](crate::interaction::ctx::Extract)
-/// and events `FromEventCtx` for the same purpose; those can wait for a
-/// request, which a task does in its body.
+/// Implement it for a type of your own to give several handlers the same few
+/// values at once; that one implementation is enough for all of them, also
+/// for commands with a prefix form.
+///
+/// It reads what every context has, and does not wait for anything. For a
+/// parameter that belongs to one kind of handler, such as the server a
+/// command was used in, or that makes a request, implement
+/// [`Extract`](crate::interaction::ctx::Extract) (commands, components and
+/// forms) or `FromEventCtx` (events) instead. A type has one of them, not
+/// both.
 ///
 /// # Examples
 ///
@@ -498,27 +506,45 @@ impl CanUpdate for ModalCtx {
 ///     let _ = (&services.db, &services.http);
 ///     Ok(())
 /// }
-/// # let _ = clean_up;
+///
+/// /// Shows how full the database is
+/// #[command]
+/// async fn usage(ctx: Ctx, services: Services) -> Result {
+///     let _ = &services.db;
+///     Ok(())
+/// }
+/// # let _ = (clean_up, usage);
 /// ```
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` can't be a parameter of a task or job",
+    message = "`{Self}` can't be a parameter of a task, job or flow",
     label = "not made from the context",
-    note = "after `ctx: TaskCtx` (or the payload of a job) come shared values: `State<T>`, \
+    note = "after `ctx: TaskCtx` (the payload of a job, the `Flow`) come shared values: `State<T>`, \
             `Arc<Cache>`, `Resolver`, `Http`, or a type of yours that implements `FromContext`"
 )]
 pub trait FromContext: Sized {
-    /// Builds the value for one run.
+    /// Builds the value for one use of the handler.
     ///
     /// # Errors
     ///
-    /// Any [`Error`](crate::Error); the task or job does not run then, and
-    /// the run counts as failed.
+    /// Any error; the handler does not run then, and the
+    /// error goes where its own errors go.
     fn from_context(ctx: &impl Context) -> Result<Self>;
+
+    /// Names the shared values the parameter cannot do without, for the
+    /// warning when the bot is built. Not a public API.
+    #[doc(hidden)]
+    fn needs_states(needs: &mut StateNeeds) {
+        let _ = needs;
+    }
 }
 
 impl<T: MaybeSend + MaybeSync + 'static> FromContext for State<T> {
     fn from_context(ctx: &impl Context) -> Result<Self> {
         ctx.state()
+    }
+
+    fn needs_states(needs: &mut StateNeeds) {
+        needs.state::<T>();
     }
 }
 

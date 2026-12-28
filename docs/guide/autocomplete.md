@@ -29,7 +29,7 @@ async fn fruit(
   |item| name)` does the same for pairs or structs, matching the text
   the closure returns.
 - The completer can read the other options the user filled in so far with
-  `ctx.option::<T>("name")`, typed like the command's parameters: a
+  `ctx.partial::<T>("name")`, typed like the command's parameters: a
   `#[derive(Choice)]` enum, a number, a user, ... They arrive as partial
   values, so an option that is not filled in yet or does not parse yet is
   `None`:
@@ -41,7 +41,7 @@ async fn fruit(
   # enum Kind { Fruit, Vegetable }
   # const FRUITS: &[&str] = &["Apple", "Banana"];
   # const VEGETABLES: &[&str] = &["Carrot", "Leek"];
-      let list = match ctx.option::<Kind>("kind") {
+      let list = match ctx.partial::<Kind>("kind") {
           Some(Kind::Vegetable) => VEGETABLES,
           _ => FRUITS,
       };

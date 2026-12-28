@@ -62,11 +62,15 @@ pub enum Defer {
     /// carry; it must answer within 3 seconds or call
     /// [`Ctx::defer`](super::ctx::Ctx::defer) itself.
     Off,
-    /// Deferred after 2.5 seconds, visible to everyone (unless the command
-    /// is ephemeral).
+    /// Deferred after 2.5 seconds. A command shows "thinking…", to everyone
+    /// unless it is ephemeral. A click is only acknowledged: its message
+    /// stays as it is, and the handler changes it when it is ready (what the
+    /// `defer = update` of `#[component]` names); a click whose answer is a
+    /// new message wants [`Reply`](Self::Reply).
     Auto,
     /// Deferred after 2.5 seconds with a placeholder only the user sees;
-    /// the answer that replaces it is then ephemeral too.
+    /// the answer that replaces it is then ephemeral too. For a click it is a
+    /// new message as well.
     Ephemeral,
     /// Deferred after 2.5 seconds with a new "thinking…" message, also
     /// for a component click (where [`Auto`](Self::Auto) acknowledges the
@@ -1289,24 +1293,22 @@ id_option! {
 /// language: "`duration` is not a duration such as `10m`, `2h` or
 /// `1h30m`." (framework text `rda-invalid-duration`, with the option's
 /// name as `$option`; German built in). `0s` parses as
-/// [`Duration::ZERO`](std::time::Duration::ZERO): check the range your
-/// command allows (for example Discord's 28-day limit for timeouts) in
-/// the handler.
+/// [`Duration::ZERO`](std::time::Duration::ZERO): give the range your
+/// command allows (for example Discord's 28-day limit for timeouts) with
+/// `min` and `max`; a user outside of it is told the limit.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// use std::time::Duration;
-///
 /// use rda::prelude::*;
 ///
 /// /// Starts a timer
 /// #[command]
 /// async fn timer(
 ///     ctx: Ctx,
-///     #[option(desc = "How long, such as 10m or 1h30m")] length: Duration,
+///     #[option(desc = "How long, such as 10m or 1h30m", min = secs(10), max = days(1))]
+///     length: Duration,
 /// ) -> Result {
-///     rda::ensure!(length <= Duration::from_secs(86_400), "At most one day, please.");
 ///     ctx.reply(format!("Timer set for {} seconds.", length.as_secs()))
 ///         .await?;
 ///     Ok(())

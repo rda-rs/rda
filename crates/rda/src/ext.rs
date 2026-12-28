@@ -2987,7 +2987,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Needs the Timeout Members permission (shown as Timeout Members);
     /// the owner and administrators cannot be timed out. A new timeout
     /// replaces a running one.
-    fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation;
+    fn timeout(self, via: &impl AsHttp, user: impl Into<UserId>, duration: Duration) -> Moderation;
 
     /// Ends member `user`'s timeout now. Needs the Timeout Members
     /// permission.
@@ -5175,7 +5175,8 @@ impl GuildIdExt for GuildId {
         Moderation::new(via, self, Act::Kick(user))
     }
 
-    fn timeout(self, via: &impl AsHttp, user: UserId, duration: Duration) -> Moderation {
+    fn timeout(self, via: &impl AsHttp, user: impl Into<UserId>, duration: Duration) -> Moderation {
+        let user = user.into();
         Moderation::new(via, self, Act::Timeout(user, Some(duration)))
     }
 

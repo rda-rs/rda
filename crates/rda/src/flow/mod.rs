@@ -346,23 +346,6 @@ macro_rules! tuples {
 
 tuples!(A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16);
 
-/// A value a [`#[flow]`](macro@crate::flow) function takes after its
-/// [`Flow`], read again on every run of the body.
-pub trait FlowExtract: Sized {
-    /// Reads the value for `flow`.
-    ///
-    /// # Errors
-    ///
-    /// An error when the value is not available; the run fails with it.
-    fn extract(flow: &Flow) -> Result<Self>;
-}
-
-impl<T: Send + Sync + 'static> FlowExtract for State<T> {
-    fn extract(flow: &Flow) -> Result<Self> {
-        flow.state()
-    }
-}
-
 /// The answer to an [`ask`](Flow::ask) prompt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

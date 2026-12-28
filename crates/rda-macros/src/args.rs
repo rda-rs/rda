@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Fields, Path};
 
 use crate::command::{
     Errors, OptionParam, check_description, check_slash_name, completer_arms, doc_description,
-    file_type_check, option_spec, parse_option_attr,
+    duration_bounds, file_type_check, option_spec, parse_option_attr, prefix_arg, prefix_bounds,
 };
 use crate::limits::COMMAND_OPTIONS;
 
@@ -27,6 +27,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
 
 fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
     let mut krate: Path = syn::parse_quote!(::rda);
+    let mut prefix = false;
     for attr in input
         .attrs
         .iter()
@@ -36,8 +37,11 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
             if meta.path.is_ident("crate") {
                 krate = meta.value()?.parse()?;
                 Ok(())
+            } else if meta.path.is_ident("prefix") {
+                prefix = true;
+                Ok(())
             } else {
-                Err(meta.error("unknown `#[args]` key; expected crate"))
+                Err(meta.error("unknown `#[args]` key; expected prefix or crate"))
             }
         });
         if let Err(error) = result {
@@ -103,18 +107,22 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
     }
 
     let ident = &input.ident;
+    let private = quote!(#krate::__private);
+    let prefix = prefix.then(|| prefix_group(input, &options, &krate));
     let specs = options.iter().map(|option| option_spec(option, &krate));
     let reads = options.iter().map(|option| {
         let OptionParam { binding, name, .. } = option;
         let ty = option.read_ty();
         let check = file_type_check(option, &krate);
+        let bounds = duration_bounds(option, &private);
         let fill = option.fill_default();
-        if check.is_none() && fill.is_none() {
+        if check.is_none() && bounds.is_none() && fill.is_none() {
             return quote!(#binding: options.get::<#ty>(#name)?);
         }
         quote!(#binding: {
             let #binding = options.get::<#ty>(#name)?;
             #check
+            #bounds
             #fill
             #binding
         })
@@ -176,6 +184,46 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
             #complete
 
             #unchecked
+        }
+
+        #prefix
+    }
+}
+
+/// The impl that reads the fields from a message (`#[args(prefix)]`).
+fn prefix_group(input: &DeriveInput, options: &[OptionParam], krate: &Path) -> TokenStream {
+    let ident = &input.ident;
+    let private = quote!(#krate::__private);
+    let usage = options.iter().map(|option| prefix_arg(option, &private));
+    let fields = options.iter().map(|option| &option.binding);
+    let reads = options.iter().map(|option| {
+        let binding = &option.binding;
+        let ty = option.read_ty();
+        let files = file_type_check(option, krate);
+        let bounds = prefix_bounds(option, &private);
+        let fill = option.fill_default();
+        quote! {
+            let #binding: #ty =
+                <#ty as #private::PrefixParam<_>>::prefix_read(__ctx, __args).await?;
+            #files #bounds #fill
+        }
+    });
+    quote! {
+        impl #private::PrefixGroup for #ident {
+            fn group_usage() -> ::std::vec::Vec<#private::PrefixArg> {
+                ::std::vec::Vec::<::std::vec::Vec<#private::PrefixArg>>::from([#(#usage),*])
+                    .concat()
+            }
+
+            fn group_read<'a>(
+                __ctx: &'a #private::Ctx,
+                __args: &'a mut #private::PrefixText<'_>,
+            ) -> #private::BoxFuture<'a, #private::Result<Self>> {
+                ::std::boxed::Box::pin(async move {
+                    #(#reads)*
+                    ::core::result::Result::Ok(Self { #(#fields),* })
+                })
+            }
         }
     }
 }

@@ -70,7 +70,7 @@ async fn ban(
         ctx.followup("Nobody was banned.").ephemeral().await?;
         return Ok(());
     }
-    let delete = days(delete_days.unwrap_or(0).unsigned_abs());
+    let delete = days(delete_days.unwrap_or(0).into());
     ctx.guild_id()?
         .ban(&ctx, member.id())
         .delete_messages(delete)

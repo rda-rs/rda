@@ -114,7 +114,7 @@ impl AutocompleteCtx {
     /// }
     ///
     /// async fn complete_name(ctx: AutocompleteCtx, typed: String) -> Vec<&'static str> {
-    ///     let list: &[&'static str] = match ctx.option::<Kind>("kind") {
+    ///     let list: &[&'static str] = match ctx.partial::<Kind>("kind") {
     ///         Some(Kind::Vegetable) => &["Carrot", "Leek"],
     ///         _ => &["Apple", "Banana"],
     ///     };

@@ -208,6 +208,62 @@ async fn a_task_takes_the_values_other_handlers_take() {
     bot.stop().await;
 }
 
+/// Takes the bot's own parameter type, by message too
+#[command(prefix)]
+async fn which(ctx: Ctx, services: Services, none: Option<State<u8>>) -> Result {
+    let text = format!("{} {}", services.db.name, none.is_none());
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+async fn joined(join: GuildMemberAdd, services: Services, notes: State<Notes>) -> Result {
+    let note = format!("{} {}", join.user.id, services.db.name);
+    notes.lock().unwrap().push(note);
+    Ok(())
+}
+
+#[rda::test]
+async fn one_implementation_serves_every_handler() {
+    let bot = TestBot::new(|router| router.register(which).state(Db { name: "db" }));
+    assert_eq!(answer!(bot.slash("which")), "db true");
+
+    let notes = Notes::default();
+    let state = Arc::clone(&notes);
+    let bot = TestClient::start_in([TestGuild::new(GUILD)], |client| {
+        client.on(joined).state(state).state(Db { name: "db" })
+    })
+    .await;
+    bot.member_join(GUILD, 7).await;
+    assert_eq!(*notes.lock().unwrap(), ["7 db"]);
+    bot.stop().await;
+}
+
+/// Sets a timer
+#[command]
+async fn timer(
+    ctx: Ctx,
+    #[option(desc = "How long", min = secs(10), max = days(1))] length: Duration,
+    #[option(desc = "How long before", max = mins(5))] warning: Option<Duration>,
+) -> Result {
+    let warning = warning.map_or(0, |time| time.as_secs());
+    ctx.reply(format!("{} {warning}", length.as_secs())).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duration_has_a_shortest_and_a_longest_value() {
+    let bot = TestBot::new(|router| router.register(timer));
+    let of = |length: &str| bot.slash("timer").option("length", length);
+    assert_eq!(answer!(of("1d")), "86400 0");
+    assert_eq!(answer!(of("10s").option("warning", "5m")), "10 300");
+    let short = answer!(of("9s"));
+    assert!(short.contains("`length` must be at least 10"), "{short}");
+    let long = answer!(of("25h"));
+    assert!(long.contains("`length` must be at most 1"), "{long}");
+    let warning = answer!(of("1h").option("warning", "6m"));
+    assert!(warning.contains("`warning` must be at most 5"), "{warning}");
+}
+
 /// Asks for the cache
 #[command]
 async fn cached(ctx: Ctx) -> Result {
