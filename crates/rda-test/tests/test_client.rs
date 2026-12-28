@@ -152,6 +152,17 @@ async fn a_bot_that_cannot_be_built_says_why() {
     let _ = TestClient::start(|client| client.commands((reset, reset))).await;
 }
 
+#[rda::test]
+#[should_panic(expected = "the bot has stopped: it was shut down")]
+async fn a_bot_that_stopped_says_why() {
+    let bot = TestClient::start(|client| client.commands(drinks)).await;
+    bot.client().shutdown();
+    // The bot may still take some while it shuts down.
+    for _ in 0..1000 {
+        bot.slash("drinks").send().await;
+    }
+}
+
 /// Kicks nobody
 #[command(prefix, user_permissions = KICK_MEMBERS)]
 async fn kick(ctx: Ctx) -> Result {

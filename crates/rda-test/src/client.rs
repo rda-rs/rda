@@ -144,6 +144,8 @@ pub struct TestClient {
     interactions: Arc<Mutex<Interactions>>,
     requests: Arc<Mutex<Vec<Value>>>,
     running: JoinHandle<rda::Result>,
+    /// How `running` ended, once it has.
+    ended: Arc<Mutex<Option<String>>>,
     stop: oneshot::Sender<()>,
     pub(crate) next_id: AtomicU64,
     servers: Servers,
@@ -307,14 +309,20 @@ impl TestClient {
             .build(&TokioRuntime::new(tracker.clone()), Arc::clone(&clock))
             .expect("the test client builds");
         let (stop, stopped) = oneshot::channel::<()>();
+        let ended = Arc::<Mutex<Option<String>>>::default();
         let mut running = tokio::spawn({
-            let client = client.clone();
+            let (client, ended) = (client.clone(), Arc::clone(&ended));
             async move {
-                rda::__private::serve_client(&client, http, tracker, async {
+                let result = rda::__private::serve_client(&client, http, tracker, async {
                     // Also when the test client was dropped.
                     let _ = stopped.await;
                 })
-                .await
+                .await;
+                *lock(&ended) = Some(match &result {
+                    Ok(()) => "it was shut down".to_owned(),
+                    Err(error) => error.to_string(),
+                });
+                result
             }
         });
         let (connection, intents) = held("the bot to connect", async {
@@ -346,6 +354,7 @@ impl TestClient {
             interactions,
             requests,
             running,
+            ended,
             stop,
             next_id: AtomicU64::new(1000),
             servers,
@@ -914,10 +923,11 @@ impl TestClient {
 
     /// Fails the test when the bot does not run any more.
     fn check(&self) {
-        assert!(
-            !self.running.is_finished(),
-            "the bot has stopped; its log says why"
-        );
+        if self.running.is_finished() {
+            let ended = lock(&self.ended).clone();
+            let why = ended.unwrap_or_else(|| "it panicked".to_owned());
+            panic!("the bot has stopped: {why}");
+        }
     }
 }
 
