@@ -3734,7 +3734,7 @@ pub struct WaitFor<E> {
 impl<E> WaitFor<E> {
     /// How long to wait; default [`DEFAULT_WAIT`]. In the handler of an
     /// interaction the wait ends shortly before the handler's own time limit
-    /// (14 minutes); a task started with `ctx.spawn` can wait longer.
+    /// (14 minutes by default); a task started with `ctx.spawn` can wait longer.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self

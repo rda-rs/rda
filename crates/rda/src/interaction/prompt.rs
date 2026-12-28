@@ -62,7 +62,7 @@
 //!   interactions, answered as for a slash command. Only
 //!   [`Confirm::in_place`] needs the use to be a component click.
 //! - Both wait inside the handler. For an interaction they end before the
-//!   handler's own time limit (14 minutes), whatever timeout is set. For a
+//!   handler's own time limit (14 minutes by default), whatever timeout is set. For a
 //!   prefix command the time they wait does not count, and later messages
 //!   in its channel do not wait for it.
 //! - Each one open counts against the user's limit of open waits (16 by

@@ -457,7 +457,7 @@ macro_rules! component_filters {
         /// How long to wait, counted from the call that started the wait;
         /// default five minutes ([`DEFAULT_COLLECTOR_TIMEOUT`]), at most 15
         /// minutes. In the handler of an interaction the wait ends shortly
-        /// before the handler's own time limit (14 minutes), so that it can
+        /// before the handler's own time limit (14 minutes by default), so that it can
         /// still answer.
         pub fn timeout(mut self, timeout: Duration) -> Self {
             self.timeout = timeout.min(MAX_TIMEOUT);

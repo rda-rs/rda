@@ -423,6 +423,7 @@ impl Client {
                 clock_skew: Some(inner.clock_skew.clone()),
                 watch: inner.watch.get().cloned(),
                 max_concurrent: inner.max_concurrent_interactions,
+                timeout: inner.interaction_timeout,
                 ..WorkerConfig::default()
             },
         );

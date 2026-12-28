@@ -9,9 +9,9 @@
 //! that returns `Ok` without answering gets a short ephemeral note, or its
 //! unfilled "thinking..." placeholder removed.
 //!
-//! A handler that runs past its time limit (14 minutes, or what the HTTP-mode
-//! builder's `handler_timeout` says) is cancelled and treated like one that
-//! returned an
+//! A handler that runs past its time limit (14 minutes, or what
+//! `interaction_timeout` of the client's or `handler_timeout` of the HTTP
+//! bot's builder says) is cancelled and treated like one that returned an
 //! [`ErrorKind::HandlerTimeout`] error.
 //!
 //! A handler that panics 20 times within a minute is switched off for a

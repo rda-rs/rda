@@ -134,6 +134,7 @@ pub struct ClientBuilder {
     pub(crate) registered: Registered,
     pub(crate) events: Handlers,
     event_handler_timeout: Duration,
+    interaction_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
     max_concurrent_interactions: NonZeroUsize,
     /// The methods that replaced a handler set before, for the warnings of
@@ -956,7 +957,8 @@ impl ClientBuilder {
     ///
     /// The time a handler waits in [`wait_for`], [`collect`] or a prompt
     /// does not count, and after a wait the limit starts again. Handlers of
-    /// commands, buttons and forms have a limit of their own, 14 minutes.
+    /// commands, buttons and forms have a limit of their own,
+    /// [`interaction_timeout`](Self::interaction_timeout).
     ///
     /// Raise it only when a handler really needs longer: the next events of
     /// the same channel, server or member wait for it. Long work is better
@@ -967,6 +969,40 @@ impl ClientBuilder {
     /// [`collect`]: crate::event::EventCtx::collect
     pub fn event_handler_timeout(mut self, limit: Duration) -> Self {
         self.event_handler_timeout = limit;
+        self
+    }
+
+    /// How long a handler of a slash command, button, menu or form may run
+    /// before it is cancelled and reported to [`on_error`](Self::on_error) as
+    /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout):
+    /// 14 minutes by default ([`DEFAULT_INTERACTION_TIMEOUT`]), a little less
+    /// than the 15 minutes in which Discord accepts answers. A longer limit
+    /// is possible, but answers after those 15 minutes fail.
+    ///
+    /// Unlike in [`event_handler_timeout`](Self::event_handler_timeout), the
+    /// time spent waiting for a user counts: a prompt or a wait for a click
+    /// ends shortly before the limit, whatever timeout it has, so a low limit
+    /// shortens them. Autocomplete handlers always get
+    /// [`AUTOCOMPLETE_TIMEOUT`], and prefix commands follow the limit for
+    /// events.
+    ///
+    /// For a limit on some commands only, use the
+    /// [`Timeout`](crate::middleware::Timeout) middleware.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// let builder =
+    ///     Client::builder(Token::new("token").unwrap()).interaction_timeout(mins(2));
+    /// # let _ = builder;
+    /// ```
+    ///
+    /// [`DEFAULT_INTERACTION_TIMEOUT`]: crate::interaction::DEFAULT_INTERACTION_TIMEOUT
+    /// [`AUTOCOMPLETE_TIMEOUT`]: crate::interaction::AUTOCOMPLETE_TIMEOUT
+    pub fn interaction_timeout(mut self, limit: Duration) -> Self {
+        self.interaction_timeout = limit;
         self
     }
 
@@ -2411,6 +2447,7 @@ impl ClientBuilder {
                 )),
                 router: Arc::new(router),
                 event_handler_timeout: self.event_handler_timeout,
+                interaction_timeout: self.interaction_timeout,
                 max_concurrent_handlers: self.max_concurrent_handlers,
                 max_concurrent_interactions: self.max_concurrent_interactions,
                 on_stopped: self.on_stopped,
@@ -3217,6 +3254,7 @@ struct Inner {
     /// The event handlers, without the REST client yet.
     events: Arc<Dispatcher>,
     event_handler_timeout: Duration,
+    interaction_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
     max_concurrent_interactions: NonZeroUsize,
     intents: Intents,
@@ -3457,6 +3495,7 @@ impl Client {
             registered: Registered::default(),
             events: Handlers::default(),
             event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,
+            interaction_timeout: crate::interaction::worker::DEFAULT_INTERACTION_TIMEOUT,
             max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
             max_concurrent_interactions:
                 crate::interaction::worker::DEFAULT_MAX_CONCURRENT_INTERACTIONS,

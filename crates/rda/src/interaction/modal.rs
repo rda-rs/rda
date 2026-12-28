@@ -1207,7 +1207,7 @@ impl<'a, M> ModalRequest<'a, M> {
     }
 
     /// How long to wait for the submission, at most 15 minutes, and not past
-    /// the handler's own time limit (14 minutes).
+    /// the handler's own time limit (14 minutes by default).
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout.min(MAX_MODAL_TIMEOUT);
         self
