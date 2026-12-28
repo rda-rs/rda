@@ -1,8 +1,42 @@
 //! [`ActivityButton`], one button of a Rich Presence activity.
 
+use super::Activity;
 use crate::raw::RawValue;
 use crate::str::Str;
 use crate::unknown::UnknownValue;
+
+impl Activity {
+    /// The URL of the large image, such as the cover of the album a member
+    /// listens to: an asset of the application, a picture from elsewhere
+    /// through Discord's media proxy, or a picture of Spotify, Twitch or
+    /// YouTube. `None` without a large image, and when the text in its place
+    /// is none of these, as the user's program chooses it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::gateway::Activity;
+    ///
+    /// let json = r#"{"name": "Song", "type": 2, "created_at": 1,
+    ///     "assets": {"large_image": "mp:external/abc/https/example.com/cover.png"}}"#;
+    /// let activity: Activity = serde_json::from_str(json).unwrap();
+    /// assert_eq!(
+    ///     activity.large_image_url().unwrap(),
+    ///     "https://media.discordapp.net/external/abc/https/example.com/cover.png"
+    /// );
+    /// ```
+    pub fn large_image_url(&self) -> Option<String> {
+        let assets = self.assets.as_ref()?;
+        crate::cdn::activity_image(self.application_id, assets.large_image.as_deref()?)
+    }
+
+    /// The URL of the small image in the corner of the large one; as
+    /// [`large_image_url`](Self::large_image_url).
+    pub fn small_image_url(&self) -> Option<String> {
+        let assets = self.assets.as_ref()?;
+        crate::cdn::activity_image(self.application_id, assets.small_image.as_deref()?)
+    }
+}
 
 /// One custom button shown on a user's Rich Presence activity
 /// ([`Activity::buttons`](super::Activity::buttons)).

@@ -61,6 +61,62 @@ pub const CDN_BASE_URL: &str = "https://cdn.discordapp.com";
 // `https://media.discordapp.net/stickers/<sticker_id>.gif`)
 pub const MEDIA_PROXY_BASE_URL: &str = "https://media.discordapp.net";
 
+/// The URL of the file of a soundboard sound, in MP3 or Ogg format: to copy
+/// it to another server, or to play it in a call. The ID is a guild's sound or
+/// one of Discord's default sounds. A sound that was read has it as
+/// `SoundboardSound::url`.
+///
+/// # Examples
+///
+/// ```
+/// use rda_model::cdn::soundboard_sound_url;
+/// use rda_model::id::SoundboardSoundId;
+///
+/// let url = soundboard_sound_url(SoundboardSoundId::new(1).unwrap());
+/// assert_eq!(url, "https://cdn.discordapp.com/soundboard-sounds/1");
+/// ```
+// discord: developers/resources/soundboard.mdx, "Sound Files".
+pub fn soundboard_sound_url(sound: crate::id::SoundboardSoundId) -> String {
+    format!("{CDN_BASE_URL}/soundboard-sounds/{sound}")
+}
+
+/// The URL of `image`, a picture of an activity of `application`: an asset ID,
+/// `mp:` and the path of a picture on the media proxy, or a platform and the
+/// ID of a picture there. `None` for any other text, since a user can put
+/// anything there.
+// discord: developers/events/gateway-events.mdx, "Activity Asset Image" (the
+// asset ID and `mp:`). The docs do not have the pictures of the platforms the
+// client shows by itself; discord.js and discord.py build the same addresses.
+pub(crate) fn activity_image(application: Option<ApplicationId>, image: &str) -> Option<String> {
+    if let Some(path) = image.strip_prefix("mp:") {
+        // Only what is fine in a path, and nothing that leaves it.
+        let fine = |c: char| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@%/?".contains(c);
+        let safe = !path.is_empty()
+            && path.chars().all(fine)
+            && path
+                .split(['/', '?'])
+                .all(|part| part != ".." && part != ".");
+        return safe.then(|| format!("{MEDIA_PROXY_BASE_URL}/{}", path.trim_start_matches('/')));
+    }
+    if let Some((platform, id)) = image.split_once(':') {
+        let fine = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
+        if id.is_empty() || !id.bytes().all(fine) {
+            return None;
+        }
+        return match platform {
+            "spotify" => Some(format!("https://i.scdn.co/image/{id}")),
+            "twitch" => Some(format!(
+                "https://static-cdn.jtvnw.net/previews-ttv/live_user_{id}.png"
+            )),
+            "youtube" => Some(format!("https://i.ytimg.com/vi/{id}/hqdefault_live.jpg")),
+            _ => None,
+        };
+    }
+    let is_id = !image.is_empty() && image.bytes().all(|byte| byte.is_ascii_digit());
+    let url = CdnUrl::application_asset(application.filter(|_| is_id)?, image);
+    Some(url.to_string())
+}
+
 /// The smallest image size the CDN serves, in pixels.
 // discord: developers/reference.mdx, "Image Formatting" (any power of two
 // between 16 and 4096)
@@ -517,6 +573,9 @@ impl CdnUrl {
     /// An application asset, such as the large or small image of a rich
     /// presence activity. `asset` is the asset ID; characters that are not safe
     /// in a URL path are percent-encoded.
+    ///
+    /// An activity can also show a picture from elsewhere, which is not here:
+    /// `Activity::large_image_url` has the URL of either.
     pub fn application_asset(application: ApplicationId, asset: &str) -> Self {
         Self::build(
             CdnAsset::ApplicationAsset,

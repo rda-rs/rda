@@ -375,3 +375,45 @@ fn signed_url_edge_cases() {
     assert_eq!(partial.signature(), None);
     assert_eq!(partial.unsigned_url(), "https://x/a.png");
 }
+
+#[test]
+fn a_picture_of_an_activity_is_an_address_only_when_it_is_known() {
+    let application = ApplicationId::new(7);
+    for (image, url) in [
+        ("42", "https://cdn.discordapp.com/app-assets/7/42.webp"),
+        (
+            "mp:external/abc/https/example.com/a.png",
+            "https://media.discordapp.net/external/abc/https/example.com/a.png",
+        ),
+        ("spotify:ab67", "https://i.scdn.co/image/ab67"),
+        (
+            "twitch:some_name",
+            "https://static-cdn.jtvnw.net/previews-ttv/live_user_some_name.png",
+        ),
+        (
+            "youtube:a-B_9",
+            "https://i.ytimg.com/vi/a-B_9/hqdefault_live.jpg",
+        ),
+    ] {
+        assert_eq!(
+            activity_image(application, image).as_deref(),
+            Some(url),
+            "{image}"
+        );
+    }
+    for image in [
+        "",
+        "cover",
+        "mp:",
+        "mp:../avatars/1",
+        "mp:a b",
+        "spotify:",
+        "spotify:../a",
+        "youtube:a/b",
+        "other:42",
+        "https://example.com/a.png",
+    ] {
+        assert_eq!(activity_image(application, image), None, "{image}");
+    }
+    assert_eq!(activity_image(None, "42"), None);
+}

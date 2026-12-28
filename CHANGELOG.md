@@ -677,6 +677,8 @@ need none of it.
 
 ### Added
 
+- `Activity::large_image_url` and `small_image_url`, for assets of an
+  application and for pictures from elsewhere, and `SoundboardSound::url`.
 - `Message::component` finds a button or menu of a received message by its
   custom ID, however deep it is, and `interactive_components` lists them all.
   `ComponentCtx::component` is the one that was used, and `selected_labels`

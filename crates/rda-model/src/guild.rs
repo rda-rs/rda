@@ -352,6 +352,25 @@ impl GuildSticker {
     }
 }
 
+impl SoundboardSound {
+    /// The URL of the sound's file, in MP3 or Ogg format: to copy the sound to
+    /// another server, or to play it in a call.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::guild::SoundboardSound;
+    ///
+    /// fn line(sound: &SoundboardSound) -> String {
+    ///     format!("[{}]({})", sound.name, sound.url())
+    /// }
+    /// # let _ = line;
+    /// ```
+    pub fn url(&self) -> String {
+        crate::cdn::soundboard_sound_url(self.sound_id)
+    }
+}
+
 impl Sticker {
     /// The URL of the sticker's image (see [`GuildSticker::url`]), or `None`
     /// for a sticker shape this version of RDA does not know.
