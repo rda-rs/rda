@@ -125,7 +125,8 @@ pub struct ShardOptions {
     /// Where the shard leaves its session when it is cancelled while the
     /// session is resumable, so it can be stored for the next process
     /// (see [`persist`](crate::persist)). `None` (the default) leaves
-    /// nothing.
+    /// nothing: a cancelled shard then ends its session (close code 1000),
+    /// so the bot goes offline at once.
     pub park: Option<SessionPark>,
     /// Where the shard reports its metrics: heartbeat latency
     /// (`rda_gateway_latency_seconds`), reconnects by close code and kind
@@ -420,6 +421,7 @@ pub async fn run(
         held: None,
         interactions: options.interactions,
         stop: options.control.as_ref().map(ShardControl::stop_signal),
+        parks: options.park.is_some(),
         control: options.control,
         outbox: Outbox::default(),
         watermark: Watermark::new(DEFAULT_RING_SLOTS),
@@ -720,6 +722,8 @@ struct Shard {
     /// Fires when a handle stops the shard; kept apart from `control`,
     /// which is dropped once every handle is gone.
     stop: Option<Cancellation>,
+    /// Whether the session is left for somebody when the shard is cancelled.
+    parks: bool,
 }
 
 /// Why a shard could not send IDENTIFY.
@@ -1164,8 +1168,11 @@ impl Shard {
                 () = cancel.cancelled() => {
                     // discord: discord-api-docs developers/events/gateway.mdx,
                     // "Disconnecting": 1000 invalidates the session, any
-                    // other code keeps it resumable.
-                    let code = if self.stopping() { 1000 } else { 4000 };
+                    // other code keeps it resumable. Without a park nobody
+                    // can resume it, and the bot would look online until
+                    // Discord gives the session up.
+                    let ends = self.stopping() || !self.parks;
+                    let code = if ends { 1000 } else { 4000 };
                     close(&*self.clock, &mut socket, code).await;
                     return Err(ShardExit::Cancelled);
                 }

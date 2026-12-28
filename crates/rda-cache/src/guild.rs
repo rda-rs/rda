@@ -819,6 +819,7 @@ pub(crate) struct PermissionView<'a> {
     structure: &'a GuildStructure,
     thread: Option<ThreadInfo>,
     current_user: Option<UserId>,
+    guild: &'a GuildCache,
 }
 
 impl GuildView for PermissionView<'_> {
@@ -858,9 +859,13 @@ impl GuildView for PermissionView<'_> {
     }
 
     fn is_thread_member(&self, thread: ChannelId, user: UserId) -> Option<bool> {
-        // Only the bot's own thread memberships are cached.
         let info = self.thread.filter(|info| info.id == thread)?;
-        (self.current_user == Some(user)).then_some(info.joined)
+        if self.current_user == Some(user) {
+            return Some(info.joined);
+        }
+        // The list of the others is only kept when the policy says so, and
+        // may lack some of them.
+        self.guild.thread_member(thread, user).map(|_| true)
     }
 }
 
@@ -1458,6 +1463,7 @@ impl GuildCache {
             structure: &structure,
             thread,
             current_user,
+            guild: self,
         };
         Some(read(&view))
     }

@@ -2490,6 +2490,14 @@ fn thread_members_follow_updates_and_archived_threads_lose_them() {
             .is_some()
     );
     assert_eq!(cache.stats().thread_members, 1);
+    // Who is listed is known to be in the thread; of others nothing is known.
+    let listed = |user| {
+        guild.with_view(thread, None, |view| {
+            view.is_thread_member(thread, UserId::new(user).unwrap())
+        })
+    };
+    assert_eq!(listed(8), Some(Some(true)));
+    assert_eq!(listed(9), Some(None));
 
     // Active: nothing to sweep. Archived: the list goes, the thread stays.
     assert_eq!(cache.sweep(Sweeper::ArchivedThreadMembers, far_future()), 0);
