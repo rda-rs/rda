@@ -16,7 +16,7 @@ use rda_model::timestamp::Timestamp;
 use serde_json::Value;
 
 use crate::args::Args;
-use crate::{EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 /// The help text of `rda replay`.
 pub(crate) const USAGE: &str = "\
@@ -39,8 +39,8 @@ Options of dump:
   --json             Print the matching lines as they are in the file
   -h, --help         Show this help
 
-Exit codes: 0 on success, 2 for usage errors or a file that is no
-recording.";
+Exit codes: 0 on success, 1 for a file that cannot be read or is no
+recording, 2 for a wrong command line.";
 
 /// The newest recording format version this tool knows.
 const VERSION: u64 = 2;
@@ -95,7 +95,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         }
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }
@@ -445,6 +445,8 @@ fn dump(recording: &Recording, filter: &Filter, json: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::EXIT_USAGE;
+
     use super::*;
 
     const RECORDING: &str = concat!(
@@ -561,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn bad_input_is_a_usage_error() {
+    fn a_wrong_option_is_a_usage_error_and_a_wrong_file_a_failure() {
         let (code, _, err) = run_on("kind", RECORDING, &["dump", "FILE", "--kind", "voice"]);
         assert_eq!(code, EXIT_USAGE);
         assert!(err.contains("unknown kind `voice`"), "{err}");
@@ -570,10 +572,10 @@ mod tests {
         assert!(err.contains("`--from` needs a time"), "{err}");
         let newer = r#"{"format":"rda-recording","version":3,"started_at":0}"#;
         let (code, _, err) = run_on("newer", newer, &["summary", "FILE"]);
-        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(code, EXIT_FAILED);
         assert!(err.contains("format version 3"), "{err}");
         let (code, _, err) = run_on("other", "{}", &["summary", "FILE"]);
-        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(code, EXIT_FAILED);
         assert!(err.contains("not an RDA recording"), "{err}");
         let (code, _, err) = run_on("none", RECORDING, &["summary"]);
         assert_eq!(code, EXIT_USAGE);

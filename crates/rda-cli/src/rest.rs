@@ -10,12 +10,12 @@ use rda_model::id::ApplicationId;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
 use crate::config::Settings;
-use crate::{EXIT_USAGE, Streams};
+use crate::{EXIT_FAILED, Streams};
 
 /// Loads the settings of the current directory (token, application ID,
 /// `.env`), builds a REST client and runs `work` with it and the
 /// application's ID, read from Discord when `RDA_APPLICATION_ID` is not
-/// set. Returns `work`'s exit code, or the usage exit code when the setup
+/// set. Returns `work`'s exit code, or the one for a failure when the setup
 /// fails (the reason is printed).
 pub(crate) fn run<'s>(
     streams: &mut Streams<'s>,
@@ -80,8 +80,8 @@ pub(crate) fn failure(what: &str, error: &HttpError) -> String {
     }
 }
 
-/// Prints `message` as an error; returns the usage exit code.
+/// Prints `message` as an error; returns the exit code for it.
 fn fail(streams: &mut Streams<'_>, message: &str) -> u8 {
     let _ = writeln!(streams.err, "error: {message}");
-    EXIT_USAGE
+    EXIT_FAILED
 }

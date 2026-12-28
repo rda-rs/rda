@@ -45,8 +45,8 @@ Options:
   --events <TYPES>   The event types to receive (enable)
   -h, --help         Show this help
 
-Exit codes: 0 on success, 1 when the change failed or events are disabled
-by Discord (status), 2 for usage or setup errors.";
+Exit codes: 0 on success, 1 when it failed or events are disabled by Discord
+(status), 2 for a wrong command line.";
 
 // discord: developers/events/webhook-events.mdx, "Event Types".
 /// The event types an application can receive as webhook events.
@@ -173,7 +173,7 @@ async fn execute(http: &Http, action: &Action, streams: &mut Streams<'_>) -> u8 
         Ok(application) => application,
         Err(error) => {
             let _ = writeln!(streams.err, "error: cannot read the application: {error}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     let body = match action {

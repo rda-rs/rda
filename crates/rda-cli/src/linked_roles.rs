@@ -18,7 +18,7 @@ use rda_model::application::ApplicationRoleConnectionsMetadataItem;
 use rda_model::id::ApplicationId;
 
 use crate::args::Args;
-use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, rest, usage_error};
+use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, rest, usage_error};
 
 /// The help text of `rda linked-roles`.
 pub(crate) const USAGE: &str = "\
@@ -40,8 +40,8 @@ Options:
   --apply         Replace the registered records
   -h, --help      Show this help
 
-Exit codes: 0 when up to date or applied, 1 when a dry run found changes
-or the request failed, 2 for usage errors or an invalid file.";
+Exit codes: 0 when up to date or applied, 1 when the file is invalid or a
+request failed, 2 for a wrong command line, 3 when a dry run found changes.";
 
 /// The default records file.
 const FILE: &str = "linked-roles.json";
@@ -75,7 +75,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Ok(records) => records,
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     let apply = args.flag("--apply");
@@ -123,7 +123,7 @@ async fn sync(
         Ok(items) => items.iter().map(RoleConnectionMetadata::from).collect(),
         Err(error) => {
             let _ = writeln!(streams.err, "error: cannot read the records: {error}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     if registered == records {
@@ -150,7 +150,7 @@ async fn sync(
             streams.out,
             "Dry run: nothing was changed. Run `rda linked-roles sync --apply` to apply."
         );
-        return EXIT_FAILED;
+        return EXIT_DRIFT;
     }
     match http
         .api()
@@ -227,7 +227,7 @@ mod tests {
         let discord = MockDiscord::new();
         discord.respond(Method::Get, METADATA, MockResponse::json(200, REGISTERED));
         let (code, out, _) = sync_against(&discord, false);
-        assert_eq!(code, EXIT_FAILED);
+        assert_eq!(code, EXIT_DRIFT);
         assert!(out.contains("+ level  (new)"), "{out}");
         assert!(out.contains("- booster  (removed)"), "{out}");
         assert!(

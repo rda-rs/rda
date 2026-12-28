@@ -101,14 +101,13 @@ rda i18n check --format json         # for CI annotations and dashboards
 ```
 
 It fails (exit code 1) for files that are not valid Fluent (with file and
-line), folders that are not Discord locales, a missing default locale
+line), a folder that cannot be read, folders that are not Discord locales, a missing default locale
 folder, keys defined twice, keys the default locale does not have, and
 `$variables` a translation uses that the default text does not (callers
 never pass them). Keys missing from a translation are warnings, since the
 default text is shown instead; `--strict` makes them errors. Command keys
 (`cmd-...`) need not be in the default locale, because the default command
-texts are in code. Exit code 2 means a wrong command line or a folder that
-cannot be read.
+texts are in code. Exit code 2 means a wrong command line.
 
 ```yaml
 # .github/workflows/ci.yml

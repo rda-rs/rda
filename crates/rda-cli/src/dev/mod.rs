@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use crate::args::Args;
 use crate::config::Settings;
-use crate::{EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, usage_error};
 
 use self::build::Target;
 use self::process::{Bot, Launch};
@@ -58,8 +58,8 @@ Options:
 
 Press Ctrl-C to stop the bot and rda dev.
 
-Exit codes: 2 for usage errors or when cargo cannot be run. After a failed
-build it waits for the next change.";
+Exit codes: 1 when cargo cannot be run or the settings are wrong, 2 for a
+wrong command line. After a failed build it waits for the next change.";
 
 /// The variable that selects the bot's run mode.
 const MODE: &str = "RDA_MODE";
@@ -164,7 +164,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             "error: no Cargo.toml in the current folder; run rda dev in the bot's project \
              folder (create one with `rda new`)"
         );
-        return EXIT_USAGE;
+        return EXIT_FAILED;
     }
     if let Some(missing) = options.watch.iter().find(|path| !path.exists()) {
         let _ = writeln!(
@@ -183,7 +183,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
                         "error: --dry-run conflicts with {MODE}={mode} in the environment or \
                          .env; remove one of them"
                     );
-                    return EXIT_USAGE;
+                    return EXIT_FAILED;
                 }
                 let _ = writeln!(
                     streams.err,
@@ -195,7 +195,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         }
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }
@@ -252,7 +252,7 @@ fn warn_about(settings: &Settings, streams: &mut Streams<'_>) {
 }
 
 /// The watch, build and restart loop. Runs until the process is
-/// interrupted, or returns the usage code if the build cannot be started
+/// interrupted, or returns the code of a failure if the build cannot be started
 /// at all.
 fn supervise(
     root: &Path,
@@ -338,7 +338,7 @@ fn supervise(
             Ok(outcome) => outcome,
             Err(message) => {
                 let _ = writeln!(streams.err, "error: {message}");
-                return EXIT_USAGE;
+                return EXIT_FAILED;
             }
         };
         let executable = if outcome.success {
@@ -346,7 +346,7 @@ fn supervise(
                 Ok(executable) => Some(executable),
                 Err(message) => {
                     let _ = writeln!(streams.err, "error: {message}");
-                    return EXIT_USAGE;
+                    return EXIT_FAILED;
                 }
             }
         } else {

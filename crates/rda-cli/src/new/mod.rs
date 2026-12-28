@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::args::Args;
-use crate::{EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 /// The help text of `rda new`.
 pub(crate) const USAGE: &str = "\
@@ -48,8 +48,8 @@ Options:
                       instead of the crates.io release
   -h, --help          Show this help
 
-Exit codes: 0 when the project was created, 2 for usage errors or when the
-folder cannot be written.";
+Exit codes: 0 when the project was created, 1 when the folder cannot be
+written, 2 for a wrong command line.";
 
 /// A built-in project template.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -514,11 +514,11 @@ fn shell_path(path: &Path) -> String {
     }
 }
 
-/// Prints an error that is not a usage mistake; returns the input exit
-/// code.
+/// Prints an error that is not a usage mistake; returns the exit code for
+/// it.
 fn fail(streams: &mut Streams<'_>, message: &str) -> u8 {
     let _ = writeln!(streams.err, "error: {message}");
-    EXIT_USAGE
+    EXIT_FAILED
 }
 
 /// Checks that `name` can be a Cargo package name: ASCII letters, digits,

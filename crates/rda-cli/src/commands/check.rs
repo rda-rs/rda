@@ -15,7 +15,7 @@ use rda_model::command_lock;
 use crate::args::Args;
 use crate::config::Settings;
 use crate::dev::build::Target;
-use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 use super::manifest;
 
@@ -39,8 +39,9 @@ Options:
   --package <NAME>    The bot's package, in a workspace
   -h, --help          Show this help
 
-Exit codes: 0 when the lock matches (or was written), 1 when the commands
-changed but the lock did not, 2 for usage errors or an unreadable lock.";
+Exit codes: 0 when the lock matches (or was written), 1 when that failed or
+there is no lock, 2 for a wrong command line, 3 when the commands changed
+but the lock did not.";
 
 /// The default lock file name.
 const LOCK: &str = "commands.lock";
@@ -67,14 +68,14 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Ok(settings) => settings.file_vars().to_vec(),
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     match manifest::load(options.from.as_ref(), &options.target, &vars) {
         Ok(manifest) => check(&options, &manifest.commands, streams),
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }
@@ -121,7 +122,7 @@ fn check(
             }
             Err(error) => {
                 let _ = writeln!(streams.err, "error: cannot write {path}: {error}");
-                EXIT_USAGE
+                EXIT_FAILED
             }
         };
     }
@@ -133,7 +134,7 @@ fn check(
                 "error: cannot read {path}: {error}; create it with `rda commands check \
                  --update` and commit it"
             );
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     match command_lock::compare_normalized(&lock, commands) {
@@ -147,11 +148,11 @@ fn check(
                 "The commands differ from {path}:\n{diff}\nReview the changes, then run \
                  `rda commands check --update` and commit {path}.\n"
             );
-            EXIT_FAILED
+            EXIT_DRIFT
         }
         Err(error) => {
             let _ = writeln!(streams.err, "error: {path}: {error}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }
@@ -196,7 +197,7 @@ mod tests {
     fn a_missing_lock_is_an_error_until_written() {
         let dir = dir("missing");
         let (code, _, err) = run_in(&dir, &[]);
-        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(code, EXIT_FAILED);
         assert!(err.contains("--update"), "{err}");
         let (code, out, _) = run_in(&dir, &["--update"]);
         assert_eq!(code, EXIT_OK, "{out}");
@@ -216,7 +217,7 @@ mod tests {
         )
         .unwrap();
         let (code, out, _) = run_in(&dir, &[]);
-        assert_eq!(code, EXIT_FAILED);
+        assert_eq!(code, EXIT_DRIFT);
         assert!(out.contains("Breaking for users"), "{out}");
         assert!(
             out.contains("/ban-member: command removed or renamed"),
@@ -224,7 +225,7 @@ mod tests {
         );
         assert!(out.contains("Cosmetic"), "{out}");
         std::fs::write(dir.join("commands.lock"), "{}").unwrap();
-        assert_eq!(run_in(&dir, &[]).0, EXIT_USAGE, "not a lock");
+        assert_eq!(run_in(&dir, &[]).0, EXIT_FAILED, "not a lock");
         let _ = std::fs::remove_dir_all(dir);
     }
 

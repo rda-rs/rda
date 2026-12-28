@@ -45,7 +45,7 @@ fn creates_a_project_and_never_overwrites() {
     // A second run refuses and leaves the files alone.
     std::fs::write(dir.join("src/main.rs"), "// edited\n").unwrap();
     let output = rda(&["new", "my-bot", "--path", path]);
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         text(&output.stderr).contains("not empty"),
         "{}",
@@ -77,7 +77,7 @@ fn an_empty_folder_is_used_and_a_file_is_refused() {
     let file = temp_path("new-file");
     std::fs::write(&file, "").unwrap();
     let output = rda(&["new", "pinger", "--path", file.to_str().unwrap()]);
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).starts_with("error: cannot use"));
     let _ = std::fs::remove_file(&file);
 }

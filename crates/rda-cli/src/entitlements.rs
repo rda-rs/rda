@@ -37,8 +37,7 @@ Options:
   --delete <ID>     Delete this test entitlement instead
   -h, --help        Show this help
 
-Exit codes: 0 on success, 1 when the request failed, 2 for usage
-or setup errors.";
+Exit codes: 0 on success, 1 when it failed, 2 for a wrong command line.";
 
 /// What to do.
 #[derive(Clone, Debug, PartialEq, Eq)]

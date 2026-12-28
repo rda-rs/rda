@@ -2,12 +2,11 @@
 //!
 //! `main` only dispatches: each command lives in its own module and
 //! returns its exit code, so the commands stay testable without a
-//! process. Exit codes: 0 for success, 1 when the command ran and the
-//! answer is no (a check found something, the bot or Discord refused a
-//! change), 2 for a usage error or an input that cannot be read. A command
-//! that has a check of its own, such as `rda skus pull --check`, returns 2
-//! for a failed request, so that a CI job can tell the two apart. The help of
-//! each command lists its codes.
+//! process. Exit codes: 0 for success, 1 when the command failed (a file, the
+//! build, a request, or the bot or Discord refused it), 2 for a wrong command
+//! line, and 3 when a comparison ran and found a difference, so that a CI job
+//! can tell a stale lock file from a failure. The help of each command lists
+//! its codes.
 //!
 //! Commands:
 //!
@@ -71,10 +70,13 @@ use rda_store as _;
 
 /// Success, or a check with warnings only.
 pub(crate) const EXIT_OK: u8 = 0;
-/// A check found errors.
+/// The command failed, or a check found errors.
 pub(crate) const EXIT_FAILED: u8 = 1;
-/// The command line was wrong, or the input could not be read.
+/// The command line was wrong.
 pub(crate) const EXIT_USAGE: u8 = 2;
+/// A comparison found a difference: the lock file, the registered commands or
+/// the registered records are not what the bot has.
+pub(crate) const EXIT_DRIFT: u8 = 3;
 
 /// The help text of `rda`.
 const USAGE: &str = "\
@@ -107,6 +109,10 @@ Commands:
 Options:
   -h, --help         Show this help
   -V, --version      Show the version
+
+Exit codes: 0 for success, 1 for a failure, 2 for a wrong command line, 3 when
+a comparison (commands diff and check, skus pull --check, linked-roles sync)
+found a difference.
 
 Run `rda <COMMAND> --help` for the options of a command.";
 

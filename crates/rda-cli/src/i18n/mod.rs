@@ -52,7 +52,7 @@ Options:
   -h, --help            Show this help
 
 Exit codes: 0 when there are no errors (warnings are fine), 1 when there
-are errors, 2 for a usage error or a DIR that cannot be read.";
+are errors or DIR cannot be read, 2 for a wrong command line.";
 
 /// The output format of the report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,9 +154,12 @@ fn check_command(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
                 EXIT_FAILED
             }
         }
+        Err(error @ check::CheckError::UnknownDefault(_)) => {
+            usage_error(streams, &error.to_string())
+        }
         Err(error) => {
             let _ = writeln!(streams.err, "error: {error}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }

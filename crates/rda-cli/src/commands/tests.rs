@@ -62,7 +62,7 @@ fn diff_shows_the_changes_and_writes_nothing() {
     discord.respond_always(Method::Get, GUILD, MockResponse::json(200, REMOTE));
     let guild = Place::Guild(GuildId::new(5).unwrap());
     let (code, out, err) = run_against(&discord, &["diff"], guild);
-    assert_eq!(code, EXIT_FAILED, "{err}");
+    assert_eq!(code, EXIT_DRIFT, "{err}");
     assert_eq!(
         out,
         "Commands in guild 5:\n  - /old  (removed)\n  ~ /ping  (description)\n  \
@@ -72,7 +72,7 @@ fn diff_shows_the_changes_and_writes_nothing() {
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
     // `sync` without --apply is the same dry run.
     let (code, _, _) = run_against(&discord, &["sync"], guild);
-    assert_eq!(code, EXIT_FAILED);
+    assert_eq!(code, EXIT_DRIFT);
     assert!(discord.calls_to(Method::Put, GUILD).is_empty());
 }
 

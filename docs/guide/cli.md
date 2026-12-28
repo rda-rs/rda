@@ -21,8 +21,17 @@ put the program into a folder of your `PATH`. `cargo binstall rda-cli` does
 the same.
 
 Every command prints its options with `--help`. Exit codes are the same
-everywhere: `0` for success, `1` when a check found problems (or a diff
-found changes), `2` for a usage mistake or a setup error.
+everywhere:
+
+| Code | Meaning |
+|---|---|
+| `0` | success |
+| `1` | it failed: a missing setting, an unreadable file, a failed build or request, a refused change, or a check that found errors |
+| `2` | the command line is wrong |
+| `3` | a comparison ran and found a difference: `rda commands diff`, `rda commands check`, `rda skus pull --check`, and the dry runs of `rda commands sync` and `rda linked-roles sync` |
+
+So a CI job can tell a stale lock file (`3`) from a check that did not run
+(`1`).
 
 ## Settings
 
@@ -188,7 +197,7 @@ rda commands check --update   # write the current commands to it
 committed with the code, so a change to the commands users see shows up
 in review. `rda commands check` (or `rda lock check`) reads the bot's
 commands like `rda commands diff` does (or from `--from <FILE>`),
-compares them with the lock and exits with `1` while they differ,
+compares them with the lock and exits with `3` while they differ,
 listing the changes in four groups: breaking for users (a removed or
 renamed command or option, a changed option type, a new required
 option, ...), additions, settings and cosmetic. It needs no token and
@@ -223,7 +232,7 @@ Discord takes, at most five records.
 The records are checked against Discord's limits first. They replace the
 registered ones, so a record missing from the file is removed; the dry
 run lists records to add (`+`), change (`~`) and remove (`-`) and exits
-with `1` when anything would change.
+with `3` when anything would change.
 
 ## `rda entitlements test`: test entitlements
 
@@ -259,9 +268,10 @@ longer lists are removed, and the command prints what it added (`+`),
 removed (`-`) and what changed its kind (`~`). A malformed file is never
 overwritten: fix or delete it first.
 
-`--check` writes nothing. It exits with `1` when the file is missing or
-names a SKU that no longer exists or changed its kind, and lists SKUs
-the file does not name as notes, which do not fail the check.
+`--check` writes nothing. It exits with `3` when the file names a SKU
+that no longer exists or changed its kind, and with `1` when the file is
+missing. It lists SKUs the file does not name as notes, which do not fail
+the check.
 
 ## `rda webhooks`: webhook events
 
@@ -361,8 +371,8 @@ When jobs are [shard-affine](bulk-jobs.md#running-a-job-where-its-shard-runs),
 pass the bot's shard count with `--shards <N>` so the shard queues are
 included; the tool cannot ask a bot that does not connect.
 
-Exit codes: `0` on success, `1` when the job was not found (or not
-changed) or the bot reported an error, `2` for usage or setup errors.
+Exit codes: `0` on success, `1` when it failed, the job was not found (or
+not changed) or the bot reported an error, `2` for a wrong command line.
 
 ## `rda reshard`: shard generations
 
@@ -396,9 +406,9 @@ exits without connecting. The bot must run a shard range (`shards(..)`
 on its client builder) on a shared store; `--exec <PATH>` runs an
 already built binary, such as the deployed one.
 
-Exit codes: `0` on success, `1` when the bot reported an error or the
-request was not written (the record changed meanwhile), `2` for usage or
-setup errors.
+Exit codes: `0` on success, `1` when it failed, the bot reported an error
+or the request was not written (the record changed meanwhile), `2` for a
+wrong command line.
 
 ## `rda fatal`: the crash-loop marker
 
@@ -426,8 +436,8 @@ same token and key prefix see it, and `rda-proxy fatal clear` (with the
 proxy's options or `RDA_PROXY_*` variables) deletes it from the proxy's
 side.
 
-Exit codes: `0` on success, `1` when the bot reported an error (for
-example it has no store), `2` for usage or setup errors.
+Exit codes: `0` on success, `1` when it failed or the bot reported an error
+(for example it has no store), `2` for a wrong command line.
 
 ## `rda replay`: inspect a recording
 
@@ -468,8 +478,9 @@ start:
 To run a recording against the bot's code, write a test with
 `rda_test::replay::Replay`; the command line only inspects files.
 
-Exit codes: `0` on success, `2` for usage errors and files that cannot be
-read (not a recording, or a newer format version than the tool knows).
+Exit codes: `0` on success, `1` for a file that cannot be read (not a
+recording, or a newer format version than the tool knows), `2` for a wrong
+command line.
 
 ## `rda i18n check`: translation files
 

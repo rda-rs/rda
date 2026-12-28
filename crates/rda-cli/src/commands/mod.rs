@@ -27,7 +27,7 @@ use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use crate::args::Args;
 use crate::config::{self, Settings};
 use crate::dev::build::Target;
-use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 use self::diff::Place;
 use self::manifest::Manifest;
@@ -61,8 +61,9 @@ Options:
   --package <NAME>        The bot's package, in a workspace
   -h, --help              Show this help
 
-Exit codes: 0 when up to date or synced, 1 when diff found changes or the
-sync was refused, 2 for usage or setup errors.";
+Exit codes: 0 when up to date or synced, 1 when that failed or the sync was
+refused, 2 for a wrong command line, 3 when the commands differ (diff, and
+sync without --apply).";
 
 /// What to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +101,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Ok((settings, place, token)) => execute(&options, &settings, place, token, streams),
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }
@@ -213,7 +214,7 @@ fn execute(
             Ok(manifest) => manifest,
             Err(message) => {
                 let _ = writeln!(streams.err, "error: {message}");
-                return EXIT_USAGE;
+                return EXIT_FAILED;
             }
         };
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -226,7 +227,7 @@ fn execute(
                 streams.err,
                 "error: cannot start the async runtime: {error}"
             );
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     runtime.block_on(async {
@@ -240,7 +241,7 @@ fn execute(
             Ok(built) => built,
             Err(error) => {
                 let _ = writeln!(streams.err, "error: cannot create the HTTP client: {error}");
-                return EXIT_USAGE;
+                return EXIT_FAILED;
             }
         };
         let application = match settings.application_id() {
@@ -252,12 +253,12 @@ fn execute(
                         streams.err,
                         "error: cannot read the application (is the token right?): {error}"
                     );
-                    return EXIT_USAGE;
+                    return EXIT_FAILED;
                 }
             },
             Err(message) => {
                 let _ = writeln!(streams.err, "error: {message}");
-                return EXIT_USAGE;
+                return EXIT_FAILED;
             }
         };
         let code = compare_and_sync(&http, application, place, &manifest, options, streams).await;
@@ -281,7 +282,7 @@ async fn compare_and_sync(
         Ok(remote) => remote,
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     let changes = diff::compare(&local, &remote);
@@ -318,7 +319,7 @@ async fn compare_and_sync(
                 streams.out,
                 "Dry run: nothing was changed. Run `rda commands sync --apply` to apply."
             );
-            EXIT_FAILED
+            EXIT_DRIFT
         }
         Ok(_) => EXIT_OK,
         Err(error @ (SyncError::MassDelete { .. } | SyncError::EmptyLocal { .. })) => {
@@ -331,7 +332,7 @@ async fn compare_and_sync(
         }
         Err(error) => {
             let _ = writeln!(streams.err, "error: {error}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }

@@ -23,7 +23,7 @@ use crate::commands::manifest;
 use crate::config::{self, Settings};
 use crate::dev::build::Target;
 use crate::perms;
-use crate::{EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 /// The help text of `rda invite`.
 pub(crate) const USAGE: &str = "\
@@ -47,8 +47,8 @@ Options:
   --package <NAME>       The bot's package, in a workspace
   -h, --help             Show this help
 
-Exit codes: 0 when the link was printed, 2 for usage errors or when the
-commands or the application cannot be read.";
+Exit codes: 0 when the link was printed, 1 when the commands or the
+application cannot be read, 2 for a wrong command line.";
 
 /// Runs `rda invite <args>` and returns the exit code.
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
@@ -81,7 +81,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         }
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            EXIT_USAGE
+            EXIT_FAILED
         }
     }
 }

@@ -17,7 +17,7 @@ use rda_model::monetization::{Sku, SkuKind};
 use rda_model::sku_lock::{self, LockedSku};
 
 use crate::args::Args;
-use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, rest, usage_error};
+use crate::{EXIT_DRIFT, EXIT_FAILED, EXIT_OK, Streams, rest, usage_error};
 
 /// The help text of `rda skus`.
 pub(crate) const USAGE: &str = "\
@@ -40,8 +40,9 @@ Options:
   --check         Compare the file with Discord's SKUs instead of writing
   -h, --help      Show this help
 
-Exit codes: 0 when written or up to date, 1 when --check found a stale
-file, 2 for usage errors, an unreadable file or a failed request.";
+Exit codes: 0 when written or up to date, 1 when the request failed or the
+file is missing or unreadable, 2 for a wrong command line, 3 when --check
+found a stale file.";
 
 /// The default lock file.
 const FILE: &str = "skus.lock";
@@ -76,7 +77,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Ok(lock) => lock,
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     let check = args.flag("--check");
@@ -85,7 +86,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
             Ok(skus) => skus,
             Err(message) => {
                 let _ = writeln!(streams.err, "error: {message}");
-                return EXIT_USAGE;
+                return EXIT_FAILED;
             }
         };
         if check {
@@ -168,7 +169,7 @@ fn pull(path: &Path, previous: &[LockedSku], skus: &[Sku], streams: &mut Streams
         Ok(lines) => lines,
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     let mut changes = Vec::new();
@@ -210,7 +211,7 @@ fn pull(path: &Path, previous: &[LockedSku], skus: &[Sku], streams: &mut Streams
             "error: cannot write {}: {error}",
             path.display()
         );
-        return EXIT_USAGE;
+        return EXIT_FAILED;
     }
     let _ = writeln!(
         streams.out,
@@ -266,7 +267,7 @@ fn check_lock(
         streams.err,
         "Update the file with `rda skus pull` and fix the code that uses the removed names."
     );
-    EXIT_FAILED
+    EXIT_DRIFT
 }
 
 #[cfg(test)]

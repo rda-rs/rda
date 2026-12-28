@@ -148,7 +148,7 @@ fn check_fails_on_a_stale_or_missing_lock() {
     let stale =
         sku_lock::parse("PRO = 1088510058284990888 subscription\nOLD = 5 durable\n").unwrap();
     let (code, out, err) = capture(|streams| check_lock(&path, Some(&stale), &skus(), streams));
-    assert_eq!(code, EXIT_FAILED);
+    assert_eq!(code, EXIT_DRIFT);
     assert!(err.contains("`OLD` (SKU 5) no longer exists"), "{err}");
     assert!(out.contains("note: SKU 1088510058284990999"), "{out}");
     assert!(!out.contains("1088510053054906777"), "no group: {out}");

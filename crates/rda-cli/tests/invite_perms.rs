@@ -89,6 +89,6 @@ fn invite_from_a_saved_manifest() {
             "1",
         ],
     );
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("does not record bot permissions"));
 }

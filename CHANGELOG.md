@@ -361,6 +361,15 @@ need none of it.
   `pipeline::lost_guilds`, `source::{control, router}`, and the session and
   decompression state machines. `shard::heartbeat` is private. Bots reach
   what they need of it through `rda`.
+- The exit codes of the `rda` tool tell a difference from a failure. A script
+  or CI job that looks at the number must be changed:
+  - `3` is new: a comparison ran and found a difference. `rda commands diff`,
+    `rda commands check` (`rda lock check`), `rda skus pull --check`, and the
+    dry runs of `rda commands sync` and `rda linked-roles sync` returned `1`
+    for that.
+  - `1` now means that the command failed. **Setup errors, unreadable files,
+    failed builds and failed requests returned `2` before.**
+  - `2` is only returned for a wrong command line.
 
 ### Added
 

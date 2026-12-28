@@ -139,10 +139,10 @@ fn json_output_is_machine_readable() {
 }
 
 #[test]
-fn unreadable_dir_and_bad_default_exit_two() {
+fn an_unreadable_dir_fails_and_a_bad_default_is_a_usage_error() {
     let missing = temp_dir("i18n-missing").join("not-here");
     let output = rda(&["i18n", "check", &missing.to_string_lossy()]);
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(err.starts_with("error: cannot read"), "{err}");

@@ -26,7 +26,8 @@ Usage: rda perms calc <NAME>...
 Options:
   -h, --help   Show this help
 
-Exit codes: 0 on success, 2 for usage errors, such as an unknown name.";
+Exit codes: 0 on success, 2 for a wrong command line, such as an unknown
+permission.";
 
 /// Runs `rda perms <args>` and returns the exit code.
 pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {

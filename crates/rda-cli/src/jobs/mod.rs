@@ -23,7 +23,7 @@ use crate::args::Args;
 use crate::commands::manifest;
 use crate::config::Settings;
 use crate::dev::build::{self, Target};
-use crate::{EXIT_FAILED, EXIT_OK, EXIT_USAGE, Streams, usage_error};
+use crate::{EXIT_FAILED, EXIT_OK, Streams, usage_error};
 
 /// The help text of `rda jobs`.
 pub(crate) const USAGE: &str = "\
@@ -65,8 +65,8 @@ Options:
   --release               Build the bot in release mode
   -h, --help              Show this help
 
-Exit codes: 0 on success, 1 when the job was not found or the bot reported
-an error, 2 for usage or setup errors.";
+Exit codes: 0 on success, 1 when it failed, the job was not found or the bot
+reported an error, 2 for a wrong command line.";
 
 /// What to run and how to show it.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,7 +105,7 @@ pub(crate) fn run(args: &[OsString], streams: &mut Streams<'_>) -> u8 {
         Ok(response) => response,
         Err(message) => {
             let _ = writeln!(streams.err, "error: {message}");
-            return EXIT_USAGE;
+            return EXIT_FAILED;
         }
     };
     show(&options, &response, streams)
