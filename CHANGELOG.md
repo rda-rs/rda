@@ -1670,6 +1670,21 @@ need none of it.
 
 ### Fixed
 
+- - A Redis worker no longer counts an event as delivered that it read and
+  never handed to a handler, because it shut down or lost touch with Redis for
+  a while. After a few of those, events were quarantined unseen.
+- - Workers with hundreds of partitions renew their leases side by side, and a
+  partition whose lease or pending events cannot be taken care of does not
+  hold up the others.
+- - The NATS and Kafka brokers keep the progress of a partition small while
+  one event takes long. It grew by 8 bytes with every event handled meanwhile
+  and was written as a whole each time. A partition with over 1,024 such
+  events gets a record that workers of 0.1.1 cannot read, so update all
+  workers.
+- - Of two gateway proxies with different partition counts that start
+  together, one is refused. Both could pass the check.
+- - `rda-proxy rest` with shared limits lets other requests on a new route go
+  at once when it refuses one, instead of after ten seconds.
 - - The gateway proxy lets at most 128 member requests and similar commands of
   workers wait for a shard, drops those whose worker gave up meanwhile, and
   sends presences and voice states without waiting behind them. After a burst

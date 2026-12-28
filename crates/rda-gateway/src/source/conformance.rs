@@ -217,6 +217,7 @@ pub async fn all(factory: &dyn BrokerFactory, clock: Arc<dyn Clock>) {
     slow_hook(&*factory.broker("slow_hook").await, &clock).await;
     handover(&*factory.broker("handover").await, &clock).await;
     partition_count(&*factory.broker("count").await, &clock).await;
+    racing_counts(&*factory.broker("racing").await, &clock).await;
 }
 
 /// A MESSAGE_CREATE of guild `guild` with sequence number `seq` on shard 0.
@@ -356,6 +357,21 @@ pub async fn partition_count(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
     let again = broker.announce_partitions(other).await;
     again.expect("the same count is recorded again");
+    broker.cleanup().await;
+}
+
+/// Of two gateway processes with different partition counts that start at the
+/// same time, one is told.
+///
+/// # Panics
+///
+/// Panics when the contract is violated.
+pub async fn racing_counts(broker: &dyn TestBroker, _: &Arc<dyn Clock>) {
+    let (one, other) = tokio::join!(
+        broker.announce_partitions(PARTITIONS),
+        broker.announce_partitions(PARTITIONS * 2),
+    );
+    assert!(one.is_ok() != other.is_ok(), "{one:?} {other:?}");
     broker.cleanup().await;
 }
 

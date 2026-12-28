@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -19,7 +19,7 @@ use rda_gateway::shard::outbound::GatewayCommandError;
 use rda_gateway::source::command::{self, CommandKind, CommandSink, ShardCommand};
 use rda_gateway::source::partition::{COUNT_TTL, PartitionKey, check_count};
 use rda_store::StoreError;
-use redis::Value;
+use redis::{Script, Value};
 
 use super::consumer::{StreamEntry, streams};
 use super::{FIELD, RedisBroker};
@@ -33,6 +33,21 @@ const COMMAND_MAX_LEN: u64 = 1_000;
 /// runs a shard at a time, so one name serves them all, and a restarted
 /// process picks up what its predecessor read but did not finish.
 const GROUP: &str = "gateway";
+
+/// `KEYS[1]` where the partition count is recorded; `ARGV[1]` this process's
+/// count, `[2]` how long the record lasts in ms. Returns the recorded count and
+/// writes only when it is the same or there is none: two processes with
+/// different counts that start together must not both pass.
+static ANNOUNCE: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+local recorded = redis.call('GET', KEYS[1])
+if recorded and recorded ~= ARGV[1] then return recorded end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+return ARGV[1]
+",
+    )
+});
 
 /// The partitions a consumer holds now, shared with its command sink.
 pub(super) type Owned = Arc<Mutex<BTreeSet<u32>>>;
@@ -49,15 +64,14 @@ impl RedisBroker {
     /// another count, as [`check_count`] says; `Unavailable` when Redis cannot
     /// be reached.
     pub async fn announce_partitions(&self) -> Result<(), StoreError> {
-        self.check_partitions().await?;
-        redis::cmd("SET")
-            .arg(self.shared("partitions"))
+        let recorded: Option<u32> = ANNOUNCE
+            .key(self.shared("partitions"))
             .arg(self.partitions)
-            .arg("PX")
             .arg(millis(COUNT_TTL))
-            .query_async::<()>(&mut self.store.connection())
+            .invoke_async(&mut self.store.connection())
             .await
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        check_count(self.partitions, recorded)
     }
 
     /// Compares this broker's partition count with the one the gateway

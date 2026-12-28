@@ -185,12 +185,21 @@ impl LogBroker {
     /// another count, as [`check_count`] says; another kind when the store
     /// fails.
     pub async fn announce_partitions(&self) -> Result<(), StoreError> {
-        self.check_partitions().await?;
-        let value = self.partitions.to_be_bytes().to_vec();
-        self.kv
-            .put(&self.key("partitions"), value, Some(COUNT_TTL), Expect::Any)
-            .await
-            .map(drop)
+        let key = self.key("partitions");
+        loop {
+            let entry = self.kv.get(&key).await?;
+            let expect = entry
+                .as_ref()
+                .map_or(Expect::Absent, |entry| Expect::Version(entry.version));
+            self.check(entry)?;
+            let value = self.partitions.to_be_bytes().to_vec();
+            match self.kv.put(&key, value, Some(COUNT_TTL), expect).await {
+                Ok(_) => return Ok(()),
+                // Another process was quicker: look at its number.
+                Err(error) if error.is_conflict() => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     /// Compares this broker's partition count with the one the gateway
@@ -203,7 +212,11 @@ impl LogBroker {
     /// [`StoreError`]: `Invalid` when they differ, as [`check_count`] says;
     /// another kind when the store fails.
     pub async fn check_partitions(&self) -> Result<(), StoreError> {
-        let entry = self.kv.get(&self.key("partitions")).await?;
+        self.check(self.kv.get(&self.key("partitions")).await?)
+    }
+
+    /// Compares the partition count recorded in `entry` with this broker's.
+    fn check(&self, entry: Option<rda_store::KvEntry>) -> Result<(), StoreError> {
         let recorded = entry
             .and_then(|entry| entry.value.try_into().ok())
             .map(u32::from_be_bytes);

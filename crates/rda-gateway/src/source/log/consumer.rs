@@ -13,6 +13,7 @@ use rda_base::trace::TraceContext;
 use rda_rt::tokio::Cancellation;
 use rda_store::{Expect, Lease, StoreError};
 use tokio::sync::mpsc;
+use tokio::task::{JoinError, JoinSet};
 
 use super::broker::{LogBroker, LogCommands, Owned};
 use super::record::{Commit, decode_members, encode_members};
@@ -325,7 +326,15 @@ struct Ack {
     handled: bool,
 }
 
+/// How many leases are renewed at once.
+const RENEWALS: usize = 32;
+
+/// How many finished offsets a commit record lists one by one, 8 bytes each;
+/// more are written as ranges.
+const MAX_OFFSETS: usize = 1024;
+
 /// A partition's progress in this holding.
+#[derive(Default)]
 struct Progress {
     commit: Commit,
     /// The store version of the commit record; `None` when there is none.
@@ -335,6 +344,8 @@ struct Progress {
     queue: VecDeque<(u64, bool)>,
     /// Offsets finished by an earlier holding and not read yet.
     skip: BTreeSet<u64>,
+    /// More of them, as the ranges of [`Commit::done`].
+    skip_ranges: Vec<(u64, u64)>,
     /// One past the highest offset actually handed to the pipeline (or
     /// marked done without a handler); starts at the `delivered_to` the
     /// take-over found. `commit.delivered_to` is raised before a batch is
@@ -367,16 +378,52 @@ impl Progress {
     /// The commit record as of now.
     fn record(&self) -> Commit {
         let mut commit = self.commit.clone();
-        commit.above = self
-            .queue
-            .iter()
-            .filter(|(_, done)| *done)
-            .map(|&(offset, _)| offset)
-            .chain(self.skip.iter().copied())
-            .collect();
-        commit.above.sort_unstable();
+        let done = self.queue.iter().filter(|(_, done)| *done);
+        if done.clone().count() + self.skip.len() <= MAX_OFFSETS {
+            commit.above = done
+                .map(|&(offset, _)| offset)
+                .chain(self.skip.iter().copied())
+                .collect();
+            commit.above.sort_unstable();
+            commit.done.clone_from(&self.skip_ranges);
+        } else {
+            // The queue has every offset read, so two neighbours that are
+            // both done have nothing unfinished between them.
+            commit.above = self.skip.iter().copied().collect();
+            commit.done = done_ranges(&self.queue);
+            commit.done.extend(&self.skip_ranges);
+        }
         commit
     }
+
+    /// Whether an earlier holding finished `offset`, the one read now, and
+    /// forgets what it finished up to there.
+    fn was_finished(&mut self, offset: u64) -> bool {
+        let finished = self.skip.contains(&offset)
+            || self
+                .skip_ranges
+                .iter()
+                .any(|&(first, last)| (first..=last).contains(&offset));
+        self.skip = self.skip.split_off(&offset.saturating_add(1));
+        self.skip_ranges.retain(|&(_, last)| last > offset);
+        finished
+    }
+}
+
+/// The ranges of offsets in `queue` that are done without one that is not in
+/// between.
+fn done_ranges(queue: &VecDeque<(u64, bool)>) -> Vec<(u64, u64)> {
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut open = false;
+    for &(offset, done) in queue {
+        match ranges.last_mut() {
+            Some((_, last)) if done && open => *last = offset,
+            _ if done => ranges.push((offset, offset)),
+            _ => {}
+        }
+        open = done;
+    }
+    ranges
 }
 
 /// A partition this consumer holds.
@@ -572,6 +619,37 @@ impl Run {
         }
     }
 
+    /// Takes note of what a renewal said about the lease of a partition, and
+    /// keeps the first failure in `failed`: one partition that cannot be
+    /// renewed does not keep the others from it.
+    async fn renewed(
+        &self,
+        done: Option<Result<(Result<Lease, StoreError>, Arc<Part>, Mono), JoinError>>,
+        failed: &mut Option<StoreError>,
+    ) {
+        let Some(Ok((renewed, part, asked))) = done else {
+            return;
+        };
+        match renewed {
+            Ok(lease) => {
+                *part.lease.lock().unwrap_or_else(PoisonError::into_inner) = lease;
+                *part.renewed.lock().unwrap_or_else(PoisonError::into_inner) = asked;
+                part.fenced.store(false, Ordering::Release);
+            }
+            Err(error) if error.is_conflict() => {
+                tracing::warn!(
+                    partition = part.partition,
+                    "lost a broker partition's lease; stopping there"
+                );
+                part.lost.store(true, Ordering::Release);
+                self.drop_part(&part, false).await;
+            }
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
+        }
+    }
+
     /// Renews the member entry and the leases, and moves partitions
     /// towards this consumer's share.
     async fn rebalance(
@@ -591,6 +669,8 @@ impl Run {
         let ttl = self.config.lease_ttl;
         let now = self.clock.mono();
         let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        let mut renewing = JoinSet::new();
+        let mut failed = None;
         for part in held {
             let partition = part.partition;
             let leaving = {
@@ -627,19 +707,19 @@ impl Run {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            match self.broker().leases.renew(&lease, ttl).await {
-                Ok(lease) => {
-                    *part.lease.lock().unwrap_or_else(PoisonError::into_inner) = lease;
-                    *part.renewed.lock().unwrap_or_else(PoisonError::into_inner) = now;
-                    part.fenced.store(false, Ordering::Release);
-                }
-                Err(error) if error.is_conflict() => {
-                    tracing::warn!(partition, "lost a broker partition's lease; stopping there");
-                    part.lost.store(true, Ordering::Release);
-                    self.drop_part(&part, false).await;
-                }
-                Err(error) => return Err(error),
+            // Side by side: one after another, the renewals of many
+            // partitions could take longer than the leases last.
+            while renewing.len() >= RENEWALS {
+                self.renewed(renewing.join_next().await, &mut failed).await;
             }
+            let leases = Arc::clone(&self.broker().leases);
+            let _ = renewing.spawn(async move { (leases.renew(&lease, ttl).await, part, now) });
+        }
+        while !renewing.is_empty() {
+            self.renewed(renewing.join_next().await, &mut failed).await;
+        }
+        if let Some(error) = failed {
+            return Err(error);
         }
         for partition in (0..self.broker().partitions).filter(|&p| mine(p)) {
             if self.held().contains_key(&partition) {
@@ -663,17 +743,7 @@ impl Run {
                 cancel: cancel.child(),
                 stopped: AtomicBool::new(false),
                 in_flight: Arc::default(),
-                progress: Mutex::new(Progress {
-                    commit: Commit::default(),
-                    version: None,
-                    queue: VecDeque::new(),
-                    skip: BTreeSet::new(),
-                    handed_to: 0,
-                    changes: 0,
-                    written: 0,
-                    recent: VecDeque::new(),
-                    recent_set: HashSet::new(),
-                }),
+                progress: Mutex::default(),
                 writing: tokio::sync::Mutex::new(()),
             });
             self.held().insert(partition, Arc::clone(&part));
@@ -902,6 +972,7 @@ impl Run {
             self.quarantine(part.partition, &head).await?;
             commit.next = head.offset + 1;
             commit.above.retain(|&offset| offset > head.offset);
+            commit.done.retain(|&(_, last)| last > head.offset);
             attempts = 0;
         }
         commit.attempts_at = commit.next;
@@ -917,6 +988,7 @@ impl Run {
             Ok(version) => {
                 let mut progress = part.progress();
                 progress.skip = commit.above.iter().copied().collect();
+                progress.skip_ranges.clone_from(&commit.done);
                 progress.handed_to = commit.delivered_to;
                 progress.commit = commit;
                 progress.version = Some(version);
@@ -1129,13 +1201,7 @@ impl Run {
         let finished = {
             let mut progress = part.progress();
             progress.queue.push_back((offset, false));
-            let finished = progress.skip.remove(&offset);
-            // Everything below the oldest skip still listed was read.
-            let stale: Vec<u64> = progress.skip.range(..offset).copied().collect();
-            for offset in stale {
-                progress.skip.remove(&offset);
-            }
-            finished
+            progress.was_finished(offset)
         };
         let handed = |part: &Part| {
             let mut progress = part.progress();
@@ -1375,6 +1441,39 @@ mod tests {
     use rda_base::time::Wall;
 
     use super::*;
+
+    #[test]
+    fn a_long_list_of_finished_events_is_kept_as_ranges() {
+        let mut progress = Progress::default();
+        // Sequences of a log that all partitions share: every third is ours.
+        let offsets: Vec<u64> = (0..3000).map(|n| n * 3).collect();
+        progress.queue.extend(offsets.iter().map(|&at| (at, false)));
+        // The first event takes long, and one in the middle too.
+        for &offset in offsets.iter().filter(|&&at| at != 0 && at != 3000) {
+            progress.done(offset);
+        }
+        progress.skip.insert(10_000);
+        let commit = progress.record();
+        assert_eq!(commit.next, 0);
+        assert_eq!(commit.above, [10_000]);
+        assert_eq!(commit.done, [(3, 2997), (3003, 8997)]);
+        assert!(commit.encode().len() < 100);
+
+        // The next holding reads from 0 and hands out what is left.
+        let mut next = Progress {
+            skip: commit.above.iter().copied().collect(),
+            skip_ranges: commit.done.clone(),
+            ..Progress::default()
+        };
+        let left: Vec<u64> = offsets
+            .iter()
+            .copied()
+            .chain([10_000, 10_003])
+            .filter(|&offset| !next.was_finished(offset))
+            .collect();
+        assert_eq!(left, [0, 3000, 10_003]);
+        assert!(next.skip.is_empty() && next.skip_ranges.is_empty());
+    }
 
     #[test]
     fn a_valid_header_replaces_the_envelopes_trace_context() {

@@ -82,6 +82,7 @@ suite!(
     slow_hook,
     handover,
     partition_count,
+    racing_counts,
 );
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

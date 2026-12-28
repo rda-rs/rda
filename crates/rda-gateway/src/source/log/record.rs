@@ -3,6 +3,10 @@
 
 /// The first byte of every record, for a later format change.
 const VERSION: u8 = 1;
+/// The first byte of a [`Commit`] with [`done`](Commit::done) ranges after
+/// what version 1 holds. Written only when there are any: releases up to
+/// 0.1.1 do not read it.
+const WITH_RANGES: u8 = 2;
 
 /// A consumer group's progress in one partition.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -19,12 +23,20 @@ pub(super) struct Commit {
     /// Offsets above [`next`](Self::next) that were handled already, in
     /// ascending order.
     pub(super) above: Vec<u64>,
+    /// More of them, as ranges from a first to a last offset, in ascending
+    /// order: every event the log holds between the two was handled. For a
+    /// partition with one event that takes long and many after it.
+    pub(super) done: Vec<(u64, u64)>,
 }
 
 impl Commit {
     pub(super) fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(33 + self.above.len() * 8);
-        out.push(VERSION);
+        let mut out = Vec::with_capacity(33 + self.above.len() * 8 + self.done.len() * 16);
+        out.push(if self.done.is_empty() {
+            VERSION
+        } else {
+            WITH_RANGES
+        });
         out.extend_from_slice(&self.next.to_be_bytes());
         out.extend_from_slice(&self.delivered_to.to_be_bytes());
         out.extend_from_slice(&self.attempts_at.to_be_bytes());
@@ -34,12 +46,18 @@ impl Commit {
         for offset in self.above.iter().take(count as usize) {
             out.extend_from_slice(&offset.to_be_bytes());
         }
+        // Up to the end of the record.
+        for (first, last) in &self.done {
+            out.extend_from_slice(&first.to_be_bytes());
+            out.extend_from_slice(&last.to_be_bytes());
+        }
         out
     }
 
     pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut reader = Bytes(bytes);
-        if reader.u8()? != VERSION {
+        let version = reader.u8()?;
+        if !matches!(version, VERSION | WITH_RANGES) {
             return None;
         }
         let next = reader.u64()?;
@@ -51,12 +69,17 @@ impl Commit {
             return None;
         }
         let above = (0..count).map(|_| reader.u64()).collect::<Option<_>>()?;
+        let mut done = Vec::new();
+        while version == WITH_RANGES && !reader.0.is_empty() {
+            done.push((reader.u64()?, reader.u64()?));
+        }
         reader.0.is_empty().then_some(Self {
             next,
             delivered_to,
             attempts_at,
             attempts,
             above,
+            done,
         })
     }
 }
@@ -131,12 +154,22 @@ mod tests {
             attempts_at: 7,
             attempts: 2,
             above: vec![9, 11],
+            done: Vec::new(),
         };
         assert_eq!(Commit::decode(&commit.encode()), Some(commit.clone()));
         let mut long = commit.encode();
         long.push(0);
         assert_eq!(Commit::decode(&long), None);
         assert_eq!(Commit::decode(&[2]), None);
+
+        let ranges = Commit {
+            done: vec![(20, 900), (902, 902)],
+            ..commit
+        };
+        let mut encoded = ranges.encode();
+        assert_eq!(Commit::decode(&encoded), Some(ranges));
+        encoded.pop();
+        assert_eq!(Commit::decode(&encoded), None);
 
         let members = vec![("a".to_owned(), 5), ("worker-b".to_owned(), 9)];
         assert_eq!(decode_members(&encode_members(&members)), Some(members));
@@ -170,6 +203,7 @@ mod tests {
             attempts_at: 700,
             attempts: 2,
             above: vec![703, 711],
+            done: Vec::new(),
         };
         let members = vec![
             ("bot-a".to_owned(), 1_767_225_600_000),

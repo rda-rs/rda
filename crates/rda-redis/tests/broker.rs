@@ -333,4 +333,5 @@ suite!(
     slow_hook,
     handover,
     partition_count,
+    racing_counts,
 );

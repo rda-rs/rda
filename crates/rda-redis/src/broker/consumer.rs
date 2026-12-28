@@ -19,6 +19,7 @@ use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
 use redis::{Script, Value};
 use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinSet;
 
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
@@ -39,6 +40,25 @@ return redis.call('XACK', KEYS[2], ARGV[1], ARGV[2])
 ",
     )
 });
+
+/// `KEYS[1]` the stream of a partition; `ARGV[1]` the group, `[2]` the consumer,
+/// and then pairs of an entry's ID and the delivery count it gets. Skips
+/// entries that are not pending at this consumer. `JUSTID`: claiming an entry
+/// this way does not count as a delivery.
+static UNCOUNT: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+for i = 3, #ARGV, 2 do
+  local id = ARGV[i]
+  if #redis.call('XPENDING', KEYS[1], ARGV[1], id, id, 1, ARGV[2]) > 0 then
+    redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[2], 0, id, 'RETRYCOUNT', ARGV[i + 1], 'JUSTID')
+  end
+end
+",
+    )
+});
+/// How many entries one call of [`UNCOUNT`] looks at.
+const RESET_BATCH: usize = 256;
 
 /// `KEYS[1]` members; `ARGV[2]` this consumer, `ARGV[3]` TTL in ms. Marks
 /// the consumer alive, drops the ones that stopped, and returns the live
@@ -465,6 +485,8 @@ struct Held {
     reading: bool,
     /// Whether the events other consumers left pending were claimed.
     claimed: bool,
+    /// When to claim again after it failed.
+    claim_at: Mono,
     /// Whether this consumer's own pending entries must be read again: an
     /// acknowledgement failed, so handled events may still be pending.
     recheck: bool,
@@ -672,7 +694,7 @@ impl Batch<'_> {
 /// The hooks at work on partitions just taken. Dropping it stops them.
 #[derive(Default)]
 struct Warming {
-    hooks: tokio::task::JoinSet<()>,
+    hooks: JoinSet<()>,
     /// The partition of each, and the fence it was taken with.
     of: HashMap<tokio::task::Id, (u32, u64)>,
 }
@@ -845,6 +867,7 @@ impl Run {
         let mine = |partition: u32| partition % count == index;
         let now = self.clock.mono();
         let partitions: Vec<u32> = self.held().keys().copied().collect();
+        let mut renewing = JoinSet::new();
         for partition in partitions {
             // Decided under the lock the reading loop marks its reads
             // with, so a read cannot start listing the partition between
@@ -888,7 +911,17 @@ impl Run {
             if self.config.fail_renewals.load(Ordering::Acquire) {
                 return Err(StoreError::unavailable("redis: injected failure"));
             }
-            match store.renew(&lease, ttl).await {
+            // Side by side: one after another, the renewals of many
+            // partitions could take longer than the leases last.
+            let store = store.clone();
+            let _ = renewing.spawn(async move { (partition, store.renew(&lease, ttl).await) });
+        }
+        let mut failed = None;
+        while let Some(done) = renewing.join_next().await {
+            let Ok((partition, renewed)) = done else {
+                continue;
+            };
+            match renewed {
                 Ok(lease) => {
                     if let Some(held) = self.held().get_mut(&partition) {
                         held.lease = lease;
@@ -901,8 +934,13 @@ impl Run {
                     self.leaving.notify_waiters();
                     self.released(partition);
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    failed.get_or_insert(error);
+                }
             }
+        }
+        if let Some(error) = failed {
+            return Err(error);
         }
         for partition in (0..self.config.broker.partitions).filter(|&p| mine(p)) {
             if self.held().contains_key(&partition) {
@@ -922,6 +960,7 @@ impl Run {
                         in_flight: Arc::default(),
                         reading: false,
                         claimed: false,
+                        claim_at: now,
                         recheck: false,
                         renewed: now,
                         fenced: false,
@@ -1065,7 +1104,7 @@ impl Run {
                 Err(error) => {
                     // Redis lost its data (a restart without persistence, a
                     // flush), or somebody deleted a stream.
-                    if error.to_string().contains("NOGROUP") {
+                    if lost_group(&error) {
                         tracing::warn!(%error, "the broker lost the consumer group; creating it again");
                         match create_groups(&self.config.broker, &self.config.group).await {
                             Ok(()) => continue,
@@ -1192,7 +1231,11 @@ impl Run {
         let unclaimed = {
             let mut held = self.held();
             held.iter_mut()
-                .find(|(_, held)| (!held.claimed || held.recheck) && self.readable(held, now))
+                .find(|(_, held)| {
+                    (!held.claimed || held.recheck)
+                        && now >= held.claim_at
+                        && self.readable(held, now)
+                })
                 .map(|(&partition, held)| {
                     held.reading = true;
                     held.recheck = false;
@@ -1210,10 +1253,21 @@ impl Run {
             let entries = match self.claim(partition, scope, "+").await {
                 Ok(entries) => entries,
                 Err(error) => {
-                    if claimed && let Some(held) = self.held().get_mut(&partition) {
-                        held.recheck = true;
+                    // Its new events wait until this works, the other
+                    // partitions do not.
+                    if let Some(held) = self.held().get_mut(&partition) {
+                        held.recheck = claimed;
+                        held.claim_at = self.clock.mono().saturating_add(RETRY);
                     }
-                    return Err(error);
+                    if lost_group(&error) {
+                        return Err(error);
+                    }
+                    tracing::warn!(
+                        partition,
+                        %error,
+                        "cannot claim the pending events of a broker partition; trying again"
+                    );
+                    return Ok(Some(Batch::unmarked(Vec::new())));
                 }
             };
             if let Some(held) = self.held().get_mut(&partition) {
@@ -1230,7 +1284,7 @@ impl Run {
         let partitions: Vec<u32> = self
             .held()
             .iter_mut()
-            .filter(|(_, held)| self.readable(held, now))
+            .filter(|(_, held)| held.claimed && !held.recheck && self.readable(held, now))
             .map(|(&partition, held)| {
                 held.reading = true;
                 partition
@@ -1574,6 +1628,7 @@ impl Run {
                 .hand_out(&mut items[index..], reading, deliveries, cancel)
                 .await
             {
+                self.leave_all(&mut items).await;
                 return false;
             }
             if last.get(&partition) == Some(&index)
@@ -1744,61 +1799,61 @@ impl Run {
         }
     }
 
+    /// Leaves what is left of `items` pending, because this consumer stops.
+    async fn leave_all(&self, items: &mut [Option<Item>]) {
+        let mut left: BTreeMap<u32, Vec<(String, u32)>> = BTreeMap::new();
+        for item in items.iter_mut().filter_map(Option::take) {
+            let entries = left.entry(item.envelope.partition).or_default();
+            entries.push((item.id, item.envelope.attempt));
+        }
+        for (partition, entries) in left {
+            self.leave_pending(partition, &entries, Stop::Leaving).await;
+        }
+    }
+
     /// Leaves `entries` of `partition` (each ID with the attempt it was to
     /// be delivered as) pending at this consumer without handing them out.
     ///
     /// For a partition being given up, they are the next owner's: it
     /// claims them when it takes the partition, in ID order and before its
-    /// first read. Their delivery counts are set back first to what they
-    /// were before this consumer took them, so a delivery that never
-    /// reached a handler does not count towards
-    /// [`max_attempts`](RedisConsumer::max_attempts); the lease is still
-    /// held (the partition's read mark is not cleared yet), so this moves
-    /// no entry between consumers. When that fails, the counts stay one
-    /// higher; delivery goes on.
+    /// first read. For a fenced partition, they are read again from this
+    /// consumer's pending list, in order and before any new entry, once the
+    /// lease was renewed (or claimed by the next owner if it is not).
     ///
-    /// For a fenced partition, they are read again from this consumer's
-    /// pending list, in order and before any new entry, once the lease was
-    /// renewed (or claimed by the next owner if it is not).
+    /// Their delivery counts are set back to what they were before this
+    /// consumer took them, so a delivery that never reached a handler does
+    /// not count towards [`max_attempts`](RedisConsumer::max_attempts). An
+    /// entry another consumer claimed meanwhile is left alone. When that
+    /// fails, the counts stay one higher; delivery goes on.
     async fn leave_pending(&self, partition: u32, entries: &[(String, u32)], why: Stop) {
         if entries.is_empty() {
             return;
         }
         match why {
-            Stop::Lost => {}
+            Stop::Lost | Stop::Leaving => {}
             Stop::Fenced => {
                 if let Some(held) = self.held().get_mut(&partition) {
                     held.recheck = true;
                 }
             }
-            Stop::Leaving => {
-                let broker = &self.config.broker;
-                let mut by_attempt: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
-                for (id, attempt) in entries {
-                    by_attempt.entry(*attempt).or_default().push(id);
-                }
-                let mut pipe = redis::pipe();
-                for (attempt, ids) in by_attempt {
-                    // JUSTID: this claim is no delivery and does not count
-                    // as one; RETRYCOUNT sets the count.
-                    pipe.cmd("XCLAIM")
-                        .arg(broker.stream(partition))
-                        .arg(&*self.config.group)
-                        .arg(&self.name)
-                        .arg(0)
-                        .arg(ids)
-                        .arg("RETRYCOUNT")
-                        .arg(attempt)
-                        .arg("JUSTID")
-                        .ignore();
-                }
-                if let Err(error) = pipe.query_async::<()>(&mut broker.store.connection()).await {
-                    tracing::debug!(
-                        %error,
-                        partition,
-                        "cannot reset the delivery counts of broker events left to the next owner"
-                    );
-                }
+        }
+        let broker = &self.config.broker;
+        for entries in entries.chunks(RESET_BATCH) {
+            let mut call = UNCOUNT.key(broker.stream(partition));
+            call.arg(&*self.config.group).arg(&self.name);
+            for (id, attempt) in entries {
+                call.arg(id).arg(attempt);
+            }
+            if let Err(error) = call
+                .invoke_async::<()>(&mut broker.store.connection())
+                .await
+            {
+                tracing::debug!(
+                    %error,
+                    partition,
+                    "cannot reset the delivery counts of broker events that were not handed out"
+                );
+                return;
             }
         }
     }
@@ -1979,6 +2034,12 @@ impl Run {
         }
         tracing::info!(consumer = %self.name, "left the broker");
     }
+}
+
+/// Whether `error` says that the consumer group, or the stream with it, is
+/// gone.
+fn lost_group(error: &StoreError) -> bool {
+    error.to_string().contains("NOGROUP")
 }
 
 /// Creates the consumer group on every partition stream, reading from the
@@ -2646,6 +2707,43 @@ mod tests {
         }
         assert_eq!(rest, [(0, 2), (0, 3)]);
         old.stop().await;
+        new.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn an_event_no_handler_got_does_not_count_as_a_delivery() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-uncounted").await;
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let events: Vec<_> = (1..=4).map(|seq| event(seq, 0)).collect();
+        broker.publish(&events).await.unwrap();
+        let setup = || {
+            broker
+                .consumer("bot")
+                .name("a")
+                .lease_ttl(Duration::from_secs(1))
+                .poll(Duration::from_millis(50))
+        };
+        // Reads all four, hands out the first and has room for one more.
+        let mut old = start_with(setup(), 1);
+        let first = timeout(LIMIT, old.received.recv()).await.unwrap().unwrap();
+        assert_eq!(first.envelope.seq, 1);
+        drop(first);
+        // Stops with 2 in the pipeline's channel and the others waiting.
+        old.stop().await;
+
+        let mut new = start(setup());
+        let mut attempts = Vec::new();
+        while attempts.len() < 2 {
+            let delivery = timeout(LIMIT, new.received.recv()).await.unwrap().unwrap();
+            if delivery.envelope.seq > 2 {
+                attempts.push((delivery.envelope.seq, delivery.envelope.attempt));
+            }
+        }
+        assert_eq!(attempts, [(3, 0), (4, 0)]);
         new.stop().await;
         delete(&store, &prefix).await;
     }

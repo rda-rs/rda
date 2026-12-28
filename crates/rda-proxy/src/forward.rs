@@ -432,7 +432,14 @@ impl Proxy {
             self.report_shared(&bot, &route, passed, None, None).await;
             return Err(refusal);
         }
-        let upstream = self.upstream_request(&route, &bot, request)?;
+        let upstream = match self.upstream_request(&route, &bot, request) {
+            Ok(upstream) => upstream,
+            Err(refusal) => {
+                drop(permit);
+                self.report_shared(&bot, &route, passed, None, None).await;
+                return Err(refusal);
+            }
+        };
         // On a task of its own: when the client goes away, its connection
         // drops this future, but what Discord answers still has to reach the
         // rate limits and the invalid request count.
