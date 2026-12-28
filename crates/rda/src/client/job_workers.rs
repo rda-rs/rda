@@ -29,6 +29,8 @@ pub(super) struct JobWorkers {
     /// The client's cancellation: every worker stops with it.
     stop: Cancellation,
     parts: Mutex<Parts>,
+    /// The longest grace period of the workers started so far.
+    grace: Mutex<Duration>,
 }
 
 /// Which shard parts of the queues this process works on.
@@ -64,6 +66,7 @@ impl JobWorkers {
                 total: range.total(),
                 running: BTreeMap::new(),
             }),
+            grace: Mutex::default(),
         });
         for worker in workers.jobs.queue_workers(&workers.http) {
             workers.spawn(worker, workers.stop.clone());
@@ -214,7 +217,17 @@ impl JobWorkers {
         }
     }
 
+    /// The longest [grace period](Worker::shutdown_grace) of the workers:
+    /// how long their jobs may run once the client stops.
+    pub(super) fn grace(&self) -> Duration {
+        *self.grace.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn spawn(&self, worker: Worker, stop: Cancellation) {
+        {
+            let mut grace = self.grace.lock().unwrap_or_else(PoisonError::into_inner);
+            *grace = worker.grace().max(*grace);
+        }
         let worker = worker.states(self.states.clone());
         // Tracked: shutdown waits for the running jobs.
         let _ = self
@@ -292,6 +305,24 @@ mod tests {
         assert_eq!(*ran.lock().unwrap(), ["due"]);
         clock.sleep(secs(3700)).await;
         assert_eq!(*ran.lock().unwrap(), ["due", "later"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_longest_grace_of_the_workers_is_known() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock));
+        let http = Http::new(rda_model::secret::Token::new("token").unwrap());
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let jobs = Jobs::new(store)
+            .register(Letter("render", ran))
+            .configure_workers(|queue, worker| match queue {
+                "render" => worker.shutdown_grace(Duration::from_secs(30)),
+                _ => worker,
+            });
+        let range = "0..1/1".parse::<ShardRange>().unwrap();
+        let (tracker, stop) = (TaskTracker::new(), Cancellation::new());
+        let workers = JobWorkers::start(jobs, http, States::default(), tracker, stop, range);
+        assert_eq!(workers.grace(), Duration::from_secs(30));
     }
 
     #[tokio::test(start_paused = true)]

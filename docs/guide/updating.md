@@ -12,7 +12,10 @@ What to watch for in the code you deploy is on
 how service managers and container runtimes (systemd, Docker,
 Kubernetes) stop a process. On shutdown the client stops taking new
 work, closes its gateway connections and gives running handlers up to
-ten seconds to finish before it returns.
+ten seconds to finish before it returns. It waits longer when a job worker
+or the tasks have a longer `shutdown_grace`; `.shutdown_grace(secs(30))` on
+the client sets the time yourself. Tell the service manager to wait longer
+than that before it kills the bot (`docker stop -t 45`).
 
 To stop on something else, pass your own future to `run_until`:
 
@@ -60,7 +63,7 @@ What happens on a graceful shutdown (Ctrl-C, `SIGTERM`,
 
 1. Each shard closes its connection in a way that keeps the session
    valid on Discord's side.
-2. Running handlers get up to ten seconds to finish. Events that were
+2. Running handlers get their time to finish (ten seconds by default). Events that were
    received but not handled yet are left unfinished on purpose.
 3. For each shard the client saves the session and its *watermark*, the
    last event up to which everything was handled, plus a snapshot of

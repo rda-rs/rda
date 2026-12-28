@@ -507,6 +507,39 @@ async fn a_handler_that_waits_holds_up_nothing_and_has_no_time_limit() {
 }
 
 #[tokio::test]
+async fn shutdown_waits_for_handlers_as_long_as_the_client_says() {
+    use rda::event::MessageCreate;
+
+    let grace = Duration::from_millis(100);
+    let (client, mut told) = telling_client(|builder, tell| {
+        builder
+            .shutdown_grace(grace)
+            .event_handler_timeout(Duration::from_secs(60))
+            .on(move |_: MessageCreate| {
+                let _ = tell.send("started".to_owned());
+                async {
+                    std::future::pending::<()>().await;
+                    Ok(())
+                }
+            })
+    });
+    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    connection
+        .dispatch("MESSAGE_CREATE", &message(100, 40, "hello"))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut told).await, "started");
+    stop.send(()).unwrap();
+    // Well before the ten seconds without the setting.
+    let result = timeout(Duration::from_secs(5), running)
+        .await
+        .unwrap()
+        .unwrap();
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("still running 100ms"), "{error}");
+}
+
+#[tokio::test]
 async fn a_handler_that_waits_when_the_client_stops_does_not_go_on() {
     use rda::event::{EventCtx, MessageCreate};
     use rda_base::time::secs;

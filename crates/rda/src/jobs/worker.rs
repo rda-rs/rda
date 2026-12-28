@@ -232,11 +232,24 @@ impl Worker {
 
     /// How long running jobs may take to finish once the worker is told
     /// to stop (default 5 seconds). Jobs still running then are dropped
-    /// and put back on the queue without using up an attempt.
+    /// and put back on the queue without using up an attempt. A client
+    /// waits this long for its workers, unless its own
+    /// [`shutdown_grace`](crate::client::ClientBuilder::shutdown_grace) is
+    /// shorter. A process manager must give the bot longer than this before
+    /// it kills it.
     #[must_use]
     pub fn shutdown_grace(mut self, grace: Duration) -> Self {
         self.grace = grace;
         self
+    }
+
+    /// The grace period set with [`shutdown_grace`](Self::shutdown_grace).
+    #[cfg_attr(
+        not(all(feature = "gateway", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    pub(crate) fn grace(&self) -> Duration {
+        self.grace
     }
 
     /// How long dead jobs are kept before the worker deletes them

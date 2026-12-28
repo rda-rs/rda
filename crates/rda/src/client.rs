@@ -170,6 +170,8 @@ pub struct ClientBuilder {
     presence: Option<BotPresence>,
     /// Whether guilds with missing members are requested automatically.
     chunk_guilds: bool,
+    /// How long shutdown waits for running handlers, when it was set.
+    shutdown_grace: Option<std::time::Duration>,
     /// How messages invoke prefix commands.
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
     /// The process configuration, re-read on reload.
@@ -1556,6 +1558,34 @@ impl ClientBuilder {
         self
     }
 
+    /// How long the client waits at shutdown for what still runs: event and
+    /// command handlers, jobs and task runs. What is not done then ends with
+    /// the process, and [`Client::run`] returns an error.
+    ///
+    /// Without this setting it is 10 seconds, or longer when the
+    /// [tasks](crate::tasks::Tasks::shutdown_grace) or a
+    /// [job worker](crate::jobs::Worker::shutdown_grace) have a longer grace
+    /// period: as long as they need. Set it to fix the time yourself, also to
+    /// a shorter one, which then cuts them off.
+    ///
+    /// A process manager must wait longer than this before it kills the bot:
+    /// after the handlers, the sessions are saved and the
+    /// [`on_stopped`](Self::on_stopped) handlers run.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda_model::secret::Token;
+    ///
+    /// // `docker stop -t 45` and a command that may run for half a minute.
+    /// let builder = Client::builder(Token::new("token").unwrap()).shutdown_grace(secs(30));
+    /// ```
+    pub fn shutdown_grace(mut self, grace: std::time::Duration) -> Self {
+        self.shutdown_grace = Some(grace);
+        self
+    }
+
     /// Saves the gateway sessions on shutdown and resumes them at the next
     /// start, for deploys without lost events (feature `persist`). Needs a
     /// durable [`store`](Self::store); for one machine, a `LocalStore`
@@ -2378,6 +2408,7 @@ impl ClientBuilder {
                 presence: self.presence,
                 presences,
                 chunk_guilds: self.chunk_guilds,
+                shutdown_grace: self.shutdown_grace,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
                 #[cfg(feature = "persist")]
@@ -3198,6 +3229,8 @@ struct Inner {
     presences: presence::Presences,
     /// Whether guilds with missing members are requested automatically.
     chunk_guilds: bool,
+    /// How long shutdown waits for running handlers, when it was set.
+    shutdown_grace: Option<std::time::Duration>,
     /// Whether and how sessions are saved for the next process.
     #[cfg(feature = "persist")]
     persistence: Option<crate::persist::Persistence>,
@@ -3286,8 +3319,32 @@ async fn run_stopped(inner: &Inner) {
     }
 }
 
-/// How long shutdown waits for running handlers.
+/// How long shutdown waits for running handlers, unless something is given
+/// longer.
 const SHUTDOWN_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a job worker gets after its grace period to put the jobs back
+/// that did not finish.
+const PUT_BACK_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long shutdown waits: what the builder `set`, or else long enough
+/// for the grace periods of the `tasks` and of the job `workers`.
+fn shutdown_allowance(
+    set: Option<std::time::Duration>,
+    tasks: Option<std::time::Duration>,
+    workers: Option<std::time::Duration>,
+) -> std::time::Duration {
+    // The runs of a task have the grace period, and its `after` hook has it
+    // once more.
+    let tasks = tasks.map(|grace| grace.saturating_mul(2));
+    let workers = workers.map(|grace| grace.saturating_add(PUT_BACK_ALLOWANCE));
+    set.unwrap_or_else(|| {
+        [tasks, workers]
+            .into_iter()
+            .flatten()
+            .fold(SHUTDOWN_ALLOWANCE, std::time::Duration::max)
+    })
+}
 
 /// How many interaction frames wait for the worker before new ones are shed.
 const INTERACTION_SLOTS: usize = 1024;
@@ -3353,6 +3410,7 @@ impl Client {
             locales: None,
             presence: None,
             chunk_guilds: false,
+            shutdown_grace: None,
             prefix: None,
             config: None,
             #[cfg(feature = "persist")]
@@ -5516,6 +5574,7 @@ impl Client {
                 () = &mut reloads => break None,
             }
         };
+        let job_grace = launcher.job_workers.as_ref().map(|workers| workers.grace());
         // They hold the REST client, whose task shutdown waits for.
         drop((
             preparing,
@@ -5564,7 +5623,13 @@ impl Client {
         }
         cancel.cancel();
         inner.presences.clear();
-        let stopped = tracker.shutdown(&*inner.clock, SHUTDOWN_ALLOWANCE).await;
+        let tasks = inner.router.states().get::<crate::tasks::Tasks>();
+        let allowance = shutdown_allowance(
+            inner.shutdown_grace,
+            tasks.ok().and_then(|tasks| tasks.grace()),
+            job_grace,
+        );
+        let stopped = tracker.shutdown(&*inner.clock, allowance).await;
         // After the drain: the watermarks now cover every finished handler.
         #[cfg(feature = "persist")]
         if let Some((persister, started)) = persisted {
@@ -5594,8 +5659,7 @@ impl Client {
         }
         stopped.map_err(|_| {
             Error::internal(format!(
-                "some handlers were still running {} s after shutdown began",
-                SHUTDOWN_ALLOWANCE.as_secs()
+                "some handlers were still running {allowance:?} after shutdown began"
             ))
         })
     }
@@ -6660,6 +6724,21 @@ mod tests {
             let jobs = client.inner.router.states().get::<Jobs>().unwrap();
             assert!(jobs.is_registered(FlowTimeouts::NAME));
         }
+    }
+
+    #[test]
+    fn shutdown_waits_for_the_longest_grace_unless_told_otherwise() {
+        use rda_base::time::secs;
+        let default = Some(secs(5));
+        assert_eq!(shutdown_allowance(None, None, None), secs(10));
+        assert_eq!(shutdown_allowance(None, default, default), secs(10));
+        assert_eq!(shutdown_allowance(None, default, Some(secs(30))), secs(35));
+        // The runs of the tasks, and then their `after` hooks.
+        assert_eq!(shutdown_allowance(None, Some(secs(20)), default), secs(40));
+        assert_eq!(
+            shutdown_allowance(Some(secs(3)), Some(secs(20)), Some(secs(30))),
+            secs(3)
+        );
     }
 
     #[tokio::test(start_paused = true)]

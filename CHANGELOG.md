@@ -658,6 +658,8 @@ need none of it.
 
 ### Added
 
+- `ClientBuilder::shutdown_grace` sets how long the client waits for running
+  handlers, jobs and tasks when it stops.
 - `#[task(timeout = mins(2))]` and `TaskOptions::timeout` end a run that takes
   too long and count it as failed. A run without a limit that keeps its task
   from running again is in the log as a warning.
@@ -1609,6 +1611,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- A `shutdown_grace` of a job worker or of the tasks over ten seconds has an
+  effect. The client ended after ten seconds whatever they said, so a job that
+  needed longer was cut off and lost an attempt.
 - An event of a guild whose handler outlived its `GUILD_DELETE` no longer
   disturbs the order of the guild's events when the bot is back in it.
 - An error handler that returns `Ok` without an answer, such as one that only

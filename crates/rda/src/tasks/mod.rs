@@ -895,7 +895,10 @@ impl Tasks {
     /// How long running tasks may take to finish once the bot stops
     /// (default 5 seconds); runs still going then are dropped. It is the
     /// [`Runner::shutdown_grace`] of the runner the client starts, and of
-    /// every other runner made from these tasks. A process manager must
+    /// every other runner made from these tasks. The client waits as long,
+    /// unless its own
+    /// [`shutdown_grace`](crate::client::ClientBuilder::shutdown_grace) is
+    /// shorter. A process manager must
     /// give the bot longer than this before it kills it.
     #[must_use]
     pub fn shutdown_grace(mut self, grace: Duration) -> Self {
