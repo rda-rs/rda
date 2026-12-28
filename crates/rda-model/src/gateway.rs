@@ -187,6 +187,12 @@ impl MessageCreate {
             member,
         })
     }
+
+    /// Whether the message mentions `user` by name; see
+    /// [`Message::mentions_user`](crate::message::Message::mentions_user).
+    pub fn mentions_user(&self, user: UserId) -> bool {
+        self.mentions.iter().any(|mentioned| mentioned.id == user)
+    }
 }
 
 impl From<MessageCreate> for crate::message::Message {

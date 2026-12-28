@@ -284,9 +284,10 @@ impl FromArg for Mention {
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CustomEmoji {
-    id: EmojiId,
-    name: Str,
-    animated: bool,
+    // The conversions from and to the emoji of a reaction are with the message.
+    pub(crate) id: EmojiId,
+    pub(crate) name: Str,
+    pub(crate) animated: bool,
 }
 
 impl CustomEmoji {
@@ -501,54 +502,6 @@ impl From<AnyEmoji> for Str {
 impl From<&AnyEmoji> for Str {
     fn from(emoji: &AnyEmoji) -> Self {
         emoji.clone().into()
-    }
-}
-
-impl From<AnyEmoji> for crate::message::ReactionEmoji {
-    fn from(emoji: AnyEmoji) -> Self {
-        match emoji {
-            AnyEmoji::Unicode(emoji) => Self::Unicode(emoji),
-            AnyEmoji::Custom(emoji) => {
-                let shown = Self::custom(emoji.id, emoji.name);
-                if emoji.animated {
-                    shown.animated()
-                } else {
-                    shown
-                }
-            }
-        }
-    }
-}
-
-impl From<&AnyEmoji> for crate::message::ReactionEmoji {
-    fn from(emoji: &AnyEmoji) -> Self {
-        emoji.clone().into()
-    }
-}
-
-impl From<&crate::guild::Emoji> for AnyEmoji {
-    /// The guild's custom emoji.
-    fn from(emoji: &crate::guild::Emoji) -> Self {
-        Self::Custom(CustomEmoji {
-            id: emoji.id,
-            name: emoji.name.clone(),
-            animated: emoji.animated,
-        })
-    }
-}
-
-impl From<&crate::message::MessageReactionEmoji> for AnyEmoji {
-    /// The emoji of a reaction. Discord may leave out the name of a custom
-    /// emoji, which then reads as `_`; nothing depends on it.
-    fn from(emoji: &crate::message::MessageReactionEmoji) -> Self {
-        match emoji.id {
-            Some(id) => Self::Custom(CustomEmoji {
-                id,
-                name: emoji.name.clone().unwrap_or_else(|| "_".into()),
-                animated: emoji.animated.unwrap_or_default(),
-            }),
-            None => Self::Unicode(emoji.name.clone().unwrap_or_default()),
-        }
     }
 }
 

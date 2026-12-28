@@ -98,6 +98,15 @@ pub(crate) const MODEL_LAYERS: &[(&str, Layer)] = &[
 /// Files that tie the crate together and may use every module.
 const CRATE_GLUE: &[&str] = &["lib", "generated/mod", "generated/from_json"];
 
+/// Files that belong to a higher layer than their module: they would move there
+/// if the crate were split, and nothing below may need them.
+const FILE_LAYERS: &[(&str, Layer)] = &[
+    // The channel's part of a permission computation.
+    ("permissions/compute", Layer::Base),
+    // Gives the event the same readers as the entry.
+    ("audit_log/changes", Layer::Events),
+];
+
 fn layer_of(module: &str) -> Option<Layer> {
     MODEL_LAYERS
         .iter()
@@ -127,6 +136,11 @@ pub(crate) fn check_module(module: &str, source: &str) -> Vec<String> {
             "rda-model module `{module}` has no layer; add it to MODEL_LAYERS in xtask"
         )];
     };
+    check_at(module, layer, source)
+}
+
+/// [`check_module`] for a file of `module` in `layer`.
+fn check_at(module: &str, layer: Layer, source: &str) -> Vec<String> {
     referenced_modules(source)
         .into_iter()
         .filter_map(|target| {
@@ -149,46 +163,51 @@ pub(crate) fn check_module(module: &str, source: &str) -> Vec<String> {
         .collect()
 }
 
+/// The path of a source file without its extension, with `/`.
+fn key_of(path: &Path) -> String {
+    let path = path.with_extension("");
+    let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    parts.join("/")
+}
+
+/// The module that the file `key` belongs to: the files of a folder to the
+/// module of that name, generated ones to that of their own name.
+fn module_of(key: &str) -> &str {
+    let key = key.strip_prefix("generated/").unwrap_or(key);
+    key.split('/').next().unwrap_or(key)
+}
+
 /// Checks every source file of the crate at `src`.
 pub(crate) fn check_model(src: &Path) -> Result<Vec<String>, String> {
     let mut violations = Vec::new();
-    let directories = [
-        src.to_path_buf(),
-        src.join("generated"),
-        src.join("raw"),
-        src.join("interaction"),
-    ];
-    for directory in directories {
+    let mut directories = vec![src.to_path_buf()];
+    while let Some(directory) = directories.pop() {
         let entries =
             std::fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
         for entry in entries {
             let path = entry
                 .map_err(|e| format!("{}: {e}", directory.display()))?
                 .path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
             if path.extension().is_none_or(|ext| ext != "rs") {
                 continue;
             }
-            let stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default();
-            let parent = directory
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default();
-            // `raw/` is one module, and the files of `interaction/` belong to
-            // `interaction`; generated files share their domain's name.
-            let (module, key) = match parent {
-                "raw" | "interaction" => (parent.to_owned(), format!("{parent}/{stem}")),
-                "generated" => (stem.to_owned(), format!("generated/{stem}")),
-                _ => (stem.to_owned(), stem.to_owned()),
-            };
-            if CRATE_GLUE.contains(&key.as_str()) {
+            let key = key_of(path.strip_prefix(src).unwrap_or(&path));
+            // Tests may use what they like.
+            if CRATE_GLUE.contains(&key.as_str()) || key.ends_with("/tests") {
                 continue;
             }
             let source =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            violations.extend(check_module(&module, &source));
+            let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+            let module = module_of(&key);
+            violations.extend(match FILE_LAYERS.iter().find(|(file, _)| *file == key) {
+                Some((_, layer)) => check_at(module, *layer, source),
+                None => check_module(module, source),
+            });
         }
     }
     violations.sort();
@@ -227,6 +246,27 @@ mod tests {
         assert!(violations[0].contains("must not use `automod`"));
         assert_eq!(check_module("automod", "crate::webhook::Webhook").len(), 1);
         assert_eq!(check_module("str", "crate::user::User").len(), 1);
+    }
+
+    #[test]
+    fn files_of_a_folder_belong_to_its_module() {
+        for (path, module) in [
+            ("user.rs", "user"),
+            ("utils/args/value.rs", "utils"),
+            ("generated/user.rs", "user"),
+            ("raw/mod.rs", "raw"),
+        ] {
+            assert_eq!(module_of(&key_of(Path::new(path))), module);
+        }
+    }
+
+    #[test]
+    fn the_model_keeps_its_layers() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/rda-model/src");
+        assert_eq!(check_model(&src).unwrap(), Vec::<String>::new());
+        for (file, _) in FILE_LAYERS {
+            assert!(src.join(format!("{file}.rs")).is_file(), "{file}");
+        }
     }
 
     #[test]

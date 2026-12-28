@@ -10,6 +10,7 @@ use crate::component::ComponentEmoji;
 use crate::guild::Emoji;
 use crate::id::EmojiId;
 use crate::str::Str;
+use crate::utils::args::{AnyEmoji, CustomEmoji};
 
 /// The name sent for a custom emoji whose name is unknown. Discord finds a
 /// custom emoji by its ID and does not check the name, but the format
@@ -30,8 +31,7 @@ const UNKNOWN_NAME: &str = "_";
 /// - an [`EmojiId`], alone or with the emoji's name as `(id, "name")`;
 /// - the [`MessageReactionEmoji`] of a received reaction;
 /// - the [`ComponentEmoji`] of a received button, menu item or option;
-/// - an [`AnyEmoji`](crate::utils::args::AnyEmoji), which reads what a user
-///   entered.
+/// - an [`AnyEmoji`], which reads what a user entered.
 ///
 /// Two of them are equal when ID and name are:
 /// [`is_animated`](Self::is_animated) makes no difference, as not everything
@@ -440,6 +440,54 @@ impl fmt::Display for MessageReactionEmoji {
     /// emoji, or `name:id` for a custom emoji (see [`ReactionEmoji`]).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         ReactionEmoji::from(self).fmt(f)
+    }
+}
+
+impl From<AnyEmoji> for ReactionEmoji {
+    fn from(emoji: AnyEmoji) -> Self {
+        match emoji {
+            AnyEmoji::Unicode(emoji) => Self::Unicode(emoji),
+            AnyEmoji::Custom(emoji) => {
+                let shown = Self::custom(emoji.id, emoji.name);
+                if emoji.animated {
+                    shown.animated()
+                } else {
+                    shown
+                }
+            }
+        }
+    }
+}
+
+impl From<&AnyEmoji> for ReactionEmoji {
+    fn from(emoji: &AnyEmoji) -> Self {
+        emoji.clone().into()
+    }
+}
+
+impl From<&Emoji> for AnyEmoji {
+    /// The guild's custom emoji.
+    fn from(emoji: &Emoji) -> Self {
+        Self::Custom(CustomEmoji {
+            id: emoji.id,
+            name: emoji.name.clone(),
+            animated: emoji.animated,
+        })
+    }
+}
+
+impl From<&MessageReactionEmoji> for AnyEmoji {
+    /// The emoji of a reaction. Discord may leave out the name of a custom
+    /// emoji, which then reads as `_`; nothing depends on it.
+    fn from(emoji: &MessageReactionEmoji) -> Self {
+        match emoji.id {
+            Some(id) => Self::Custom(CustomEmoji {
+                id,
+                name: emoji.name.clone().unwrap_or_else(|| "_".into()),
+                animated: emoji.animated.unwrap_or_default(),
+            }),
+            None => Self::Unicode(emoji.name.clone().unwrap_or_default()),
+        }
     }
 }
 

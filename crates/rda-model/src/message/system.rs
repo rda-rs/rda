@@ -237,14 +237,6 @@ impl Message {
     }
 }
 
-impl crate::gateway::MessageCreate {
-    /// Whether the message mentions `user` by name; see
-    /// [`Message::mentions_user`].
-    pub fn mentions_user(&self, user: UserId) -> bool {
-        self.mentions.iter().any(|mentioned| mentioned.id == user)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
