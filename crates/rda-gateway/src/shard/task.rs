@@ -433,7 +433,11 @@ pub async fn run(
 ) -> ShardExit {
     let number = options.session.shard.number;
     let filter = options.filter.clone();
-    match caught(run_shard(options, clock, identify, events, cancel)).await {
+    // On the heap, like each connection: the state of a shard is large, and
+    // whoever spawns this task would have several copies of it on the stack
+    // in a debug build.
+    let shard = Box::pin(run_shard(options, clock, identify, events, cancel));
+    match caught(shard).await {
         Ok(exit) => exit,
         Err(panic) => {
             tracing::error!(shard = number, %panic, "the shard panicked and stopped");
@@ -602,7 +606,7 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
         }
         // The connection watches the cancellation itself, so that it can
         // close with 4000 and leave the session resumable.
-        let (failure, code) = match caught(shard.connection(cancel)).await {
+        let (failure, code) = match caught(Box::pin(shard.connection(cancel))).await {
             Ok(Ok(ended)) => ended,
             Ok(Err(exit)) => return exit,
             // The connection is gone with everything that belonged to it;
@@ -1224,12 +1228,12 @@ impl Shard {
         let connecting = timeout(
             &*self.clock,
             CONNECT_TIMEOUT,
-            connect(
+            Box::pin(connect(
                 &url,
                 socket_limit(self.max_message),
                 &self.network_proxy,
                 self.metrics.as_ref().map(|metrics| &*metrics.sink),
-            ),
+            )),
         );
         let connected = tokio::select! {
             biased;

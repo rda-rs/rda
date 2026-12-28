@@ -4323,7 +4323,10 @@ impl Client {
                         self.clear_fatal_once_ready(Arc::clone(markers), &tracker);
                     }
                     let http = http.take().expect("taken once");
-                    self.serve_shards(http, tracker.clone(), signal).await
+                    // On the heap: the futures of a whole run are large, and in
+                    // a debug build every caller has a copy of them on its
+                    // stack, which is 1 MiB for the main thread on Windows.
+                    Box::pin(self.serve_shards(http, tracker.clone(), signal)).await
                 } else {
                     Ok(())
                 }
@@ -5586,6 +5589,13 @@ mod tests {
         let client = builder().clock(clock()).store(own.clone());
         client.build().unwrap();
         assert!(own.clock().wall().as_unix_millis() > 1_000_000);
+    }
+
+    #[test]
+    fn a_run_is_small_enough_for_the_stack_of_a_main_thread() {
+        let client = builder().build().unwrap();
+        let size = size_of_val(&client.run_until(std::future::pending()));
+        assert!(size < 16 * 1024, "{size}");
     }
 
     /// `run` sends with a REST client that has the settings of the client.

@@ -52,11 +52,13 @@ impl Client {
         let start = start_up::StartUp::new(&*inner.clock, inner.start_retry_limit);
         // Every request of the start can wait long (for a rate limit, for
         // Discord to come back), so a stop ends it. Nothing runs yet.
-        let read = start.repeat(
+        // The parts of the start are boxed, so that they do not count in the
+        // future of the whole run.
+        let read = Box::pin(start.repeat(
             "reading the application",
             rda_http::error::HttpError::retry_class,
             || crate::capabilities::capabilities(&http),
-        );
+        ));
         let Some(capabilities) = self.unless_stopped(signal.as_mut(), read).await else {
             return Ok(());
         };
@@ -97,12 +99,12 @@ impl Client {
             &self.synced_commands(),
         )
         .filter(|_| inner.dry_run.is_none());
-        let sync = self.sync_commands(
+        let sync = Box::pin(self.sync_commands(
             &start,
             &http,
             capabilities.application_id,
             leadership.as_ref(),
-        );
+        ));
         match self.unless_stopped(signal.as_mut(), sync).await {
             Some(synced) => synced?,
             None => {
@@ -112,7 +114,8 @@ impl Client {
                 return Ok(());
             }
         }
-        let of_guilds = guild_sync::run(self, signal.as_mut(), &http, capabilities.application_id);
+        let application = capabilities.application_id;
+        let of_guilds = Box::pin(guild_sync::run(self, signal.as_mut(), &http, application));
         if of_guilds.await.is_none() {
             return Ok(());
         }
@@ -130,6 +133,7 @@ impl Client {
                 let plan = start.repeat("planning the shards", Error::retry_class, || {
                     self.shard_plan(&http)
                 });
+                let plan = Box::pin(plan);
                 let Some(plan) = self.unless_stopped(signal.as_mut(), plan).await else {
                     return Ok(());
                 };
@@ -550,7 +554,7 @@ impl Client {
                     sessions.configure(number, options);
                     // Discord does not list the guilds of a resumed
                     // session; the restored cache knows them.
-                    #[cfg(feature = "cache")]
+                    #[cfg(all(feature = "persist", feature = "cache"))]
                     if options.resume.is_some()
                         && let Some(cache) = &inner.cache
                     {

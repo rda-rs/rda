@@ -317,11 +317,11 @@ impl TestClient {
         let mut running = tokio::spawn({
             let (client, ended) = (client.clone(), Arc::clone(&ended));
             async move {
-                let result = rda::__private::serve_client(&client, http, tracker, async {
+                let run = rda::__private::serve_client(&client, http, tracker, async {
                     // Also when the test client was dropped.
                     let _ = stopped.await;
-                })
-                .await;
+                });
+                let result = Box::pin(run).await;
                 *lock(&ended) = Some(match &result {
                     Ok(()) => "it was shut down".to_owned(),
                     Err(error) => error.to_string(),

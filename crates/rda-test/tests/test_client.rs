@@ -579,3 +579,30 @@ async fn the_settings_of_the_bot_count() {
     let dry = |client: ClientBuilder| client.dry_run(rda::http::dry_run::DryRun::new());
     TestClient::start(dry).await.stop().await;
 }
+
+/// Says hello
+#[command]
+async fn hello(ctx: Ctx) -> Result {
+    ctx.reply("Hello!").await?;
+    Ok(())
+}
+
+/// The main thread has no more than that on Windows, where a debug build of a
+/// bot under `#[tokio::main]` runs on it.
+#[test]
+fn a_bot_runs_on_a_stack_of_one_mebibyte() {
+    let bot = || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let bot = TestClient::start(|client| client.commands(hello)).await;
+            let out = bot.slash("hello").send().await;
+            out.assert_replied_with("Hello!");
+            bot.stop().await;
+        });
+    };
+    let thread = std::thread::Builder::new().stack_size(1024 * 1024);
+    thread.spawn(bot).unwrap().join().unwrap();
+}
