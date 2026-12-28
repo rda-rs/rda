@@ -2102,7 +2102,9 @@ impl ClientBuilder {
             .expect("the clock is within the years 0000 to 9999")
     }
 
-    /// Uses `clock` for all timing (tests pass a test clock).
+    /// Uses `clock` for all timing (tests pass a test clock). A
+    /// [`Store::in_memory`](crate::store::Store::in_memory) given to
+    /// [`store`](Self::store) uses it too.
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.router = self.router.with_clock(Arc::clone(&clock));
         self.clock = clock;
@@ -2250,6 +2252,10 @@ impl ClientBuilder {
         #[cfg(feature = "gateway")]
         if let Ok(store) = self.router.states().get::<crate::store::Store>() {
             store.note_toggleable(self.router.toggleable_plugins());
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.real_clock.is_none() {
+                store.follow(&self.clock);
+            }
         }
         self.router = crate::plugin::provide_toggles(self.router);
         self.events.settle(&self.router);
@@ -3973,13 +3979,18 @@ impl Client {
         let inner = &self.inner;
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
-        let mut builder = Http::builder(inner.token.clone()).message_nonces(inner.message_nonces);
-        if inner.strict_accessibility {
-            builder = builder.strict_accessibility();
-        }
-        if let Some(dry_run) = inner.dry_run {
-            builder = builder.dry_run(dry_run);
-        }
+        let (http, _http_task) = self
+            .http_builder()?
+            .build(&runtime, Arc::clone(&inner.clock))
+            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
+        self.run_on(http, tracker, signal).await
+    }
+
+    /// The REST client as the settings of this client want it: what
+    /// [`run_until`](Self::run_until) sends its requests with.
+    fn http_builder(&self) -> Result<rda_http::client::HttpBuilder> {
+        let inner = &self.inner;
+        let mut builder = self.http_checks();
         if let Some(proxy) = &inner.rest_proxy {
             builder = builder.rest_proxy(proxy.clone());
         }
@@ -3996,10 +4007,26 @@ impl Client {
                 .map_err(|error| Error::from(error).context("building the HTTP client"))?;
             builder = builder.transport(recorder.transport(Arc::new(transport)));
         }
-        let (http, _http_task) = builder
-            .build(&runtime, Arc::clone(&inner.clock))
-            .map_err(|error| Error::from(error).context("building the HTTP client"))?;
-        self.run_on(http, tracker, signal).await
+        Ok(builder)
+    }
+
+    /// The settings that decide what is sent, without those that say over
+    /// which connection. The test kit has a connection of its own.
+    pub(crate) fn http_checks(&self) -> rda_http::client::HttpBuilder {
+        let inner = &self.inner;
+        let mut builder = Http::builder(inner.token.clone()).message_nonces(inner.message_nonces);
+        if inner.strict_accessibility {
+            builder = builder.strict_accessibility();
+        }
+        if let Some(dry_run) = inner.dry_run {
+            builder = builder.dry_run(dry_run);
+        }
+        builder
+    }
+
+    /// The clock the client was built with.
+    pub(crate) fn clock(&self) -> &Arc<dyn Clock> {
+        &self.inner.clock
     }
 
     /// [`run_until`](Self::run_until) over a REST client you built, instead
@@ -5430,6 +5457,70 @@ mod tests {
     fn job_functions_need_a_store() {
         let text = builder().jobs(Remind).build().unwrap_err().to_string();
         assert!(text.contains("no store to save them in"), "{text}");
+    }
+
+    #[test]
+    fn a_store_in_memory_takes_the_clock_given_to_the_client() {
+        use crate::store::Store;
+        let clock = || -> Arc<dyn Clock> {
+            Arc::new(rda_rt::test::TestClock::new(Wall::from_unix_millis(5)))
+        };
+        let store = Store::in_memory();
+        assert!(store.clock().wall().as_unix_millis() > 1_000_000);
+        builder().store(store.clone()).build().unwrap();
+        assert!(store.clock().wall().as_unix_millis() > 1_000_000);
+        let client = builder().clock(clock()).store(store.clone());
+        client.build().unwrap();
+        assert!(store.clock().wall().as_unix_millis() < 1_000_000);
+
+        let own = Store::in_memory_with_clock(Arc::new(RealClock::new()));
+        let client = builder().clock(clock()).store(own.clone());
+        client.build().unwrap();
+        assert!(own.clock().wall().as_unix_millis() > 1_000_000);
+    }
+
+    /// `run` sends with a REST client that has the settings of the client.
+    #[tokio::test]
+    async fn the_rest_client_of_a_bot_has_its_settings() {
+        async fn http(builder: ClientBuilder) -> Http {
+            let runtime = TokioRuntime::new(TaskTracker::new());
+            let client = builder.build().unwrap();
+            let builder = client.http_builder().unwrap();
+            let (http, _task) = builder.build(&runtime, Arc::clone(client.clock())).unwrap();
+            http
+        }
+        let plain = http(builder()).await;
+        assert!(!plain.strict_accessibility());
+        assert!(plain.message_nonces());
+        assert!(plain.dry_run().is_none());
+        let changed = builder().strict_accessibility().dry_run(DryRun::new());
+        let changed = http(changed.message_nonces(false)).await;
+        assert!(changed.strict_accessibility());
+        assert!(!changed.message_nonces());
+        assert!(changed.dry_run().is_some());
+
+        // Both proxies are told apart by what arrives there first.
+        for (network, wanted) in [(true, "CONNECT discord.com:443 "), (false, "GET /api/v10/")] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = format!("http://{}", listener.local_addr().unwrap());
+            let builder = if network {
+                let proxy = rda_http::transport::NetworkProxy::new(&address);
+                builder().network_proxy(proxy.unwrap())
+            } else {
+                let address = format!("{address}/api/v10");
+                builder().rest_proxy(RestProxy::new(address))
+            };
+            let http = http(builder).await;
+            let request = tokio::spawn(async move { http.api().get_current_user().await });
+            let (mut arrived, _) = listener.accept().await.unwrap();
+            let mut head = [0; 24];
+            tokio::io::AsyncReadExt::read_exact(&mut arrived, &mut head)
+                .await
+                .unwrap();
+            let head = String::from_utf8_lossy(&head);
+            assert!(head.starts_with(wanted), "{head}");
+            request.abort();
+        }
     }
 
     #[test]

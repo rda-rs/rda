@@ -677,6 +677,13 @@ need none of it.
 
 ### Added
 
+- `TestClient` answers everyday requests from what the test knows: messages,
+  the server with its channels and roles, members, users and direct messages.
+  A click can change the message it is on, and a chosen member has the roles
+  of the test server. Something that does not exist gives Discord's own error.
+  - `TestClient::advance` moves the time of the bot. -
+  `Invocation::attachment_file` and `upload_file` give a command or a form a
+  file with content, and `MockDiscord::respond_file` answers a download.
 - `HttpBotBuilder` got what only the gateway client had: `metrics_sink` and
   `max_concurrent_interactions`, and with the `gateway` feature
   `custom_id_signer` and `views_secret_from_env`. A bot that starts after
@@ -1731,6 +1738,10 @@ need none of it.
 
 ### Fixed
 
+- `Store::in_memory()` follows the clock given to `ClientBuilder::clock`, so
+  cooldowns, saved timers and leases end when a test moves its clock. -
+  `TestClient` uses the bot's own HTTP settings: strict accessibility, a dry
+  run, nonces and the clock.
 - `Locales::from_dir` warns about a `.ftl` file next to the language folders,
   which it leaves out; its docs called that an error.
 - `rda commands diff` and `sync` know the commands that belong to servers

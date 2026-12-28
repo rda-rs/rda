@@ -2113,6 +2113,18 @@ pub mod __private {
         client.serve(http, tracker, signal).await
     }
 
+    /// The REST client that `client` would send with, but for the connection,
+    /// and its clock. For rda-test.
+    #[cfg(feature = "gateway")]
+    pub fn http_of(
+        client: &crate::client::Client,
+    ) -> (
+        rda_http::client::HttpBuilder,
+        std::sync::Arc<dyn rda_base::time::Clock>,
+    ) {
+        (client.http_checks(), std::sync::Arc::clone(client.clock()))
+    }
+
     /// Calls `over` with the ID of each interaction once its handler has
     /// ended, or with `true` once a waiting handler has taken it. Call it
     /// before `client` runs. For rda-test.

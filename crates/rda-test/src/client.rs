@@ -43,8 +43,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda::client::{Client, ClientBuilder};
-use rda_base::time::Clock as _;
-use rda_http::client::Http;
+use rda_base::time::Clock;
 use rda_http::route::Method;
 use rda_http::transport::Transport;
 use rda_model::channel::ChannelType;
@@ -53,6 +52,7 @@ use rda_model::id::marker::{ChannelMarker, GuildMarker, RoleMarker, UserMarker};
 use rda_model::id::{MessageId, ToId};
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
+use rda_rt::test::TestClock;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -61,8 +61,9 @@ use tokio::task::JoinHandle;
 use crate::answers::{self, Answers, accept_commands, accept_messages, answer_interactions};
 use crate::bot::{APPLICATION_ID, DEFAULT_CHANNEL_ID, TestOutcome};
 use crate::gateway::{Connection, FakeGateway, Received};
+use crate::known::answer_from_known;
 use crate::mock::{MockDiscord, MockResponse};
-use crate::servers::Servers;
+use crate::servers::{Servers, number};
 
 /// The most real time anything may take, to end a test that hangs.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -88,10 +89,22 @@ const BOT_ROLE: u64 = 4;
 ///
 /// [`discord`](Self::discord) answers what a bot asks for when it starts
 /// (its application, which may use the privileged intents, and the gateway's
-/// address), lists the servers it is in, keeps the commands it registers, accepts every answer to an
+/// address), keeps the commands it registers, accepts every answer to an
 /// interaction, and gives back the message that the bot sends to a channel.
-/// Add the answers to other requests with [`MockDiscord::respond`]: without
-/// one the bot gets a `404`.
+///
+/// What the test has described, it answers from that:
+///
+/// - messages of the bot and of [`say`](Self::say) can be read, edited,
+///   deleted and reacted to (the reactions are not counted), also the message
+///   that a click updates;
+/// - servers, their channels, roles and members can be read;
+/// - giving and taking roles, changing a member, a kick and a ban change the
+///   [`TestGuild`]. The events that Discord sends for them do not come by
+///   themselves: use [`dispatch`](Self::dispatch) for a bot that acts on them;
+/// - a direct message channel is opened with everybody.
+///
+/// Set the answers to other requests with [`MockDiscord::respond`], or other
+/// answers to these: without one the bot gets a `404`.
 ///
 /// Every message has an ID of its own ([`SentMessage::id`]), except for the
 /// first answer to an interaction, which is always message 900. A click on a
@@ -103,10 +116,17 @@ const BOT_ROLE: u64 = 4;
 ///
 /// Members and the bot have the roles their [`TestGuild`] gives them, as
 /// changed by the events of the test (`GUILD_MEMBER_UPDATE`,
-/// `GUILD_ROLE_UPDATE` and so on). [`say`](Self::say) and the interactions
-/// from that server carry them, so permission and role checks work as on
-/// Discord. What the test sets itself, such as
-/// [`member_permissions`](crate::bot::Invocation::member_permissions), wins.
+/// `GUILD_ROLE_UPDATE` and so on) and by the bot itself. [`say`](Self::say)
+/// and the interactions from that server carry them, also for the members,
+/// roles and channels that are chosen in an option or a menu, so permission
+/// and role checks work as on Discord. What the test sets itself, such as
+/// [`member_permissions`](crate::bot::Invocation::member_permissions) or
+/// [`resolved`](crate::bot::Invocation::resolved), wins.
+///
+/// # Time
+///
+/// On a paused clock everything the bot measures follows the test, also the
+/// time of day: see [`advance`](Self::advance).
 ///
 /// # Ending the test
 ///
@@ -114,6 +134,7 @@ const BOT_ROLE: u64 = 4;
 /// wrong. A `TestClient` that is dropped stops by itself.
 pub struct TestClient {
     client: Client,
+    clock: Arc<dyn Clock>,
     discord: MockDiscord,
     events: mpsc::UnboundedSender<(String, String)>,
     /// The sequence number of the last event given to `events`.
@@ -258,7 +279,10 @@ impl TestClient {
     ) -> Self {
         let guilds: Vec<Value> = guilds.into_iter().map(|guild| guild.json()).collect();
         let token = Token::new("test.token").expect("a valid test token");
-        let client = build(Client::builder(token.clone()))
+        // Its wall time moves with a paused clock, as that of a store in
+        // memory then does.
+        let clock = TestClock::new(RealClock::new().wall());
+        let client = build(Client::builder(token).clock(Arc::new(clock)))
             .build()
             .unwrap_or_else(|error| panic!("the bot cannot be built: {error}"));
         let interactions = Arc::<Mutex<Interactions>>::default();
@@ -271,18 +295,16 @@ impl TestClient {
             }
         });
         let gateway = FakeGateway::start().await.expect("a local port is free");
-        let servers = Servers::default();
+        let (http, clock) = rda::__private::http_of(&client);
+        let servers = Servers::new(Arc::clone(&clock));
         let (discord, answers) = discord(&gateway, &servers);
         for guild in &guilds {
             servers.apply("GUILD_CREATE", guild);
         }
         let tracker = TaskTracker::new();
-        let (http, _limiter) = Http::builder(token)
+        let (http, _limiter) = http
             .transport(through(discord.transport()))
-            .build(
-                &TokioRuntime::new(tracker.clone()),
-                Arc::new(RealClock::new()),
-            )
+            .build(&TokioRuntime::new(tracker.clone()), Arc::clone(&clock))
             .expect("the test client builds");
         let (stop, stopped) = oneshot::channel::<()>();
         let mut running = tokio::spawn({
@@ -315,6 +337,7 @@ impl TestClient {
         )));
         let bot = Self {
             client,
+            clock,
             discord,
             events,
             // READY.
@@ -378,6 +401,17 @@ impl TestClient {
     /// Sends an event, and returns its sequence number.
     fn push(&self, name: &str, data: &Value) -> u64 {
         self.servers.apply(name, data);
+        match name {
+            "MESSAGE_CREATE" | "MESSAGE_UPDATE" => self.answers.note(data),
+            "MESSAGE_DELETE" => {
+                if let (Some(channel), Some(id)) =
+                    (number(&data["channel_id"]), number(&data["id"]))
+                {
+                    self.answers.remove(channel, id);
+                }
+            }
+            _ => {}
+        }
         // Held while sending, so that the numbers are in the order of the
         // events.
         let mut seq = lock(&self.seq);
@@ -708,6 +742,68 @@ impl TestClient {
         }
     }
 
+    /// Lets `duration` pass, and waits until the bot has nothing left to do:
+    /// what comes due in the meantime happens, such as a
+    /// [job](rda::jobs) enqueued for later, a recurring task, or the end of
+    /// a wait for a click.
+    ///
+    /// On a paused clock ([`#[rda::test]`](macro@rda::test)) that takes no
+    /// time; on the real one it takes `duration`.
+    ///
+    /// Jobs and expiry follow the time of the test with
+    /// [`Store::in_memory`](rda::store::Store::in_memory). A database has a
+    /// clock of its own, which a test cannot move.
+    ///
+    /// # Panics
+    ///
+    /// As [`idle`](Self::idle).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::jobs::{Job, JobCtx, Jobs};
+    /// use rda::prelude::*;
+    /// use rda::store::Store;
+    /// use rda_test::client::TestClient;
+    ///
+    /// /// Sends a reminder
+    /// #[job]
+    /// async fn reminder(ctx: JobCtx, Job(text): Job<String>) -> Result {
+    ///     ChannelId::new(43).unwrap().send(&ctx, text).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// /// Reminds you in ten minutes
+    /// #[command]
+    /// async fn remind(ctx: Ctx, State(jobs): State<Jobs>, text: String) -> Result {
+    ///     jobs.enqueue(reminder, text).after(mins(10)).await?;
+    ///     ctx.reply("I will.").await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread", start_paused = true)]
+    /// # async fn main() {
+    /// let bot = TestClient::start(|client| {
+    ///     client.store(Store::in_memory()).jobs(reminder).commands(remind)
+    /// })
+    /// .await;
+    /// bot.slash("remind").option("text", "Tea!").send().await;
+    /// bot.advance(mins(9)).await;
+    /// assert!(bot.discord().sent_messages().is_empty());
+    /// bot.advance(mins(2)).await;
+    /// assert_eq!(bot.discord().sent_messages()[0].content.as_deref(), Some("Tea!"));
+    /// # bot.stop().await;
+    /// # }
+    /// ```
+    pub async fn advance(&self, duration: Duration) {
+        self.clock.sleep(duration).await;
+        // What came due at the very end has only just been woken.
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        self.idle().await;
+    }
+
     /// Waits until the bot has nothing left to do: all handlers of events and
     /// interactions sent so far are over, also those that waited for a click.
     ///
@@ -747,8 +843,14 @@ impl TestClient {
     }
 
     /// Fills in what the servers of the test say about `interaction`.
-    pub(crate) fn complete(&self, interaction: &mut Value, roles_given: bool) {
+    pub(crate) fn complete(
+        &self,
+        interaction: &mut Value,
+        roles_given: bool,
+        given: &BTreeSet<(String, u64)>,
+    ) {
         self.servers.complete(interaction, roles_given);
+        self.servers.resolve(interaction, given);
     }
 
     pub(crate) fn accept(&self, payload: &Value) {
@@ -868,18 +970,17 @@ async fn serve(
 /// What Discord answers while a bot starts, and to what most bots do.
 fn discord(gateway: &FakeGateway, servers: &Servers) -> (MockDiscord, Answers) {
     let discord = MockDiscord::new();
-    let servers = servers.clone();
-    discord.respond_with(
-        Method::Get,
-        "/users/@me/guilds",
+    discord.respond_with(Method::Get, "/users/@me/guilds", {
+        let servers = servers.clone();
         Arc::new(move |call| {
             MockResponse::json(200, servers.list(&call.path_and_query).to_string())
-        }),
-    );
+        })
+    });
     let answers = answer_interactions(&discord);
     answers.own_ids();
     accept_messages(&discord, &answers);
     accept_commands(&discord);
+    answer_from_known(&discord, servers, &answers);
     let application = json!({"id": APPLICATION_ID.to_string(), "name": "Test bot",
         "description": "", "flags": FLAGS, "flags_new": FLAGS.to_string(),
         "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],

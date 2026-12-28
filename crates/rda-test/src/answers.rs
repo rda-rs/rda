@@ -1,7 +1,7 @@
 //! What the mock Discord answers to the test bots: the messages and commands
 //! a bot sends come back as Discord would return them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
@@ -29,6 +29,9 @@ const GUILD_COMMAND: &str =
 const FIRST_MESSAGE: u64 = 1_000_000;
 /// The ID of the first command.
 const FIRST_COMMAND: u64 = 2_000_000;
+/// The flag of a message that is filled in later.
+// discord: developers/resources/message.mdx, "Message Flags": LOADING.
+const LOADING: u64 = 1 << 7;
 /// The channel of [`MESSAGE`], for a webhook nothing is known about.
 const MESSAGE_CHANNEL: u64 = 10;
 
@@ -42,6 +45,11 @@ struct State {
     next: u64,
     /// The channel of an interaction, by its token.
     channels: BTreeMap<String, u64>,
+    /// The message a click or form comes from, by the interaction's token.
+    origins: BTreeMap<String, Value>,
+    /// The message that an interaction has updated instead of answering with
+    /// a new one: its first answer from then on.
+    updated: BTreeMap<String, u64>,
     /// Oldest first.
     messages: Vec<Stored>,
 }
@@ -54,12 +62,20 @@ struct Stored {
     message: Value,
 }
 
+impl Stored {
+    fn is(&self, id: u64) -> bool {
+        number(&self.message["id"]) == Some(id)
+    }
+}
+
 impl Answers {
     fn new() -> Self {
         Self(Arc::new(Mutex::new(State {
             own_ids: false,
             next: FIRST_MESSAGE,
             channels: BTreeMap::new(),
+            origins: BTreeMap::new(),
+            updated: BTreeMap::new(),
             messages: Vec::new(),
         })))
     }
@@ -94,6 +110,70 @@ impl Answers {
                 interaction["message"] = sent.clone();
             }
         }
+        if let (Some(token), Some(message)) =
+            (interaction["token"].as_str(), interaction.get("message"))
+        {
+            state.origins.insert(token.to_owned(), message.clone());
+        }
+    }
+
+    /// Notes a message that somebody wrote, or that has changed.
+    pub(crate) fn note(&self, message: &Value) {
+        let Some(id) = number(&message["id"]) else {
+            return;
+        };
+        let mut state = self.lock();
+        let known = state.messages.iter_mut();
+        let known = known.rev().find(|known| known.is(id));
+        let mut message = message.clone();
+        if let Some(fields) = message.as_object_mut() {
+            // Only its event has them.
+            fields.remove("guild_id");
+            fields.remove("member");
+        }
+        match (known, message) {
+            (Some(known), Value::Object(changes)) => {
+                if let Some(known) = known.message.as_object_mut() {
+                    known.extend(changes);
+                }
+            }
+            (_, message) => state.messages.push(Stored {
+                token: String::new(),
+                original: false,
+                message,
+            }),
+        }
+    }
+
+    /// The message `id` in `channel`.
+    pub(crate) fn get(&self, channel: u64, id: u64) -> Option<Value> {
+        let state = self.lock();
+        let index = state.in_channel(channel, id)?;
+        Some(state.messages[index].message.clone())
+    }
+
+    /// Deletes the message `id` in `channel`; whether there was one.
+    pub(crate) fn remove(&self, channel: u64, id: u64) -> bool {
+        let mut state = self.lock();
+        let index = state.in_channel(channel, id);
+        if let Some(index) = index {
+            state.messages.remove(index);
+        }
+        index.is_some()
+    }
+
+    /// Edits the message `id` in `channel` as `call` asks: the message then,
+    /// or `Err` for one that is not the bot's.
+    pub(crate) fn edit(&self, channel: u64, id: u64, call: &MockCall) -> Option<Result<Value, ()>> {
+        let (body, files) = read_body(&call.headers, &call.body);
+        let mut state = self.lock();
+        let index = state.in_channel(channel, id)?;
+        let message = &mut state.messages[index].message;
+        if number(&message["author"]["id"]) != Some(APPLICATION_ID) {
+            return Some(Err(()));
+        }
+        change(message, &body, &files);
+        Some(Ok(message.clone()))
     }
 
     /// Answers what a bot sends for an interaction or through a webhook.
@@ -108,14 +188,22 @@ impl Answers {
             (_, Some(CALLBACK)) => {
                 // discord: developers/interactions/receiving-and-responding.mdx,
                 // "Interaction Callback Type": 4 sends a message, 5 sends one
-                // that is filled in later.
-                if matches!(body["type"].as_u64(), Some(4 | 5)) {
-                    let mut data = body["data"].clone();
-                    if body["type"] == 5 {
-                        // LOADING.
-                        data = json!({"flags": data["flags"].as_u64().unwrap_or(0) | 1 << 7});
+                // that is filled in later, 6 keeps the message it comes from
+                // to be edited later, 7 edits it.
+                match body["type"].as_u64() {
+                    Some(4) => {
+                        state.send(token, true, &body["data"], &files);
                     }
-                    state.send(token, true, &data, &files);
+                    Some(5) => {
+                        let flags = body["data"]["flags"].as_u64().unwrap_or(0) | LOADING;
+                        state.send(token, true, &json!({"flags": flags}), &files);
+                    }
+                    Some(6 | 7) => {
+                        if let Some(index) = state.origin(&token) {
+                            change(&mut state.messages[index].message, &body["data"], &files);
+                        }
+                    }
+                    _ => {}
                 }
                 MockResponse::no_content()
             }
@@ -147,6 +235,9 @@ impl Answers {
                 let message = &mut state.messages[index].message;
                 if method == Method::Patch {
                     change(message, &body, &files);
+                    if let Some(flags) = message["flags"].as_u64() {
+                        message["flags"] = (flags & !LOADING).into();
+                    }
                 }
                 MockResponse::json(200, message.to_string())
             }
@@ -199,8 +290,39 @@ impl State {
         &self.messages[self.messages.len() - 1].message
     }
 
+    /// Where the message `id` in `channel` is.
+    fn in_channel(&self, channel: u64, id: u64) -> Option<usize> {
+        let mut sent = self.messages.iter();
+        sent.rposition(|sent| sent.is(id) && number(&sent.message["channel_id"]) == Some(channel))
+    }
+
+    /// Where the message is that the interaction `token` comes from, which is
+    /// its first answer from now on. One that the test made up is added.
+    fn origin(&mut self, token: &str) -> Option<usize> {
+        let origin = self.origins.get(token)?;
+        let id = number(&origin["id"])?;
+        self.updated.insert(token.to_owned(), id);
+        if let Some(index) = self.messages.iter().rposition(|sent| sent.is(id)) {
+            return Some(index);
+        }
+        let channel = self.channels.get(token).copied();
+        let mut message = message(id, channel.unwrap_or(MESSAGE_CHANNEL), &Value::Null, &[]);
+        if let (Some(message), Some(origin)) = (message.as_object_mut(), origin.as_object()) {
+            message.extend(origin.clone());
+        }
+        self.messages.push(Stored {
+            token: String::new(),
+            original: false,
+            message,
+        });
+        Some(self.messages.len() - 1)
+    }
+
     /// Where the message is that a request names.
     fn position(&self, token: &str, original: bool, id: Option<u64>) -> Option<usize> {
+        if original && let Some(id) = self.updated.get(token) {
+            return self.messages.iter().rposition(|sent| sent.is(*id));
+        }
         self.messages.iter().rposition(|sent| {
             sent.token == token
                 && if original {
@@ -254,17 +376,71 @@ fn change(message: &mut Value, body: &Value, files: &[(String, Bytes)]) {
     }
     for key in ["embeds", "components"] {
         let Some(list) = body.get(key) else { continue };
-        let list = if list.is_array() {
+        let mut list = if list.is_array() {
             list.clone()
         } else {
             json!([])
         };
+        if key == "components" {
+            let mut used = BTreeSet::new();
+            numbers(&list, &mut used);
+            received(&mut list, &mut used);
+        }
         let before = std::mem::replace(&mut message[key], list);
         // A few of them come back in another shape than they are sent in. One
         // that cannot be read as it is must not fail the bot's request.
         if Message::from_json(&mut message.to_string().into_bytes()).is_err() {
             message[key] = if before.is_null() { json!([]) } else { before };
         }
+    }
+}
+
+/// Where a component holds other ones.
+const INSIDE: [&str; 5] = ["components", "component", "accessory", "items", "groups"];
+
+/// Collects the numbers the bot gave its components.
+fn numbers(value: &Value, used: &mut BTreeSet<u64>) {
+    match value {
+        Value::Array(list) => list.iter().for_each(|one| numbers(one, used)),
+        Value::Object(component) => {
+            used.extend(component.get("id").and_then(Value::as_u64));
+            let inside = INSIDE.iter().filter_map(|key| component.get(*key));
+            inside.for_each(|children| numbers(children, used));
+        }
+        _ => {}
+    }
+}
+
+/// Adds to the components of a request what Discord fills in: numbers that are
+/// not in `used`, and defaults.
+// discord: developers/components/reference.mdx, "Anatomy of a Component" (an
+// `id` that is missing or 0 is the next free number) and the defaults of the
+// select menus and the container.
+fn received(value: &mut Value, used: &mut BTreeSet<u64>) {
+    match value {
+        Value::Array(list) => list.iter_mut().for_each(|one| received(one, used)),
+        Value::Object(component) => {
+            if let Some(kind) = component.get("type").and_then(Value::as_u64) {
+                if component.get("id").and_then(Value::as_u64).unwrap_or(0) == 0 {
+                    let free = (1..).find(|id| !used.contains(id)).unwrap_or(1);
+                    used.insert(free);
+                    component.insert("id".to_owned(), free.into());
+                }
+                if matches!(kind, 3 | 5..=8) {
+                    component.entry("min_values").or_insert_with(|| 1.into());
+                    component.entry("max_values").or_insert_with(|| 1.into());
+                }
+                if kind == 17 {
+                    component.entry("spoiler").or_insert(false.into());
+                }
+            }
+            for key in INSIDE {
+                if let Some(children) = component.get_mut(key) {
+                    received(children, used);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

@@ -27,6 +27,7 @@
 //! # }
 //! ```
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -630,10 +631,10 @@ pub(crate) fn sample_channel(id: u64, kind: i64) -> Value {
     })
 }
 
-/// The upload `id` as Discord sends it in resolved data.
-fn sample_attachment(id: u64, filename: &str, content_type: &str) -> Value {
+/// The upload `id` of `size` bytes as Discord sends it in resolved data.
+fn sample_attachment(id: u64, filename: &str, content_type: &str, size: usize) -> Value {
     json!({
-        "id": id.to_string(), "filename": filename, "size": 1024,
+        "id": id.to_string(), "filename": filename, "size": size,
         "url": format!("https://cdn.discordapp.com/attachments/1/{id}/{filename}"),
         "proxy_url": format!("https://media.discordapp.net/attachments/1/{id}/{filename}"),
         "content_type": content_type
@@ -651,6 +652,8 @@ pub struct Invocation<'a> {
     leaf: String,
     /// Whether the test said which roles the member has.
     roles_given: bool,
+    /// The resolved objects the test has given itself, by kind and ID.
+    given: BTreeSet<(String, u64)>,
     /// The form being filled in, for [`submit_form`](TestBot::submit_form).
     form: Option<Form>,
 }
@@ -678,6 +681,7 @@ impl<'a> Invocation<'a> {
             payload,
             leaf: "/data/options".to_owned(),
             roles_given: false,
+            given: BTreeSet::new(),
             form: None,
         }
     }
@@ -732,7 +736,18 @@ impl<'a> Invocation<'a> {
     /// `"attachments"`) with the ID `id`, replacing what is there. Use it
     /// for objects with fields the typed helpers below do not set; Discord
     /// sends a member without `user`, so add the user as well.
+    ///
+    /// With a [`TestClient`](crate::client::TestClient) the objects are taken
+    /// from its [`TestGuild`](crate::client::TestGuild) as far as it has them;
+    /// one given here stays as it is.
     pub fn resolved(mut self, kind: &str, id: u64, object: Value) -> Self {
+        self.given.insert((kind.to_owned(), id));
+        self.sample(kind, id, object)
+    }
+
+    /// Puts `object` into the resolved data, for a server of the test to
+    /// say more about it.
+    fn sample(mut self, kind: &str, id: u64, object: Value) -> Self {
         self.payload["data"]["resolved"][kind][id.to_string()] = object;
         self
     }
@@ -743,7 +758,7 @@ impl<'a> Invocation<'a> {
     pub fn user_option(self, name: &str, user: impl ToId<UserMarker>) -> Self {
         let user = user.to_id().get();
         self.typed_option(name, OptionKind::User, user.to_string())
-            .resolved("users", user, sample_user(user))
+            .sample("users", user, sample_user(user))
     }
 
     /// Adds a USER option naming `user` as a member of the server: the
@@ -753,7 +768,7 @@ impl<'a> Invocation<'a> {
     pub fn member_option(self, name: &str, user: impl ToId<UserMarker>) -> Self {
         let user = user.to_id().get();
         self.user_option(name, user)
-            .resolved("members", user, sample_member())
+            .sample("members", user, sample_member())
     }
 
     /// Adds a ROLE option naming `role`, with the role (named
@@ -761,7 +776,7 @@ impl<'a> Invocation<'a> {
     pub fn role_option(self, name: &str, role: impl ToId<RoleMarker>) -> Self {
         let role = role.to_id().get();
         self.typed_option(name, OptionKind::Role, role.to_string())
-            .resolved("roles", role, sample_role(role))
+            .sample("roles", role, sample_role(role))
     }
 
     /// Adds a CHANNEL option naming `channel` of type `kind`, with the
@@ -782,7 +797,7 @@ impl<'a> Invocation<'a> {
             });
         }
         self.typed_option(name, OptionKind::Channel, channel.to_string())
-            .resolved("channels", channel, object)
+            .sample("channels", channel, object)
     }
 
     /// Adds an ATTACHMENT option naming the upload `attachment`, with the
@@ -796,9 +811,69 @@ impl<'a> Invocation<'a> {
         content_type: &str,
     ) -> Self {
         let attachment = attachment.to_id().get();
-        let object = sample_attachment(attachment, filename, content_type);
+        let object = sample_attachment(attachment, filename, content_type, 1024);
         self.typed_option(name, OptionKind::Attachment, attachment.to_string())
-            .resolved("attachments", attachment, object)
+            .sample("attachments", attachment, object)
+    }
+
+    /// Adds an ATTACHMENT option with a file that the command can read: one
+    /// called `filename`, of media type `content_type`, with `content`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::ext::AttachmentExt as _;
+    /// use rda::prelude::*;
+    /// use rda_test::bot::TestBot;
+    ///
+    /// /// Counts the lines of a file
+    /// #[command]
+    /// async fn lines(ctx: Ctx, file: Attachment) -> Result {
+    ///     let text = String::from_utf8(file.bytes(&ctx).await?)?;
+    ///     ctx.reply(format!("{} lines", text.lines().count())).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let bot = TestBot::new(|router| router.register(lines));
+    /// let used = bot.slash("lines");
+    /// let used = used.attachment_file("file", "names.txt", "text/plain", "Ada\nGrace");
+    /// used.send().await.assert_replied_with("2 lines");
+    /// # }
+    /// ```
+    pub fn attachment_file(
+        self,
+        name: &str,
+        filename: &str,
+        content_type: &str,
+        content: impl Into<Bytes>,
+    ) -> Self {
+        let id = self.new_id();
+        let object = self.file(id, filename, content_type, content.into());
+        self.typed_option(name, OptionKind::Attachment, id.to_string())
+            .sample("attachments", id, object)
+    }
+
+    fn new_id(&self) -> u64 {
+        let next_id = match self.bot {
+            Target::Bot(bot) => &bot.next_id,
+            Target::Client(client) => &client.next_id,
+        };
+        next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The upload `id`, which the bot can download.
+    fn file(&self, id: u64, filename: &str, content_type: &str, content: Bytes) -> Value {
+        let object = sample_attachment(id, filename, content_type, content.len());
+        let discord = match self.bot {
+            Target::Bot(bot) => &bot.discord,
+            Target::Client(client) => client.discord(),
+        };
+        for url in ["url", "proxy_url"] {
+            discord.respond_file(object[url].as_str().unwrap_or_default(), content.clone());
+        }
+        object
     }
 
     /// Fills in a field of the form given to
@@ -836,25 +911,40 @@ impl<'a> Invocation<'a> {
     /// Uploads a file in the field `name` (its label or custom ID) of the
     /// form given to [`submit_form`](TestBot::submit_form): one called
     /// `filename`, of media type `content_type` (such as `image/png`) and
-    /// with 1024 bytes. Call it again for more files.
+    /// with 1024 bytes that nobody can download; see
+    /// [`upload_file`](Self::upload_file). Call it again for more files.
     ///
     /// # Panics
     ///
     /// When this is no form, or the field takes no files.
     #[track_caller]
     pub fn upload(mut self, name: &str, filename: &str, content_type: &str) -> Self {
-        let next_id = match self.bot {
-            Target::Bot(bot) => &bot.next_id,
-            Target::Client(client) => &client.next_id,
-        };
-        let id = next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.new_id();
         self.opened("upload").upload(name, id);
         self.write_form();
-        self.resolved(
-            "attachments",
-            id,
-            sample_attachment(id, filename, content_type),
-        )
+        let object = sample_attachment(id, filename, content_type, 1024);
+        self.sample("attachments", id, object)
+    }
+
+    /// As [`upload`](Self::upload), with a file that the bot can read:
+    /// `content` is what it downloads.
+    ///
+    /// # Panics
+    ///
+    /// As [`upload`](Self::upload).
+    #[track_caller]
+    pub fn upload_file(
+        mut self,
+        name: &str,
+        filename: &str,
+        content_type: &str,
+        content: impl Into<Bytes>,
+    ) -> Self {
+        let id = self.new_id();
+        self.opened("upload_file").upload(name, id);
+        self.write_form();
+        let object = self.file(id, filename, content_type, content.into());
+        self.sample("attachments", id, object)
     }
 
     #[track_caller]
@@ -1238,7 +1328,7 @@ impl<'a> Invocation<'a> {
             form.check();
         }
         if let Target::Client(client) = self.bot {
-            client.complete(&mut self.payload, self.roles_given);
+            client.complete(&mut self.payload, self.roles_given, &self.given);
         }
         (self.bot, self.payload)
     }

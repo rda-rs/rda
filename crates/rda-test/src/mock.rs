@@ -72,6 +72,8 @@ struct State {
     queued: BTreeMap<(Method, &'static str), VecDeque<MockResponse>>,
     computed: BTreeMap<(Method, &'static str), Responder>,
     always: BTreeMap<(Method, &'static str), MockResponse>,
+    /// The contents of files, by host and path.
+    files: BTreeMap<String, Bytes>,
     calls: Vec<MockCall>,
 }
 
@@ -116,6 +118,37 @@ impl MockDiscord {
     pub fn respond_always(&self, method: Method, template: &'static str, response: MockResponse) {
         check(method, template);
         self.lock().always.insert((method, template), response);
+    }
+
+    /// Lets the bot download `content` from `url`, a link outside Discord's
+    /// API such as that of an attachment: what
+    /// `AttachmentExt::bytes` or
+    /// [`Http::download`](rda_http::client::Http::download) then returns.
+    /// Every download is answered, whatever the query of the link says; the
+    /// content given last counts. A link that was not given here answers
+    /// `404`, as an expired one does.
+    ///
+    /// For an upload in a command or form, `attachment_file` and
+    /// `upload_file` of an invocation do this too.
+    ///
+    /// # Panics
+    ///
+    /// When `url` is no link with a host.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_test::mock::MockDiscord;
+    ///
+    /// let discord = MockDiscord::new();
+    /// let url = "https://cdn.discordapp.com/attachments/1/2/names.txt";
+    /// discord.respond_file(url, "Ada\nGrace");
+    /// ```
+    #[track_caller]
+    pub fn respond_file(&self, url: &str, content: impl Into<Bytes>) {
+        let key = url.parse().ok().as_ref().and_then(file_key);
+        let key = key.unwrap_or_else(|| panic!("`{url}` is no link to a file"));
+        self.lock().files.insert(key, content.into());
     }
 
     /// Answers every request to `method template` that finds neither a
@@ -249,7 +282,9 @@ impl MockDiscord {
         let mut state = self.lock();
         let index = state.calls.len();
         state.calls.push(call.clone());
+        let file = file_key(request.uri()).and_then(|key| state.files.get(&key).cloned());
         let (response, responder) = match (method, template) {
+            _ if file.is_some() => (file.map(MockResponse::file), None),
             (Some(method), Some(template)) => {
                 let key = (method, template);
                 match state.queued.get_mut(&key).and_then(VecDeque::pop_front) {
@@ -272,6 +307,11 @@ impl MockDiscord {
         self.called.notify_waiters();
         (response.delay, response.build())
     }
+}
+
+/// What a file is kept under: the host and path of its link.
+fn file_key(url: &http::Uri) -> Option<String> {
+    Some(format!("{}{}", url.host()?, url.path()))
 }
 
 /// Panics when Discord has no operation `method template`: nothing would ever
@@ -437,6 +477,14 @@ impl MockResponse {
             headers: vec![("content-type", "application/json".to_owned())],
             body: body.into(),
             delay: Duration::ZERO,
+        }
+    }
+
+    /// The contents of a file.
+    fn file(content: Bytes) -> Self {
+        Self {
+            headers: Vec::new(),
+            ..Self::json(200, content)
         }
     }
 

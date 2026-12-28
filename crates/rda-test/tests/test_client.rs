@@ -271,7 +271,16 @@ async fn quiz(ctx: Ctx) -> Result {
 
 #[component("answer")]
 async fn answer(ctx: ComponentCtx) -> Result {
-    let text = format!("To {}", ctx.message().unwrap().content);
+    use rda::model::component::InteractiveComponent;
+    let label = match ctx.component() {
+        Some(InteractiveComponent::Button(button)) => button.label.as_deref(),
+        _ => None,
+    };
+    let to = &ctx.message().unwrap().content;
+    let text = match label {
+        Some(label) => format!("{label} to {to}"),
+        None => format!("To {to}"),
+    };
     ctx.reply(text).await?;
     Ok(())
 }
@@ -288,7 +297,35 @@ async fn a_click_brings_the_message_it_is_on() {
     let click = async |message| bot.click("answer", message).send().await;
     // The answer to a click is message 900 from then on.
     click(first).await.assert_replied_with("To Ready?");
-    click(question).await.assert_replied_with("To 2 + 2?");
+    click(question).await.assert_replied_with("Four to 2 + 2?");
+}
+
+/// Orders a drink
+#[command]
+async fn drinks(ctx: Ctx) -> Result {
+    use rda::http::builders::component::{Select, SelectOption};
+    let options = [("Green tea", "tea"), ("Coffee", "coffee")]
+        .map(|(label, value)| SelectOption::new(label, value));
+    let menu = Select::string(drink::id()).options(options);
+    ctx.reply(Reply::new().content("What?").select(menu))
+        .await?;
+    Ok(())
+}
+
+#[component("drink")]
+async fn drink(ctx: ComponentCtx) -> Result {
+    let text = ctx.selected_labels().join(", ");
+    ctx.reply(text).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn a_menu_tells_the_labels_that_were_chosen() {
+    let bot = TestClient::start(|client| client.commands(drinks).components(drink)).await;
+    let menu = bot.slash("drinks").send().await;
+    let menu = menu.reply().unwrap().sent().unwrap().id.unwrap().get();
+    let chosen = bot.select("drink", menu, &["tea"]).send().await;
+    chosen.assert_replied_with("Green tea");
 }
 
 /// Manages the commands of the server
@@ -379,4 +416,128 @@ async fn an_event_without_its_intent_does_not_arrive() {
     bot.react(100, LOG, 7, post, "⭐").await;
     assert_eq!(texts(&bot).len(), 1, "the one for the server");
     bot.stop().await;
+}
+
+/// Marks what it is on as seen
+#[component("seen")]
+async fn seen(ctx: ComponentCtx) -> Result {
+    ctx.update(Reply::new().content("Seen.")).await?;
+    Ok(())
+}
+
+/// Marks what it is on as done, later
+#[component("done")]
+async fn done(ctx: ComponentCtx) -> Result {
+    ctx.defer_update().await?;
+    ctx.update(Reply::new().content("Done.")).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn a_click_can_change_the_message_it_is_on() {
+    let bot = TestClient::start(|client| client.commands(quiz).components((seen, done, answer)));
+    let bot = bot.await;
+    let out = bot.slash("quiz").send().await;
+    let question = out.last_reply().unwrap().sent().unwrap().id.unwrap();
+    bot.click("seen", question).send().await;
+    let shows = async || {
+        let out = bot.click("answer", question).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    assert_eq!(shows().await, "Four to Seen.");
+    bot.click("done", question).send().await;
+    assert_eq!(shows().await, "Four to Done.");
+}
+
+/// Kicks somebody
+#[command]
+async fn throw_out(ctx: Ctx, target: Member) -> Result {
+    use rda::helpers::moderation::check_target;
+    use rda::model::permissions::ModerationAction;
+    check_target(&ctx, &target, ModerationAction::Kick).await?;
+    let api = ctx.http().api();
+    api.delete_guild_member(ctx.guild_id()?, target.user.id)
+        .await?;
+    ctx.reply("Kicked.").await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn a_chosen_member_has_the_roles_of_the_server() {
+    let server = moderated()
+        .role(202, "Admin", Permissions::ADMINISTRATOR)
+        .member(9)
+        .member_role(9, 202);
+    let bot = TestClient::start_in([server], |client| client.commands(throw_out)).await;
+    let used_on = |target: u64| {
+        let command = bot.slash("throw_out").guild(100).user(7);
+        command.member_option("target", target)
+    };
+    let refused = used_on(9).send().await;
+    assert_ne!(refused.reply().unwrap().content(), Some("Kicked."));
+    let one = json!({"roles": [], "joined_at": "2026-01-01T00:00:00Z", "flags": 0,
+        "permissions": "0"});
+    let given = used_on(9).resolved("members", 9, one).send().await;
+    given.assert_replied_with("Kicked.");
+    used_on(8).send().await.assert_replied_with("Kicked.");
+}
+
+/// Works with what the server and its channels have
+async fn chores(message: MessageCreate, ctx: EventCtx) -> Result {
+    let (guild, api) = (message.guild_id.unwrap(), ctx.http().api());
+    let author = message.author.id;
+    let known = api.get_message(message.channel_id, message.id).await?;
+    let role = RoleId::new(201).unwrap();
+    api.add_guild_member_role(guild, author, role).await?;
+    let member = api.get_guild_member(guild, author).await?;
+    let own = message.channel_id.send(&ctx, "...").await?;
+    let text = format!("{} has {} role", known.content, member.roles.len());
+    own.edit(&ctx, text).await?;
+    own.react(&ctx, "⭐").await?;
+    author.send(&ctx, "Welcome!").await?;
+    let missing = api.get_message(message.channel_id, MessageId::new(5).unwrap());
+    let error = missing.await.unwrap_err().to_string();
+    assert!(error.contains("Unknown Message"), "{error}");
+    Ok(())
+}
+
+#[rda::test]
+async fn everyday_requests_are_answered_from_what_the_test_knows() {
+    let start = TestClient::start_in([moderated()], |client| {
+        client.intents(Intents::MESSAGE_CONTENT).on(chores)
+    });
+    let bot = start.await;
+    bot.say(100, LOG, 8, "Ada").await;
+    let edit = "/channels/{channel_id}/messages/{message_id}";
+    let edits = bot
+        .discord()
+        .calls_to(rda::http::route::Method::Patch, edit);
+    assert_eq!(edits[0].json()["content"], "Ada has 1 role");
+    assert_eq!(texts(&bot), ["...", "Welcome!"]);
+}
+
+/// Sends a picture without a description
+#[command]
+async fn picture(ctx: Ctx) -> Result {
+    use rda::http::builders::upload::Upload;
+    ctx.reply(Reply::new().file(Upload::bytes("cat.png", vec![1])))
+        .await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn the_settings_of_the_bot_count() {
+    let strict = |client: ClientBuilder| client.commands(picture).strict_accessibility();
+    let bot = TestClient::start(strict).await;
+    let out = bot.slash("picture").send().await;
+    assert!(
+        out.replies()
+            .all(|reply| reply.sent().unwrap().files.is_empty())
+    );
+    let bot = TestClient::start(|client| client.commands(picture)).await;
+    let out = bot.slash("picture").send().await;
+    assert_eq!(out.reply().unwrap().sent().unwrap().files.len(), 1);
+
+    let dry = |client: ClientBuilder| client.dry_run(rda::http::dry_run::DryRun::new());
+    TestClient::start(dry).await.stop().await;
 }

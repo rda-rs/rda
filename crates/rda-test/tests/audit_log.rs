@@ -379,7 +379,8 @@ async fn entries_without_a_target_are_found_by_their_action() {
 #[test]
 fn an_entry_without_an_action_type_keeps_the_rest() {
     let entry = ban_entry(9, 8).replace("22", "null");
-    let entry: rda::event::GuildAuditLogEntryCreate = serde_json::from_str(&entry).unwrap();
+    let entry: rda::model::gateway::GuildAuditLogEntryCreate =
+        serde_json::from_str(&entry).unwrap();
     assert_eq!(entry.action_type, None);
     assert_eq!(entry.reason.as_deref(), Some("spam"));
 }

@@ -48,6 +48,8 @@ pub mod flow;
 mod form;
 #[cfg(feature = "gateway")]
 pub mod gateway;
+#[cfg(feature = "gateway")]
+mod known;
 #[cfg(feature = "lavalink")]
 pub mod lavalink {
     //! A Lavalink server for a bot under test, without a server and without

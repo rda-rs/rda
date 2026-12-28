@@ -44,12 +44,13 @@ nothing was sent.
 | Call | What happens |
 |---|---|
 | `bot.say(guild, channel, user, "hi")` | A member writes a message; `say_with` changes its JSON, for an attachment or a reply |
-| `bot.react(guild, channel, message, user, "👍")`, `bot.unreact(..)` | A member adds or removes a reaction |
+| `bot.react(guild, channel, user, message, "👍")`, `bot.unreact(..)` | A member adds or removes a reaction |
 | `bot.member_join(guild, user)`, `bot.member_leave(..)` | Somebody joins or leaves a server |
 | `bot.voice_join(guild, channel, user)`, `bot.voice_leave(guild, user)` | Somebody joins, changes or leaves a voice channel |
 | `bot.dispatch("CHANNEL_CREATE", &data)` | Any other event, with the JSON of Discord's documentation (`cargo add --dev serde_json`) |
 | `bot.slash("ping").guild(100).send()` | Commands, clicks and forms, as with [`TestBot`](testing.md) |
 | `bot.run_task("cleanup")` | A task runs now |
+| `bot.advance(mins(10))` | Time passes, and what comes due happens |
 | `bot.join(TestGuild::new(101))` | The bot is added to a server |
 | `bot.deliver(name, &data)`, then `bot.idle()` | Several events at once, then wait for all handlers |
 | `bot.gateway_requests()` | What the bot asked the gateway for, such as its status |
@@ -99,7 +100,9 @@ bot.click("answer:4", id).send().await;
 ```
 
 The fake Discord accepts answers to commands, messages to channels and the
-commands of a server. For any other request it answers `404` until you say what it should answer:
+commands of a server. It knows the messages of the test and the `TestGuild`, so
+the bot can edit and delete messages, read members, give roles, and kick or ban.
+For any other request it answers `404` until you say what it should answer:
 
 ```rust
 use rda::http::route::Method;
@@ -108,11 +111,28 @@ use rda_test::mock::MockResponse;
 # async fn example(bot: rda_test::client::TestClient) {
 bot.discord().respond(
     Method::Put,
-    "/guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+    "/channels/{channel_id}/permissions/{overwrite_id}",
     MockResponse::no_content(),
 );
 # }
 ```
+
+## Jobs and time
+
+With `#[rda::test]`, time passes only when the test says so, and then at once.
+`advance` runs the [jobs](jobs.md) and tasks that come due:
+
+```rust
+# async fn example(bot: rda_test::client::TestClient) {
+use rda::time::mins;
+
+bot.slash("remind").option("text", "Tea!").send().await;
+bot.advance(mins(11)).await;
+assert_eq!(bot.discord().sent_messages()[0].content.as_deref(), Some("Tea!"));
+# }
+```
+
+That needs `Store::in_memory()`: the clock of a database does not follow a test.
 
 ## Commands that ask something
 

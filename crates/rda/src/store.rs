@@ -72,6 +72,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::{MaybeSend, MaybeSync};
+#[cfg(not(target_arch = "wasm32"))]
+use rda_base::time::{Boot, ClockEpoch, ClockJumps, Sleep, Wall};
 use rda_base::time::{Clock, Mono};
 use rda_store::identify::IdentifyQueue;
 
@@ -132,6 +134,9 @@ struct Inner {
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     postgres: Option<rda_postgres::PostgresStore>,
     clock: Arc<dyn Clock>,
+    /// The clock of [`Store::in_memory`], which takes over that of the client.
+    #[cfg(not(target_arch = "wasm32"))]
+    follower: Option<Arc<Follower>>,
     /// The kind of backend, for spans and logs: `memory`, `local`,
     /// `redis`, `postgres`, or `custom` for one given to [`Store::new`].
     backend: &'static str,
@@ -168,6 +173,51 @@ pub(crate) struct Ticket {
     forgets: u64,
     /// When the ticket was taken.
     at: Mono,
+}
+
+/// The system clock until it is given another one.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct Follower {
+    own: rda_rt::tokio::RealClock,
+    given: std::sync::OnceLock<Arc<dyn Clock>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Follower {
+    fn clock(&self) -> &dyn Clock {
+        match self.given.get() {
+            Some(clock) => &**clock,
+            None => &self.own,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Clock for Follower {
+    fn mono(&self) -> Mono {
+        self.clock().mono()
+    }
+
+    fn wall(&self) -> Wall {
+        self.clock().wall()
+    }
+
+    fn boot(&self) -> Boot {
+        self.clock().boot()
+    }
+
+    fn sleep_until(&self, deadline: Mono) -> Sleep {
+        self.clock().sleep_until(deadline)
+    }
+
+    fn epoch(&self) -> ClockEpoch {
+        self.clock().epoch()
+    }
+
+    fn subscribe_jumps(&self) -> ClockJumps {
+        self.clock().subscribe_jumps()
+    }
 }
 
 /// A decoded value, its version in the backend (`None` when it was absent)
@@ -223,6 +273,8 @@ impl Store {
                 #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
                 postgres: None,
                 clock,
+                #[cfg(not(target_arch = "wasm32"))]
+                follower: None,
                 backend: "custom",
                 ttl: AtomicU64::new(nanos(DEFAULT_CACHE_TTL)),
                 cache: Mutex::default(),
@@ -252,9 +304,11 @@ impl Store {
     /// a file instead.
     ///
     /// The store reads the real time, like the client's default clock. A
-    /// test that runs the client on a test clock uses
-    /// [`in_memory_with_clock`](Self::in_memory_with_clock) with that clock
-    /// instead, so values expire in the test's time.
+    /// client built with a clock of its own (`ClientBuilder::clock`, which
+    /// `rda_test`'s `TestClient` sets) gives it to the store, so values
+    /// expire and jobs come due in the test's time. For a store that is used
+    /// without such a client, give the clock yourself with
+    /// [`in_memory_with_clock`](Self::in_memory_with_clock).
     ///
     /// Not on wasm32, which has no system clock of this kind; use
     /// [`in_memory_with_clock`](Self::in_memory_with_clock) with the
@@ -272,7 +326,21 @@ impl Store {
     /// ```
     #[cfg(not(target_arch = "wasm32"))]
     pub fn in_memory() -> Self {
-        Self::in_memory_with_clock(Arc::new(rda_rt::tokio::RealClock::new()))
+        let clock = Arc::new(Follower::default());
+        let mut store = Self::in_memory_with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+        if let Some(inner) = Arc::get_mut(&mut store.inner) {
+            inner.follower = Some(clock);
+        }
+        store
+    }
+
+    /// Lets a store made with [`in_memory`](Self::in_memory) take the time
+    /// from `clock`; the first client that has one decides.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) fn follow(&self, clock: &Arc<dyn Clock>) {
+        if let Some(follower) = &self.inner.follower {
+            let _ = follower.given.set(Arc::clone(clock));
+        }
     }
 
     /// Opens the store file at `path` (feature `local-store`), creating it
@@ -719,6 +787,8 @@ impl Store {
             #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
             postgres: old.postgres.clone(),
             clock: Arc::clone(&old.clock),
+            #[cfg(not(target_arch = "wasm32"))]
+            follower: old.follower.clone(),
             backend: old.backend,
             ttl: AtomicU64::new(old.ttl.load(Ordering::Relaxed)),
             cache: Mutex::default(),

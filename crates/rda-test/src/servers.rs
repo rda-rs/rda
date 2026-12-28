@@ -1,10 +1,10 @@
 //! What a [`TestClient`](crate::client::TestClient) knows about the servers
 //! of its test: who has which roles, and what they allow.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rda_base::time::{Clock as _, Wall};
+use rda_base::time::{Clock, Wall};
 use rda_model::channel::{ChannelPermissionOverwrite, ChannelType};
 use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
 use rda_model::permissions::{
@@ -12,18 +12,29 @@ use rda_model::permissions::{
     permissions_in,
 };
 use rda_model::timestamp::Timestamp;
-use rda_rt::tokio::RealClock;
 use serde_json::{Map, Value, json};
 
-use crate::bot::{APPLICATION_ID, DEFAULT_USER_NAME};
+use crate::bot::{APPLICATION_ID, DEFAULT_USER_NAME, sample_member};
 
-/// The servers as the events of the test describe them.
-#[derive(Clone, Default)]
-pub(crate) struct Servers(Arc<Mutex<BTreeMap<u64, Value>>>);
+/// The servers as the events of the test and the bot's own requests leave
+/// them.
+#[derive(Clone)]
+pub(crate) struct Servers {
+    by_id: Arc<Mutex<BTreeMap<u64, Value>>>,
+    /// Tells whether a timeout is over.
+    clock: Arc<dyn Clock>,
+}
 
 impl Servers {
+    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            by_id: Arc::default(),
+            clock,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, Value>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.by_id.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Follows the event `name`, as the bot's cache does.
@@ -87,6 +98,7 @@ impl Servers {
         };
         let (after, before) = (param("after"), param("before"));
         let limit = usize::try_from(param("limit").unwrap_or(200)).unwrap_or(200);
+        let now = self.clock.wall();
         let servers = self.lock();
         let mut wanted: Vec<_> = servers
             .iter()
@@ -99,7 +111,7 @@ impl Servers {
         }
         let list = wanted.into_iter().take(limit).map(|(id, server)| {
             let bot = member(server, APPLICATION_ID).unwrap_or(&Value::Null);
-            let permissions = permissions(server, APPLICATION_ID, bot, None);
+            let permissions = permissions(server, APPLICATION_ID, bot, None, now);
             json!({
                 "id": id.to_string(), "name": server["name"].as_str().unwrap_or("Test server"),
                 "icon": null, "banner": null, "features": [],
@@ -115,10 +127,196 @@ impl Servers {
         member(self.lock().get(&guild)?, user).cloned()
     }
 
+    /// Whether the bot is in the server `guild`.
+    pub(crate) fn has(&self, guild: u64) -> bool {
+        self.lock().contains_key(&guild)
+    }
+
+    /// Whether the server `guild` has the role `role`.
+    pub(crate) fn has_role(&self, guild: u64, role: u64) -> bool {
+        let servers = self.lock();
+        servers
+            .get(&guild)
+            .is_some_and(|server| item(server, "roles", role).is_some())
+    }
+
+    /// The server `guild` as `GET /guilds/{guild_id}` returns it: without
+    /// what only its `GUILD_CREATE` event has.
+    // discord: developers/events/gateway-events.mdx, "Guild Create Extra
+    // Fields".
+    pub(crate) fn guild(&self, guild: u64) -> Option<Value> {
+        let mut server = self.lock().get(&guild)?.clone();
+        let fields = server.as_object_mut()?;
+        for key in [
+            "joined_at",
+            "large",
+            "unavailable",
+            "member_count",
+            "voice_states",
+            "members",
+            "channels",
+            "threads",
+            "presences",
+            "stage_instances",
+            "guild_scheduled_events",
+            "soundboard_sounds",
+        ] {
+            fields.remove(key);
+        }
+        Some(server)
+    }
+
+    /// The `list` (`"channels"` or `"roles"`) of the server `guild`.
+    pub(crate) fn list_of(&self, guild: u64, list: &str) -> Option<Value> {
+        let mut items = self.lock().get(&guild)?[list].clone();
+        if !items.is_array() {
+            items = json!([]);
+        }
+        if list == "channels" {
+            for channel in items.as_array_mut().into_iter().flatten() {
+                channel["guild_id"] = guild.to_string().into();
+            }
+        }
+        Some(items)
+    }
+
+    /// The channel or thread `id` of any server.
+    pub(crate) fn channel(&self, id: u64) -> Option<Value> {
+        self.lock().iter().find_map(|(guild, server)| {
+            let known = item(server, "channels", id).or_else(|| item(server, "threads", id));
+            let mut channel = known?.clone();
+            channel["guild_id"] = guild.to_string().into();
+            Some(channel)
+        })
+    }
+
+    /// The user `id`, as a member of any server.
+    pub(crate) fn user(&self, id: u64) -> Option<Value> {
+        let servers = self.lock();
+        let mut servers = servers.values();
+        servers.find_map(|server| Some(member(server, id)?["user"].clone()))
+    }
+
+    /// The member `user` of the server `guild` as the REST API returns one.
+    pub(crate) fn rest_member(&self, guild: u64, user: u64) -> Option<Value> {
+        let mut member = self.member(guild, user)?;
+        member.as_object_mut()?.remove("guild_id");
+        Some(member)
+    }
+
+    /// Changes the member `user` of the server `guild`; whether there is one.
+    pub(crate) fn change_member(
+        &self,
+        guild: u64,
+        user: u64,
+        change: impl FnOnce(&mut Value),
+    ) -> bool {
+        let mut servers = self.lock();
+        let members = servers
+            .get_mut(&guild)
+            .and_then(|server| server.get_mut("members"))
+            .and_then(Value::as_array_mut);
+        let member = members
+            .into_iter()
+            .flatten()
+            .find(|member| number(&member["user"]["id"]) == Some(user));
+        let known = member.is_some();
+        if let Some(member) = member {
+            change(member);
+        }
+        known
+    }
+
+    /// Takes the member `user` out of the server `guild`; whether there was
+    /// one.
+    pub(crate) fn remove_member(&self, guild: u64, user: u64) -> bool {
+        let mut servers = self.lock();
+        let Some(server) = servers.get_mut(&guild) else {
+            return false;
+        };
+        let known = member(server, user).is_some();
+        remove(server, "members", "/user/id", &user.to_string().into());
+        known
+    }
+
+    /// Replaces the sample objects in the `resolved` data of an interaction
+    /// from a server with what the test has described. `given` are the ones
+    /// the test has set itself.
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Resolved Data Structure": partial members have no `user`, `deaf` and
+    // `mute`, partial channels have few fields, and both have `permissions`.
+    pub(crate) fn resolve(&self, interaction: &mut Value, given: &BTreeSet<(String, u64)>) {
+        let now = self.clock.wall();
+        let servers = self.lock();
+        let Some(guild) = number(&interaction["guild_id"]) else {
+            return;
+        };
+        let Some(server) = servers.get(&guild) else {
+            return;
+        };
+        let channel = number(&interaction["channel_id"]);
+        let invoker = interaction["member"].clone();
+        let Some(resolved) = interaction.pointer_mut("/data/resolved") else {
+            return;
+        };
+        let samples = |resolved: &Value, kind: &str| -> Vec<u64> {
+            let objects = resolved[kind].as_object().into_iter().flatten();
+            objects
+                .filter_map(|(id, _)| id.parse().ok())
+                .filter(|id| !given.contains(&(kind.to_owned(), *id)))
+                .collect()
+        };
+        for id in samples(resolved, "roles") {
+            if let Some(role) = item(server, "roles", id) {
+                resolved["roles"][id.to_string()] = role.clone();
+            }
+        }
+        for id in samples(resolved, "users") {
+            let Some(known) = member(server, id) else {
+                continue;
+            };
+            let key = id.to_string();
+            merge(&mut resolved["users"][&key], &known["user"]);
+            if given.contains(&("members".to_owned(), id)) {
+                continue;
+            }
+            let mut partial = sample_member();
+            merge(&mut partial, known);
+            if let Some(partial) = partial.as_object_mut() {
+                for field in ["user", "deaf", "mute", "guild_id"] {
+                    partial.remove(field);
+                }
+            }
+            let allowed = permissions(server, id, known, channel, now);
+            partial["permissions"] = allowed.bits().to_string().into();
+            resolved["members"][key] = partial;
+        }
+        for id in samples(resolved, "channels") {
+            let known = item(server, "channels", id).or_else(|| item(server, "threads", id));
+            let Some(known) = known else { continue };
+            let Some(sample) = resolved["channels"][id.to_string()].as_object_mut() else {
+                continue;
+            };
+            for (key, value) in sample.iter_mut() {
+                // The kind is the one the test has named.
+                if let Some(known) = known.get(key).filter(|_| key != "type") {
+                    *value = known.clone();
+                }
+            }
+            sample.insert("guild_id".to_owned(), guild.to_string().into());
+            if let Some(user) = number(&invoker["user"]["id"]) {
+                let allowed = permissions(server, user, &invoker, Some(id), now);
+                let allowed = allowed.bits().to_string();
+                sample.insert("permissions".to_owned(), allowed.into());
+            }
+        }
+    }
+
     /// Fills in what Discord sends with an interaction from a server: the
     /// roles of the member (unless `roles_given`) and what the member and
     /// the bot may do in the channel. What the test has set stays.
     pub(crate) fn complete(&self, interaction: &mut Value, roles_given: bool) {
+        let now = self.clock.wall();
         let servers = self.lock();
         let Some(server) = number(&interaction["guild_id"]).and_then(|id| servers.get(&id)) else {
             return;
@@ -148,14 +346,14 @@ impl Servers {
                 }
             }
             if sent.get("permissions").is_none() {
-                let permissions = permissions(server, user, sent, channel);
+                let permissions = permissions(server, user, sent, channel, now);
                 sent["permissions"] = permissions.bits().to_string().into();
             }
         }
         if interaction.get("app_permissions").is_none()
             && let Some(bot) = member(server, APPLICATION_ID)
         {
-            let permissions = permissions(server, APPLICATION_ID, bot, channel);
+            let permissions = permissions(server, APPLICATION_ID, bot, channel, now);
             interaction["app_permissions"] = permissions.bits().to_string().into();
         }
     }
@@ -171,6 +369,12 @@ fn member(server: &Value, user: u64) -> Option<&Value> {
         .as_array()?
         .iter()
         .find(|member| number(&member["user"]["id"]) == Some(user))
+}
+
+/// The object with the ID `id` in `list` of `server`.
+fn item<'a>(server: &'a Value, list: &str, id: u64) -> Option<&'a Value> {
+    let items = server[list].as_array()?;
+    items.iter().find(|item| number(&item["id"]) == Some(id))
 }
 
 fn merge(into: &mut Value, from: &Value) {
@@ -207,7 +411,13 @@ fn remove(server: &mut Value, list: &str, pointer: &str, id: &Value) {
 
 /// What `user`, described by `member`, may do in `channel`; in the whole
 /// server when the test has not described the channel.
-fn permissions(server: &Value, user: u64, member: &Value, channel: Option<u64>) -> Permissions {
+fn permissions(
+    server: &Value,
+    user: u64,
+    member: &Value,
+    channel: Option<u64>,
+    now: Wall,
+) -> Permissions {
     let Some(view) = View::of(server) else {
         return Permissions::empty();
     };
@@ -219,7 +429,6 @@ fn permissions(server: &Value, user: u64, member: &Value, channel: Option<u64>) 
         return Permissions::empty();
     };
     let member = MemberView::new(user, &roles).timed_out_until(until);
-    let now: Wall = RealClock::new().wall();
     channel
         .and_then(ChannelId::new)
         .and_then(|channel| permissions_in(&view, &member, channel, now).known())
@@ -315,7 +524,8 @@ mod tests {
 
     #[test]
     fn an_event_adds_to_a_list_the_server_was_described_without() {
-        let servers = Servers::default();
+        let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(0));
+        let servers = Servers::new(Arc::new(clock));
         servers.apply("GUILD_CREATE", &json!({"id": "1"}));
         let member = json!({"guild_id": "1", "user": {"id": "5"}, "roles": ["3"]});
         servers.apply("GUILD_MEMBER_ADD", &member);
