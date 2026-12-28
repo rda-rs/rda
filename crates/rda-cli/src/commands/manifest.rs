@@ -221,18 +221,23 @@ impl Commands {
 /// `path`, and reads that. `vars` are the `.env` variables for the bot.
 fn export(executable: &Path, path: &Path, vars: &[(String, String)]) -> Result<Manifest, String> {
     let mut hooks = vec![(EXPORT_COMMANDS, path.as_os_str())];
-    hooks.extend(placeholders(|name| {
-        let set = std::env::var(name).ok().or_else(|| {
-            let (_, value) = vars.iter().find(|(var, _)| var == name)?;
-            Some(value.clone())
-        });
-        set.is_some_and(|value| !value.trim().is_empty())
+    hooks.extend(placeholders(|name| match std::env::var(name) {
+        Ok(value) => !value.trim().is_empty(),
+        Err(_) => is_set(name, vars),
     }));
     let finished = run_hooked(executable, &hooks, vars)?;
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text).map_err(|error| format!("the bot's command manifest: {error}")),
         Err(_) => Err(not_exported(&executable.display().to_string(), !finished)),
     }
+}
+
+/// Whether the `.env` variables `vars` give the bot a value for `name`. Of a
+/// name that is there twice, the bot gets the last value (see
+/// [`run_hooked`]).
+fn is_set(name: &str, vars: &[(String, String)]) -> bool {
+    let last = vars.iter().rev().find(|(var, _)| var == name);
+    last.is_some_and(|(_, value)| !value.trim().is_empty())
 }
 
 /// Values for the settings a bot reads before it writes its commands, for
@@ -334,6 +339,19 @@ mod tests {
         // The bot must be able to read the token.
         let (_, token) = placeholders(|_| false)[0];
         rda_model::secret::Token::new(token.to_str().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_last_value_of_a_variable_counts() {
+        let vars = |values: &[&str]| -> Vec<(String, String)> {
+            let vars = values.iter();
+            vars.map(|value| ("RDA_TOKEN".to_owned(), (*value).to_owned()))
+                .collect()
+        };
+        assert!(is_set("RDA_TOKEN", &vars(&["", "abc.def"])));
+        assert!(!is_set("RDA_TOKEN", &vars(&["abc.def", " "])));
+        assert!(!is_set("DISCORD_TOKEN", &vars(&["abc.def"])));
+        assert!(!is_set("RDA_TOKEN", &[]));
     }
 
     #[test]
