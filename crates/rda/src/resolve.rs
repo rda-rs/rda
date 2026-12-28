@@ -2396,5 +2396,26 @@ mod tests {
             2,
             "the guild stays"
         );
+
+        dispatch(
+            EventKind::GuildEmojisUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","emojis":[{}]}}"#, emoji_json(31)),
+        );
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(
+            requests(&discord, "/guilds/{guild_id}"),
+            3,
+            "emojis changed"
+        );
+        dispatch(
+            EventKind::GuildStickersUpdate,
+            format!(r#"{{"guild_id":"{GUILD}","stickers":[]}}"#),
+        );
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(
+            requests(&discord, "/guilds/{guild_id}"),
+            4,
+            "stickers changed"
+        );
     }
 }

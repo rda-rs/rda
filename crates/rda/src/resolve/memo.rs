@@ -36,11 +36,13 @@ use super::AnyChannel;
 /// (10 seconds by default), and permissions computed from it can be that
 /// old too. When the gateway runs, the client also forgets a value as
 /// soon as an event changes it: `GUILD_UPDATE`, `GUILD_ROLE_CREATE`,
-/// `GUILD_ROLE_UPDATE`, `GUILD_ROLE_DELETE` and `GUILD_DELETE` for a
-/// guild (and its channels, for `GUILD_DELETE`), `CHANNEL_UPDATE`,
-/// `CHANNEL_DELETE`, `THREAD_UPDATE` and `THREAD_DELETE` for a channel or
-/// thread. Those events need the `GUILDS` intent; without it (and in HTTP
-/// mode, which has no gateway) the time limit is the only bound. A REST
+/// `GUILD_ROLE_UPDATE`, `GUILD_ROLE_DELETE`, `GUILD_EMOJIS_UPDATE`,
+/// `GUILD_STICKERS_UPDATE` and `GUILD_DELETE` for a guild (and its
+/// channels, for `GUILD_DELETE`), `CHANNEL_UPDATE`, `CHANNEL_DELETE`,
+/// `THREAD_UPDATE` and `THREAD_DELETE` for a channel or thread. Those
+/// events need the `GUILDS` intent, and the ones about emojis and stickers
+/// `GUILD_EXPRESSIONS`; without it (and in HTTP mode, which has no gateway)
+/// the time limit is the only bound. A REST
 /// answer that was in flight while such an event changed the same guild or
 /// channel is not remembered, so it cannot bring the old value back.
 ///
@@ -210,8 +212,8 @@ impl RestMemo {
             .retain(|_, entry| entry.value.guild_id() != guild);
     }
 
-    /// Forgets guild `guild` itself (its metadata and roles), keeping its
-    /// channels and threads.
+    /// Forgets guild `guild` itself (its metadata, roles, emojis and
+    /// stickers), keeping its channels and threads.
     pub fn forget_guild_structure(&self, guild: GuildId) {
         let mut inner = self.lock();
         inner.forgot(Forgotten::Guild(guild));
@@ -410,7 +412,8 @@ impl rda_gateway::dispatch::Dispatch for MemoInvalidation {
 // discord: developers/events/gateway-events.mdx, "Guild Update", "Guild
 // Role Create/Update/Delete", "Guild Delete", "Channel Update/Delete",
 // "Thread Update/Delete": sent when the guild, a role, a channel or a
-// thread changes or goes away (with the GUILDS intent).
+// thread changes or goes away (with the GUILDS intent); "Guild Emojis
+// Update", "Guild Stickers Update" (with the GUILD_EXPRESSIONS intent).
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(crate) fn forget_changed(memo: &RestMemo, event: &rda_model::gateway::DispatchEvent) {
     use rda_model::gateway::DispatchEvent;
@@ -421,6 +424,10 @@ pub(crate) fn forget_changed(memo: &RestMemo, event: &rda_model::gateway::Dispat
             memo.forget_guild_structure(role.guild_id);
         }
         DispatchEvent::GuildRoleDelete(role) => memo.forget_guild_structure(role.guild_id),
+        DispatchEvent::GuildEmojisUpdate(emojis) => memo.forget_guild_structure(emojis.guild_id),
+        DispatchEvent::GuildStickersUpdate(stickers) => {
+            memo.forget_guild_structure(stickers.guild_id);
+        }
         DispatchEvent::GuildDelete(guild) => memo.forget_guild(guild.id),
         DispatchEvent::ChannelUpdate(channel) | DispatchEvent::ChannelDelete(channel) => {
             if let Some(id) = channel.id() {
