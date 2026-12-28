@@ -386,6 +386,32 @@ async fn purges_expired_entries_and_rejects_nul_keys() {
 }
 
 #[tokio::test]
+async fn purges_go_on_until_nothing_expired_is_left() {
+    let Some(url) = url() else { return };
+    let schema = schema("purge_batches");
+    let (store, _clock) = frozen_store(&url, &schema).await;
+    let client = client(&url).await;
+    // More than a purge deletes with one statement.
+    client
+        .batch_execute(&format!(
+            r#"INSERT INTO "{schema}".kv
+                   SELECT 'old:' || i, '', i, i FROM generate_series(1, 2500) AS i;
+               INSERT INTO "{schema}".kv VALUES ('kept', '', 9999, NULL);
+               INSERT INTO "{schema}".dead_jobs
+                   (id, queue, priority, payload, attempt, errors, reason, died_at)
+                   SELECT i, 'work', 1, '', 1, '[]', 'broken', i FROM generate_series(1, 2000) AS i"#
+        ))
+        .await
+        .unwrap();
+    assert_eq!(store.purge_expired().await.unwrap(), 2500);
+    assert!(store.get("kept").await.unwrap().is_some());
+    let before = Wall::from_unix_millis(1991);
+    assert_eq!(store.purge_dead("work", before).await.unwrap(), 1990);
+    assert_eq!(store.dead("work", 100).await.unwrap().len(), 10);
+    drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
 async fn a_wrong_password_fails_without_showing_it() {
     let Some(url) = url() else { return };
     let Some((scheme, after)) = url.split_once("://") else {

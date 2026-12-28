@@ -31,6 +31,9 @@ struct Slot {
     /// Held while the slot reconnects, so concurrent callers wait for one
     /// new connection instead of opening several.
     connecting: tokio::sync::Mutex<()>,
+    /// The attempts to connect that failed: how many, and what the last one
+    /// said.
+    failed: Mutex<(u64, String)>,
 }
 
 impl Slot {
@@ -40,6 +43,10 @@ impl Slot {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .filter(|client| !client.is_closed())
+    }
+
+    fn failures(&self) -> u64 {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner).0
     }
 }
 
@@ -85,16 +92,36 @@ impl Pool {
 
     /// An open connection, taking the slots in turn and opening one when
     /// the slot has none or its connection failed.
+    ///
+    /// Callers that wait for the same attempt get its result, also when it
+    /// failed: were each to try again after the other, a server that does
+    /// not answer would hold every one of them up for the whole time limit
+    /// of an attempt, one after another.
     pub(crate) async fn get(&self) -> Result<Arc<Client>, StoreError> {
         let slot = &self.slots[self.next.fetch_add(1, Ordering::Relaxed) % self.slots.len()];
         if let Some(client) = slot.open() {
             return Ok(client);
         }
+        let failures = slot.failures();
         let _connecting = slot.connecting.lock().await;
         if let Some(client) = slot.open() {
             return Ok(client);
         }
-        let client = Arc::new(connect(&self.config, &self.tls).await?);
+        {
+            let failed = slot.failed.lock().unwrap_or_else(PoisonError::into_inner);
+            if failed.0 != failures {
+                return Err(StoreError::unavailable(failed.1.clone()));
+            }
+        }
+        let client = match connect(&self.config, &self.tls).await {
+            Ok(client) => Arc::new(client),
+            Err(error) => {
+                let mut failed = slot.failed.lock().unwrap_or_else(PoisonError::into_inner);
+                failed.0 += 1;
+                failed.1 = error.message().to_owned();
+                return Err(error);
+            }
+        };
         *slot.client.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&client));
         Ok(client)
     }
@@ -132,4 +159,57 @@ pub(crate) async fn connect(config: &Config, tls: &Tls) -> Result<Client, StoreE
 fn connect_error(source: tokio_postgres::Error) -> StoreError {
     let message = describe(&source);
     StoreError::unavailable(format!("postgres: cannot connect: {message}")).with_source(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use tokio::task::JoinSet;
+
+    use super::*;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the server of the test is slow in real time"
+    )]
+    #[tokio::test]
+    async fn callers_that_wait_for_a_failed_attempt_share_its_error() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let accepting = tokio::spawn({
+            let attempts = Arc::clone(&attempts);
+            async move {
+                // Accepts, says nothing for a moment and hangs up.
+                while let Ok((socket, _)) = server.accept().await {
+                    attempts.fetch_add(1, Ordering::Relaxed);
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    drop(socket);
+                }
+            }
+        });
+        let mut config = Config::new();
+        config.host("127.0.0.1").port(port).user("bot");
+        let pool = Arc::new(Pool {
+            config,
+            tls: Tls::None,
+            slots: Box::new([Slot::default()]),
+            next: AtomicUsize::new(0),
+        });
+        let mut callers = JoinSet::new();
+        for _ in 0..20 {
+            let pool = Arc::clone(&pool);
+            callers.spawn(async move { pool.get().await.map(drop) });
+        }
+        while let Some(result) = callers.join_next().await {
+            let error = result.unwrap().unwrap_err();
+            assert!(error.to_string().contains("cannot connect"), "{error}");
+        }
+        assert_eq!(attempts.load(Ordering::Relaxed), 1);
+        // A later call tries again.
+        assert!(pool.get().await.is_err());
+        assert_eq!(attempts.load(Ordering::Relaxed), 2);
+        accepting.abort();
+    }
 }

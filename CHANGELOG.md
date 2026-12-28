@@ -677,6 +677,7 @@ need none of it.
 
 ### Added
 
+- `StoreError::message`: what went wrong, without the kind of the error.
 - `Embed` implements `Serialize` and `Deserialize` in Discord's own JSON
   shape, so an embed can be a field of a settings file, a database column or
   stored state, and what embed editors on the web make can be read as it is.
@@ -1704,6 +1705,12 @@ need none of it.
 
 ### Fixed
 
+- `rda-postgres`: expired entries and old dead jobs are deleted 1000 at a
+  time. With very many of them, the one statement ran into the statement
+  timeout and nothing was ever deleted.
+- `rda-postgres`: while the server does not answer, calls that wait for the
+  same connection attempt fail together with it instead of trying again one
+  after another, which made late calls wait for minutes.
 - Refreshing the OAuth2 tokens of users no longer leaves a record per user in
   the store for good: the refresh leases have 1024 names instead of one for
   each user.

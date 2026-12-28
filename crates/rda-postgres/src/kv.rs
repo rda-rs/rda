@@ -11,7 +11,7 @@ use rda_base::time::Wall;
 use rda_store::{Expect, Kv, KvEntry, StoreError};
 use tokio_postgres::types::Type;
 
-use crate::{PostgresStore, column, ttl_millis};
+use crate::{PURGE_BATCH, PostgresStore, column, ttl_millis};
 
 /// `$1` key, `$2` now or NULL. The live entry.
 const GET: &str = "
@@ -64,9 +64,15 @@ WHERE key = $1 AND version = $3
   AND (expires_at IS NULL OR expires_at > coalesce($2, {s}.now_ms()))
 RETURNING 1";
 
-/// `$1` now or NULL. Deletes expired entries.
+/// `$1` now or NULL, `$2` limit. Deletes up to that many expired entries,
+/// leaving out those another purge is at.
 const PURGE: &str = "
-WITH purged AS (DELETE FROM {s}.kv WHERE expires_at <= coalesce($1, {s}.now_ms()) RETURNING 1)
+WITH purged AS (
+    DELETE FROM {s}.kv WHERE key IN (
+        SELECT key FROM {s}.kv WHERE expires_at <= coalesce($1, {s}.now_ms())
+        ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED
+    ) RETURNING 1
+)
 SELECT count(*) FROM purged";
 
 fn conflict(what: &str, key: &str) -> StoreError {
@@ -202,9 +208,17 @@ impl Kv for PostgresStore {
     fn purge_expired(&self) -> BoxFuture<'_, Result<u64, StoreError>> {
         Box::pin(async move {
             let now = self.now_param();
-            let row = self.query_opt(PURGE, &[(&now, Type::INT8)]).await?;
-            let purged: i64 = column(row.as_ref(), 0, "kv purge")?;
-            Ok(u64::try_from(purged).unwrap_or(0))
+            let mut total = 0;
+            loop {
+                let row = self
+                    .query_opt(PURGE, &[(&now, Type::INT8), (&PURGE_BATCH, Type::INT8)])
+                    .await?;
+                let purged: i64 = column(row.as_ref(), 0, "kv purge")?;
+                total += u64::try_from(purged).unwrap_or(0);
+                if purged < PURGE_BATCH {
+                    return Ok(total);
+                }
+            }
         })
     }
 }

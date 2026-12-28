@@ -19,7 +19,7 @@ use rda_store::queue::{
 use tokio_postgres::Row;
 use tokio_postgres::types::Type;
 
-use crate::{PostgresStore, column, millis};
+use crate::{PURGE_BATCH, PostgresStore, column, millis};
 
 /// The well-formed entries of a job's `errors`, oldest first, as rows of
 /// `x(e, n)`. An entry is well-formed when it has the form the store
@@ -207,9 +207,15 @@ const FORGET_DEAD_CHECKPOINT: &str =
 /// `$1` queue, `$2` id.
 const DELETE_DEAD: &str = "DELETE FROM {s}.dead_jobs WHERE queue = $1 AND id = $2 RETURNING 1";
 
-/// `$1` queue, `$2` the cutoff.
+/// `$1` queue, `$2` the cutoff, `$3` limit. Deletes up to that many dead
+/// jobs, leaving out those another purge is at.
 const PURGE_DEAD: &str = "
-WITH purged AS (DELETE FROM {s}.dead_jobs WHERE queue = $1 AND died_at < $2 RETURNING 1)
+WITH purged AS (
+    DELETE FROM {s}.dead_jobs WHERE id IN (
+        SELECT id FROM {s}.dead_jobs WHERE queue = $1 AND died_at < $2
+        ORDER BY died_at LIMIT $3 FOR UPDATE SKIP LOCKED
+    ) RETURNING 1
+)
 SELECT count(*) FROM purged";
 
 /// An error message or reason as stored: at most [`MAX_ERROR_LEN`] bytes,
@@ -807,10 +813,24 @@ impl QueueStore for PostgresStore {
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
             let before = before.as_unix_millis();
-            let row = self
-                .query_opt(PURGE_DEAD, &[(&queue, Type::TEXT), (&before, Type::INT8)])
-                .await?;
-            unsigned(column(row.as_ref(), 0, "purge_dead")?, "purge_dead")
+            let mut total = 0;
+            loop {
+                let row = self
+                    .query_opt(
+                        PURGE_DEAD,
+                        &[
+                            (&queue, Type::TEXT),
+                            (&before, Type::INT8),
+                            (&PURGE_BATCH, Type::INT8),
+                        ],
+                    )
+                    .await?;
+                let purged: i64 = column(row.as_ref(), 0, "purge_dead")?;
+                total += unsigned::<u64>(purged, "purge_dead")?;
+                if purged < PURGE_BATCH {
+                    return Ok(total);
+                }
+            }
         })
     }
 

@@ -105,6 +105,19 @@ impl StoreError {
         self.kind
     }
 
+    /// What went wrong, without the kind, which the `Display` text puts
+    /// first: to make another error from this one, for example.
+    ///
+    /// ```
+    /// use rda_store::StoreError;
+    ///
+    /// let error = StoreError::unavailable("the server hung up");
+    /// assert_eq!(error.message(), "the server hung up");
+    /// ```
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     /// Whether this is a lost conditional write
     /// ([`Conflict`](StoreErrorKind::Conflict)).
     pub fn is_conflict(&self) -> bool {

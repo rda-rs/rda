@@ -175,6 +175,11 @@ pub const DEFAULT_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 /// as broken, where the system supports it (Linux).
 const TCP_USER_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How many rows a purge deletes with one statement. A purge of everything
+/// at once could run into the statement timeout, and then never succeed; it
+/// would also hold up the other statements on its connection.
+const PURGE_BATCH: i64 = 1000;
+
 /// The idle time after which a connection's first TCP keepalive probe is
 /// sent, the time between probes and how many may go unanswered: a dead
 /// server or a dropped route is noticed within about a minute, instead of
