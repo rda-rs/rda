@@ -318,6 +318,12 @@ fn definition(table: Table) -> TableDefinition<'static, &'static [u8], &'static 
 fn backend(error: impl Into<redb::Error>, path: &Path) -> StoreError {
     let error: redb::Error = error.into();
     let path = path.display();
+    let not_a_store = match &error {
+        redb::Error::Corrupted(_) | redb::Error::UpgradeRequired(_) => true,
+        // How redb reports a file that is no database at all.
+        redb::Error::Io(cause) => cause.kind() == std::io::ErrorKind::InvalidData,
+        _ => false,
+    };
     let store_error = match &error {
         redb::Error::DatabaseAlreadyOpen | redb::Error::LockProtocolMismatch => {
             StoreError::unavailable(format!(
@@ -325,9 +331,9 @@ fn backend(error: impl Into<redb::Error>, path: &Path) -> StoreError {
                  LocalStore; only one process may use it at a time"
             ))
         }
-        redb::Error::Corrupted(_) | redb::Error::UpgradeRequired(_) => StoreError::corrupt(
-            format!("the store file `{path}` is damaged or not a store file: {error}"),
-        ),
+        _ if not_a_store => StoreError::corrupt(format!(
+            "the store file `{path}` is damaged or not a store file: {error}"
+        )),
         _ => StoreError::unavailable(format!("the store file `{path}` failed: {error}")),
     };
     store_error.with_source(error)

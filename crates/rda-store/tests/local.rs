@@ -152,7 +152,7 @@ async fn a_file_that_is_not_a_store_is_refused() {
     std::fs::write(dir.file(), b"definitely not a database file").unwrap();
     let runtime = Arc::new(TokioRuntime::new(TaskTracker::new()));
     let error = LocalStore::open(dir.file(), Arc::new(clock()), runtime).unwrap_err();
-    assert_ne!(error.kind(), StoreErrorKind::Conflict, "{error}");
+    assert_eq!(error.kind(), StoreErrorKind::Corrupt, "{error}");
 }
 
 #[tokio::test(start_paused = true)]
