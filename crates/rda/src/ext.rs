@@ -1819,15 +1819,7 @@ const BULK_DELETE_AGE_MARGIN_MILLIS: i64 = 60 * 1000;
 
 impl ChannelIdExt for ChannelId {
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
-        SendMessage {
-            http: via.as_http().clone(),
-            outgoing: outgoing_of(via),
-            gate: Gate::of(via),
-            to: To::Channel(self),
-            answers: None,
-            ping_reply: false,
-            reply: reply.into(),
-        }
+        SendMessage::new(via, To::Channel(self), reply.into())
     }
 
     fn bulk_delete(
@@ -2070,15 +2062,7 @@ impl UserIdExt for UserId {
     }
 
     fn send(self, via: &impl AsHttp, reply: impl Into<Reply>) -> SendMessage {
-        SendMessage {
-            http: via.as_http().clone(),
-            outgoing: outgoing_of(via),
-            gate: Gate::of(via),
-            to: To::User(self),
-            answers: None,
-            ping_reply: false,
-            reply: reply.into(),
-        }
+        SendMessage::new(via, To::User(self), reply.into())
     }
 }
 
@@ -2103,6 +2087,24 @@ pub struct SendMessage {
 }
 
 impl SendMessage {
+    fn new(via: &impl AsHttp, to: To, reply: Reply) -> Self {
+        Self {
+            http: via.as_http().clone(),
+            outgoing: outgoing_of(via),
+            gate: Gate::of(via),
+            to,
+            answers: None,
+            ping_reply: false,
+            reply,
+        }
+    }
+
+    /// Makes it a reply to `message`.
+    fn answering(mut self, message: MessageId) -> Self {
+        self.answers = Some(message);
+        self
+    }
+
     /// Lets a reply ([`MessageExt::reply_to`]) ping the author of the
     /// message it answers; by default it does not. It changes nothing for
     /// a message that is not a reply.
@@ -2349,15 +2351,7 @@ pub trait MessageExt: AsMessage {
         Self: AsMessage,
     {
         let message = self.message_ref();
-        SendMessage {
-            http: via.as_http().clone(),
-            outgoing: outgoing_of(via),
-            gate: Gate::of(via),
-            to: To::Channel(message.channel_id),
-            answers: Some(message.id),
-            ping_reply: false,
-            reply: reply.into(),
-        }
+        SendMessage::new(via, To::Channel(message.channel_id), reply.into()).answering(message.id)
     }
 
     /// Deletes the message. Deleting another user's message needs the
@@ -5323,27 +5317,12 @@ pub trait GuildIdExt: crate::sealed::Sealed {
 impl GuildIdExt for GuildId {
     fn bulk_ban(self, via: &impl AsHttp, users: impl IntoIterator<Item = UserId>) -> BulkBan {
         let mut seen = std::collections::HashSet::new();
-        BulkBan {
-            http: via.as_http().clone(),
-            gate: Gate::of(via),
-            guild: self,
-            users: users.into_iter().filter(|id| seen.insert(*id)).collect(),
-            delete_messages: Duration::ZERO,
-            reason: None,
-            confirmed: false,
-        }
+        let users = users.into_iter().filter(|id| seen.insert(*id)).collect();
+        BulkBan::new(via, self, users)
     }
 
     fn ban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Ban {
-        let user = user.into();
-        Ban {
-            http: via.as_http().clone(),
-            gate: Gate::of(via),
-            guild: self,
-            user,
-            delete_messages: Duration::ZERO,
-            reason: None,
-        }
+        Ban::new(via, self, user.into())
     }
 
     fn unban(self, via: &impl AsHttp, user: impl Into<UserId>) -> Moderation {
@@ -5774,6 +5753,17 @@ pub struct Ban {
 }
 
 impl Ban {
+    fn new(via: &impl AsHttp, guild: GuildId, user: UserId) -> Self {
+        Self {
+            http: via.as_http().clone(),
+            gate: Gate::of(via),
+            guild,
+            user,
+            delete_messages: Duration::ZERO,
+            reason: None,
+        }
+    }
+
     /// Also deletes the messages the user sent in the last `period`, at
     /// most 7 days (whole seconds; the default deletes none).
     pub fn delete_messages(mut self, period: Duration) -> Self {
@@ -6085,6 +6075,19 @@ pub struct BulkBan {
 }
 
 impl BulkBan {
+    /// `users` has nobody twice.
+    fn new(via: &impl AsHttp, guild: GuildId, users: Vec<UserId>) -> Self {
+        Self {
+            http: via.as_http().clone(),
+            gate: Gate::of(via),
+            guild,
+            users,
+            delete_messages: Duration::ZERO,
+            reason: None,
+            confirmed: false,
+        }
+    }
+
     /// Confirms a mass ban. Without it, banning more than 3 users and more
     /// than 20% of the guild's approximate member count fails with a user
     /// error and bans nobody, so a bug or a mistyped list cannot empty the
