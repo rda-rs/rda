@@ -8,8 +8,8 @@
 //! binary from the `compiler-artifact` messages instead of guessing the
 //! target folder layout.
 
-use std::ffi::OsString;
-use std::io::{BufRead as _, BufReader};
+use std::ffi::{OsStr, OsString};
+use std::io::{BufRead as _, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -162,7 +162,7 @@ pub(crate) fn run_cargo(args: &[OsString]) -> Result<Outcome, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|error| format!("cannot run {}: {error}", cargo.to_string_lossy()))?;
+        .map_err(|error| not_started(&cargo, &error))?;
     let mut lines = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         lines.extend(BufReader::new(stdout).lines().map_while(Result::ok));
@@ -173,6 +173,20 @@ pub(crate) fn run_cargo(args: &[OsString]) -> Result<Outcome, String> {
     let mut outcome = parse_messages(lines.iter().map(String::as_str));
     outcome.success &= status.success();
     Ok(outcome)
+}
+
+/// Why `cargo` could not be started, and what to do: the tool may be there
+/// without Rust, as a downloaded binary.
+fn not_started(cargo: &OsStr, error: &std::io::Error) -> String {
+    let cargo = cargo.to_string_lossy();
+    if error.kind() == ErrorKind::NotFound {
+        format!(
+            "cannot find `{cargo}`, which builds the bot; install Rust from https://rustup.rs and \
+             open a new terminal"
+        )
+    } else {
+        format!("cannot run {cargo}: {error}")
+    }
 }
 
 #[cfg(test)]
@@ -201,6 +215,14 @@ warning: output of a build script
         );
         let failed = parse_messages([r#"{"reason":"build-finished","success":false}"#]);
         assert_eq!(failed, Outcome::default());
+    }
+
+    #[test]
+    fn a_machine_without_rust_is_told_to_install_it() {
+        let missing = not_started("cargo".as_ref(), &ErrorKind::NotFound.into());
+        assert!(missing.contains("install Rust from https://rustup.rs"));
+        let refused = not_started("cargo".as_ref(), &ErrorKind::PermissionDenied.into());
+        assert!(refused.starts_with("cannot run cargo: "), "{refused}");
     }
 
     #[test]

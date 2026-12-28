@@ -122,7 +122,11 @@ async fn sync(
     {
         Ok(items) => items.iter().map(RoleConnectionMetadata::from).collect(),
         Err(error) => {
-            let _ = writeln!(streams.err, "error: cannot read the records: {error}");
+            let _ = writeln!(
+                streams.err,
+                "error: {}",
+                rest::unread("the records", &error)
+            );
             return EXIT_FAILED;
         }
     };
@@ -259,6 +263,16 @@ mod tests {
         assert_eq!(code, EXIT_OK);
         assert!(out.contains("up to date"), "{out}");
         assert!(discord.calls_to(Method::Put, METADATA).is_empty());
+    }
+
+    #[test]
+    fn a_rejected_token_says_what_to_do() {
+        let discord = MockDiscord::new();
+        let refused = r#"{"message": "401: Unauthorized", "code": 0}"#;
+        discord.respond(Method::Get, METADATA, MockResponse::json(401, refused));
+        let (code, _, err) = sync_against(&discord, false);
+        assert_eq!(code, EXIT_FAILED);
+        assert!(err.contains("Discord does not accept the token"), "{err}");
     }
 
     #[test]
