@@ -462,6 +462,12 @@ impl TaskCtx {
         E: crate::event::Event,
         F: Fn(&E) -> bool + Send + 'static,
     {
+        if self.states().get::<crate::event::EventWaiters>().is_err() {
+            return crate::event::Collect::failed(Error::internal(
+                "this task is not run by a client, so no events arrive that it could collect; \
+                 let the client run it",
+            ));
+        }
         crate::event::collect(self.states(), filter)
     }
 

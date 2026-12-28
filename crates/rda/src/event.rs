@@ -3556,6 +3556,16 @@ impl<E> Collect<E> {
         self.idle = Some(idle);
         self
     }
+
+    /// A collection that fails with `error` when it is awaited or streamed.
+    pub(crate) fn failed(error: Error) -> Self {
+        Self {
+            registered: Err(error),
+            timeout: DEFAULT_WAIT,
+            idle: None,
+            max: None,
+        }
+    }
 }
 
 impl<E> fmt::Debug for Collect<E> {

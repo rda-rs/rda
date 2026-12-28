@@ -188,6 +188,8 @@ async fn alone(ctx: JobCtx, Job(_): Job<()>) -> Result {
     seen.note(views.to_string());
     let waited = ctx.wait_for(|_: &MessageCreate| true).await;
     seen.note(waited.unwrap_err().to_string());
+    let collected = ctx.collect(|_: &MessageCreate| true).await;
+    seen.note(collected.unwrap_err().to_string());
     Ok(())
 }
 
@@ -209,7 +211,7 @@ async fn a_job_without_a_client_is_told_what_it_lacks() {
     let drain = jobs.drain(http).state(Arc::clone(&seen)).state(signer());
     assert_eq!(drain.run().await.unwrap().handled, 1);
     let lines = seen.lines();
-    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
     assert_eq!(lines[0], "0 0 None");
     for line in &lines[1..] {
         assert!(line.contains("this job is not run by a client"), "{line}");
