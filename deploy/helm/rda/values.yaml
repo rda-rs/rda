@@ -383,7 +383,9 @@ workers:
   env: []
   resources: {}
   autoscaling:
-    # -- Scale on CPU with a HorizontalPodAutoscaler.
+    # -- Scale on CPU with a HorizontalPodAutoscaler. The target is a share
+    # of the CPU request, so `workers.resources.requests.cpu` must be set;
+    # without it nothing scales.
     enabled: false
     minReplicas: 2
     maxReplicas: 10
