@@ -18,6 +18,17 @@ fn sink(http: &Http) -> Option<&dyn MetricsSink> {
     http.metrics().map(|sink| &**sink)
 }
 
+/// The sink of the OTLP export `telemetry::init_with` set up, for a bot
+/// built without a sink of its own.
+#[cfg_attr(not(any(feature = "gateway", feature = "http-mode")), allow(dead_code))]
+pub(crate) fn telemetry_sink() -> Option<std::sync::Arc<dyn MetricsSink>> {
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    if let Some(sink) = crate::telemetry::meter_sink() {
+        return Some(std::sync::Arc::new(sink));
+    }
+    None
+}
+
 /// The `kind` label of an interaction.
 pub(crate) fn interaction_kind(kind: InteractionKind) -> &'static str {
     match kind {

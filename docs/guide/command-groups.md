@@ -111,7 +111,8 @@ ctx.reply(format!("Try {}!", ctx.mention_command(roll)?)).await?;
 ctx.reply(format!("Add one with {}.", ctx.mention_subcommand(tag, "add")?)).await?;
 ```
 
-Only slash commands can be mentioned. In a debug build with a development
+Only slash commands can be mentioned. An HTTP bot does not sync: give it the
+IDs with `CommandIds::from_commands`. In a debug build with a development
 guild the IDs are those of the guild's commands, so the links work in that
 guild. Outside handlers, use `client.command_ids()`.
 

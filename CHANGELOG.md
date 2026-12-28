@@ -677,6 +677,16 @@ need none of it.
 
 ### Added
 
+- `HttpBotBuilder` got what only the gateway client had: `metrics_sink` and
+  `max_concurrent_interactions`, and with the `gateway` feature
+  `custom_id_signer` and `views_secret_from_env`. A bot that starts after
+  `telemetry::init_with` with OTLP export sends its metrics there by itself.
+- `http_mode::export_commands_with` hands `rda commands` the commands with
+  their translations. `export_commands` knows only the texts in the code, so
+  `rda commands sync` registered the commands of a Worker in one language.
+- `CommandIds::from_commands` gives an HTTP bot the IDs of its commands, so
+  `ctx.mention_command` works there.
+- A shared sink (`Arc<Registry>`, `Arc<dyn MetricsSink>`) is a `MetricsSink`.
 - `ExchangeCode::without_redirect_uri` exchanges the code an Activity gets
   from the Embedded App SDK. The exchange refused it before, since that code
   comes without a redirect URI.
@@ -1711,6 +1721,11 @@ need none of it.
 
 ### Fixed
 
+- An HTTP bot with persistent Views or flows but no signing key, or with flows
+  and no store, fails at `build` instead of at the first use, as a client
+  does.
+- The features `http-mode` and `webhook-events` together compile for wasm32,
+  where webhook events add nothing.
 - `rda-postgres`: expired entries and old dead jobs are deleted 1000 at a
   time. With very many of them, the one statement ran into the statement
   timeout and nothing was ever deleted.

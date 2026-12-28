@@ -63,7 +63,8 @@ Every key must exist in the default locale (`en-US`, or
 a compile error. Cargo rebuilds when a file changes; after adding a new
 file, touch the source file that calls `i18n!`. To read the folder at
 start-up instead, use `Locales::from_dir("locales", "en-US")?` with
-`ctx.t_key`.
+`ctx.t_key`. A [Worker](workers.md#registering-commands) registers its
+translated commands with `export_commands_with`.
 
 ## RDA's own texts
 

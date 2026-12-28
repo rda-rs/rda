@@ -39,6 +39,10 @@ use crate::error::{Error, Result};
 /// debug build with a dev guild, the global commands otherwise. A mention
 /// of a dev guild command works only in that guild. The commands that belong
 /// to exactly one server are in it too, and work in that server.
+///
+/// An HTTP bot syncs nothing. Give it the IDs of the commands that
+/// `rda commands sync` registered, see
+/// [`from_commands`](Self::from_commands).
 #[derive(Clone, Default)]
 pub struct CommandIds(Arc<RwLock<Registry>>);
 
@@ -60,8 +64,36 @@ fn by_name(commands: &[RegisteredCommand]) -> impl Iterator<Item = (Key, Command
 }
 
 impl CommandIds {
+    /// The IDs of `commands`, for a bot that does not sync them itself.
+    /// Pass the result to `HttpBotBuilder::state`, and
+    /// [`Ctx::mention_command`](super::ctx::Ctx::mention_command) works in an
+    /// HTTP bot too. A client keeps a registry of its own and ignores one
+    /// given as a state.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::http::client::Http;
+    /// use rda::http::commands::RegisteredCommand;
+    /// use rda::interaction::mention::CommandIds;
+    /// use rda::model::id::ApplicationId;
+    ///
+    /// # async fn ids(http: Http, application: ApplicationId) -> rda::Result<CommandIds> {
+    /// let registered = http.api().list_application_commands(application).await?;
+    /// let ids = CommandIds::from_commands(
+    ///     registered
+    ///         .into_iter()
+    ///         .map(|command| RegisteredCommand::new(command.id, command.name, command.kind)),
+    /// );
+    /// # Ok(ids) }
+    /// ```
+    pub fn from_commands(commands: impl IntoIterator<Item = RegisteredCommand>) -> Self {
+        let ids = Self::default();
+        ids.replace(&commands.into_iter().collect::<Vec<_>>());
+        ids
+    }
+
     /// Replaces the registry with `commands`, the result of a sync.
-    #[cfg_attr(not(feature = "gateway"), allow(dead_code))]
     pub(crate) fn replace(&self, commands: &[RegisteredCommand]) {
         let ids = by_name(commands).collect();
         self.0
@@ -147,6 +179,8 @@ mod tests {
         assert_eq!(ids.mention(&tag, None).unwrap(), "</tag:10>");
         assert_eq!(ids.mention(&tag, Some("add")).unwrap(), "</tag add:10>");
         assert_eq!(ids.mention(&tag, Some(" ")).unwrap(), "</tag:10>");
+        let given = CommandIds::from_commands([registered(12, "tag", CommandKind::Slash)]);
+        assert_eq!(given.mention(&tag, None).unwrap(), "</tag:12>");
         let menu = CommandSpec::user("Report user");
         assert_eq!(
             ids.get(CommandKind::User, "Report user").map(|id| id.get()),

@@ -958,7 +958,7 @@ impl Inner {
             limit = self.config.max_concurrent.get(),
             "commands and clicks wait because as many interaction handlers as allowed are \
              running; look for slow handlers, or raise the limit with \
-             `ClientBuilder::max_concurrent_interactions`"
+             `max_concurrent_interactions` of the bot's builder"
         );
     }
 }

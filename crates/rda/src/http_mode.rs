@@ -264,12 +264,17 @@ pub struct HttpBotBuilder {
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
     config: WorkerConfig,
+    metrics_sink: Option<Arc<dyn rda_base::metrics::MetricsSink>>,
+    /// The custom ID signing key read by `views_secret_from_env`, or why it
+    /// could not be read.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    views_secret: Option<std::result::Result<rda_rt::crypto::SigningKey, String>>,
     /// Whether the owners need no `user_permissions`.
     owners_skip_permissions: bool,
     replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(not(target_arch = "wasm32"))]
     health_path: Option<String>,
-    #[cfg(feature = "webhook-events")]
+    #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
 
@@ -478,8 +483,9 @@ impl HttpBotBuilder {
         self
     }
 
-    /// Gives the bot a durable [`Store`](crate::store::Store), for the
-    /// features that keep state, such as `GuildConfig`, and as a
+    /// Gives the bot a durable [`Store`](crate::store::Store), for what
+    /// keeps state in it (cooldowns with `shared`, and with the `gateway`
+    /// feature also flows and the jobs that commands enqueue), and as a
     /// `State<Store>` parameter; like `ClientBuilder::store`.
     ///
     /// The check for requests sent twice has a store of its own, see
@@ -495,6 +501,37 @@ impl HttpBotBuilder {
     /// ```
     pub fn store(self, store: crate::store::Store) -> Self {
         self.state(store)
+    }
+
+    /// Signs the custom IDs of persistent Views and flows with `signer` and
+    /// checks their clicks against it; like
+    /// [`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer).
+    /// A bot with persistent Views or flows (from a [`plugin`](Self::plugin)
+    /// or the [`router`](Self::router)) needs one, and every process that
+    /// serves it needs the same key.
+    ///
+    /// Needs the `gateway` feature, which persistent Views and flows are
+    /// part of.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn custom_id_signer(self, signer: rda_rt::crypto::CustomIdSigner) -> Self {
+        self.state(signer)
+    }
+
+    /// Signs the custom IDs of persistent Views and flows with a key read
+    /// from the environment variable `variable` or the file named by
+    /// `{variable}_FILE`, the one-line form of
+    /// [`custom_id_signer`](Self::custom_id_signer). The rules are those of
+    /// [`ClientBuilder::views_secret_from_env`](crate::client::ClientBuilder::views_secret_from_env):
+    /// at least 32 random bytes that stay the same, and a missing or bad
+    /// secret makes [`build`](Self::build) fail.
+    ///
+    /// Needs the `gateway` feature, which persistent Views and flows are
+    /// part of.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn views_secret_from_env(mut self, variable: &str) -> Self {
+        let lookup = |name: &str| std::env::var(name).ok();
+        self.views_secret = Some(crate::client::views_key_from(variable, lookup));
+        self
     }
 
     /// Adds a middleware: code that runs around every command, component
@@ -627,6 +664,47 @@ impl HttpBotBuilder {
         self
     }
 
+    /// The most handlers of commands, buttons, menus and forms that run at
+    /// once: 128 by default
+    /// ([`DEFAULT_MAX_CONCURRENT_INTERACTIONS`](crate::interaction::DEFAULT_MAX_CONCURRENT_INTERACTIONS)).
+    /// More wait for a place, and the log warns when they wait longer than a
+    /// second.
+    pub fn max_concurrent_interactions(mut self, limit: std::num::NonZeroUsize) -> Self {
+        self.config.max_concurrent = limit;
+        self
+    }
+
+    /// Reports the bot's metrics (its handlers, interactions and REST calls)
+    /// to `sink`. Unlike a gateway client, an HTTP bot has no `/metrics`
+    /// page: give it a [`Registry`](rda_base::metrics::Registry) and serve
+    /// what that renders, or an adapter to another metrics system.
+    ///
+    /// Without a sink, a bot that starts after `rda::telemetry::init_with`
+    /// with OTLP export (feature `otel-033`) sends its metrics there. A REST
+    /// client of your own that was built with a sink keeps that one, and
+    /// everything is reported to it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use rda::http_mode::HttpBot;
+    /// use rda::metrics::Registry;
+    ///
+    /// # fn setup(key: rda::crypto::PublicKey) {
+    /// let registry = Arc::new(Registry::new());
+    /// let bot = HttpBot::builder(key).metrics_sink(Arc::clone(&registry));
+    /// // Answer `GET /metrics` of a private port with this text:
+    /// let text = registry.render();
+    /// # let _ = (bot, text);
+    /// # }
+    /// ```
+    pub fn metrics_sink(mut self, sink: impl rda_base::metrics::MetricsSink) -> Self {
+        self.metrics_sink = Some(Arc::new(sink));
+        self
+    }
+
     /// Times requests, deadlines and the signature window by `clock`
     /// instead of the system clock; for tests.
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
@@ -667,7 +745,7 @@ impl HttpBotBuilder {
 
     /// Serves Discord's webhook events on the same port, at the path set
     /// with [`WebhookEvents::path`](crate::webhook_events::WebhookEvents::path).
-    #[cfg(feature = "webhook-events")]
+    #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
     pub fn webhook_events(mut self, events: crate::webhook_events::WebhookEvents) -> Self {
         self.webhook_events = Some(events);
         self
@@ -683,7 +761,9 @@ impl HttpBotBuilder {
     /// templates, a component or modal prefix starting with `v:` (kept for
     /// the in-memory [Views](crate::interaction::view)), a path (for
     /// interactions, webhook events or health checks) that does not start
-    /// with `/`, or webhook events on the interactions path.
+    /// with `/`, webhook events on the interactions path, or persistent
+    /// Views or flows without the signing key (and, for flows, the store)
+    /// they need.
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(unused_mut)
@@ -734,6 +814,15 @@ impl HttpBotBuilder {
             };
             crate::plugin::check(&self.plugins, &given, &mut problems);
             self.router = crate::plugin::provide_toggles(self.router);
+            let secret = self.views_secret.take();
+            match crate::client::views_signer(secret, &self.router, &self.clock) {
+                Ok(None) => {}
+                Ok(Some(signer)) => self.router = self.router.state(signer),
+                Err(problem) => problems.push(problem),
+            }
+            crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
+            #[cfg(feature = "flows")]
+            crate::flow::check(&self.router.states(), &self.components, &mut problems);
             if !self.idle.is_empty() {
                 tracing::warn!(
                     "plugins of this bot have {}, which never run without a gateway",
@@ -763,11 +852,11 @@ impl HttpBotBuilder {
         if let Some(path) = &self.health_path {
             problems.extend(path_problem("the health path", path));
         }
-        #[cfg(feature = "webhook-events")]
+        #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
         if let Some(events) = &self.webhook_events {
             problems.extend(events.path_problems());
         }
-        #[cfg(feature = "webhook-events")]
+        #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
         if let Some(events) = &self.webhook_events
             && events.configured_path() == self.path
         {
@@ -802,10 +891,11 @@ impl HttpBotBuilder {
             path: self.path,
             window: self.window,
             config: self.config,
+            metrics_sink: self.metrics_sink,
             replay_store: self.replay_store,
             #[cfg(not(target_arch = "wasm32"))]
             health_path: self.health_path,
-            #[cfg(feature = "webhook-events")]
+            #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
             webhook_events: self.webhook_events,
         })
     }
@@ -837,7 +927,8 @@ fn missing_owners(router: &Router) -> Option<String> {
 ///
 /// `rda commands sync`, `diff` and `check` build and run the project's
 /// binary to learn its commands. Call this in the `main` of a small one, with
-/// the commands the bot registers. It writes them to the file named by the
+/// the commands the bot registers (a bot with translations uses
+/// `export_commands_with`). It writes them to the file named by the
 /// environment variable `RDA_EXPORT_COMMANDS`, which the tool sets, or prints
 /// them when that is not set. It needs neither the public key nor the token.
 ///
@@ -872,9 +963,60 @@ fn missing_owners(router: &Router) -> Option<String> {
 /// ```
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_commands(commands: impl IntoCommands) -> Result {
-    let router = commands.register_into(Router::new(Arc::new(SystemClock::new())));
+    export(&commands.register_into(Router::new(Arc::new(SystemClock::new()))))
+}
+
+/// [`export_commands`] with the names, descriptions and choices that
+/// `locales` has for the commands: for a bot with
+/// [`HttpBotBuilder::locales`]. Without them, `rda commands sync` registers
+/// the commands in their default language only, and takes away translations
+/// registered before.
+///
+/// Native targets only.
+///
+/// # Errors
+///
+/// As for [`export_commands`].
+///
+/// # Examples
+///
+/// ```
+/// use rda::http_mode::IntoCommands;
+/// use rda::i18n::Locales;
+/// use rda::prelude::*;
+///
+/// /// Checks that the bot is online
+/// #[command]
+/// async fn ping(ctx: Ctx) -> Result {
+///     ctx.reply("Pong!").await?;
+///     Ok(())
+/// }
+///
+/// // Both are used here and by the bot itself.
+/// fn commands() -> impl IntoCommands {
+///     ping
+/// }
+///
+/// fn locales() -> Result<Locales> {
+///     Ok(Locales::new("en-US")?.add("de", "cmd-ping-description = Zeigt, ob der Bot da ist")?)
+/// }
+///
+/// fn main() -> Result {
+///     rda::http_mode::export_commands_with(commands(), &locales()?)
+/// }
+/// ```
+#[cfg(all(feature = "i18n", not(target_arch = "wasm32")))]
+pub fn export_commands_with(commands: impl IntoCommands, locales: &crate::i18n::Locales) -> Result {
+    let mut router = commands.register_into(Router::new(Arc::new(SystemClock::new())));
+    router.map_specs(|spec| locales.localize(spec));
+    export(&router)
+}
+
+/// Checks the commands of `router` and writes them for the tool.
+#[cfg(not(target_arch = "wasm32"))]
+fn export(router: &Router) -> Result {
     let mut problems = Vec::new();
-    check_commands(&router, &mut problems);
+    check_commands(router, &mut problems);
     if !problems.is_empty() {
         return Err(BuildError::new(problems).into());
     }
@@ -896,10 +1038,11 @@ pub struct HttpBot {
     path: String,
     window: Option<Duration>,
     config: WorkerConfig,
+    metrics_sink: Option<Arc<dyn rda_base::metrics::MetricsSink>>,
     replay_store: Option<Arc<dyn ReplayStore>>,
     #[cfg(not(target_arch = "wasm32"))]
     health_path: Option<String>,
-    #[cfg(feature = "webhook-events")]
+    #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
     webhook_events: Option<crate::webhook_events::WebhookEvents>,
 }
 
@@ -934,11 +1077,14 @@ impl HttpBot {
             #[cfg(feature = "i18n")]
             locales: None,
             config: WorkerConfig::default(),
+            metrics_sink: None,
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            views_secret: None,
             owners_skip_permissions: false,
             replay_store: None,
             #[cfg(not(target_arch = "wasm32"))]
             health_path: None,
-            #[cfg(feature = "webhook-events")]
+            #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
             webhook_events: None,
         }
     }
@@ -947,6 +1093,14 @@ impl HttpBot {
     /// Discord (HTTP mode does not sync commands at startup).
     pub fn commands(&self) -> &[CommandSpec] {
         &self.specs
+    }
+
+    /// Reports what `http` and the handlers do to the bot's metrics sink.
+    fn attach_metrics(&self, http: &Http) {
+        let sink = self.metrics_sink.clone();
+        if let Some(sink) = sink.or_else(crate::observe::telemetry_sink) {
+            http.attach_metrics(sink);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1051,8 +1205,9 @@ impl HttpBot {
                  the first answers to interactions are still sent"
             );
         }
+        self.attach_metrics(&http);
         let tracker = TaskTracker::new();
-        #[cfg(feature = "webhook-events")]
+        #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
         if let Some(events) = &self.webhook_events {
             events.provide_http(&http);
         }
@@ -1068,12 +1223,15 @@ impl HttpBot {
             )
             .replay_store(self.replay_store),
         );
-        #[cfg_attr(not(feature = "webhook-events"), allow(unused_mut))]
+        #[cfg_attr(
+            not(all(feature = "webhook-events", not(target_arch = "wasm32"))),
+            allow(unused_mut)
+        )]
         let mut routes = Routes {
             endpoints: vec![(self.path, endpoint)],
             health: self.health_path.into_iter().collect(),
         };
-        #[cfg(feature = "webhook-events")]
+        #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
         if let Some(events) = self.webhook_events {
             events
                 .clock(Arc::clone(&self.clock))
@@ -1110,12 +1268,12 @@ impl HttpBot {
     /// let them finish.
     ///
     #[cfg_attr(
-        not(feature = "webhook-events"),
+        not(all(feature = "webhook-events", not(target_arch = "wasm32"))),
         doc = "[`HttpBotBuilder::webhook_events`]: crate#feature-flags"
     )]
     #[must_use]
     pub fn into_handler(self, http: Http) -> InteractionHandler {
-        #[cfg(feature = "webhook-events")]
+        #[cfg(all(feature = "webhook-events", not(target_arch = "wasm32")))]
         if self.webhook_events.is_some() {
             tracing::warn!(
                 "the interaction handler ignores the bot's webhook events; answer them with \
@@ -1128,6 +1286,7 @@ impl HttpBot {
                  `HttpBuilder::dry_run`"
             );
         }
+        self.attach_metrics(&http);
         let tracker = TaskTracker::new();
         let endpoint = Interactions::new(
             self.key,

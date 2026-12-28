@@ -69,7 +69,10 @@ runs them.
 Without the gateway, what needs gateway events does not exist: event
 handlers, prefix commands, tasks, jobs, the cache, and waiting for a click
 or a modal (`ctx.modal::<T>()`, `wait_for_component`, collectors). Use
-routed components and `#[modal]` handlers instead.
+routed components and `#[modal]` handlers instead. `Config`, `GuildConfig`,
+[persistent Views](persistent-views.md) and [flows](flows.md) are part of the
+`gateway` feature too. With it they work here, from a plugin or `.router(..)`;
+Views and flows need `.views_secret_from_env("VIEW_SECRET")`.
 
 The commands, components and modals are the same ones a gateway bot uses:
 
@@ -203,13 +206,14 @@ limits in front of it as in front of the built-in server.
 
 ### What is not available
 
-There is no gateway connection in HTTP mode, so there is no cache, no
-gateway events and no inline waiting (`ctx.modal()`, `wait_for`,
-`collect`): use routed `#[component]` and `#[modal]` handlers. `ctx.resolve()`
+Besides the [list above](#interactions-over-http), there is no cache, also
+with the `gateway` feature. `ctx.resolve()`
 (feature `cache`) looks guild data up in the store given with
 `.external_store(..)`, such as a gateway proxy's Redis projection, and
 then at Discord. Commands are
-not synced at start-up; run `rda commands sync` when you deploy.
+not synced at start-up; run `rda commands sync` when you deploy. For
+`ctx.mention_command(..)`, give the bot the IDs that Discord lists, with
+`.state(CommandIds::from_commands(..))`.
 
 ### Several replicas
 
@@ -231,7 +235,9 @@ let bot = HttpBot::builder(key).commands(ping).replay_store(store.clone());
 Any `Store` works (Redis, Postgres, a local file); each interaction ID is
 recorded with a compare-and-set write that expires after the replay
 window. If the store fails, the interaction is handled after the local
-check and a warning is logged. On Cloudflare Workers, use
+check and a warning is logged. Cooldowns are counted per replica unless they
+are [`shared`](checks.md), and a click on an in-memory [View](views.md)
+only works on the replica that sent it. On Cloudflare Workers, use
 [`D1ReplayStore`](workers-limits.md#refusing-replays-across-requests).
 
 Installs and purchases can come over HTTP too: [Webhook events](webhook-events.md).

@@ -2046,7 +2046,11 @@ impl Ctx {
         self.states()
             .get::<super::mention::CommandIds>()
             .map_err(|_| {
-                Error::internal("command mentions need a client: the commands are not synced")
+                Error::internal(
+                    "command mentions need the IDs of the commands, which a client learns when \
+                     it syncs them; give an HTTP bot a `CommandIds::from_commands(..)` with \
+                     `HttpBotBuilder::state`",
+                )
             })
     }
 

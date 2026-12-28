@@ -102,7 +102,7 @@ pub(crate) fn route_of(
     found.next().is_none().then_some((*name, *scope))
 }
 
-/// Checks the flow setup for `ClientBuilder::build`: a signer and a store
+/// Checks the flow setup when a bot is built: a signer and a store
 /// are there, and no routed component's prefix overlaps the flows'.
 pub(crate) fn check(states: &States, components: &[Prefix], problems: &mut Vec<String>) {
     if states.get::<FlowRegistry>().is_err() {
@@ -111,15 +111,14 @@ pub(crate) fn check(states: &States, components: &[Prefix], problems: &mut Vec<S
     if states.get::<CustomIdSigner>().is_err() {
         problems.push(
             "flows are registered but there is no custom ID signer to sign their components; \
-             give the client one with `ClientBuilder::views_secret_from_env` or \
-             `ClientBuilder::custom_id_signer`"
+             give the bot one with `views_secret_from_env` or `custom_id_signer` of its builder"
                 .to_owned(),
         );
     }
     if states.get::<Store>().is_err() {
         problems.push(
-            "flows are registered but there is no store to keep them in; give the client one \
-             with `ClientBuilder::store`"
+            "flows are registered but there is no store to keep them in; give the bot one \
+             with `store` of its builder"
                 .to_owned(),
         );
     }
@@ -191,12 +190,12 @@ impl Turn {
         let states = &interaction.states;
         let signer = states.get::<CustomIdSigner>().map_err(|_| {
             Error::internal(
-                "flows need a custom ID signer: give the client one with \
-                 `ClientBuilder::views_secret_from_env` or `ClientBuilder::custom_id_signer`",
+                "flows need a custom ID signer: give the bot one with `views_secret_from_env` or \
+                 `custom_id_signer` of its builder",
             )
         })?;
         let store = states.get::<Store>().map_err(|_| {
-            Error::internal("flows need a store: give the client one with `ClientBuilder::store`")
+            Error::internal("flows need a store: give the bot one with `store` of its builder")
         })?;
         if record.private {
             // Only the command says so, not the clicks and modals after it.

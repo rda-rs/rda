@@ -54,7 +54,7 @@
 //! | `compress-zstd` | zstd-stream gateway compression (compiles C) |
 //! | `http-mode` | Interactions received over HTTP (`http_mode`); builds without `gateway` and on wasm32 |
 //! | `worker-09` | Cloudflare Workers adapter on the `worker` 0.9 crate (wasm32 only) |
-//! | `webhook-events` | Discord's webhook events received over HTTP |
+//! | `webhook-events` | Discord's webhook events received over HTTP (native targets) |
 //! | `i18n` | Command localization and translated messages from Fluent files |
 //! | `telemetry` | `telemetry::init()`: one-call log setup |
 //! | `metrics-025` | `metrics::MetricsFacade`: RDA's metrics through the `metrics` 0.25 facade (`ClientBuilder::metrics_sink`) |

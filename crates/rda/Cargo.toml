@@ -88,6 +88,7 @@ http-mode = ["framework", "rda-rt/crypto", "rda-http/fetch"]
 # `worker` 0.9 crate. wasm32 only; on other targets it adds nothing.
 worker-09 = ["http-mode", "dep:worker", "worker/d1", "dep:bytes", "dep:http"]
 # Discord's webhook events (`rda::webhook_events`), received over HTTP.
+# Adds nothing on wasm32.
 webhook-events = ["dep:tokio", "rda-rt/crypto"]
 # OAuth2 for user authorizations (`rda::oauth`): pending authorizations
 # with single-use state in the store, the checked callback, user tokens

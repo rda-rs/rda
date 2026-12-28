@@ -49,6 +49,29 @@ pub trait MetricsSink: fmt::Debug + Send + Sync + 'static {
     }
 }
 
+/// A shared sink, such as a registry the program also renders itself.
+impl<S: MetricsSink + ?Sized> MetricsSink for Arc<S> {
+    fn add(&self, name: &'static str, labels: &[&str], by: u64) {
+        (**self).add(name, labels, by);
+    }
+
+    fn set(&self, name: &'static str, labels: &[&str], value: f64) {
+        (**self).set(name, labels, value);
+    }
+
+    fn observe(&self, name: &'static str, labels: &[&str], value: f64) {
+        (**self).observe(name, labels, value);
+    }
+
+    fn increment(&self, name: &'static str, labels: &[&str]) {
+        (**self).increment(name, labels);
+    }
+
+    fn observe_duration(&self, name: &'static str, labels: &[&str], duration: Duration) {
+        (**self).observe_duration(name, labels, duration);
+    }
+}
+
 /// The label value a family's new series are folded into once the family
 /// has [`Registry::series_limit`] series.
 pub const OVERFLOW_LABEL: &str = "other";

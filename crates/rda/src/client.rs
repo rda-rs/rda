@@ -2437,7 +2437,7 @@ impl ClientBuilder {
                 health_address: self.health_address,
                 metrics: metrics::ClientMetrics::new(
                     self.metrics_public,
-                    self.metrics_sink.or_else(metrics::telemetry_sink),
+                    self.metrics_sink.or_else(crate::observe::telemetry_sink),
                 ),
                 owners: self.owners,
                 capabilities: std::sync::Mutex::new(None),
@@ -3157,21 +3157,11 @@ impl ClientBuilder {
     /// with the final clock, or records why it cannot.
     #[cfg(any(feature = "gateway", feature = "flows"))]
     fn add_views_signer(&mut self, problems: &mut Vec<String>) {
-        use rda_rt::crypto::CustomIdSigner;
-        match self.views_secret.take() {
-            None => {}
-            Some(Err(problem)) => problems.push(problem),
-            Some(Ok(_)) if self.router.states().get::<CustomIdSigner>().is_ok() => {
-                problems.push(
-                    "both `custom_id_signer` and `views_secret_from_env` set the custom ID \
-                     signer; keep one"
-                        .to_owned(),
-                );
-            }
-            Some(Ok(key)) => {
-                let signer = CustomIdSigner::new(key, Arc::clone(&self.clock));
-                self.add_state(signer);
-            }
+        let secret = self.views_secret.take();
+        match views_signer(secret, &self.router, &self.clock) {
+            Ok(None) => {}
+            Ok(Some(signer)) => self.add_state(signer),
+            Err(problem) => problems.push(problem),
         }
     }
 
@@ -4698,11 +4688,33 @@ pub enum DevMode {
     ClearGlobal,
 }
 
+/// The signer to give the bot of `router` for what `views_secret_from_env`
+/// read, if it was called; the error says what is wrong with it.
+#[cfg(any(feature = "gateway", feature = "flows"))]
+pub(crate) fn views_signer(
+    secret: Option<std::result::Result<rda_rt::crypto::SigningKey, String>>,
+    router: &Router,
+    clock: &Arc<dyn Clock>,
+) -> std::result::Result<Option<rda_rt::crypto::CustomIdSigner>, String> {
+    use rda_rt::crypto::CustomIdSigner;
+    let Some(key) = secret.transpose()? else {
+        return Ok(None);
+    };
+    if router.states().get::<CustomIdSigner>().is_ok() {
+        return Err(
+            "both `custom_id_signer` and `views_secret_from_env` set the custom ID signer; keep \
+             one"
+            .to_owned(),
+        );
+    }
+    Ok(Some(CustomIdSigner::new(key, Arc::clone(clock))))
+}
+
 /// The signing key in the environment variable `variable` or the file
 /// `{variable}_FILE` names, read through `lookup`; the error says what to
 /// set and never contains the secret.
 #[cfg(any(feature = "gateway", feature = "flows"))]
-fn views_key_from(
+pub(crate) fn views_key_from(
     variable: &str,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> std::result::Result<rda_rt::crypto::SigningKey, String> {

@@ -687,7 +687,7 @@ impl ViewTags {
     }
 }
 
-/// Checks the persistent View setup for `ClientBuilder::build`: a signer
+/// Checks the persistent View setup when a bot is built: a signer
 /// is there, and no routed component's prefix overlaps theirs.
 pub(crate) fn check(router: &Router, components: &[Prefix], problems: &mut Vec<String>) {
     let states = router.states();
@@ -697,8 +697,8 @@ pub(crate) fn check(router: &Router, components: &[Prefix], problems: &mut Vec<S
     if states.get::<CustomIdSigner>().is_err() {
         problems.push(
             "persistent Views are registered but there is no custom ID signer to sign their \
-             components; give the client one with `ClientBuilder::views_secret_from_env` or \
-             `ClientBuilder::custom_id_signer`"
+             components; give the bot one with `views_secret_from_env` or `custom_id_signer` of \
+             its builder"
                 .to_owned(),
         );
     }

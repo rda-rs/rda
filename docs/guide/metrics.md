@@ -63,6 +63,10 @@ recorder installed for the `metrics` 0.25 crate, and
 `Meter`; [OTLP export](tracing.md) sets the latter up on
 its own.
 
+An [HTTP bot](http-interactions.md) has no `/metrics` page. Give it a sink with
+`HttpBotBuilder::metrics_sink`: one of these two, or an `Arc<Registry>` whose
+`render()` your own server answers with.
+
 ## The REST proxy
 
 `rda-proxy` serves `rda_rest_requests_total`, `rda_rest_429_total`,

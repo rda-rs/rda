@@ -521,6 +521,103 @@ fn a_bad_setup_is_refused_at_build() {
     assert!(error.to_string().contains("`v:vote:`"), "{error}");
 }
 
+#[cfg(feature = "gateway")]
+mod tally {
+    use rda::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize, Deserialize)]
+    pub(super) struct Tally {
+        pub(super) count: u8,
+    }
+
+    #[view(persistent, name = "http-tally")]
+    impl Tally {
+        fn render(&self, ui: &mut Ui<Self>) {
+            ui.content(self.count.to_string())
+                .button("+1", TallyAction::Add);
+        }
+
+        #[action]
+        async fn add(&mut self, _ctx: ComponentCtx) -> Result {
+            self.count += 1;
+            Ok(())
+        }
+    }
+}
+
+#[cfg(feature = "gateway")]
+#[test]
+fn persistent_views_need_a_signer_at_build() {
+    use rda_rt::crypto::{CustomIdSigner, SigningKey};
+
+    let bot = || {
+        let signer = Signer::new();
+        HttpBot::builder(signer.public_key()).router(|router| router.view::<tally::Tally>())
+    };
+    let error = bot().build().unwrap_err();
+    assert_eq!(error.problems().len(), 1, "{error}");
+    assert!(error.to_string().contains("`custom_id_signer`"), "{error}");
+
+    let key = SigningKey::new('A', &[7; 32]).unwrap();
+    let signer = CustomIdSigner::new(key, Arc::new(RealClock::new()));
+    bot().custom_id_signer(signer).build().unwrap();
+
+    let error = bot()
+        .views_secret_from_env("RDA_TEST_NO_SUCH_SECRET")
+        .build()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("RDA_TEST_NO_SUCH_SECRET"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn the_metrics_of_an_http_bot_go_to_its_sink() {
+    let registry = Arc::new(rda::metrics::Registry::new());
+    let signer = Signer::new();
+    let bot = HttpBot::builder(signer.public_key())
+        .commands(ping)
+        .metrics_sink(Arc::clone(&registry))
+        .build()
+        .unwrap();
+    let handler = bot.into_handler(http(&MockDiscord::new()));
+    let body = command(1, "ping");
+    let response = handler.handle(handler_request(&signer, &body, 0)).await;
+    assert_eq!(response.status(), 200);
+    handler.shutdown().await;
+    let text = registry.render();
+    assert!(
+        text.contains(r#"rda_handler_duration_seconds_count{handler="ping"} 1"#),
+        "{text}"
+    );
+}
+
+#[cfg(feature = "i18n")]
+#[test]
+fn commands_are_exported_with_their_translations() {
+    let name = format!("rda-exported-commands-{}.json", std::process::id());
+    let file = std::env::temp_dir().join(name);
+    in_child(
+        "export_child",
+        ("RDA_EXPORT_COMMANDS", file.to_str().unwrap()),
+    );
+    let written = std::fs::read_to_string(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(written.contains("rufen"), "{written}");
+}
+
+#[cfg(feature = "i18n")]
+#[test]
+#[ignore = "run by `commands_are_exported_with_their_translations` with RDA_EXPORT_COMMANDS"]
+fn export_child() {
+    let locales = rda::i18n::Locales::new("en-US")
+        .and_then(|locales| locales.add("de", "cmd-ping-name = rufen"))
+        .unwrap();
+    rda::http_mode::export_commands_with(ping, &locales).unwrap();
+}
+
 /// A replay store that fails, as one whose server is down.
 struct Broken;
 
