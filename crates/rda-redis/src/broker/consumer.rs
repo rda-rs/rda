@@ -1,6 +1,6 @@
 //! [`RedisConsumer`]: the worker side of the broker, an [`EventSource`].
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -24,6 +24,21 @@ use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
 use crate::connection::Connection;
 use crate::{corrupt, millis, reply, script, unavailable};
+
+/// `KEYS[1]` the quarantine and `[2]` the stream of a partition; `ARGV[1]`
+/// the group, `[2]` the entry's ID, `[3]` about how many entries the
+/// quarantine keeps, and then the fields of the new entry. Acknowledges the
+/// entry only when it was added: Redis refuses `XADD`, but not `XACK`, when it
+/// is out of memory or the user may not write to the quarantine, and the script
+/// ends at the first command that fails.
+static QUARANTINE: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r"
+redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[3], '*', unpack(ARGV, 4))
+return redis.call('XACK', KEYS[2], ARGV[1], ARGV[2])
+",
+    )
+});
 
 /// `KEYS[1]` members; `ARGV[2]` this consumer, `ARGV[3]` TTL in ms. Marks
 /// the consumer alive, drops the ones that stopped, and returns the live
@@ -462,6 +477,8 @@ struct Held {
     /// Whether the hooks were told about the partition (always, without
     /// hooks): only then is it read.
     warm: bool,
+    /// Whether the hooks are at work on the partition now.
+    warming: bool,
     /// Set when the partition belongs to another consumer now: no more
     /// reads; released once its events are handled, or at this time.
     leaving: Option<Mono>,
@@ -650,6 +667,14 @@ impl Batch<'_> {
             reading: None,
         }
     }
+}
+
+/// The hooks at work on partitions just taken. Dropping it stops them.
+#[derive(Default)]
+struct Warming {
+    hooks: tokio::task::JoinSet<()>,
+    /// The partition of each, and the fence it was taken with.
+    of: HashMap<tokio::task::Id, (u32, u64)>,
 }
 
 /// A running consumer.
@@ -901,6 +926,7 @@ impl Run {
                         renewed: now,
                         fenced: false,
                         warm: self.config.hooks.is_none(),
+                        warming: false,
                         leaving: None,
                     },
                 );
@@ -924,34 +950,53 @@ impl Run {
         }
     }
 
-    /// Runs the hooks of the partitions taken since the last read, side by
-    /// side, and marks them readable; whether there were any.
-    async fn warm_up(&self, now: Mono) -> bool {
+    /// Starts the hooks of the partitions taken since the last read, side by
+    /// side in `warming`, and marks those readable whose hooks are done.
+    fn warm_up(&self, warming: &mut Warming, now: Mono) {
         let Some(hooks) = &self.config.hooks else {
-            return false;
+            return;
         };
-        let cold: Vec<u32> = self
-            .held()
-            .iter()
-            .filter(|(_, held)| !held.warm && self.live(held, now))
-            .map(|(&partition, _)| partition)
-            .collect();
-        if cold.is_empty() {
-            return false;
+        while let Some(done) = warming.hooks.try_join_next_with_id() {
+            self.warmed(warming, done);
         }
         let partitions = self.config.broker.partitions;
-        let mut warming = tokio::task::JoinSet::new();
-        for &partition in &cold {
-            warming.spawn(hooks.acquired(partition, partitions));
+        let cold: Vec<(u32, u64)> = self
+            .held()
+            .iter_mut()
+            .filter(|(_, held)| !held.warm && !held.warming && self.live(held, now))
+            .map(|(&partition, held)| {
+                held.warming = true;
+                (partition, held.lease.fence)
+            })
+            .collect();
+        for (partition, fence) in cold {
+            let task = warming.hooks.spawn(hooks.acquired(partition, partitions));
+            warming.of.insert(task.id(), (partition, fence));
         }
-        while warming.join_next().await.is_some() {}
-        let mut held = self.held();
-        for partition in cold {
-            if let Some(held) = held.get_mut(&partition) {
-                held.warm = true;
-            }
+    }
+
+    /// Waits until the hooks of one more partition are done.
+    async fn warmed_next(&self, warming: &mut Warming) {
+        if let Some(done) = warming.hooks.join_next_with_id().await {
+            self.warmed(warming, done);
         }
-        true
+    }
+
+    /// Marks a partition readable whose hooks are `done` (or panicked: it is
+    /// read all the same). One that was lost meanwhile and taken again since
+    /// waits for the hooks of that time.
+    fn warmed(
+        &self,
+        warming: &mut Warming,
+        done: Result<(tokio::task::Id, ()), tokio::task::JoinError>,
+    ) {
+        let task = done.map_or_else(|error| error.id(), |(id, ())| id);
+        if let Some((partition, fence)) = warming.of.remove(&task)
+            && let Some(held) = self.held().get_mut(&partition)
+            && held.lease.fence == fence
+        {
+            held.warm = true;
+        }
     }
 
     /// Whether `held` may be read now: [live](Self::live), and the hooks
@@ -996,12 +1041,14 @@ impl Run {
 
     /// The reading loop.
     async fn read(&self, deliveries: &Deliveries, cancel: &Cancellation) {
+        // Dropped with the loop, which ends the hooks still at work.
+        let mut warming = Warming::default();
         while !cancel.is_cancelled() && !deliveries.is_closed() {
             // Cancelling a read loses nothing: entries it may have taken
             // stay pending and are claimed by the partition's next owner.
             let result = tokio::select! {
                 () = cancel.cancelled() => return,
-                result = self.read_once() => result,
+                result = self.read_once(&mut warming) => result,
             };
             let Batch {
                 entries,
@@ -1126,7 +1173,7 @@ impl Run {
 
     /// Claims what was left pending in a newly held partition, or reads
     /// new events of the held partitions; `None` when no partition is held.
-    async fn read_once(&self) -> Result<Option<Batch<'_>>, StoreError> {
+    async fn read_once(&self, warming: &mut Warming) -> Result<Option<Batch<'_>>, StoreError> {
         let now = self.clock.mono();
         for (&partition, held) in self.held().iter_mut() {
             let fenced = held.leaving.is_none() && !self.live(held, now);
@@ -1140,10 +1187,8 @@ impl Run {
             held.fenced = fenced;
         }
         // A partition taken over is read only once the consumer's state
-        // (its cache) has caught up with it.
-        if self.warm_up(now).await {
-            return Ok(Some(Batch::unmarked(Vec::new())));
-        }
+        // (its cache) has caught up with it. The others are read meanwhile.
+        self.warm_up(warming, now);
         let unclaimed = {
             let mut held = self.held();
             held.iter_mut()
@@ -1192,7 +1237,11 @@ impl Run {
             })
             .collect();
         if partitions.is_empty() {
-            return Ok(None);
+            if warming.of.is_empty() {
+                return Ok(None);
+            }
+            self.warmed_next(warming).await;
+            return Ok(Some(Batch::unmarked(Vec::new())));
         }
         let reading = Reading {
             run: self,
@@ -1357,7 +1406,8 @@ impl Run {
         Ok(out)
     }
 
-    /// Moves an entry to the quarantine stream of its partition.
+    /// Moves an entry to the quarantine stream of its partition. When that
+    /// fails, the entry stays pending and is tried again.
     async fn quarantine(
         &self,
         partition: u32,
@@ -1367,13 +1417,11 @@ impl Run {
         attempts: u64,
     ) -> Result<(), StoreError> {
         let broker = &self.config.broker;
-        let mut pipe = redis::pipe();
-        pipe.cmd("XADD")
-            .arg(broker.quarantine(partition))
-            .arg("MAXLEN")
-            .arg("~")
+        let mut call = QUARANTINE.key(broker.quarantine(partition));
+        call.key(broker.stream(partition))
+            .arg(&*self.config.group)
+            .arg(id)
             .arg(broker.max_len)
-            .arg("*")
             .arg(FIELD)
             .arg(data.unwrap_or_default())
             .arg("id")
@@ -1381,15 +1429,9 @@ impl Run {
             .arg("attempts")
             .arg(attempts);
         if let Some(traceparent) = traceparent {
-            pipe.arg(TRACEPARENT).arg(traceparent);
+            call.arg(TRACEPARENT).arg(traceparent);
         }
-        pipe.ignore();
-        pipe.cmd("XACK")
-            .arg(broker.stream(partition))
-            .arg(&*self.config.group)
-            .arg(id)
-            .ignore();
-        pipe.query_async::<()>(&mut broker.store.connection())
+        call.invoke_async::<()>(&mut broker.store.connection())
             .await
             .map_err(unavailable)?;
         self.config

@@ -250,6 +250,78 @@ async fn an_event_is_replayed_once() {
     common::delete_prefix(&url, &prefix).await;
 }
 
+/// An event that cannot be set aside now is not lost: it stays pending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_event_leaves_its_stream_only_once_it_is_in_quarantine() {
+    let Some(url) = url() else { return };
+    let prefix = prefix("quarantine-fails");
+    let store = RedisStore::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    let broker = RedisBroker::new(store).partitions(1);
+    let mut connection = raw(&url).await;
+    let events = format!("{prefix}{{broker:0}}:events");
+    let quarantine = format!("{prefix}{{broker:0}}:quarantine");
+    broker
+        .publish(&[conformance::envelope(1, 5)])
+        .await
+        .unwrap();
+    // Another consumer took it too often, and Redis refuses the quarantine.
+    let taken_often = "redis.call('XGROUP', 'CREATE', KEYS[1], 'bot', '0') \
+                       local id = redis.call('XREADGROUP', 'GROUP', 'bot', 'gone', \
+                         'STREAMS', KEYS[1], '>')[1][2][1][1] \
+                       redis.call('XCLAIM', KEYS[1], 'bot', 'gone', 0, id, \
+                         'IDLE', 60000, 'RETRYCOUNT', 9) \
+                       redis.call('SET', KEYS[2], 'no stream')";
+    redis::cmd("EVAL")
+        .arg(taken_often)
+        .arg(2)
+        .arg(&events)
+        .arg(&quarantine)
+        .query_async::<()>(&mut connection)
+        .await
+        .unwrap();
+    let consumer = broker
+        .consumer("bot")
+        .lease_ttl(Duration::from_secs(1))
+        .poll(Duration::from_millis(50));
+    let stats = consumer.stats();
+    let (sender, _deliveries) = rda_gateway::source::Deliveries::channel(8);
+    let cancel = rda_rt::tokio::Cancellation::new();
+    let run = tokio::spawn({
+        let cancel = cancel.clone();
+        async move { rda_gateway::source::EventSource::run(Box::new(consumer), sender, cancel).await }
+    });
+    let clock = clock();
+    // Long enough for a few attempts.
+    clock.sleep(Duration::from_secs(3)).await;
+    assert_eq!(stats.quarantined(), 0);
+    let pending: (u64, redis::Value, redis::Value, redis::Value) = redis::cmd("XPENDING")
+        .arg(&events)
+        .arg("bot")
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(pending.0, 1, "still pending");
+
+    redis::cmd("DEL")
+        .arg(&quarantine)
+        .query_async::<()>(&mut connection)
+        .await
+        .unwrap();
+    let deadline = clock.mono() + Duration::from_secs(30);
+    while stats.quarantined() == 0 {
+        assert!(clock.mono() < deadline, "the event is not set aside");
+        clock.sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(broker.quarantined(10).await.unwrap().len(), 1);
+    cancel.cancel();
+    run.await.unwrap().unwrap();
+    common::delete_prefix(&url, &prefix).await;
+}
+
 suite!(
     sharing,
     crash_redelivery,
@@ -258,6 +330,7 @@ suite!(
     commands,
     reply_partition,
     hooks,
+    slow_hook,
     handover,
     partition_count,
 );

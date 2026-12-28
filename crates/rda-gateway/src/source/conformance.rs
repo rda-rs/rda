@@ -214,6 +214,7 @@ pub async fn all(factory: &dyn BrokerFactory, clock: Arc<dyn Clock>) {
     commands(&*factory.broker("commands").await, &clock).await;
     reply_partition(&*factory.broker("reply").await, &clock).await;
     hooks(&*factory.broker("hooks").await, &clock).await;
+    slow_hook(&*factory.broker("slow_hook").await, &clock).await;
     handover(&*factory.broker("handover").await, &clock).await;
     partition_count(&*factory.broker("count").await, &clock).await;
 }
@@ -787,6 +788,51 @@ pub async fn hooks(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
     );
     first.stop().await;
     second.stop().await;
+    broker.cleanup().await;
+}
+
+/// Hooks that never finish for partition `.0`.
+struct Stuck(u32);
+
+impl PartitionHooks for Stuck {
+    fn acquired(&self, partition: u32, _: u32) -> BoxFuture<'static, ()> {
+        if partition == self.0 {
+            return Box::pin(std::future::pending());
+        }
+        Box::pin(std::future::ready(()))
+    }
+
+    fn released(&self, _: u32, _: u32) {}
+}
+
+/// While the hooks are at work on one partition, for example because the
+/// process that has its snapshot does not answer, the others are read.
+///
+/// # Panics
+///
+/// Panics when the contract is violated.
+pub async fn slow_hook(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
+    let stuck = envelope(1, 5);
+    let other = (6..)
+        .map(|guild| envelope(2, guild))
+        .find(|other| other.partition != stuck.partition)
+        .expect("some guild is in another partition");
+    let hooks = Arc::new(Stuck(stuck.partition));
+    broker.publish(&[stuck, other.clone()], None).await;
+    let mut running = Running::start(broker.consumer(ConsumerSetup {
+        hooks: Some(hooks),
+        ..ConsumerSetup::named("a")
+    }));
+    let delivery = running.next(clock).await;
+    assert_eq!(delivery.envelope.partition, other.partition);
+    drop(delivery);
+    // Also the events that come later.
+    let later = EventEnvelope { seq: 3, ..other };
+    broker.publish(&[later], None).await;
+    let delivery = running.next(clock).await;
+    assert_eq!(delivery.envelope.seq, 3);
+    drop(delivery);
+    running.stop().await;
     broker.cleanup().await;
 }
 

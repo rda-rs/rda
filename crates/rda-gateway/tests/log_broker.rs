@@ -79,6 +79,7 @@ suite!(
     commands,
     reply_partition,
     hooks,
+    slow_hook,
     handover,
     partition_count,
 );

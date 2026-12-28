@@ -1670,6 +1670,13 @@ need none of it.
 
 ### Fixed
 
+- - The Redis broker acknowledges an event that failed too often only once it
+  is in the quarantine stream. When Redis refused to store it there, for
+  example because it was out of memory, the event was gone from both.
+- - A worker on the Redis broker goes on reading its partitions while the
+  cache snapshots of newly taken ones are fetched. One gateway proxy that did
+  not answer held up every partition of the worker, long enough for
+  interactions to fail.
 - - `rda-proxy gateway` survives an outage of Redis. A shard whose session
   lease could not be renewed for about 18 seconds used to end the whole proxy,
   without saving a session. Now only that shard disconnects, keeps the events

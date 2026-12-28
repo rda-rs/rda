@@ -90,11 +90,18 @@
 //! of their choosing. Give publishers and workers the same
 //! [`EnvelopeKeys`]: envelopes are then signed (HMAC-SHA256) and workers
 //! drop any envelope without a valid MAC; commands are signed and checked
-//! with the same keys. Also restrict the Redis accounts: publishers need
-//! `XADD` on the event streams and `XREADGROUP`/`XACK` on the command
-//! streams, workers `XREADGROUP`, `XACK`, `XPENDING`, `XCLAIM` and the
-//! lease commands on the event streams and `XADD` on the command
-//! streams.
+//! with the same keys. Also restrict the Redis accounts to the keys of the
+//! store's prefix (`~<prefix>*`) and to the commands they use:
+//!
+//! - Publishers: `XADD`, `XREADGROUP`, `XACK`, `XGROUP`, `GET`, `SET`.
+//! - Workers: those, and `XPENDING`, `XCLAIM`, `XRANGE`, `XINFO`, `EXISTS`,
+//!   `DEL`, `INCR`, `PEXPIRE`, `HGETALL`, `HSET`, `HMGET`, `ZADD`, `ZRANGE`,
+//!   `ZREM` and `ZREMRANGEBYSCORE`.
+//! - Both: `EVALSHA`, `SCRIPT` and `TIME` for the scripts, and `CLUSTER` and
+//!   `READONLY` on a Redis Cluster.
+//!
+//! A gateway process keeps more than events in the same database (sessions,
+//! leases, the identify queue), so give it what the workers have.
 //!
 //! # Limits
 //!
