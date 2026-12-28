@@ -946,6 +946,24 @@ async fn a_ticket_is_opened_once_and_closed_with_its_transcript() {
         page.find("hello").unwrap() < page.find("bye").unwrap(),
         "{page}"
     );
+
+    // Somebody else's thread of the same name is no ticket.
+    let mut decoy = thread.clone();
+    decoy["owner_id"] = json!("8");
+    let on_panel = |id: u64| {
+        let bot = json!({"author": {"id": "3", "username": "bot", "discriminator": "0"}});
+        let mut call: Value =
+            serde_json::from_str(&click(id, 0, 1_400_000_000_000_000_901, &open)).unwrap();
+        call["message"] = message(1_400_000_000_000_000_901, TEXT, "", &bot);
+        call.to_string()
+    };
+    discord.respond_always(Method::Get, ACTIVE, threads(json!([thread])));
+    running.interaction(&on_panel(6)).await;
+    calls(&discord, Method::Patch, FOLLOWUP, 3).await;
+    assert_eq!(discord.calls_to(Method::Post, THREADS).len(), 1);
+    discord.respond_always(Method::Get, ACTIVE, threads(json!([decoy])));
+    running.interaction(&on_panel(7)).await;
+    calls(&discord, Method::Post, THREADS, 2).await;
     running.stop_within(support::LIMIT).await;
 }
 
