@@ -3,6 +3,10 @@
 # list into a rule file. The metric names are the stable names of RDA
 # (the `metrics` module of rda-base); the thresholds are starting points,
 # tune them to the bot.
+#
+# A counter appears with its first event, already at 1, and `increase`
+# sees no rise in that. The alerts on rare events therefore also look for
+# a counter that did not exist at the start of their window.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -38,7 +42,9 @@ spec:
           annotations:
             summary: More than half of the invalid request limit is used.
         - alert: RdaCloudflareBan
-          expr: increase(rda_cloudflare_ban_total[10m]) > 0
+          expr: >-
+            increase(rda_cloudflare_ban_total[10m]) > 0
+            or (rda_cloudflare_ban_total unless rda_cloudflare_ban_total offset 10m) > 0
           labels:
             severity: critical
           annotations:
@@ -52,7 +58,10 @@ spec:
           annotations:
             summary: 1% of interactions take more than 2 s to acknowledge.
         - alert: RdaReconnectBudgetExhausted
-          expr: increase(rda_gateway_reconnect_budget_exhausted_total[30m]) > 0
+          expr: >-
+            increase(rda_gateway_reconnect_budget_exhausted_total[30m]) > 0
+            or (rda_gateway_reconnect_budget_exhausted_total
+            unless rda_gateway_reconnect_budget_exhausted_total offset 30m) > 0
           labels:
             severity: high
           annotations:
@@ -64,7 +73,9 @@ spec:
           annotations:
             summary: A bot process stopped for good ({{ $labels.reason }}).
         - alert: RdaDeadJobs
-          expr: increase(rda_jobs_dead[1h]) > 0
+          # A gauge, and every process reports the same number: `increase`
+          # would take a job removed from the dead set for a new one.
+          expr: max by (queue) (delta(rda_jobs_dead[1h])) > 0
           labels:
             severity: medium
           annotations:
