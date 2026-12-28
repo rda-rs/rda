@@ -62,7 +62,7 @@ pub const PRIORITY_HEADER: &str = "x-rda-priority";
 /// the client); `0` never waits. The proxy holds the request at most that
 /// long, and at most [`LONGEST_WAIT`]. Without the header, as from a client
 /// before 0.1.2, it uses the
-/// [default of the priority](crate::client::Priority::default_max_wait).
+/// [default of the priority](crate::client::Priority::default_max_wait_on).
 pub const MAX_WAIT_HEADER: &str = "x-rda-max-wait";
 
 /// The longest a proxy holds a request for the rate limit, whatever

@@ -192,13 +192,29 @@ impl Priority {
     }
 
     /// How long a request of this priority waits for the rate limit unless
-    /// told otherwise: an interaction never waits (its token has a deadline),
-    /// realtime work 10 s, background and bulk work 60 s.
+    /// told otherwise: interactions and realtime work 10 s, background and
+    /// bulk work 60 s.
+    ///
+    /// The first response to an interaction is the exception and never
+    /// waits, see [`default_max_wait_on`](Self::default_max_wait_on).
     pub const fn default_max_wait(self) -> Duration {
         match self {
-            Self::Interaction => Duration::ZERO,
-            Self::Realtime => Duration::from_secs(10),
+            Self::Interaction | Self::Realtime => Duration::from_secs(10),
             Self::Background | Self::Bulk => Duration::from_secs(60),
+        }
+    }
+
+    /// Like [`default_max_wait`](Self::default_max_wait), for a request on
+    /// `route`: zero for the first response to an interaction, which is
+    /// worth nothing after three seconds. Follow-ups and edits with the
+    /// interaction's token wait, since it works for 15 minutes.
+    // discord: discord-api-docs interactions/receiving-and-responding.mdx,
+    // "Followup Messages".
+    pub fn default_max_wait_on(self, route: &Route) -> Duration {
+        if route.is_interaction_callback() {
+            Duration::ZERO
+        } else {
+            self.default_max_wait()
         }
     }
 

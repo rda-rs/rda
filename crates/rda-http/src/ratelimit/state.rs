@@ -399,7 +399,7 @@ pub(crate) fn limiter_holds_retry(
 // discord: discord-api-docs interactions/receiving-and-responding.mdx
 // (interaction responses are not bound to the bot's rate limits).
 fn tracks_bucket(key: RouteKey) -> bool {
-    !key.template.ends_with("/callback")
+    !key.is_interaction_callback()
 }
 
 /// Whether [`Limiter::check`] lets every request on `key` go at once and

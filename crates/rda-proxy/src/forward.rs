@@ -365,7 +365,7 @@ impl Proxy {
         let max_wait = header(MAX_WAIT_HEADER)
             .and_then(|value| value.trim().parse().ok())
             .map_or(
-                priority.default_max_wait(),
+                priority.default_max_wait_on(&route),
                 std::time::Duration::from_millis,
             )
             .min(LONGEST_WAIT);

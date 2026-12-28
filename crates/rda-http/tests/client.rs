@@ -7,12 +7,14 @@ use std::time::Duration;
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall, secs};
+use rda_http::api::CreateMessageInteractionCallbackRequest;
 use rda_http::client::{Body, Http};
 use rda_http::error::HttpError;
 use rda_http::local::{LocalRequest, LocalResponse};
 use rda_http::route::{Major, Method, Route, RouteKind};
 use rda_http::transport::{Transport, TransportError, TransportErrorKind};
-use rda_model::id::ApplicationId;
+use rda_model::id::{ApplicationId, InteractionId, MessageId};
+use rda_model::interaction::InteractionCallbackType;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -156,6 +158,45 @@ async fn a_bucket_429_is_retried_after_its_wait() {
         .unwrap();
     assert_eq!(clock.mono() - start, secs(2));
     assert_eq!(script.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn follow_ups_wait_for_their_bucket_and_the_first_answer_does_not() {
+    let empty = [
+        ("x-ratelimit-bucket", "abc"),
+        ("x-ratelimit-limit", "5"),
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset-after", "2"),
+        ("via", "1.1 google"),
+    ];
+    let script = Script::new([
+        response(204, &empty, ""),
+        response(204, &[], ""),
+        response(204, &[], ""),
+        response(429, &empty, r#"{"retry_after": 2}"#),
+    ]);
+    let (http, clock) = client(&script);
+    let start = clock.mono();
+    let follow_up = || {
+        let (application, message) = (ApplicationId::new(1).unwrap(), MessageId::new(2).unwrap());
+        http.api()
+            .delete_followup_message(application, "token", message)
+    };
+    follow_up().await.unwrap();
+    let (second, third) = tokio::join!(follow_up(), follow_up());
+    second.unwrap();
+    third.unwrap();
+    assert!(clock.mono() - start >= secs(2));
+
+    let before = clock.mono();
+    let kind = InteractionCallbackType::DeferredChannelMessageWithSource;
+    let answer = CreateMessageInteractionCallbackRequest::new(kind);
+    let first_answer = http
+        .api()
+        .create_interaction_response(InteractionId::new(3).unwrap(), "token", answer)
+        .await;
+    assert!(matches!(first_answer, Err(HttpError::RateLimited { .. })));
+    assert_eq!(clock.mono(), before);
 }
 
 #[tokio::test(start_paused = true)]

@@ -464,7 +464,8 @@ impl<'a, T> Request<'a, T> {
 
     /// How long to wait for the rate limit before failing with
     /// [`HttpError::RateLimited`]; zero never waits. The default depends on
-    /// the priority ([`Priority::default_max_wait`]).
+    /// the priority ([`Priority::default_max_wait`]); the first response to
+    /// an interaction never waits.
     pub fn max_wait(mut self, max_wait: Duration) -> Self {
         self.max_wait = Some(max_wait);
         self
@@ -737,7 +738,9 @@ impl<'a, T: FromResponse + MaybeSend + 'a> Request<'a, T> {
             });
         }
         let priority = self.priority.unwrap_or_else(|| Priority::of(&self.route));
-        let max_wait = self.max_wait.unwrap_or(priority.default_max_wait());
+        let max_wait = self
+            .max_wait
+            .unwrap_or_else(|| priority.default_max_wait_on(&self.route));
         let response = self
             .http
             .execute(

@@ -4,8 +4,10 @@
 //!
 //! These requests carry no bot authorization: the token in the path is the
 //! credential. They are not counted against the bot's global rate limit and
-//! default to [`Priority::Interaction`](crate::client::Priority), which never
-//! waits for a rate limit (an interaction has a deadline).
+//! default to [`Priority::Interaction`](crate::client::Priority). The initial
+//! response never waits for a rate limit (it has a deadline); the messages
+//! after it do, up to 10 seconds unless
+//! [`max_wait`](crate::request::Request::max_wait) says otherwise.
 //!
 //! An interaction must get its initial response within three seconds of
 //! being received, and its token works for fifteen minutes. Responding,

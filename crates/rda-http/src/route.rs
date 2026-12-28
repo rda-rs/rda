@@ -124,6 +124,11 @@ pub struct RouteKey {
 }
 
 impl RouteKey {
+    /// Whether this is the first response to an interaction.
+    pub(crate) fn is_interaction_callback(&self) -> bool {
+        self.template.ends_with("/callback")
+    }
+
     /// The key of `method` on the path `template` with the major
     /// parameter `major`.
     pub const fn new(method: Method, template: &'static str, major: Major) -> Self {
@@ -401,6 +406,12 @@ impl Route {
     /// The rate limit identity of this route.
     pub fn key(&self) -> RouteKey {
         self.key
+    }
+
+    /// Whether this is the first response to an interaction, which Discord
+    /// takes for three seconds only.
+    pub(crate) fn is_interaction_callback(&self) -> bool {
+        self.key.is_interaction_callback()
     }
 
     /// How the route is authorized and limited.

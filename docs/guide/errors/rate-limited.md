@@ -8,8 +8,9 @@ RDA waits for Discord's rate limits by itself: a limited request is held
 until it may go. This error means the wait would have been longer than
 the request allows, so RDA gave up instead of blocking the handler.
 `retry_after` says when it could have gone. How long a request may wait
-depends on its priority: interaction answers never wait, real-time
-requests wait up to 10 seconds, background and bulk work up to 60.
+depends on its priority: follow-ups, edits and other real-time requests
+wait up to 10 seconds, background and bulk work up to 60. The first answer
+to an interaction never waits.
 
 ## What to do
 

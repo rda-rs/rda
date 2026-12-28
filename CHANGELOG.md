@@ -1601,6 +1601,10 @@ need none of it.
 
 ### Fixed
 
+- Follow-ups and edits of an interaction wait for the rate limit, up to 10
+  seconds. They failed at once with `HttpError::RateLimited`, so a loop of
+  `ctx.followup(..)` lost its last messages. The first answer still never
+  waits.
 - A request never waits longer than its `max_wait` for a permit. Behind an
   earlier request on the same route it did, also with a `max_wait` of zero.
 - `types = [..]` of an `Attachment` option is checked for files of a message
