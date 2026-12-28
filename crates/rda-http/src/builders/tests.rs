@@ -1,4 +1,13 @@
+use rda_model::id::{AttachmentId, StickerId};
+use rda_model::message::MessageFlags;
+
 use super::*;
+use crate::api::{
+    CreateMessageInteractionCallbackData, CreateWebhookMessageRequest,
+    CustomClientThemeShareRequest, RichEmbed, UpdateMessageInteractionCallbackData,
+    UpdateWebhookMessageRequest,
+};
+use crate::builders::component::Component;
 
 /// The edit bodies a reply can become, as JSON.
 fn edits(reply: &Reply) -> [serde_json::Value; 3] {
