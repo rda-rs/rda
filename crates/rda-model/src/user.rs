@@ -4,6 +4,8 @@
 
 pub use crate::generated::user::*;
 
+use std::borrow::Cow;
+
 use crate::cdn::{CdnUrl, default_avatar_index};
 use crate::format::{Mention, Mentionable};
 use crate::id::UserId;
@@ -222,6 +224,33 @@ impl User {
     // (`global_name`: the user's display name, if it is set).
     pub fn display_name(&self) -> &str {
         self.global_name.as_deref().unwrap_or(&self.username)
+    }
+
+    /// The name that tells the user from every other: the username, and for
+    /// those who still have a discriminator, such as bots, the username with it
+    /// (`rda#1234`). For logs and lists of bans, where a display name could be
+    /// anyone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::user::User;
+    ///
+    /// let read = |json: &str| serde_json::from_str::<User>(json).unwrap();
+    /// let user = read(r#"{"id": "7", "username": "nelly", "discriminator": "0"}"#);
+    /// assert_eq!(user.tag(), "nelly");
+    /// let bot = read(r#"{"id": "8", "username": "rda", "discriminator": "0042", "bot": true}"#);
+    /// assert_eq!(bot.tag(), "rda#0042");
+    /// ```
+    // discord: developers/change-log.mdx, "Unique usernames on Discord": a
+    // discriminator of "0" means that the user has a unique username. "0000"
+    // is no real one either: developers/resources/guild.mdx has it for the
+    // members of a widget, and discord.js leaves it out as well.
+    pub fn tag(&self) -> Cow<'_, str> {
+        match self.discriminator.as_str() {
+            "" | "0" | "0000" => Cow::Borrowed(&self.username),
+            discriminator => Cow::Owned(format!("{}#{discriminator}", self.username)),
+        }
     }
 
     /// The URL of the user's avatar, or `None` if they have not set one (see
