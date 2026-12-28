@@ -330,6 +330,12 @@ need none of it.
   `delete_topics` and `delete_streams` are `delete_all`. `clock` of
   `KafkaLogBuilder` is gone: Kafka deletes records by their time, so
   it has to be the real one.
+- **One rule for TLS**: `tls-aws-lc` or `tls-ring` is all that an encrypted
+  connection needs, in every crate. `rda-redis` and `rda-postgres` no longer
+  have a feature `tls` next to them, and `tls-aws-lc` is on by default there
+  too: use `default-features = false` with `tls-ring`. Only Kafka asks for
+  one more, `kafka-tls`, since its client then compiles ring as well. Nothing
+  changes for bots that depend on `rda` alone.
 
 ### Added
 

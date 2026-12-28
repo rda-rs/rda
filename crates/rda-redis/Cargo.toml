@@ -13,6 +13,7 @@ keywords = ["discord", "bot", "discord-api", "redis"]
 categories = ["api-bindings", "database"]
 
 [features]
+default = ["tls-aws-lc"]
 # Gateway events over Redis Streams (`rda_redis::broker`): a publisher for
 # gateway processes and an event source for workers. Unstable: it exposes
 # rda-gateway's event source API and may change in a minor release.
@@ -24,14 +25,13 @@ ratelimit = ["dep:rda-http"]
 # Redis Cluster: `RedisStore::cluster` and `redis+cluster://` URLs connect
 # to every primary of a cluster and route each key to its slot.
 cluster = ["redis/cluster-async"]
-# `rediss://` URLs: TLS through rustls with the operating system's root
-# certificates. redis builds its rustls configuration from rustls's
-# process-wide provider, so it needs exactly one backend (or a provider
-# installed by the application when both are on).
-tls = ["redis/tokio-rustls-comp", "dep:rustls", "rda-rt/tls"]
-# `tls` with the aws-lc-rs or the ring backend (see `rda_rt::tls`).
-tls-aws-lc = ["tls", "rda-rt/tls-aws-lc", "rda-gateway?/tls-aws-lc"]
-tls-ring = ["tls", "rda-rt/tls-ring", "rda-gateway?/tls-ring"]
+# The TLS backend of `rediss://` URLs (see `rda_rt::tls`): aws-lc-rs, which
+# needs a C compiler, or ring. Without either, only `redis://` URLs work.
+# redis builds its rustls configuration from rustls's process-wide provider,
+# so it needs exactly one backend (or a provider installed by the application
+# when both are on).
+tls-aws-lc = ["redis/tokio-rustls-comp", "dep:rustls", "rda-rt/tls-aws-lc", "rda-gateway?/tls-aws-lc"]
+tls-ring = ["redis/tokio-rustls-comp", "dep:rustls", "rda-rt/tls-ring", "rda-gateway?/tls-ring"]
 
 [dependencies]
 bytes = { workspace = true, optional = true }

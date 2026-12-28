@@ -20,7 +20,7 @@ pub(crate) enum Tls {
     /// Plain TCP (or a Unix socket).
     None,
     /// TLS with a verified server certificate.
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     Rustls(tokio_postgres_rustls::MakeRustlsConnect),
 }
 
@@ -117,7 +117,7 @@ pub(crate) async fn connect(config: &Config, tls: &Tls) -> Result<Client, StoreE
             });
             Ok(client)
         }
-        #[cfg(feature = "tls")]
+        #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
         Tls::Rustls(make) => {
             let (client, connection) = config.connect(make.clone()).await.map_err(connect_error)?;
             tokio::spawn(async move {

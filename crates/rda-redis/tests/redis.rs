@@ -650,7 +650,7 @@ async fn shared_counter_errors_do_not_show_the_password() {
 /// A `rediss://` URL uses TLS: against a server that closes the connection
 /// the handshake fails with an error instead of a panic, which also shows
 /// the crypto provider is selected.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 #[tokio::test]
 async fn rediss_urls_connect_with_tls() {
     // Built with both TLS backends, one has to be chosen first.

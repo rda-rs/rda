@@ -123,7 +123,7 @@ impl Task {
                 Ok((client, connection)) => self.serve(client, connection, failures).await,
                 Err(error) => describe(&error),
             },
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             Tls::Rustls(make) => match self.config.connect(make).await {
                 Ok((client, connection)) => self.serve(client, connection, failures).await,
                 Err(error) => describe(&error),

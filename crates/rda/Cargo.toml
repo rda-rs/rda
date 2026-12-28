@@ -125,14 +125,14 @@ local-store = ["rda-store/local"]
 # state, leases, queues and identify pacing shared by several processes;
 # `rediss://` URLs use TLS. Also reads the cache projection
 # (`rda::redis::RedisCacheProjection`) for `rda::resolve`.
-redis = ["dep:rda-redis", "rda-redis/tls", "rda-redis/projection"]
+redis = ["dep:rda-redis", "rda-redis/projection"]
 # `redis` with Redis Cluster: `redis+cluster://host:port,host:port` URLs
 # and `rda::redis::RedisStore::cluster`.
 redis-cluster = ["redis", "rda-redis/cluster"]
 # Postgres as the bot's store (`Store::postgres`, `rda::postgres`):
 # key-value state, leases and queues shared by several processes;
 # `sslmode=require` URLs use TLS.
-postgres = ["dep:rda-postgres", "rda-postgres/tls"]
+postgres = ["dep:rda-postgres"]
 # `TransactionalJob::execute` (`rda::postgres`): add a job in a
 # `tokio_postgres` 0.7 transaction of your own, in one call.
 tokio-postgres-07 = ["postgres", "rda-postgres/tokio-postgres-07"]

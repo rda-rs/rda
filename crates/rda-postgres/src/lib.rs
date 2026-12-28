@@ -120,7 +120,7 @@
 //!
 //! # TLS
 //!
-//! With the feature `tls-aws-lc` or `tls-ring` (which include `tls`), a URL
+//! With the feature `tls-aws-lc` (on by default) or `tls-ring`, a URL
 //! with `sslmode=require` connects with TLS (rustls with that backend's
 //! provider, named explicitly, see `rda_rt::tls`) and checks the server's
 //! certificate with the operating system's verifier, like `verify-full`
@@ -153,7 +153,7 @@ pub use ledger::{
 pub use transaction::TransactionalJob;
 
 /// What to connect with TLS with; the same types as in `rda_rt::tls`.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 pub use rda_rt::tls::{Identity, TrustRoots};
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -239,9 +239,9 @@ impl PostgresStore {
             migrate: true,
             statement_timeout: Some(DEFAULT_STATEMENT_TIMEOUT),
             clock: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             roots: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             identity: None,
         }
     }
@@ -388,9 +388,9 @@ pub struct PostgresStoreBuilder {
     migrate: bool,
     statement_timeout: Option<Duration>,
     clock: Option<Arc<dyn Clock>>,
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     roots: Option<TrustRoots>,
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     identity: Option<Identity>,
 }
 
@@ -467,7 +467,7 @@ impl PostgresStoreBuilder {
     /// the operating system trusts: for a server whose certificate comes from
     /// a private authority, as with many managed databases. The connection
     /// uses TLS then, as with `sslmode=require`.
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
         self.roots = Some(roots);
         self
@@ -476,7 +476,7 @@ impl PostgresStoreBuilder {
     /// Shows a server that asks for one the client certificate `identity`
     /// (mutual TLS). The connection
     /// uses TLS then, as with `sslmode=require`.
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     pub fn tls_identity(mut self, identity: Identity) -> Self {
         self.identity = Some(identity);
         self
@@ -543,7 +543,7 @@ impl PostgresStoreBuilder {
                  for TLS or `sslmode=disable` for a plain connection",
             ));
         }
-        #[cfg(feature = "tls")]
+        #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
         if self.roots.is_some() || self.identity.is_some() {
             if config.get_ssl_mode() == SslMode::Disable {
                 return Err(StoreError::invalid(
@@ -553,9 +553,9 @@ impl PostgresStoreBuilder {
             }
             config.ssl_mode(SslMode::Require);
         }
-        #[cfg(feature = "tls")]
+        #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
         let own = (self.roots.as_ref(), self.identity.as_ref());
-        #[cfg(not(feature = "tls"))]
+        #[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
         let own = ();
         let tls = tls(&mut config, own)?;
         let mut first = pool::connect(&config, &tls).await?;
@@ -638,13 +638,13 @@ fn names_prefer(url: &str) -> bool {
 }
 
 /// The authorities and the client certificate the builder was given.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 type Own<'a> = (Option<&'a TrustRoots>, Option<&'a Identity>);
-#[cfg(not(feature = "tls"))]
+#[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
 type Own<'a> = ();
 
 /// How to secure connections with `config`: TLS for `sslmode=require`
-/// (feature `tls`), else plain connections.
+/// (with a TLS backend), else plain connections.
 fn tls(config: &mut tokio_postgres::Config, own: Own<'_>) -> Result<Tls, StoreError> {
     if config.get_ssl_mode() != SslMode::Require {
         // `prefer` would try TLS and fail on a certificate that cannot be
@@ -652,7 +652,7 @@ fn tls(config: &mut tokio_postgres::Config, own: Own<'_>) -> Result<Tls, StoreEr
         config.ssl_mode(SslMode::Disable);
         return Ok(Tls::None);
     }
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     {
         let client = rda_rt::tls::client_config_with(&[], own.0, own.1).map_err(|source| {
             StoreError::invalid(format!("postgres: cannot set up TLS: {source}"))
@@ -662,9 +662,9 @@ fn tls(config: &mut tokio_postgres::Config, own: Own<'_>) -> Result<Tls, StoreEr
             client,
         )))
     }
-    #[cfg(not(feature = "tls"))]
+    #[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
     let () = own;
-    #[cfg(not(feature = "tls"))]
+    #[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
     Err(StoreError::invalid(
         "postgres: the URL asks for TLS (`sslmode=require`), which needs the feature \
          `tls-aws-lc` or `tls-ring` of rda-postgres",
@@ -890,7 +890,7 @@ mod tests {
         assert!(!names_prefer("postgres://localhost/db?sslmode=disable"));
     }
 
-    #[cfg(not(feature = "tls"))]
+    #[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
     #[tokio::test]
     async fn tls_needs_the_feature() {
         let error = PostgresStore::connect("postgres://localhost/db?sslmode=require")
@@ -903,7 +903,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "tls"))]
+#[cfg(all(test, any(feature = "tls-aws-lc", feature = "tls-ring")))]
 mod tls_tests {
     use rda_base::rt::BoxFuture;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

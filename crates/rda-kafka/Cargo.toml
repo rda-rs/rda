@@ -15,8 +15,10 @@ categories = ["api-bindings", "asynchronous"]
 [features]
 default = ["tls-aws-lc"]
 # TLS connections to Kafka (`KafkaLogBuilder::tls`), with RDA's rustls
-# configuration (`rda_rt::tls`). The client compiles ring for it whatever
-# the backend, so ring is on here as well; aws-lc-rs is used when it is on.
+# configuration (`rda_rt::tls`). In the other crates the backend alone is
+# enough. Here it is a feature of its own, because the client compiles ring
+# for it whatever the backend, so ring is on here as well; aws-lc-rs is used
+# when it is on.
 tls = ["rskafka/transport-tls", "rda-rt/tls-ring"]
 # The TLS backend (see `rda_rt::tls`).
 tls-aws-lc = ["rda-rt/tls-aws-lc", "rda-gateway/tls-aws-lc"]

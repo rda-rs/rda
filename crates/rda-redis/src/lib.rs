@@ -129,8 +129,8 @@
 //! hold a lease. The fence protects the writes RDA makes; make your own
 //! effects safe to repeat.
 //!
-//! `rediss://` URLs need the feature `tls-aws-lc` or `tls-ring` (which
-//! include `tls`): rustls with that backend, checking the server's
+//! `rediss://` URLs need the feature `tls-aws-lc` (on by default) or
+//! `tls-ring`: rustls with that backend, checking the server's
 //! certificate against the operating system's root certificates. Without
 //! them such a URL fails to connect with an error that says so. redis
 //! takes rustls's process-wide crypto provider, which rustls picks by
@@ -174,7 +174,7 @@ pub use projection::{DEFAULT_PROJECTION_TTL, RedisCacheProjection};
 pub use ratelimit::RedisSharedCounters;
 
 /// What to connect with TLS with; the same types as in `rda_rt::tls`.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 pub use rda_rt::tls::{Identity, TrustRoots};
 use std::fmt;
 use std::sync::Arc;
@@ -194,7 +194,7 @@ use rda_rt as _;
 /// rustls configuration from rustls's process-wide provider, which rustls
 /// picks by itself only when exactly one is compiled in; with both
 /// backends and none installed it would panic at the first connection.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 fn tls_provider_ready() -> Result<(), StoreError> {
     use rda_rt::tls::TlsBackend;
 
@@ -271,9 +271,9 @@ impl RedisStore {
             target: Target::parse(url),
             prefix: "rda:".into(),
             clock: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             roots: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             identity: None,
         }
     }
@@ -304,9 +304,9 @@ impl RedisStore {
             target: Target::Cluster(nodes.into_iter().map(Into::into).collect()),
             prefix: "rda:".into(),
             clock: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             roots: None,
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             identity: None,
         }
     }
@@ -414,9 +414,9 @@ pub struct RedisStoreBuilder {
     target: Target,
     prefix: Box<str>,
     clock: Option<Arc<dyn Clock>>,
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     roots: Option<TrustRoots>,
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     identity: Option<Identity>,
 }
 
@@ -443,7 +443,7 @@ impl RedisStoreBuilder {
     /// the operating system trusts: for a server whose certificate comes from
     /// a private authority, as with many managed databases. Needs
     /// a `rediss://` URL.
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     pub fn tls_roots(mut self, roots: TrustRoots) -> Self {
         self.roots = Some(roots);
         self
@@ -452,7 +452,7 @@ impl RedisStoreBuilder {
     /// Shows a server that asks for one the client certificate `identity`
     /// (mutual TLS). Needs
     /// a `rediss://` URL.
-    #[cfg(feature = "tls")]
+    #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
     pub fn tls_identity(mut self, identity: Identity) -> Self {
         self.identity = Some(identity);
         self
@@ -488,7 +488,7 @@ impl RedisStoreBuilder {
             Target::Cluster(nodes) => nodes.as_slice(),
             Target::Invalid(error) => return Err(StoreError::invalid(error.clone())),
         };
-        #[cfg(feature = "tls")]
+        #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
         let certificates = {
             let encrypted = |url: &String| {
                 url.get(..9)
@@ -506,7 +506,7 @@ impl RedisStoreBuilder {
             own
         };
         let open = |url: &String| {
-            #[cfg(feature = "tls")]
+            #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
             if let Some(certificates) = &certificates {
                 return redis::Client::build_with_tls(url.as_str(), certificates.clone());
             }
@@ -538,7 +538,7 @@ impl RedisStoreBuilder {
                     .response_timeout(RESPONSE_TIMEOUT)
                     .retries(3)
                     .max_retry_wait(2_000);
-                #[cfg(feature = "tls")]
+                #[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
                 let builder = match certificates {
                     Some(certificates) => builder.certs(certificates),
                     None => builder,
@@ -581,7 +581,7 @@ impl fmt::Debug for RedisStoreBuilder {
 
 /// The authorities and the client certificate as the Redis client takes them;
 /// `None` for the operating system's authorities and no certificate.
-#[cfg(feature = "tls")]
+#[cfg(any(feature = "tls-aws-lc", feature = "tls-ring"))]
 fn certificates(
     roots: Option<&TrustRoots>,
     identity: Option<&Identity>,
@@ -868,7 +868,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "tls"))]
+#[cfg(all(test, any(feature = "tls-aws-lc", feature = "tls-ring")))]
 mod tls_tests {
     use rda_base::rt::BoxFuture;
     use tokio::io::AsyncReadExt as _;

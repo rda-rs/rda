@@ -53,7 +53,7 @@ Fields Discord adds later do not break parsing.
 | `framework` | yes | Commands, components, modals, middleware and the prelude: the part gateway bots and HTTP-mode bots share. |
 | `cache` | yes | The in-memory cache (`rda::cache`, `Arc<Cache>` parameters, old values on update events). |
 | `memstats` | no | Estimated cache memory per resource: `cache.stats().bytes_by_resource()` and the `rda_cache_bytes_estimate` metric. Implies `cache`. |
-| `tls-aws-lc` | yes | TLS (REST, gateway, voice, Lavalink, `rediss://`, Postgres) and signature checks through aws-lc-rs; needs a C toolchain. Takes precedence over `tls-ring` when both are on. Native builds need it or `tls-ring`. |
+| `tls-aws-lc` | yes | TLS (REST, gateway, voice, Lavalink, Redis, Postgres, NATS) and signature checks through aws-lc-rs; needs a C toolchain. Takes precedence over `tls-ring` when both are on. Native builds need it or `tls-ring`. |
 | `tls-ring` | no | The same through ring: faster to build and fewer requirements, but no post-quantum key exchange. Use with `default-features = false` to leave aws-lc-rs out. With both backends on, a `rediss://` store needs a crypto provider installed at the start of `main`, because the Redis client takes rustls's process-wide one. |
 | `compress-zlib` | yes | zlib-stream compression of gateway traffic (pure Rust). |
 | `compress-zstd` | no | zstd-stream compression of gateway traffic; compiles the C zstd library. |
@@ -115,6 +115,11 @@ covers and what it does not, how Discord's changes and deprecations are
 handled, the MSRV policy and which releases receive fixes.
 
 ## TLS backends
+
+A backend feature is all that encrypted connections need, in `rda` and in each
+lower-level crate: `tls-aws-lc`, the default, or `tls-ring`. The one exception
+is Kafka, which also needs `kafka-tls` (`tls` of `rda-kafka`): its client
+compiles ring for it even next to aws-lc-rs.
 
 The default backend (aws-lc-rs) compiles a C library, so you need a C
 toolchain: `cc` or `clang` on Linux and macOS, the Visual Studio build
