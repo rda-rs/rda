@@ -677,6 +677,12 @@ need none of it.
 
 ### Added
 
+- `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It
+  says when to renew it, when to stop relying on it and what the answer to a
+  renewal means (`Renewal`), and it counts the time the computer was
+  suspended.
+- `store::conformance::FlakyLeases`: a lease store for tests that fails,
+  answers late or never answers when the test tells it to.
 - `TaskCtx` and `JobCtx` have `commands`, `persistent_views`, `wait_for` and
   `collect`, and `JobCtx` also has `shards` and `latency`, as event handlers
   do. In a runner or worker started without a client, `persistent_views`,
@@ -1557,6 +1563,11 @@ need none of it.
 
 ### Changed
 
+- Log broker: a stopping consumer waits at most two seconds for a call of the
+  log or the store, gives its partitions up side by side, and takes no new
+  ones.
+- `rda-gateway`: the log broker's consumer gives a store call up that does not
+  answer before its next lease renewals are due.
 - Postgres: a refused login, an unknown database and a missing right, table or
   schema are `StoreErrorKind::Invalid` errors instead of `Unavailable`, as for
   Redis and Kafka, so they no longer count as worth trying again. An
@@ -1890,6 +1901,41 @@ need none of it.
 
 ### Fixed
 
+- Voice: jumping in a decoded track could lose the first 20 ms after the jump,
+  and a jump past the end could leave the track silent instead of ending it.
+- A debug build of a bot no longer overflows the 1 MiB stack that the main
+  thread has on Windows when it runs under `#[tokio::main]`.
+- Redis broker: a consumer whose account lacks the right to acknowledge events
+  now ends with that error instead of handling the events again until they are
+  quarantined.
+- Redis broker: a stopping consumer gives its partitions up side by side and
+  within five seconds, and does not wait for ever to acknowledge events, also
+  when Redis does not answer.
+- Log broker: a consumer whose log or store did not answer could not stop. It
+  kept its partitions until the client gave up on the shutdown, and they moved
+  only after their lease ran out.
+- Redis broker: a call that took long, such as one waiting for a lost
+  connection, stopped a consumer from renewing the leases of all its
+  partitions, and one partition whose lease could not be taken kept it from
+  taking the others.
+- Redis broker: a consumer whose account lacks the right to claim pending
+  events, to create the consumer group again or to quarantine an event now
+  ends with that error instead of trying again for ever.
+- Jobs: the time a computer was suspended counts in the claims of running and
+  waiting jobs. A worker that wakes up no longer goes on with a job that
+  another worker may have taken over.
+- Brokers (log and Redis): a consumer whose request for a partition was
+  answered late relied on the lease for too long, so two workers could handle
+  the same events. The lease now counts from the request.
+- Log broker: a store call that never answered stopped a consumer from
+  renewing the leases of all its partitions, and one partition whose lease
+  could not be taken kept it from taking the others.
+- After a computer was suspended, broker partitions, shard sessions and the
+  slots of a queue's global limit count the time it slept: a process that
+  wakes up no longer goes on with work another process may have taken over.
+- OAuth2: the refresh of a token no longer goes on renewing a lease that was
+  lost.
+- `rda-proxy gateway` says which task crashed when a shard ends with a panic.
 - `idle` of a collection of clicks or events (`ComponentStream`,
   `CollectStream`) counts from the last one taken, or from the start, instead
   of from the latest call of `next()`: in a `select!` loop with a shorter
