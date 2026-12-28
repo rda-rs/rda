@@ -1190,6 +1190,11 @@ need none of it.
   deprecated, as Discord says.
 - `rda-test`: `react`, `unreact`, `member_join`, `member_leave` and `say_with`
   of a `TestClient`.
+- The builders of `WebhookHttp` and `OAuth` have the settings of the one of
+  `Http` that apply to them: `timeout`, `upload_timeout`, `network_proxy`,
+  `metrics`, `dry_run`, `invalid_request_limit`, `base_url`, `transport` and
+  `user_agent_suffix`. `OAuthBuilder::build_default` builds without a runtime
+  and a clock, as `HttpBuilder::build_default` does.
 
 ### Changed
 

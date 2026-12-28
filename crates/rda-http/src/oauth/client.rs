@@ -21,7 +21,7 @@ use crate::client::{Body, Http, HttpBuilder, RawResponse};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, encode, parse_json};
 use crate::route::{Major, Method, Route, RouteKind};
-use crate::transport::{Transport, TransportError};
+use crate::transport::TransportError;
 
 /// The token endpoints only accept form bodies.
 // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (the warning below
@@ -87,25 +87,7 @@ impl OAuthBuilder {
         self
     }
 
-    /// Sends requests to `url` instead of Discord, for example a REST proxy.
-    /// Give it without a trailing slash, including the API version path.
-    pub fn base_url(mut self, url: impl Into<String>) -> Self {
-        self.http = self.http.base_url(url);
-        self
-    }
-
-    /// Sends requests through `transport` instead of the default
-    /// `ReqwestTransport` (for tests, recording or a custom HTTP stack).
-    pub fn transport(mut self, transport: Arc<dyn Transport>) -> Self {
-        self.http = self.http.transport(transport);
-        self
-    }
-
-    /// Appends `suffix` to the `User-Agent` header.
-    pub fn user_agent_suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.http = self.http.user_agent_suffix(suffix);
-        self
-    }
+    crate::client::http_settings!();
 
     /// Creates the client and starts its rate limiter on `runtime`.
     ///
@@ -131,6 +113,47 @@ impl OAuthBuilder {
             redirect_uri: self.redirect_uri,
         };
         Ok((oauth, task))
+    }
+
+    /// Creates the client on the default runtime and clock, as
+    /// [`HttpBuilder::build_default`] does for [`Http`]: the rate limiter
+    /// runs as a background task on the current tokio runtime (on
+    /// `wasm32`, the JavaScript event loop) until the client and all of
+    /// its clones are dropped.
+    ///
+    /// # Errors
+    ///
+    /// As for [`build`](Self::build): the default transport cannot be
+    /// created (TLS initialization) or the user agent suffix is not a
+    /// valid header value.
+    ///
+    /// # Panics
+    ///
+    /// On native targets, when called outside a tokio runtime: the rate
+    /// limiter task is spawned on the current one.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// use rda_http::oauth::{ClientSecret, OAuth};
+    /// use rda_model::id::ApplicationId;
+    ///
+    /// let oauth = OAuth::builder(ApplicationId::new(157730590492196864).unwrap())
+    ///     .client_secret(ClientSecret::new(std::env::var("DISCORD_CLIENT_SECRET")?))
+    ///     .redirect_uri("https://example.com/callback")
+    ///     .build_default()?;
+    /// # let _ = oauth; Ok(()) }
+    /// ```
+    #[cfg(any(not(target_arch = "wasm32"), feature = "fetch"))]
+    #[cfg_attr(docsrs, doc(cfg(any(not(target_arch = "wasm32"), feature = "fetch"))))]
+    pub fn build_default(self) -> Result<OAuth, TransportError> {
+        Ok(OAuth {
+            http: self.http.build_default()?,
+            client_id: self.client_id,
+            secret: self.secret,
+            redirect_uri: self.redirect_uri,
+        })
     }
 }
 

@@ -36,7 +36,7 @@ use crate::client::{Http, HttpBuilder, Priority};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, segment};
 use crate::route::{Major, Method, Route, RouteKind};
-use crate::transport::{Transport, TransportError};
+use crate::transport::TransportError;
 
 /// The ID and token of a webhook: everything needed to use it.
 ///
@@ -286,33 +286,7 @@ pub struct WebhookHttpBuilder {
 }
 
 impl WebhookHttpBuilder {
-    /// Sends requests to `url` instead of Discord, for example a REST proxy.
-    /// Give it without a trailing slash, including the API version path.
-    pub fn base_url(mut self, url: impl Into<String>) -> Self {
-        self.http = self.http.base_url(url);
-        self
-    }
-
-    /// Sends requests through `transport` instead of the default
-    /// `ReqwestTransport` (for tests, recording or a custom HTTP stack).
-    pub fn transport(mut self, transport: Arc<dyn Transport>) -> Self {
-        self.http = self.http.transport(transport);
-        self
-    }
-
-    /// Appends `suffix` to the `User-Agent` header.
-    pub fn user_agent_suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.http = self.http.user_agent_suffix(suffix);
-        self
-    }
-
-    /// Lowers the number of invalid requests (401, 403, 429) per ten minutes
-    /// the brakes allow, from Discord's 10,000; see
-    /// [`HttpBuilder::invalid_request_limit`].
-    pub fn invalid_request_limit(mut self, limit: u32) -> Self {
-        self.http = self.http.invalid_request_limit(limit);
-        self
-    }
+    crate::client::http_settings!();
 
     /// Creates the client and starts its rate limiter on `runtime`.
     ///

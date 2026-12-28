@@ -516,6 +516,88 @@ pub struct HttpBuilder {
     network_proxy: Option<NetworkProxy>,
 }
 
+/// The settings of [`HttpBuilder`] that make sense for every client built on
+/// one, as methods of a builder with the field `http: HttpBuilder`.
+macro_rules! http_settings {
+    () => {
+        /// How long one attempt of a request may take once it is sent; see
+        /// [`HttpBuilder::timeout`](crate::client::HttpBuilder::timeout).
+        /// The default is 15 seconds.
+        pub fn timeout(mut self, timeout: std::time::Duration) -> Self {
+            self.http = self.http.timeout(timeout);
+            self
+        }
+
+        /// How long one attempt of an upload may take; see
+        /// [`HttpBuilder::upload_timeout`](crate::client::HttpBuilder::upload_timeout).
+        /// The default is 120 seconds.
+        pub fn upload_timeout(mut self, timeout: std::time::Duration) -> Self {
+            self.http = self.http.upload_timeout(timeout);
+            self
+        }
+
+        /// Reaches Discord through the outbound HTTP proxy `proxy` instead
+        /// of the one of the environment; see
+        /// [`HttpBuilder::network_proxy`](crate::client::HttpBuilder::network_proxy).
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn network_proxy(mut self, proxy: crate::transport::NetworkProxy) -> Self {
+            self.http = self.http.network_proxy(proxy);
+            self
+        }
+
+        /// Reports the client's REST metrics to `sink`; see
+        /// [`HttpBuilder::metrics`](crate::client::HttpBuilder::metrics).
+        /// Off by default.
+        pub fn metrics(mut self, sink: std::sync::Arc<dyn rda_base::metrics::MetricsSink>) -> Self {
+            self.http = self.http.metrics(sink);
+            self
+        }
+
+        /// Runs the client as a [dry run](crate::dry_run), which sends
+        /// reads only; see
+        /// [`HttpBuilder::dry_run`](crate::client::HttpBuilder::dry_run).
+        /// Off by default.
+        pub fn dry_run(mut self, dry_run: crate::dry_run::DryRun) -> Self {
+            self.http = self.http.dry_run(dry_run);
+            self
+        }
+
+        /// Lowers the number of invalid requests (401, 403, 429) per ten
+        /// minutes the brakes allow, from Discord's 10,000; see
+        /// [`HttpBuilder::invalid_request_limit`](crate::client::HttpBuilder::invalid_request_limit).
+        pub fn invalid_request_limit(mut self, limit: u32) -> Self {
+            self.http = self.http.invalid_request_limit(limit);
+            self
+        }
+
+        /// Sends requests to `url` instead of Discord, for example a REST
+        /// proxy. Give it without a trailing slash, including the API
+        /// version path.
+        pub fn base_url(mut self, url: impl Into<String>) -> Self {
+            self.http = self.http.base_url(url);
+            self
+        }
+
+        /// Sends requests through `transport` instead of the default
+        /// `ReqwestTransport` (for tests, recording or a custom HTTP stack).
+        pub fn transport(
+            mut self,
+            transport: std::sync::Arc<dyn crate::transport::Transport>,
+        ) -> Self {
+            self.http = self.http.transport(transport);
+            self
+        }
+
+        /// Appends `suffix` to the `User-Agent` header.
+        pub fn user_agent_suffix(mut self, suffix: impl Into<String>) -> Self {
+            self.http = self.http.user_agent_suffix(suffix);
+            self
+        }
+    };
+}
+
+pub(crate) use http_settings;
+
 /// How long one attempt may take.
 #[derive(Clone, Copy)]
 struct Timeouts {

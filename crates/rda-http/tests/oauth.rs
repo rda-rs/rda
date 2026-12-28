@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bytes::Bytes;
 use rda_base::rt::BoxFuture;
@@ -234,6 +235,26 @@ async fn the_expiry_counts_from_when_the_request_was_started() {
         grant.expires_at().to_wall(),
         Wall::from_unix_millis(604_801_000)
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_builder_passes_its_settings_to_the_client() {
+    let script = Script::new([response(200, TOKEN_RESPONSE)]);
+    let clock = TestClock::new(Wall::from_unix_millis(1_000));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (oauth, _task) = OAuth::builder(app())
+        .client_secret(ClientSecret::new("client-secret"))
+        .base_url("https://discord.test/api/v10")
+        .user_agent_suffix("my-site/1.0")
+        .timeout(Duration::from_secs(2))
+        .upload_timeout(Duration::from_secs(4))
+        .invalid_request_limit(100)
+        .transport(script.clone())
+        .build(&runtime, Arc::new(clock))
+        .unwrap();
+    oauth.refresh(&RefreshToken::new("r")).await.unwrap();
+    let agent = header(&script.seen()[0], "user-agent").unwrap().to_owned();
+    assert!(agent.ends_with("my-site/1.0"), "{agent}");
 }
 
 #[tokio::test(start_paused = true)]
