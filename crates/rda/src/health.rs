@@ -661,17 +661,24 @@ impl HealthMonitor {
     }
 
     /// A new generation of shards replaced the old one: its shards are
-    /// `shards`, each already connected (the cut-over waits for every
-    /// `READY`), so they start ready; their guilds keep arriving as
-    /// `GUILD_CREATE`s the old shards had delivered before.
-    pub(crate) fn reshard(&self, shards: std::ops::Range<u32>) {
+    /// `shards`. Those that are `connected` start ready; their guilds keep
+    /// arriving as `GUILD_CREATE`s the old shards had delivered before. One
+    /// that lost its connection just before the cut-over, or did not have
+    /// one yet, is offline from now on; the handlers still believe that it
+    /// is up, so the next attempt that fails tells them.
+    pub(crate) fn reshard(&self, shards: std::ops::Range<u32>, connected: impl Fn(u32) -> bool) {
         let now = self.clock.mono();
         let mut monitor = self.lock();
         monitor.first = shards.start;
         monitor.shards = shards
-            .map(|_| {
+            .map(|shard| {
                 let mut slot = Slot::new(now);
-                slot.stage = Stage::Ready;
+                if connected(shard) {
+                    slot.stage = Stage::Ready;
+                } else {
+                    slot.stage = Stage::Resuming;
+                    slot.down_since = Some(now);
+                }
                 slot.ever_ready = true;
                 slot.up = true;
                 slot.announced = true;

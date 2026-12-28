@@ -30,7 +30,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::Clock;
@@ -349,8 +349,8 @@ pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<Gen
     steps
 }
 
-/// The frame filter of a new generation's shards: it notices when each of
-/// them received `READY`, holds the generation until it is
+/// The frame filter of a new generation's shards: it follows which of them
+/// are connected, holds the generation until it is
 /// [released](Self::release), and then deduplicates through an
 /// [`Overlap`].
 ///
@@ -369,7 +369,9 @@ pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<Gen
 pub struct ReadyWatch {
     overlap: OverlapGeneration,
     total: usize,
-    ready: Mutex<HashSet<u32>>,
+    /// The shards connected now: in with `READY` or `RESUMED`, out when the
+    /// connection ends.
+    connected: Mutex<HashSet<u32>>,
     notify: Notify,
     held: Option<AtomicBool>,
 }
@@ -389,7 +391,7 @@ impl ReadyWatch {
         Self {
             overlap: overlap.generation(),
             total: usize::try_from(shards).unwrap_or(usize::MAX),
-            ready: Mutex::default(),
+            connected: Mutex::default(),
             notify: Notify::new(),
             held,
         }
@@ -412,16 +414,26 @@ impl ReadyWatch {
             .is_some_and(|held| held.load(Ordering::Acquire))
     }
 
-    /// How many of the shards received `READY` so far.
-    pub fn ready_shards(&self) -> usize {
-        self.ready
+    fn connected(&self) -> MutexGuard<'_, HashSet<u32>> {
+        // The lock guards plain data and runs no other code.
+        self.connected
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .len()
     }
 
-    /// Waits until every shard received `READY`. A shard counts once,
-    /// however many sessions it starts.
+    /// How many of the shards are connected now.
+    pub fn ready_shards(&self) -> usize {
+        self.connected().len()
+    }
+
+    /// Whether `shard` is connected now: it received `READY` or `RESUMED`,
+    /// and its connection has not ended since.
+    pub fn is_connected(&self, shard: u32) -> bool {
+        self.connected().contains(&shard)
+    }
+
+    /// Waits until every shard is connected at the same time. A shard that
+    /// lost its connection meanwhile counts again once it is back.
     pub async fn all_ready(&self) {
         loop {
             let notified = self.notify.notified();
@@ -439,10 +451,11 @@ impl FrameFilter for ReadyWatch {
             .ok()
             .and_then(|envelope| envelope.event_name(frame));
         // discord: discord-api-docs developers/events/gateway.mdx: READY
-        // is the first dispatch of a new session.
-        if name == Some(b"READY".as_slice()) {
-            let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
-            if ready.insert(shard) && ready.len() >= self.total {
+        // is the first dispatch of a new session, RESUMED the last one of
+        // a replay.
+        if matches!(name, Some(b"READY" | b"RESUMED")) {
+            let mut connected = self.connected();
+            if connected.insert(shard) && connected.len() >= self.total {
                 self.notify.notify_waiters();
             }
         }
@@ -450,6 +463,10 @@ impl FrameFilter for ReadyWatch {
             return name != Some(b"INTERACTION_CREATE".as_slice());
         }
         self.overlap.admit(shard, frame)
+    }
+
+    fn disconnected(&self, shard: u32) {
+        self.connected().remove(&shard);
     }
 }
 
@@ -653,6 +670,21 @@ mod tests {
     /// A dispatch frame named `name`.
     fn frame(name: &str) -> Vec<u8> {
         format!(r#"{{"op":0,"s":1,"t":"{name}","d":{{}}}}"#).into_bytes()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_waits_for_all_shards_to_be_connected_at_once() {
+        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
+        let watch = ReadyWatch::held(Overlap::new(clock, Duration::from_secs(30)), 2);
+        watch.admit(0, &frame("READY"));
+        watch.disconnected(0);
+        watch.admit(1, &frame("READY"));
+        assert!(!watch.is_connected(0) && watch.is_connected(1));
+        let waited = tokio::time::timeout(Duration::from_secs(60), watch.all_ready()).await;
+        assert!(waited.is_err(), "shard 0 is offline");
+        watch.admit(0, &frame("RESUMED"));
+        assert!(watch.is_connected(0));
+        watch.all_ready().await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -1619,6 +1619,10 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- Resharding waits until all new shards are connected at the same time. A shard
+  that lost its connection while the others still connected left its servers
+  without events after the switch, and `Client::health` and `Client::shards`
+  showed it as ready.
 - `LocalStore` works again after the disk was full or failed for a moment. Every
   later operation failed until the bot was restarted.
 - A shard that starts a new session while the bot's event queues are full keeps

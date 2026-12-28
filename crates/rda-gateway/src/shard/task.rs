@@ -495,6 +495,9 @@ pub async fn run(
             exit = stopping => exit,
         }
     };
+    if let Some(filter) = &shard.filter {
+        filter.disconnected(shard.number);
+    }
     if exit == ShardExit::Cancelled && shard.stopping() {
         tracing::info!(
             shard = shard.number,
@@ -574,6 +577,9 @@ async fn supervise(shard: &mut Shard, cancel: &Cancellation) -> ShardExit {
             shard.backpressure_level(LEVEL_OFFLINE);
         }
         reconnects = reconnects.saturating_add(1);
+        if let Some(filter) = &shard.filter {
+            filter.disconnected(shard.number);
+        }
         let told = shard.events.try_send(ShardEvent::Disconnected {
             code,
             will_reconnect,

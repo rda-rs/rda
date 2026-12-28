@@ -360,6 +360,7 @@ pub(super) fn launch_late(
                     cancel: launcher.stop.child(),
                     presence: launcher.inner.presences.version(),
                     parks: Vec::new(),
+                    watch: None,
                 },
                 None,
             )

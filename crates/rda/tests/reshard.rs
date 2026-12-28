@@ -185,7 +185,22 @@ async fn sharding_required_starts_a_new_generation_without_losing_or_repeating_e
         .dispatch("MESSAGE_DELETE", &deleted(5))
         .await
         .unwrap();
+    // Shard 0 loses its connection before the last one is ready: the old
+    // generation serves on until shard 0 is back.
+    new[0].close(4000, "Unknown error").await.unwrap();
+    let mut back = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    back.hello(45_000).await.unwrap();
+    timeout(LIMIT, back.expect_op(6)).await.unwrap().unwrap();
     new[2].ready("new-2", "").await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(500), old[0].expect_close())
+            .await
+            .is_err(),
+        "the old shard still serves"
+    );
+    back.set_seq(1);
+    back.dispatch("RESUMED", "{}").await.unwrap();
+    new[0] = back;
     new[2]
         .dispatch("MESSAGE_DELETE", &deleted(5))
         .await

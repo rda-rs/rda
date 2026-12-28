@@ -96,6 +96,9 @@ pub(super) struct Generation {
     /// the client keeps them elsewhere or does not persist sessions.
     #[cfg_attr(not(feature = "persist"), allow(dead_code))]
     pub(super) parks: Vec<SessionPark>,
+    /// Follows which of its shards are connected; `None` for the shards the
+    /// client started with, and when it runs none.
+    pub(super) watch: Option<Arc<ReadyWatch>>,
 }
 
 /// Starts generations of shards; everything they share.
@@ -140,7 +143,7 @@ impl Launcher {
     /// Starts generation `number` with the shards of `range` *held*: they
     /// connect and their events reach the cache, but no handler, until the
     /// returned watch is [released](ReadyWatch::release). The watch also
-    /// tells when every shard of `range` received `READY`. Used when the
+    /// tells when every shard of `range` is connected. Used when the
     /// shards of a bot run in several processes, so the old generation of
     /// another process serves a guild until every process cuts over.
     /// `configure` adjusts each shard's options.
@@ -154,13 +157,14 @@ impl Launcher {
             self.overlap.clone(),
             range.end() - range.start(),
         ));
-        let generation = self.launch_with(
+        let mut generation = self.launch_with(
             number,
             range,
             Arc::clone(&watch) as Arc<dyn FrameFilter>,
             Some(Arc::clone(&watch)),
             configure,
         );
+        generation.watch = Some(Arc::clone(&watch));
         (generation, watch)
     }
 
@@ -195,6 +199,7 @@ impl Launcher {
             cancel,
             presence,
             parks: Vec::new(),
+            watch: None,
         }
     }
 
@@ -340,7 +345,10 @@ impl Launcher {
         let inner = &self.inner;
         let range = generation.range;
         self.current.store(generation.number, Ordering::Release);
-        inner.health.reshard(generation.shards.clone());
+        let watch = generation.watch.take();
+        inner.health.reshard(generation.shards.clone(), |shard| {
+            watch.as_ref().is_none_or(|watch| watch.is_connected(shard))
+        });
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
         self.catch_up_presence(generation.presence);
@@ -449,6 +457,7 @@ impl Launcher {
         );
         generation.parks = parks;
         watch.all_ready().await;
+        generation.watch = Some(watch);
         Ok(generation)
     }
 }

@@ -52,6 +52,14 @@ pub const DEFAULT_OVERLAP_WINDOW: Duration = Duration::from_secs(30);
 pub trait FrameFilter: std::fmt::Debug + MaybeSend + MaybeSync + 'static {
     /// Whether `shard` passes `frame` (the whole decompressed frame) on.
     fn admit(&self, shard: u32, frame: &[u8]) -> bool;
+
+    /// `shard` lost its connection, or stopped. Runs on the shard's IO task
+    /// like [`admit`](Self::admit), so the two arrive in the order things
+    /// happened: the `READY` or `RESUMED` of a later connection comes after
+    /// this call. Does nothing by default.
+    fn disconnected(&self, shard: u32) {
+        let _ = shard;
+    }
 }
 
 /// The filter of one generation of shards sharing an [`Overlap`]; made with

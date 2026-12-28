@@ -428,6 +428,22 @@ fn a_lost_connection_is_handed_on_once_and_only_by_the_serving_generation() {
     assert_eq!(told(), [lost(true), lost(false)]);
 }
 
+#[test]
+fn a_shard_offline_at_the_cut_over_is_not_shown_as_ready() {
+    let (monitor, _) = monitor();
+    monitor.begin();
+    monitor.set_shards(0..1, true);
+    monitor.ready(0, []);
+    monitor.reshard(0..2, |shard| shard == 0);
+    assert_eq!(
+        monitor.snapshot().shards(),
+        &[ShardReadiness::Ready, ShardReadiness::Resuming]
+    );
+    assert!(monitor.is_up(1), "its loss was not announced yet");
+    monitor.resumed(1);
+    assert_eq!(monitor.snapshot().shards()[1], ShardReadiness::Ready);
+}
+
 #[tokio::test(start_paused = true)]
 async fn all_shards_are_ready_when_the_last_one_was_once() {
     let (monitor, clock) = monitor();
