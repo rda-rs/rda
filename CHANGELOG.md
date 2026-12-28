@@ -1613,6 +1613,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- One unusually long rate limit window no longer makes all later windows of
+  its bucket as long, which let requests wait, or fail, that Discord would have
+  accepted.
 - The first message of a forum post (`create_post`) passes the outgoing
   middleware, and with it the client's default for mentions, like every other
   message sent through a context.

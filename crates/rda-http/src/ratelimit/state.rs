@@ -42,7 +42,10 @@ struct Bucket {
     limit: u32,
     remaining: u32,
     reset_at: Mono,
-    /// The longest `reset_after` seen: the best estimate of the window.
+    /// Whether `reset_at` is only [`refresh`](Self::refresh)'s guess.
+    provisional: bool,
+    /// How long a window is: what the last response to the first request of
+    /// one said, or the longest `reset_after` seen since.
     window: Duration,
     /// Requests that were let through and have no response yet, on all the
     /// routes that lead here.
@@ -55,8 +58,8 @@ impl Bucket {
     /// The refilled window gets a provisional end one window from now, so
     /// at most `limit` requests go before a response reports the real reset;
     /// without it every later check at the same instant would refill again.
-    /// The responses of the new window then only move the end later (see
-    /// [`Limiter::update`]).
+    /// The response to the first request of the new window corrects it, the
+    /// others only move the end later (see [`Limiter::update`]).
     ///
     /// Requests still in flight take a slot of the new window: Discord counts
     /// a request when it arrives, so a slow one that left in the old window
@@ -68,6 +71,7 @@ impl Bucket {
             // changes the limit.
             self.remaining = self.limit.max(1).saturating_sub(self.in_flight);
             self.reset_at = now + self.window;
+            self.provisional = true;
         }
     }
 }
@@ -293,6 +297,7 @@ impl Limiter {
                 limit: headers.limit,
                 remaining: headers.remaining,
                 reset_at,
+                provisional: false,
                 window: headers.reset_after,
                 in_flight: 0,
             });
@@ -302,17 +307,32 @@ impl Limiter {
                 bucket.in_flight = bucket.in_flight.saturating_sub(landed);
             }
             bucket.limit = headers.limit;
-            bucket.window = bucket.window.max(headers.reset_after);
+            // The answer to the first request of a window tells exactly how
+            // long it is. One long window (Discord changes them, and some
+            // limits are longer now and then) must not make all later ones
+            // as long. A 429 is about a limit that may be another one.
+            let first = too_many.is_none() && headers.remaining.saturating_add(1) >= headers.limit;
+            if first {
+                bucket.window = headers.reset_after;
+            } else if too_many.is_none() {
+                bucket.window = bucket.window.max(headers.reset_after);
+            }
             if now >= bucket.reset_at {
                 // A new window: the response is the newest information, but
                 // does not know what has not arrived yet.
                 bucket.remaining = headers.remaining.saturating_sub(bucket.in_flight);
                 bucket.reset_at = reset_at;
+                bucket.provisional = false;
             } else {
                 // Responses of one window can arrive out of order: keep the
                 // most pessimistic view.
                 bucket.remaining = bucket.remaining.min(headers.remaining);
-                bucket.reset_at = bucket.reset_at.max(reset_at);
+                bucket.reset_at = if first && bucket.provisional {
+                    reset_at
+                } else {
+                    bucket.reset_at.max(reset_at)
+                };
+                bucket.provisional &= !first;
             }
         }
         if let Some(too_many) = too_many {
@@ -469,6 +489,54 @@ mod tests {
         assert!(
             kept <= PRUNE_FLOOR * 2 + 2,
             "{kept} entries kept for interactions whose buckets expired"
+        );
+    }
+
+    #[test]
+    fn one_long_window_does_not_lengthen_the_later_ones() {
+        let mut limiter = Limiter::new(50);
+        let kind = RouteKind::Standard;
+        let mut answered = |now, remaining, reset_after| {
+            let headers = headers("b", 2, remaining, reset_after);
+            limiter.check(MESSAGES, kind, at(now));
+            limiter.update(MESSAGES, kind, Some(&headers), None, at(now));
+        };
+        answered(0, 1, 60_000);
+        answered(1, 0, 59_999);
+        // The next window has the usual five seconds.
+        answered(60_000, 1, 5000);
+        answered(60_001, 0, 4999);
+        assert_eq!(
+            limiter.check(MESSAGES, kind, at(60_002)),
+            Decision::Until(at(65_000))
+        );
+        assert_eq!(limiter.check(MESSAGES, kind, at(65_000)), Decision::Go);
+        assert_eq!(limiter.check(MESSAGES, kind, at(65_000)), Decision::Go);
+        assert_eq!(
+            limiter.check(MESSAGES, kind, at(65_000)),
+            Decision::Until(at(70_000)),
+            "the guess for the window after it is right too"
+        );
+    }
+
+    #[test]
+    fn a_429_does_not_teach_how_long_a_window_is() {
+        let mut limiter = Limiter::new(50);
+        let kind = RouteKind::Standard;
+        limiter.check(MESSAGES, kind, at(0));
+        let usual = headers("b", 1, 0, 1000);
+        limiter.update(MESSAGES, kind, Some(&usual), None, at(0));
+        limiter.check(MESSAGES, kind, at(1000));
+        let too_many = TooMany {
+            retry_after: Duration::from_secs(60),
+            kind: TooManyKind::Bucket,
+        };
+        let long = headers("b", 1, 0, 60_000);
+        limiter.update(MESSAGES, kind, Some(&long), Some(too_many), at(1000));
+        assert_eq!(limiter.check(MESSAGES, kind, at(61_000)), Decision::Go);
+        assert_eq!(
+            limiter.check(MESSAGES, kind, at(61_001)),
+            Decision::Until(at(62_000))
         );
     }
 
