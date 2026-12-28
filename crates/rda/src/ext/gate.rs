@@ -346,9 +346,6 @@ impl Gate {
         }
     }
 
-    /// Like [`channel`](Self::channel) with `required` for a message by
-    /// `author`, only when the bot did not write it (its own messages need
-    /// no extra permission). An unknown bot user checks `required`.
     /// Fails with a user error when the cache knows the bot's own user and
     /// `author` is someone else; passes when it cannot tell.
     pub(crate) fn own_message(&self, author: UserId) -> Result {
@@ -365,6 +362,9 @@ impl Gate {
         Ok(())
     }
 
+    /// Like [`channel`](Self::channel) with `required` for a message by
+    /// `author`, only when the bot did not write it (its own messages need
+    /// no extra permission). An unknown bot user checks `required`.
     pub(crate) fn others_message(
         &self,
         channel: ChannelId,
