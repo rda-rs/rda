@@ -3,7 +3,10 @@
 //!
 //! Each shard's commands go through its handle in order, so they count
 //! against the shard's outgoing limit (120 per 60 seconds, with room kept
-//! for heartbeats) like the proxy's own. A member request that names a
+//! for heartbeats) like the proxy's own. Presences and voice states do not
+//! wait behind the other commands, of which only [`WAITING`] may wait: a
+//! worker gives up on an answer long before a longer line has moved. A member
+//! request that names a
 //! reply partition registers its nonce in [`Routes`], and the publisher
 //! sends the request's chunks to that partition, where the requesting
 //! worker reads them.
@@ -23,10 +26,13 @@ use tokio::sync::mpsc;
 use super::bus::Reader;
 use super::health::GatewayStats;
 
-/// How old a member request or voice state may be when it is read; older
-/// ones are dropped, as their sender stopped waiting. Presence updates are
-/// always applied.
+/// How old a member request or voice state may be when its shard gets it;
+/// older ones are dropped, as their sender stopped waiting. Presence updates
+/// are always applied.
 const MAX_AGE: Duration = Duration::from_secs(60);
+/// How many commands may wait for a shard's outgoing limit; more are refused,
+/// as a shard refuses those of its own process.
+const WAITING: usize = 128;
 /// How long a member request's nonce routes its chunks: the longest a
 /// worker waits for the whole answer.
 const ROUTE_TTL: Duration = Duration::from_secs(120);
@@ -36,8 +42,8 @@ const MAX_ROUTES: usize = 4096;
 const RETRY: Duration = Duration::from_secs(1);
 
 /// The outcomes counted in `rda_proxy_gateway_commands_total{outcome}`:
-/// sent (the shard took it), failed (the shard refused it: not
-/// connected, queue full, ...), stale (a member request or voice state
+/// sent (the shard took it), failed (not connected, too many waiting,
+/// ...), stale (a member request or voice state
 /// that waited too long) and rejected (did not decode: wrong MAC, not a
 /// command a shard may send).
 const OUTCOMES: [&str; 4] = ["sent", "failed", "stale", "rejected"];
@@ -149,7 +155,7 @@ pub(crate) async fn run(
     cancel: Cancellation,
 ) {
     let tracker = TaskTracker::new();
-    let mut queues: HashMap<u32, mpsc::UnboundedSender<ShardCommand>> = HashMap::new();
+    let mut lines: HashMap<u32, Lines> = HashMap::new();
     loop {
         let read = if first.is_empty() {
             tokio::select! {
@@ -170,14 +176,11 @@ pub(crate) async fn run(
                 }
             }
         };
+        let mut stale = 0_u32;
         for command in commands {
-            let age = Duration::from_millis(
-                u64::try_from(clock.wall().as_unix_millis() - command.sent_at.as_unix_millis())
-                    .unwrap_or(0),
-            );
-            if command.kind != CommandKind::Presence && age > MAX_AGE {
+            if is_stale(&command, &*clock) {
                 stats.commands.count("stale");
-                tracing::debug!(shard = command.shard, kind = ?command.kind, "dropped a stale worker command");
+                stale += 1;
                 continue;
             }
             if let (Some(partition), Some(nonce)) = (command.reply_partition, command.nonce()) {
@@ -191,33 +194,107 @@ pub(crate) async fn run(
             let Some(handle) = handles.get(&command.shard) else {
                 continue;
             };
-            let queue = queues.entry(command.shard).or_insert_with(|| {
-                let (queue, received) = mpsc::unbounded_channel();
-                let _ = tracker.spawn(send_in_order(
-                    command.shard,
-                    handle.clone(),
-                    received,
-                    Arc::clone(&stats),
-                ));
-                queue
+            let shard = command.shard;
+            let line = lines.entry(shard).or_insert_with(|| {
+                let (urgent, first) = mpsc::unbounded_channel();
+                let (paced, rest) = mpsc::channel(WAITING);
+                let sender = |received| {
+                    let (handle, clock) = (handle.clone(), Arc::clone(&clock));
+                    send_in_order(shard, handle, received, clock, Arc::clone(&stats))
+                };
+                let _ = tracker.spawn(sender(Received::Urgent(first)));
+                let _ = tracker.spawn(sender(Received::Paced(rest)));
+                Lines { urgent, paced }
             });
-            let _ = queue.send(command);
+            if !line.push(command) {
+                stats.commands.count("failed");
+                tracing::warn!(
+                    shard,
+                    "refused a worker's command: {WAITING} others wait for the shard's outgoing \
+                     limit"
+                );
+            }
+        }
+        if stale > 0 {
+            tracing::warn!(
+                stale,
+                "dropped worker commands that were over a minute old when they arrived; if this \
+                 goes on, compare the clocks of the workers and of this process"
+            );
         }
     }
-    drop(queues);
+    drop(lines);
     tracker.cancellation().cancel();
     let _ = tracker.shutdown(&*clock, Duration::from_secs(1)).await;
 }
 
-/// Sends the commands of one shard in the order they were read.
+/// Whether the sender of `command` stopped waiting for it.
+fn is_stale(command: &ShardCommand, clock: &dyn Clock) -> bool {
+    let age = clock.wall().as_unix_millis() - command.sent_at.as_unix_millis();
+    let age = Duration::from_millis(u64::try_from(age).unwrap_or(0));
+    command.kind != CommandKind::Presence && age > MAX_AGE
+}
+
+/// Where the commands of one shard wait.
+struct Lines {
+    /// Presences and voice states: the shard takes them at once and keeps
+    /// only the newest of each itself.
+    urgent: mpsc::UnboundedSender<ShardCommand>,
+    /// The rest, which wait for the shard's outgoing limit.
+    paced: mpsc::Sender<ShardCommand>,
+}
+
+impl Lines {
+    /// Puts `command` in its line; `false` when that is full.
+    fn push(&self, command: ShardCommand) -> bool {
+        match command.kind {
+            CommandKind::Presence | CommandKind::VoiceState => {
+                let _ = self.urgent.send(command);
+                true
+            }
+            _ => !matches!(
+                self.paced.try_send(command),
+                Err(mpsc::error::TrySendError::Full(_))
+            ),
+        }
+    }
+}
+
+/// The other end of one of the [`Lines`].
+enum Received {
+    Urgent(mpsc::UnboundedReceiver<ShardCommand>),
+    Paced(mpsc::Receiver<ShardCommand>),
+}
+
+impl Received {
+    async fn next(&mut self) -> Option<ShardCommand> {
+        match self {
+            Self::Urgent(commands) => commands.recv().await,
+            Self::Paced(commands) => commands.recv().await,
+        }
+    }
+}
+
+/// Sends the commands of one of a shard's lines in the order they were read.
 async fn send_in_order(
     shard: u32,
     handle: ShardHandle,
-    mut commands: mpsc::UnboundedReceiver<ShardCommand>,
+    mut commands: Received,
+    clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
 ) {
-    while let Some(command) = commands.recv().await {
+    while let Some(command) = commands.next().await {
         let kind = command.kind;
+        // It was not when it was read, but the line may have been long.
+        if is_stale(&command, &*clock) {
+            stats.commands.count("stale");
+            tracing::debug!(
+                shard,
+                ?kind,
+                "dropped a worker command that waited too long"
+            );
+            continue;
+        }
         match command::deliver(&handle, command).await {
             Ok(()) => {
                 stats.commands.count("sent");
@@ -250,6 +327,49 @@ mod tests {
         );
         assert_eq!(routes.route(1, "a", false, at(11)), None, "expired");
         assert!(routes.is_empty());
+    }
+
+    /// A command of `kind`, sent now.
+    fn command(op: u8, clock: &dyn Clock) -> ShardCommand {
+        let payload = match op {
+            3 => r#"{"op":3,"d":{"since":null,"activities":[],"status":"idle","afk":false}}"#,
+            4 => concat!(
+                r#"{"op":4,"d":{"guild_id":"1","channel_id":"2","#,
+                r#""self_mute":false,"self_deaf":false}}"#
+            ),
+            _ => r#"{"op":8,"d":{"guild_id":"1","query":"","limit":0,"nonce":"n"}}"#,
+        };
+        ShardCommand::new(0, payload.into(), clock.wall()).unwrap()
+    }
+
+    #[test]
+    fn a_full_line_refuses_requests_but_no_presence_or_voice_state() {
+        let clock = rda_rt::tokio::RealClock::new();
+        let (urgent, mut first) = mpsc::unbounded_channel();
+        let (paced, mut rest) = mpsc::channel(WAITING);
+        let lines = Lines { urgent, paced };
+        for _ in 0..WAITING {
+            assert!(lines.push(command(8, &clock)));
+        }
+        assert!(!lines.push(command(8, &clock)), "the line is full");
+        assert!(lines.push(command(4, &clock)) && lines.push(command(3, &clock)));
+        assert_eq!(first.try_recv().unwrap().kind, CommandKind::VoiceState);
+        assert_eq!(first.try_recv().unwrap().kind, CommandKind::Presence);
+        rest.close();
+        assert_eq!(rest.len(), WAITING);
+    }
+
+    #[test]
+    fn only_a_presence_never_gets_too_old() {
+        let clock = rda_rt::tokio::RealClock::new();
+        let mut request = command(8, &clock);
+        assert!(!is_stale(&request, &clock));
+        let old = clock.wall().as_unix_millis() - 61_000;
+        request.sent_at = rda_base::time::Wall::from_unix_millis(old);
+        assert!(is_stale(&request, &clock));
+        let mut presence = command(3, &clock);
+        presence.sent_at = request.sent_at;
+        assert!(!is_stale(&presence, &clock));
     }
 
     #[test]

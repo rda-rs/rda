@@ -1670,6 +1670,19 @@ need none of it.
 
 ### Fixed
 
+- - The gateway proxy lets at most 128 member requests and similar commands of
+  workers wait for a shard, drops those whose worker gave up meanwhile, and
+  sends presences and voice states without waiting behind them. After a burst
+  of requests, a voice join could go out minutes late.
+- - The gateway proxy says in its log when it drops worker commands for their
+  age, which also happens when the clocks of the two differ.
+- - Two gateway proxies that started in the same millisecond, in containers
+  with the same process ID, could both run a shard.
+- - `Client::request_members` ends with the new `ChunkError::ShardStopped`
+  when the shard that asked stops, for example in a reshard, instead of
+  waiting ten seconds for an answer that cannot come.
+- - `is_replay` is right again after a process that stopped before Discord had
+  sent the missed events: the process after it took them for new ones.
 - - The Kafka broker reads a topic that was deleted and created again from its
   beginning, as the NATS broker did already. Its events were skipped, and
   later ones could end up in quarantine without a handler having seen them.

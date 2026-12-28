@@ -238,11 +238,10 @@ async fn serve(
     };
     let sessions = SessionStore::new(Arc::new(store.clone()), Arc::new(store.clone()));
     let snapshots = SnapshotStore::new(Arc::new(store.clone()));
-    let owner = format!(
-        "rda-proxy-{}-{}",
-        std::process::id(),
-        clock.wall().as_unix_millis()
-    );
+    let owner = match owner() {
+        Ok(owner) => owner,
+        Err(error) => return Stopped::Failed(format!("cannot name this process: {error}")),
+    };
     // The leases given up: the generation and the place among its shards.
     let (losses, mut lost) = mpsc::unbounded_channel::<(u64, usize)>();
     let leasing = Leasing {
@@ -1355,6 +1354,19 @@ async fn keep_partitions(broker: Bus, clock: Arc<dyn Clock>) -> rda_store::Store
             Ok(()) => {}
         }
     }
+}
+
+/// The name this process holds leases under. Random, because processes in
+/// containers often have the same ID, and two of them may start in the same
+/// millisecond.
+fn owner() -> Result<String, rda_rt::crypto::RandomError> {
+    let mut random = [0; 8];
+    rda_rt::crypto::fill_random(&mut random)?;
+    Ok(format!(
+        "rda-proxy-{}-{:016x}",
+        std::process::id(),
+        u64::from_be_bytes(random)
+    ))
 }
 
 /// Announces the shard count to the workers, then reads their commands and
