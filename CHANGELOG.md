@@ -677,6 +677,10 @@ need none of it.
 
 ### Added
 
+- `Message::component` finds a button or menu of a received message by its
+  custom ID, however deep it is, and `interactive_components` lists them all.
+  `ComponentCtx::component` is the one that was used, and `selected_labels`
+  has the texts of the chosen options.
 - `TestClient` answers everyday requests from what the test knows: messages,
   the server with its channels and roles, members, users and direct messages.
   A click can change the message it is on, and a chosen member has the roles

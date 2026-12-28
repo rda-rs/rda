@@ -486,6 +486,53 @@ impl ComponentCtx {
         self.interaction.message()
     }
 
+    /// The button or menu that was used, as it was in the message: with the
+    /// text of the button, or the options of the menu. `None` if Discord did
+    /// not send the message in a form RDA can read.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::model::component::InteractiveComponent;
+    /// use rda::prelude::*;
+    ///
+    /// /// Says which button it was
+    /// #[component("color:{number}")]
+    /// async fn color(ctx: ComponentCtx, number: u8) -> Result {
+    ///     let label = match ctx.component() {
+    ///         Some(InteractiveComponent::Button(button)) => button.label.as_deref(),
+    ///         _ => None,
+    ///     };
+    ///     let text = match label {
+    ///         Some(label) => format!("You chose {label}."),
+    ///         None => format!("You chose color {number}."),
+    ///     };
+    ///     ctx.reply(text).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn component(&self) -> Option<rda_model::component::InteractiveComponent<'_>> {
+        self.message()?.component(self.custom_id())
+    }
+
+    /// The labels of the options chosen in a menu of texts, in the order they
+    /// were chosen. Discord sends only their values, which
+    /// [`values`](Self::values) has. Empty for buttons and other menus.
+    pub fn selected_labels(&self) -> Vec<&str> {
+        use rda_model::component::InteractiveComponent;
+        let (Some(InteractiveComponent::StringSelect(select)), Some(data)) =
+            (self.component(), self.data())
+        else {
+            return Vec::new();
+        };
+        let option = |value: &rda_model::str::Str| {
+            let mut options = select.options.iter();
+            options.find(|option| option.value == *value)
+        };
+        let chosen = data.values.iter().filter_map(option);
+        chosen.map(|option| &*option.label).collect()
+    }
+
     /// Edits the message the component is on, as the answer to the click.
     ///
     /// Chain more options on the returned [`ReplyBuilder`] and `.await` it
