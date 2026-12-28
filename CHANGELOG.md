@@ -467,6 +467,8 @@ need none of it.
   all others: `create_interaction_response(id, token, response)` instead of
   `&response`. The first response can be the request type itself, without
   `.into()`.
+- `KeptFile::spoiler()` takes no value, as on a file. Use `spoiler_if(..)` for
+  a condition; `spoiler_if(false)` shows a hidden file again.
 
 ### Added
 

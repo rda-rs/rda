@@ -237,9 +237,16 @@ impl KeptFile {
         self
     }
 
-    /// Hides the file behind a spoiler, or shows it openly again.
-    pub fn spoiler(mut self, spoiler: bool) -> Self {
-        self.spoiler = Some(spoiler);
+    /// Hides the file behind a spoiler until it is clicked.
+    pub fn spoiler(self) -> Self {
+        self.spoiler_if(true)
+    }
+
+    /// [`spoiler`](Self::spoiler) if `condition` is true; with `false`, a
+    /// hidden file is shown openly again. Without either call the file stays
+    /// as it is.
+    pub fn spoiler_if(mut self, condition: bool) -> Self {
+        self.spoiler = Some(condition);
         self
     }
 
@@ -404,7 +411,7 @@ impl Reply {
     /// use rda_model::id::AttachmentId;
     ///
     /// fn hide(file: AttachmentId) -> Reply {
-    ///     Reply::new().keep_file(KeptFile::new(file).spoiler(true))
+    ///     Reply::new().keep_file(KeptFile::new(file).spoiler())
     /// }
     /// ```
     pub fn keep_file(mut self, file: impl Into<KeptFile>) -> Self {
@@ -1820,14 +1827,14 @@ mod tests {
         let (first, second) = (AttachmentId::new(8).unwrap(), AttachmentId::new(9).unwrap());
         let reply = Reply::new()
             .keep_file(first)
-            .keep_file(second)
-            .keep_file(KeptFile::new(first).description("A chart").spoiler(true));
+            .keep_file(KeptFile::new(second).spoiler_if(false))
+            .keep_file(KeptFile::new(first).description("A chart").spoiler());
         for body in edits(&reply) {
             assert_eq!(
                 body["attachments"],
                 serde_json::json!([
                     {"id": "8", "description": "A chart", "is_spoiler": true},
-                    {"id": "9"}
+                    {"id": "9", "is_spoiler": false}
                 ])
             );
         }
