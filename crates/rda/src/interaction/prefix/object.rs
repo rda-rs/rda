@@ -333,9 +333,11 @@ impl Object for GuildRole {
     fn by_name<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Vec<Self>>> {
         Box::pin(async move {
             let guild = ctx.guild_id()?;
+            // A guild that waits to be loaded again has no roles, or old ones.
             let cached = crate::interaction::ctx::cache_from(ctx.states())
                 .ok()
-                .and_then(|cache| cache.guild(guild));
+                .and_then(|cache| cache.guild(guild))
+                .filter(|cached| cached.state().has_structure());
             let roles: Vec<GuildRole> = match cached {
                 Some(cached) => cached
                     .structure()
