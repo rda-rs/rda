@@ -364,6 +364,9 @@ need none of it.
 
 ### Added
 
+- **Durations with units for `rda-proxy`**: `--shutdown-grace` and
+  `--projection-ttl` take `500ms`, `30s`, `5m`, `12h` or `7d`, as
+  `--auto-defer-after` did. A number alone still means seconds.
 - **`rda-proxy rest` connects to a Redis server with certificates of its own**:
   `--redis-ca-file`, `--redis-cert-file` and `--redis-key-file`, as
   `rda-proxy gateway` does.

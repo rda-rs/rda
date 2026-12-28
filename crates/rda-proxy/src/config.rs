@@ -78,7 +78,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--shutdown-grace",
         "RDA_PROXY_SHUTDOWN_GRACE",
-        "Seconds in-flight requests get on shutdown [default: 30]",
+        "How long in-flight requests get on shutdown, such as 30s or 1m [default: 30s]",
     ),
     (
         "--upstream",
@@ -132,6 +132,9 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     ),
     crate::telemetry::OTLP_OPTION,
 ];
+
+/// How long a shutdown may take unless `--shutdown-grace` says otherwise.
+pub(crate) const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
 
 /// The most proxies a cluster is configured for; the fallback share of the
 /// global limit would round to almost nothing beyond it.
@@ -342,7 +345,7 @@ impl RestConfig {
             max_body: usize::try_from(in_range(parse("--max-body-mib")?, 100)?)
                 .unwrap_or(usize::MAX)
                 .saturating_mul(1024 * 1024),
-            shutdown_grace: Duration::from_secs(parse("--shutdown-grace")?.unwrap_or(30)),
+            shutdown_grace: duration(value("--shutdown-grace"), DEFAULT_SHUTDOWN_GRACE)?,
             upstream,
             shared,
             cluster,
@@ -543,6 +546,44 @@ pub(crate) fn in_range(value: Option<u64>, default: u64) -> Result<u32, ConfigEr
         Some(value) => u32::try_from(value)
             .map_err(|_| ConfigError::Invalid(format!("{value} is too large for a setting"))),
     }
+}
+
+/// The duration of an option that `setting` found, or `default`.
+pub(crate) fn duration(
+    setting: Option<(String, String)>,
+    default: Duration,
+) -> Result<Duration, ConfigError> {
+    let Some((source, text)) = setting else {
+        return Ok(default);
+    };
+    parse_duration(&text).ok_or_else(|| {
+        ConfigError::Invalid(format!(
+            "`{source}` must be a duration such as 500ms, 30s, 5m, 12h or 7d (a number alone \
+             means seconds)"
+        ))
+    })
+}
+
+/// Reads `500ms`, `30s`, `1.5h`, `7d`; a number alone means seconds.
+pub(crate) fn parse_duration(text: &str) -> Option<Duration> {
+    let text = text.trim();
+    let unit = text.find(|c: char| !c.is_ascii_digit() && c != '.');
+    let (number, unit) = text.split_at(unit.unwrap_or(text.len()));
+    let seconds = match unit.trim() {
+        "ms" => 0.001,
+        "" | "s" => 1.0,
+        "m" => 60.0,
+        "h" => 3600.0,
+        "d" => 86_400.0,
+        _ => return None,
+    };
+    let millis = (number.parse::<f64>().ok()? * seconds * 1000.0).round();
+    // More would not be a mistake worth waiting for: some 30,000 years.
+    if millis > 1e15 {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(Duration::from_millis(millis as u64))
 }
 
 /// Parses a tokens file: one token per line; blank lines and lines
@@ -748,6 +789,26 @@ mod tests {
         let error = load(&[], &[("RDA_TOKEN", "has space")]).unwrap_err();
         assert!(!error.to_string().contains("has space"), "{error}");
         assert!(load(&[], &[]).is_err(), "a token is required");
+    }
+
+    #[test]
+    fn durations_have_units() {
+        let grace = |text: &str| {
+            load(&["--shutdown-grace", text], &[("RDA_TOKEN", "abc.def")])
+                .map(|config| config.shutdown_grace)
+        };
+        let secs = Duration::from_secs;
+        assert_eq!(grace("45").unwrap(), secs(45), "a number alone is seconds");
+        assert_eq!(grace("500ms").unwrap(), Duration::from_millis(500));
+        assert_eq!(grace(" 90s ").unwrap(), secs(90));
+        assert_eq!(grace("1.5m").unwrap(), secs(90));
+        assert_eq!(grace("2h").unwrap(), secs(7200));
+        assert_eq!(grace("1d").unwrap(), secs(86_400));
+        assert_eq!(grace("0").unwrap(), secs(0));
+        for wrong in ["", "s", "-1s", "1 week", "1.2.3s", "1e3", "99999999999d"] {
+            let error = grace(wrong).unwrap_err().to_string();
+            assert!(error.contains("--shutdown-grace"), "{wrong}: {error}");
+        }
     }
 
     #[test]

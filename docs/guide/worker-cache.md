@@ -64,7 +64,7 @@ and channel-to-guild and thread-to-guild indexes in
 proxy by a round trip. Each guild stores the stream position of its
 last event and older writes are ignored; a guild whose write failed
 is deleted once Redis answers again (readers then fall back to REST);
-guilds expire `--projection-ttl` seconds (default a day) after their
+guilds expire `--projection-ttl` (such as `12h`, default `1d`) after their
 last event. Threads follow the local cache's rules: `THREAD_LIST_SYNC`
 replaces the active threads of the channels it names, archived threads
 stay until deleted, and the bot's own thread member is left out.

@@ -35,7 +35,7 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--global-limit` | `RDA_PROXY_GLOBAL_LIMIT` | 50 requests per second per bot |
 | `--invalid-request-limit` | `RDA_PROXY_INVALID_REQUEST_LIMIT` | 10,000 per ten minutes |
 | `--max-body-mib` | `RDA_PROXY_MAX_BODY_MIB` | 100 |
-| `--shutdown-grace` | `RDA_PROXY_SHUTDOWN_GRACE` | 30 seconds |
+| `--shutdown-grace` | `RDA_PROXY_SHUTDOWN_GRACE` | `30s` (or `500ms`, `2m`; a number alone means seconds) |
 | `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
 | `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
 | `--redis-ca-file` | `RDA_PROXY_REDIS_CA_FILE` | the authorities the operating system trusts (for `rediss://`) |

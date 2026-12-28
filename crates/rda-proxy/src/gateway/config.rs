@@ -11,9 +11,13 @@ use rda_gateway::source::partition::DEFAULT_PARTITIONS;
 use rda_http::proxy::ProxySecret;
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
+use rda_redis::DEFAULT_PROJECTION_TTL;
 use rda_redis::broker::DEFAULT_MAX_LEN;
 
-use crate::config::{ConfigError, Sources, check_environment, given, in_range, token_from_env};
+use crate::config::{
+    ConfigError, DEFAULT_SHUTDOWN_GRACE, Sources, check_environment, duration, given, in_range,
+    parse_duration, token_from_env,
+};
 use crate::tls::{ClientCa, ServerTls, TlsFiles, redis_tls_files, tls_files};
 
 /// The options of `rda-proxy gateway`: flag, environment variable, help.
@@ -176,7 +180,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--shutdown-grace",
         "RDA_PROXY_SHUTDOWN_GRACE",
-        "Seconds to publish the last events on shutdown [default: 30]",
+        "How long publishing the last events may take on shutdown, such as 30s or 1m [default: 30s]",
     ),
     (
         "--metrics-listen",
@@ -226,7 +230,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--projection-ttl",
         "RDA_PROXY_PROJECTION_TTL",
-        "Seconds a guild stays in the projection after its last event, at least 60 [default: 86400]",
+        "How long a guild stays in the projection after its last event, such as 12h or 7d, at least 60s [default: 1d]",
     ),
     crate::telemetry::OTLP_OPTION,
 ];
@@ -615,7 +619,8 @@ impl GatewayConfig {
                             ConfigError::Invalid("`--project-members` is too large".to_owned())
                         })?,
                     voice_states,
-                    ttl: Duration::from_secs(number("--projection-ttl")?.unwrap_or(86_400).max(60)),
+                    ttl: duration(value("--projection-ttl"), DEFAULT_PROJECTION_TTL)?
+                        .max(Duration::from_secs(60)),
                 }),
                 Some((_, text)) if text == "off" => None,
                 Some((source, _)) => {
@@ -694,7 +699,7 @@ impl GatewayConfig {
             upstream,
             gateway_url,
             max_concurrency: u16::try_from(max_concurrency).unwrap_or(u16::MAX),
-            shutdown_grace: Duration::from_secs(number("--shutdown-grace")?.unwrap_or(30)),
+            shutdown_grace: duration(value("--shutdown-grace"), DEFAULT_SHUTDOWN_GRACE)?,
             metrics_listen,
             snapshot_secret,
             tls,
@@ -703,36 +708,20 @@ impl GatewayConfig {
     }
 }
 
-/// The delay `text` of `--auto-defer-after` (named `source`): a whole
-/// number of milliseconds (`1500ms`) or seconds, decimals allowed (`2s`,
-/// `1.5s`), between 500 ms and 2.5 s.
+/// The delay `text` of `--auto-defer-after` (named `source`), between 500 ms
+/// and 2.5 s.
 fn auto_defer_after(source: &str, text: &str) -> Result<Duration, ConfigError> {
-    let invalid = || {
-        ConfigError::Invalid(format!(
-            "`{source}` must be `off` or a delay between 500ms and 2500ms, such as 2s or 1500ms"
-        ))
-    };
-    let millis = if let Some(millis) = text.strip_suffix("ms") {
-        millis.trim().parse::<u64>().map_err(|_| invalid())?
-    } else if let Some(seconds) = text.strip_suffix('s') {
-        let seconds = seconds.trim().parse::<f64>().map_err(|_| invalid())?;
-        if !seconds.is_finite() || seconds < 0.0 {
-            return Err(invalid());
-        }
-        // In range below, so the cast cannot truncate anything that matters.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let millis = (seconds * 1000.0).round() as u64;
-        millis
-    } else {
-        return Err(invalid());
-    };
     // discord: developers/interactions/receiving-and-responding.mdx,
     // "Responding to an Interaction": the initial response is due within 3
     // seconds; the defer needs a few hundred milliseconds of that.
-    if !(500..=2500).contains(&millis) {
-        return Err(invalid());
-    }
-    Ok(Duration::from_millis(millis))
+    parse_duration(text)
+        .filter(|delay| (Duration::from_millis(500)..=Duration::from_millis(2500)).contains(delay))
+        .ok_or_else(|| {
+            ConfigError::Invalid(format!(
+                "`{source}` must be `off` or a delay between 500ms and 2500ms, such as 2s or \
+                 1500ms"
+            ))
+        })
 }
 
 /// The NATS or Kafka broker at `url`, with the other `--nats-*` or
@@ -965,7 +954,7 @@ mod tests {
         assert_eq!(after("1.5s").unwrap(), Some(Duration::from_millis(1500)));
         assert_eq!(after("800ms").unwrap(), Some(Duration::from_millis(800)));
         assert_eq!(after("off").unwrap(), None);
-        for wrong in ["3s", "100ms", "2", "soon", "-1s", "NaNs"] {
+        for wrong in ["3s", "100ms", "800", "soon", "-1s", "NaNs"] {
             assert!(after(wrong).is_err(), "{wrong}");
         }
         let env = [
