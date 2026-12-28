@@ -728,15 +728,15 @@ fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
-/// The longest TTL given to a key-value or lease script: about a hundred
-/// years. Those scripts add the TTL to the server time as a Lua number,
-/// which is exact and printed as a whole number only below 10^14; a
-/// longer TTL (`Duration::MAX`) would store an expiry like
-/// `9.2233720368548e+18` that no later read can parse.
+/// The longest TTL given to Redis: about a hundred years. Redis refuses an
+/// expiry beyond its range (`Duration::MAX`). The key-value and lease
+/// scripts also add the TTL to the server time as a Lua number, which is
+/// exact and printed as a whole number only below 10^14; a longer TTL would
+/// store an expiry like `9.2233720368548e+18` that no later read can parse.
 const MAX_SCRIPT_TTL: i64 = 100 * 365 * 24 * 60 * 60 * 1000;
 
-/// `duration` in whole milliseconds for a key-value or lease script: at
-/// least 1, at most [`MAX_SCRIPT_TTL`].
+/// `duration` in whole milliseconds as a TTL: at least 1, at most
+/// [`MAX_SCRIPT_TTL`].
 fn script_ttl(duration: Duration) -> i64 {
     millis(duration).clamp(1, MAX_SCRIPT_TTL)
 }

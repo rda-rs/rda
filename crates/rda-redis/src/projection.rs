@@ -18,7 +18,7 @@ use rda_model::voice::VoiceState;
 use rda_store::StoreError;
 use redis::{Script, Value};
 
-use crate::{RedisStore, corrupt, millis, reply, unavailable};
+use crate::{RedisStore, corrupt, reply, script_ttl, unavailable};
 
 /// How long a guild's projection lives after its last write by default.
 pub const DEFAULT_PROJECTION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -246,7 +246,8 @@ impl RedisCacheProjection {
     }
 
     /// How long a guild's projection lives after its last write; at least
-    /// a minute. Only the writer's setting matters.
+    /// a minute, at most about a hundred years. Only the writer's setting
+    /// matters.
     #[must_use]
     pub fn ttl(mut self, ttl: Duration) -> Self {
         self.ttl = ttl.max(Duration::from_secs(60));
@@ -558,7 +559,7 @@ impl RedisCacheProjection {
         invocation
             .arg(position.epoch)
             .arg(position.seq)
-            .arg(millis(self.ttl))
+            .arg(script_ttl(self.ttl))
             .arg(self.members);
         for op in ops {
             invocation.arg(op.name).arg(op.id).arg(op.json.as_slice());
@@ -595,7 +596,7 @@ impl RedisCacheProjection {
             }
             pipe.cmd("PEXPIRE")
                 .arg(&index)
-                .arg(millis(self.ttl))
+                .arg(script_ttl(self.ttl))
                 .ignore();
         }
         let () = pipe

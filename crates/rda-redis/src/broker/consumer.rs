@@ -24,7 +24,7 @@ use tokio::task::JoinSet;
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
 use crate::connection::Connection;
-use crate::{corrupt, millis, reply, script, unavailable};
+use crate::{corrupt, millis, reply, script, script_ttl, unavailable};
 
 /// `KEYS[1]` the quarantine and `[2]` the stream of a partition; `ARGV[1]`
 /// the group, `[2]` the entry's ID, `[3]` about how many entries the
@@ -356,7 +356,7 @@ impl RedisConsumer {
     }
 
     /// How long a handled event is remembered, to drop repeats (default 15
-    /// minutes, at least 1 s).
+    /// minutes, at least 1 s, at most about a hundred years).
     ///
     /// Each handled event is one key with this TTL
     /// (`<prefix>{broker:<partition>}:seen:<group>:<shard>:<session>:<seq>`),
@@ -850,7 +850,7 @@ impl Run {
             .key(self.members_key())
             .arg(store.now_arg())
             .arg(&self.name)
-            .arg(millis(ttl))
+            .arg(script_ttl(ttl))
             .invoke_async(&mut store.connection())
             .await
             .map_err(unavailable)?;
@@ -2027,7 +2027,7 @@ impl Run {
                     .arg(seen)
                     .arg(1)
                     .arg("PX")
-                    .arg(millis(self.config.dedup_window))
+                    .arg(script_ttl(self.config.dedup_window))
                     .ignore();
             }
             pipe.cmd("XACK")
@@ -2786,6 +2786,29 @@ mod tests {
         }
         assert_eq!(attempts, [(3, 0), (4, 0)]);
         new.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    #[tokio::test]
+    async fn a_dedup_window_of_any_length_is_accepted() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-dedup-max").await;
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        broker.publish(&[event(1, 0)]).await.unwrap();
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .poll(Duration::from_millis(50))
+            .dedup_window(Duration::MAX);
+        let stats = consumer.stats();
+        let mut running = start(consumer);
+        let delivery = timeout(LIMIT, running.received.recv()).await.unwrap();
+        drop(delivery.unwrap());
+        eventually(|| stats.acknowledged() == 1).await;
+        assert_eq!(pending_count(&store, &broker.stream(0)).await, 0);
+        running.stop().await;
         delete(&store, &prefix).await;
     }
 

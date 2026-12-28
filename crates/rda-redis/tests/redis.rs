@@ -1050,7 +1050,9 @@ mod projection {
             .connect()
             .await
             .unwrap();
-        let projection = RedisCacheProjection::new(store.clone()).members_per_guild(2);
+        let projection = RedisCacheProjection::new(store.clone())
+            .members_per_guild(2)
+            .ttl(Duration::MAX);
         apply(&projection, &[(guild_create(), at(1))]).await;
         // A reader in another process, through the trait.
         let reader: Box<dyn ExternalStore> = Box::new(RedisCacheProjection::new(store.clone()));
