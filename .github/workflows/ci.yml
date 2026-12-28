@@ -148,7 +148,7 @@ jobs:
     env:
       # Everything in `full` but the backend.
       RING_FEATURES: >-
-        gateway,cache,memstats,compress-zlib,i18n,telemetry,metrics-025,otel-033,http-mode,webhook-events,oauth,flows,config-file,persist,lavalink,voice,voice-receive,cron,local-store,redis-cluster,postgres,tokio-postgres-07,record,anyhow,broker,nats,kafka,kafka-tls,tls-ring
+        gateway,cache,memstats,compress-zlib,i18n,telemetry,metrics-025,otel-033,http-mode,webhook-events,oauth,flows,config-file,persist,lavalink,voice,voice-receive,cron,local-store,redis-cluster,postgres,tokio-postgres-07,record,anyhow,redis-broker,nats,kafka,kafka-tls,tls-ring
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

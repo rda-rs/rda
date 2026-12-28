@@ -315,6 +315,9 @@ need none of it.
   `Store::in_memory()`.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
+- The feature `broker` of `rda` is `redis-broker`: it only ever stood for
+  Redis, next to `nats` and `kafka`. The `features` label of
+  `rda_build_info` names it the same.
 
 ### Added
 

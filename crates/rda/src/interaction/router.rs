@@ -901,7 +901,7 @@ pub struct Router {
     /// Every route with the settings all of its uses share, or `None`
     /// when they may differ (a group whose subcommands set their own):
     /// what a gateway proxy may defer for the workers.
-    #[cfg_attr(not(feature = "broker"), allow(dead_code))]
+    #[cfg_attr(not(feature = "redis-broker"), allow(dead_code))]
     defer_hints: Vec<(DeferTarget, Option<ResponseSettings>)>,
     /// The shared values the handlers cannot run without.
     needs: Needs,
@@ -909,7 +909,7 @@ pub struct Router {
 
 /// The interactions a route answers, for [`Router::defer_hints`].
 #[derive(Clone, Debug)]
-#[cfg_attr(not(feature = "broker"), allow(dead_code))]
+#[cfg_attr(not(feature = "redis-broker"), allow(dead_code))]
 enum DeferTarget {
     /// The command of this name, of this command type or of all.
     Command(Option<u8>, String),
@@ -1356,7 +1356,7 @@ impl Router {
     /// with `fallback` for the settings no route sets: each route's
     /// automatic defer, as the worker would send it. A group whose
     /// subcommands may set their own is never deferred by the proxy.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     pub(crate) fn defer_registry(
         &self,
         fallback: ResponseSettings,
@@ -2630,7 +2630,7 @@ mod tests {
         assert_eq!(label("rules-of-server-1"), "unknown");
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[test]
     fn the_defer_registry_mirrors_each_routes_automatic_defer() {
         use super::super::builder::{CommandBuilder, GroupBuilder};

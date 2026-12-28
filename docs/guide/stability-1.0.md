@@ -62,7 +62,7 @@ These may change in any release, including a patch release:
   name without the prefix when they are ready; the old name then stays as
   an alias until the next major release. A stable feature of `rda` never
   exposes an unstable API in `rda`'s own items. The worker features
-  (`broker`, `nats`, `kafka`) turn the gateway's event source layer on
+  (`redis-broker`, `nats`, `kafka`) turn the gateway's event source layer on
   internally; what that makes reachable in the lower-level crates (for
   example `rda::redis::broker`, or `rda-nats` and `rda-kafka` used through
   the gateway's log trait) stays unstable, while `rda::broker` and the

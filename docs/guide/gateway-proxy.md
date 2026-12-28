@@ -22,7 +22,7 @@ proxy stops, so use 4609 if you do not need it. In the bot,
 `client.intents().bits()` is the number.
 
 A worker is an ordinary client with an event source instead of shards
-(feature `broker` of `rda` for Redis, `nats` for NATS JetStream, `kafka`
+(feature `redis-broker` of `rda` for Redis, `nats` for NATS JetStream, `kafka`
 for Kafka). The worker API (`rda::broker`, `ClientBuilder::source`) follows
 the semver promise, and what workers and the gateway proxy write to the
 broker and the store is covered like other stored data, so workers and

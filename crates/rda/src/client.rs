@@ -198,7 +198,7 @@ pub struct ClientBuilder {
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
@@ -2363,7 +2363,7 @@ impl ClientBuilder {
                 start_retry_limit: self.start_retry_limit,
                 identify_queue: self.identify_queue,
                 source: self.source,
-                #[cfg(feature = "broker")]
+                #[cfg(feature = "redis-broker")]
                 claim_link: self.claim_link,
                 #[cfg(feature = "record")]
                 recorder: self.recorder,
@@ -3129,7 +3129,7 @@ struct Inner {
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     claim_link: Option<crate::broker::ClaimLink>,
     /// Records the gateway dispatches and REST exchanges.
     #[cfg(feature = "record")]
@@ -3338,7 +3338,7 @@ impl Client {
             start_retry_limit: start_up::DEFAULT_START_RETRY_LIMIT,
             identify_queue: None,
             source: None,
-            #[cfg(feature = "broker")]
+            #[cfg(feature = "redis-broker")]
             claim_link: None,
             #[cfg(feature = "record")]
             recorder: None,
@@ -4790,7 +4790,7 @@ impl Client {
                 ..WorkerConfig::default()
             },
         );
-        #[cfg(feature = "broker")]
+        #[cfg(feature = "redis-broker")]
         if let Some(link) = &inner.claim_link {
             worker.link_claims(link);
         }

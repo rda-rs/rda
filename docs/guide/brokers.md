@@ -9,7 +9,7 @@ after three failed deliveries, signed envelopes and gateway commands.
 
 | | Redis Streams | NATS JetStream | Kafka |
 |---|---|---|---|
-| Worker | `Broker::redis(url)` (feature `broker`) | `Broker::nats(url, &store)` (feature `nats`) | `Broker::kafka(brokers, &store)` (feature `kafka`) |
+| Worker | `Broker::redis(url)` (feature `redis-broker`) | `Broker::nats(url, &store)` (feature `nats`) | `Broker::kafka(brokers, &store)` (feature `kafka`) |
 | Proxy | `--redis` only | `--broker nats://...` (or `--broker-file`), plus `--redis` | `--broker kafka://host:9092,...` (or `--broker-file`), plus `--redis` |
 | Events stored in | one Redis stream per partition | three JetStream streams (`RDA_EVENTS`, `RDA_QUARANTINE`, `RDA_COMMANDS`) | three topics (`rda.events`, `rda.quarantine`, `rda.commands`) |
 | Republished events | dropped by the workers' dedup records | dropped by JetStream (`Nats-Msg-Id`, 2-minute window) | stored twice, dropped by the workers' recent-event window |

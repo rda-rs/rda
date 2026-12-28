@@ -1,5 +1,5 @@
 //! Worker mode: a client that takes its events from an external source
-//! (features `broker`, `nats`, `kafka`, `unstable-event-source`) instead of
+//! (features `redis-broker`, `nats`, `kafka`, `unstable-event-source`) instead of
 //! running shards.
 
 use std::sync::Arc;
@@ -38,7 +38,7 @@ impl ClientBuilder {
     /// gateway processes (such as `rda-proxy gateway`) run the shards and
     /// publish their events to a broker. `source` comes from
     /// [`Broker`](crate::broker::Broker): `Broker::redis` (feature
-    /// `broker`), `Broker::nats` (feature `nats`) or `Broker::kafka`
+    /// `redis-broker`), `Broker::nats` (feature `nats`) or `Broker::kafka`
     /// (feature `kafka`).
     ///
     /// Everything else stays as it is: handlers, commands, components,
@@ -64,13 +64,13 @@ impl ClientBuilder {
     /// gateway processes identify. [`shards`](Self::shards) cannot be
     /// combined with a source. Each run takes a fresh clone of `source`.
     ///
-    /// With the feature `broker`, the Redis broker:
+    /// With the feature `redis-broker`, the Redis broker:
     ///
     /// ```no_run
     /// use rda::broker::Broker;
     /// use rda::prelude::*;
     ///
-    /// # #[cfg(feature = "broker")]
+    /// # #[cfg(feature = "redis-broker")]
     /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
     /// Client::builder(token)
     ///     .source(Broker::redis("redis://127.0.0.1:6379").group("bot").partitions(256))
@@ -85,7 +85,7 @@ impl ClientBuilder {
     /// `--auto-defer-after`; see the [`broker`](crate::broker#interactions-deferred-by-the-gateway-proxy)
     /// module.
     pub fn source<S: crate::broker::Source>(mut self, source: S) -> Self {
-        #[cfg(feature = "broker")]
+        #[cfg(feature = "redis-broker")]
         {
             self.claim_link = (&source as &dyn std::any::Any)
                 .downcast_ref::<crate::broker::RedisSource>()

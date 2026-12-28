@@ -121,7 +121,6 @@ impl ClientMetrics {
 fn features() -> String {
     let features: [(&str, bool); 28] = [
         ("anyhow", cfg!(feature = "anyhow")),
-        ("broker", cfg!(feature = "broker")),
         ("cache", cfg!(feature = "cache")),
         ("compress-zlib", cfg!(feature = "compress-zlib")),
         ("compress-zstd", cfg!(feature = "compress-zstd")),
@@ -141,6 +140,7 @@ fn features() -> String {
         ("postgres", cfg!(feature = "postgres")),
         ("record", cfg!(feature = "record")),
         ("redis", cfg!(feature = "redis")),
+        ("redis-broker", cfg!(feature = "redis-broker")),
         ("redis-cluster", cfg!(feature = "redis-cluster")),
         ("telemetry", cfg!(feature = "telemetry")),
         ("tls-aws-lc", cfg!(feature = "tls-aws-lc")),

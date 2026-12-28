@@ -72,7 +72,7 @@ fn pages_name_the_features_their_code_needs() {
         (".persist_sessions(", &["persist"]),
         ("Locales::", &["i18n"]),
         ("HttpBot", &["http-mode", "worker-09"]),
-        ("rda::broker", &["broker"]),
+        ("rda::broker", &["redis-broker"]),
         ("rda::flow", &["flows"]),
         ("rda::lavalink", &["lavalink"]),
         ("rda::oauth", &["oauth"]),

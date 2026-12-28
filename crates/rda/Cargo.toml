@@ -150,7 +150,7 @@ sqlx-09 = ["rda-model/sqlx-09"]
 # exposes none of it. build.rs sets `cfg(rda_worker)` when any of the four
 # features below is on.
 # Workers fed by the Redis Streams broker (`rda::broker::Broker::redis`).
-broker = ["gateway", "redis", "rda-redis/unstable-broker", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
+redis-broker = ["gateway", "redis", "rda-redis/unstable-broker", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
 # Workers fed by the NATS JetStream broker (`rda::broker::Broker::nats`,
 # `rda::nats`).
 nats = ["gateway", "dep:rda-nats", "rda-gateway/unstable-event-source", "rda-cache?/snapshot", "dep:bytes", "dep:http"]
@@ -202,7 +202,7 @@ full = [
     "tokio-postgres-07",
     "record",
     "anyhow",
-    "broker",
+    "redis-broker",
     "nats",
     "kafka",
 ]
@@ -214,7 +214,7 @@ anyhow = { workspace = true, optional = true }
 # The framework's locks and notifications (`framework`), on every target.
 async-lock = { workspace = true, optional = true }
 event-listener = { workspace = true, optional = true }
-# The snapshot requests of broker workers (`broker`, `nats`, `kafka`) and the
+# The snapshot requests of broker workers (`redis-broker`, `nats`, `kafka`) and the
 # shared rate limits of Workers (`worker-09`), through rda-http's transport,
 # whose interface uses these types.
 bytes = { workspace = true, optional = true }

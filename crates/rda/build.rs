@@ -1,5 +1,5 @@
 //! Sets `cfg(rda_worker)` when the client can be a worker of a split
-//! deployment: one of the features `broker`, `nats`, `kafka` or
+//! deployment: one of the features `redis-broker`, `nats`, `kafka` or
 //! `unstable-event-source` is on, on a native target (workers do not run
 //! on wasm32). The worker code needs any of them, and one short cfg reads
 //! better than the four features at every use.

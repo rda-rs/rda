@@ -369,10 +369,10 @@ struct Inner {
     local: std::sync::OnceLock<rda_http::local::LocalToken>,
     /// The claim to take before the initial response, on a worker whose
     /// gateway proxy may defer interactions itself; unset otherwise.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     claim: std::sync::OnceLock<ClaimHook>,
     /// Whether the claim was asked for already: it is taken once.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     claimed: std::sync::atomic::AtomicBool,
 }
 
@@ -383,7 +383,7 @@ struct Updated {
 }
 
 /// Who answered an interaction first, when a worker lost its claim.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClaimedBy {
     /// A worker (this one before a restart, or another one, for a
@@ -397,7 +397,7 @@ pub(crate) enum ClaimedBy {
 }
 
 /// What taking an interaction's claim found.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Claim {
     /// This worker sends the initial response: it took the claim, or the
@@ -413,12 +413,12 @@ pub(crate) enum Claim {
 
 /// Takes an interaction's claim. Called again to see whether a claim
 /// being sent settled: once it was released, the call takes it.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 pub(crate) type ClaimHook =
     Arc<dyn Fn(InteractionId) -> rda_base::rt::BoxFuture<'static, Claim> + Send + Sync>;
 
 /// How long a worker waits for its claim before it answers anyway.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 const CLAIM_WAIT: Duration = Duration::from_millis(500);
 
 /// How long a worker waits at most for a proxy's defer that is still on
@@ -427,11 +427,11 @@ const CLAIM_WAIT: Duration = Duration::from_millis(500);
 /// any initial response after 3 s, so a claim still being sent this long
 /// after the worker first saw it belongs to a proxy that could not
 /// confirm it: the defer is then taken as sent.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 const SENDING_WAIT: Duration = Duration::from_secs(3);
 
 /// How often a worker looks again at a claim being sent.
-#[cfg(feature = "broker")]
+#[cfg(feature = "redis-broker")]
 const SENDING_POLL: Duration = Duration::from_millis(50);
 
 /// How a [`Responder`] delivers the initial response.
@@ -526,9 +526,9 @@ impl Responder {
                 trouble: std::sync::OnceLock::new(),
                 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
                 local: std::sync::OnceLock::new(),
-                #[cfg(feature = "broker")]
+                #[cfg(feature = "redis-broker")]
                 claim: std::sync::OnceLock::new(),
-                #[cfg(feature = "broker")]
+                #[cfg(feature = "redis-broker")]
                 claimed: std::sync::atomic::AtomicBool::new(false),
             }),
         }
@@ -1258,12 +1258,12 @@ impl Responder {
     /// was sent, the interaction's claim is taken first, when there is one
     /// to take (see [`set_claim`](Self::set_claim)).
     async fn lock(&self) -> Result<OwnedMutexGuard<ResponseState>, ResponseError> {
-        #[cfg_attr(not(feature = "broker"), allow(unused_mut))]
+        #[cfg_attr(not(feature = "redis-broker"), allow(unused_mut))]
         let mut state = self.inner.state.lock_arc().await;
         if *state == ResponseState::Expired {
             return Err(ResponseError::Expired);
         }
-        #[cfg(feature = "broker")]
+        #[cfg(feature = "redis-broker")]
         if state.is_pending() {
             self.take_claim(&mut state).await;
         }
@@ -1273,7 +1273,7 @@ impl Responder {
     /// Makes the responder take the interaction's claim with `claim`
     /// before its initial response; a worker whose gateway proxy may defer
     /// interactions sets it. Only the first call counts.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     pub(crate) fn set_claim(&self, claim: ClaimHook) {
         let _ = self.inner.claim.set(claim);
     }
@@ -1288,7 +1288,7 @@ impl Responder {
     /// defer failed, this worker takes it and sends the initial response
     /// itself; once the proxy confirmed it, the worker goes the deferred
     /// way.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     async fn take_claim(&self, state: &mut ResponseState) {
         use std::sync::atomic::Ordering;
         let inner = &self.inner;
@@ -1612,9 +1612,9 @@ impl Inner {
     /// Whether another worker may rightly have answered this interaction:
     /// a broker can deliver one again.
     fn may_be_redelivered(&self) -> bool {
-        #[cfg(feature = "broker")]
+        #[cfg(feature = "redis-broker")]
         return self.claim.get().is_some();
-        #[cfg(not(feature = "broker"))]
+        #[cfg(not(feature = "redis-broker"))]
         false
     }
 
@@ -1706,7 +1706,7 @@ mod tests {
 
     /// A responder for interaction 7 of `kind`, with source message 9 when
     /// `source`.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     fn plain_responder(discord: &MockDiscord, kind: InteractionKind, source: bool) -> Responder {
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
@@ -1733,7 +1733,7 @@ mod tests {
 
     /// [`plain_responder`] whose claim always goes to `holder` (to this
     /// worker for `None`), with the count of claims asked for.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     fn claimed_responder(
         discord: &MockDiscord,
         kind: InteractionKind,
@@ -1746,7 +1746,7 @@ mod tests {
 
     /// [`plain_responder`] whose claims find `script` in turn (its last
     /// entry from then on), with the count of claims asked for.
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     fn scripted_responder(
         discord: &MockDiscord,
         kind: InteractionKind,
@@ -1766,13 +1766,13 @@ mod tests {
         (responder, asked)
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     const MESSAGE: &str = r#"{"id": "5", "channel_id": "10", "author": {"id": "2", "username": "a",
         "discriminator": "0"}, "content": "hi", "timestamp": "2026-01-01T00:00:00Z",
         "edited_timestamp": null, "tts": false, "mention_everyone": false, "mentions": [],
         "mention_roles": [], "attachments": [], "embeds": [], "pinned": false, "type": 0}"#;
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_worker_that_lost_the_claim_to_a_proxy_defer_fills_the_placeholder() {
         use rda_http::route::Method;
@@ -1805,7 +1805,7 @@ mod tests {
         assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_component_whose_click_the_proxy_deferred_edits_its_message() {
         use rda_http::route::Method;
@@ -1821,7 +1821,7 @@ mod tests {
         assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_won_claim_and_autocomplete_answer_as_usual() {
         use rda_http::route::Method;
@@ -1845,7 +1845,7 @@ mod tests {
         assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_proxy_defer_that_failed_and_was_released_leaves_the_answer_to_the_worker() {
         use rda_http::route::Method;
@@ -1873,7 +1873,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_proxy_defer_confirmed_while_the_worker_waited_is_filled_in() {
         use rda_http::route::Method;
@@ -1895,7 +1895,7 @@ mod tests {
         assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_proxy_defer_that_never_settles_is_taken_as_sent() {
         use rda_http::route::Method;
@@ -1918,7 +1918,7 @@ mod tests {
         assert_eq!(discord.routes(), [format!("PATCH {ORIGINAL}")]);
     }
 
-    #[cfg(feature = "broker")]
+    #[cfg(feature = "redis-broker")]
     #[tokio::test(start_paused = true)]
     async fn a_claim_redis_does_not_answer_does_not_hold_up_the_response() {
         use rda_http::route::Method;
