@@ -1132,10 +1132,10 @@ fn is_help_page(core: &InteractionCore) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::breaker::Breaker;
+    use super::error_ctx::stderr_report;
     use super::*;
     use crate::error::Error;
-    use crate::interaction::router::breaker::Breaker;
-    use crate::interaction::router::error_ctx::stderr_report;
 
     fn at(secs: u64) -> Mono {
         Mono::from_nanos(secs * 1_000_000_000)

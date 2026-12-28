@@ -14,9 +14,9 @@ use super::super::needs::StateNeeds;
 use super::Ctx;
 #[cfg(feature = "cache")]
 use super::States;
+use super::sealed;
 use crate::context::FromContext;
 use crate::error::{Error, Result};
-use crate::interaction::ctx::sealed;
 
 /// A command parameter filled from the [`Ctx`] instead of an option.
 ///
@@ -75,6 +75,8 @@ pub trait Extract: Sized {
 
 /// What every context has: [`State<T>`], the REST client, the cache, the
 /// resolver and your own [`FromContext`] types.
+///
+/// [`State<T>`]: super::State
 impl<T: FromContext> Extract for T {
     async fn extract(ctx: &Ctx) -> Result<Self> {
         T::from_context(ctx)
