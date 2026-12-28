@@ -87,7 +87,7 @@ impl Events {
     /// The next event, or `None` once the client is gone. When the
     /// receiver falls more than 256 events behind, the oldest are skipped
     /// (and a warning logged).
-    pub async fn recv(&mut self) -> Option<LavalinkEvent> {
+    pub async fn next(&mut self) -> Option<LavalinkEvent> {
         loop {
             match self.receiver.recv().await {
                 Ok(event) => return Some(event),
@@ -110,7 +110,7 @@ pub struct LavalinkBuilder {
     user_id: Option<UserId>,
     transport: Option<Arc<dyn Transport>>,
     clock: Option<Arc<dyn Clock>>,
-    voice_timeout: Duration,
+    join_timeout: Duration,
     self_deaf: bool,
     client_name: String,
 }
@@ -156,8 +156,8 @@ impl LavalinkBuilder {
 
     /// How long [`join`](Lavalink::join) waits for Discord's voice
     /// connection details. Default 10 seconds.
-    pub fn voice_timeout(mut self, timeout: Duration) -> Self {
-        self.voice_timeout = timeout;
+    pub fn join_timeout(mut self, timeout: Duration) -> Self {
+        self.join_timeout = timeout;
         self
     }
 
@@ -206,7 +206,7 @@ impl LavalinkBuilder {
                 clock: self
                     .clock
                     .unwrap_or_else(|| Arc::new(RealClock::new()) as Arc<dyn Clock>),
-                voice_timeout: self.voice_timeout,
+                join_timeout: self.join_timeout,
                 self_deaf: self.self_deaf,
                 client_name: self.client_name,
                 events,
@@ -592,7 +592,7 @@ struct State {
 pub(crate) struct Inner {
     nodes: Vec<Arc<Node>>,
     pub(crate) clock: Arc<dyn Clock>,
-    voice_timeout: Duration,
+    join_timeout: Duration,
     self_deaf: bool,
     client_name: String,
     events: broadcast::Sender<LavalinkEvent>,
@@ -653,7 +653,7 @@ impl Lavalink {
             user_id: None,
             transport: None,
             clock: None,
-            voice_timeout: Duration::from_secs(10),
+            join_timeout: Duration::from_secs(10),
             client_name: format!("rda-lavalink/{}", env!("CARGO_PKG_VERSION")),
             self_deaf: true,
         }
@@ -821,7 +821,7 @@ impl Lavalink {
         }
         let joined = tokio::select! {
             changed = sent.changed() => changed.is_ok(),
-            () = self.inner.clock.sleep(self.inner.voice_timeout) => false,
+            () = self.inner.clock.sleep(self.inner.join_timeout) => false,
         };
         if joined {
             pending.done();
@@ -980,7 +980,7 @@ impl Lavalink {
                     } else if let Some(track) = slot.track.take() {
                         // Not lost: `skip` starts it.
                         tracing::error!(%guild, "the node plays nothing; the queue waits until it is started again with `skip`");
-                        slot.queue.push_front(track);
+                        slot.queue.push_next(track);
                         slot.set_track(None);
                     }
                     slot.track.clone()
@@ -1618,7 +1618,7 @@ impl Lavalink {
     fn expect_rejoin(&self, guild: GuildId, states: u64) {
         let client = self.clone();
         tokio::spawn(async move {
-            client.inner.clock.sleep(client.inner.voice_timeout).await;
+            client.inner.clock.sleep(client.inner.join_timeout).await;
             let (node, sender) = {
                 let mut state = client.state();
                 let gone = state

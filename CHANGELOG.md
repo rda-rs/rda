@@ -349,6 +349,9 @@ need none of it.
   `idle_dm_channels(..)`, `TrackUpdate::play(..)`,
   `RestErrorKind::retryable(..)`, `ShardEvent::dispatch(..)`,
   `FatalReason::session_starts_exhausted(..)`.
+- **Lavalink names things as `rda::voice` does**: `LavalinkBuilder::voice_timeout`
+  is `join_timeout`, `recv()` of its events is `next()`, and
+  `Queue::push_front` is `push_next`.
 
 ### Added
 

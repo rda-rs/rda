@@ -78,7 +78,7 @@ async fn setup(nodes: usize) -> Setup {
     let mut builder = Lavalink::builder()
         .user_id(UserId::new(42).unwrap())
         .transport(Arc::clone(&net) as Arc<dyn Transport>)
-        .voice_timeout(Duration::from_secs(3));
+        .join_timeout(Duration::from_secs(3));
     let mut fakes = Vec::new();
     for index in 0..nodes {
         let (address, fake) = net.start_node().await;
@@ -151,7 +151,7 @@ async fn joins_plays_and_forwards_events() {
         &json!({"op": "event", "type": "TrackStartEvent", "guildId": "7",
         "track": crate::model::fixtures::track_json("Lied")}),
     );
-    let Some(LavalinkEvent::Player(Event::TrackStart { guild_id, .. })) = events.recv().await
+    let Some(LavalinkEvent::Player(Event::TrackStart { guild_id, .. })) = events.next().await
     else {
         panic!("a track start");
     };
@@ -206,7 +206,7 @@ async fn players_move_when_their_node_goes_down() {
     assert_eq!(moved["voice"]["sessionId"], "voice-session");
     assert_eq!(player.snapshot().unwrap().node, format!("node-{other}"));
     loop {
-        match events.recv().await {
+        match events.next().await {
             Some(LavalinkEvent::PlayerMoved { from, to, .. }) => {
                 assert_eq!(from, format!("node-{first}"));
                 assert_eq!(to, format!("node-{other}"));
@@ -223,7 +223,7 @@ async fn players_move_when_their_node_goes_down() {
 /// The next player event, other events skipped.
 async fn next_player_event(events: &mut crate::Events) -> Event {
     loop {
-        match events.recv().await {
+        match events.next().await {
             Some(LavalinkEvent::Player(event)) => return event,
             Some(_) => {}
             None => panic!("events ended"),
@@ -331,7 +331,7 @@ async fn players_stay_on_a_node_that_resumes_after_a_short_drop() {
     );
     loop {
         tokio::select! {
-            event = events.recv() => {
+            event = events.next() => {
                 assert!(
                     !matches!(event, Some(LavalinkEvent::PlayerMoved { .. })),
                     "the player moved: {event:?}"
@@ -409,7 +409,7 @@ async fn voice_events_keep_the_player_in_step() {
     // Being disconnected destroys the player.
     setup.lavalink.on_voice_state(&voice_state(None));
     loop {
-        if let Some(LavalinkEvent::PlayerDisconnected { guild_id }) = events.recv().await {
+        if let Some(LavalinkEvent::PlayerDisconnected { guild_id }) = events.next().await {
             assert_eq!(guild_id, guild());
             break;
         }
@@ -1161,7 +1161,7 @@ async fn a_shard_that_stops_ends_its_players() {
         .on_shard_session(0, ShardSessionChange::Closed);
     assert!(setup.lavalink.player(guild()).is_none());
     loop {
-        if let LavalinkEvent::PlayerDisconnected { guild_id } = events.recv().await.unwrap() {
+        if let LavalinkEvent::PlayerDisconnected { guild_id } = events.next().await.unwrap() {
             assert_eq!(guild_id, guild());
             break;
         }

@@ -515,7 +515,7 @@ impl Player {
                     slot.set_track(Some(skipped.track));
                     slot.end_time = skipped.end_time;
                     if let Some(next) = next {
-                        slot.queue.push_front(next);
+                        slot.queue.push_next(next);
                     }
                     None
                 }
@@ -529,7 +529,7 @@ impl Player {
                 (None, next) => {
                     slot.set_track(None);
                     if let Some(next) = next {
-                        slot.queue.push_front(next);
+                        slot.queue.push_next(next);
                     }
                     None
                 }

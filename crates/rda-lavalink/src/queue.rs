@@ -82,7 +82,7 @@ impl Queue {
     }
 
     /// Adds a track to play next.
-    pub fn push_front(&mut self, track: Track) {
+    pub fn push_next(&mut self, track: Track) {
         self.tracks.push_front(track);
     }
 
@@ -218,7 +218,7 @@ mod tests {
     fn plays_in_order_and_stops_after_a_stop() {
         let mut queue = Queue::new();
         queue.extend([track("a"), track("b")]);
-        queue.push_front(track("first"));
+        queue.push_next(track("first"));
         assert_eq!(titles(&queue), ["first", "a", "b"]);
         let first = queue.advance(None, &TrackEndReason::Finished).unwrap();
         assert!(

@@ -37,7 +37,7 @@ use rda::lavalink::queue::Queue;
 # let lavalink: rda::lavalink::Lavalink = any();
 # let queues: std::sync::Mutex<std::collections::HashMap<GuildId, Queue>> = any();
 let mut events = lavalink.events();
-while let Some(event) = events.recv().await {
+while let Some(event) = events.next().await {
     if let LavalinkEvent::Player(Event::TrackEnd { guild_id, track, reason, .. }) = event {
         let next = queues.lock().unwrap().entry(guild_id).or_default().advance(Some(&track), &reason);
         if let (Some(next), Some(player)) = (next, lavalink.player(guild_id)) {
