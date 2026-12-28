@@ -33,8 +33,8 @@ let text = format!(
 | `scheduled_event_link`, `GuildNavigation` | A link that shows an event, and links to pages of the server such as "Channels & Roles" |
 | `escape_markdown` | User text shown as typed, without formatting; links and emojis in it still work |
 | `escape_mentions` | Mentions broken so they can never ping, whatever the message allows |
+| `safe` | `escape_markdown` and `escape_mentions` at once, for a name or a reason in your own text |
 | `isolate` | A user name kept from reordering the text around it when it is written right to left |
-| `safe` | Both at once, for a name or a reason in your own text |
 | `truncate(text, limit)` | Text cut to a limit, with `…` at the end |
 | `join_fitting(items, separator, limit, more)` | As many items of a list as fit, then for example "and 12 more" |
 | `duration(length)` | A length such as `1d12h`, which a `Duration` option reads |

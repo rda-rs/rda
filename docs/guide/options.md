@@ -28,12 +28,12 @@ what a user can enter, and `Option<T>` makes it optional:
 | `MessageLink` (`rda::model::utils::args`) | Text holding a message link ("Copy Message Link"), read as the server, channel and message IDs |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 
-`Member` (also in the prelude) and the channel types live in
-`rda::interaction::resolved`,
-`User` in `rda::model::user`, `Role` (also in the prelude; the short name of `GuildRole`) in `rda::model::guild` and
-`Attachment` in `rda::model::message`. Discord sends the users, members,
-roles, channels and files an option names together with the command, so
-reading them makes no request and needs no cache.
+The prelude has all of these except `Thread`
+(`use rda::interaction::resolved::Thread;`) and those shown with their path.
+
+Discord sends the users, members, roles, channels and files an option names
+together with the command, so reading them makes no request and needs no
+cache.
 
 A `Member` exists only in a server. Used outside one, a required `Member`
 answers the user "This only works in a server." and the handler does not
@@ -56,9 +56,8 @@ async fn welcome(
 }
 ```
 
-Describe and limit an option with `#[option(..)]`:
-
-(`rand` makes random numbers: `cargo add rand`.)
+Describe and limit an option with `#[option(..)]`. (The example makes random
+numbers with `rand`: `cargo add rand`.)
 
 ```rust
 /// Rolls dice
@@ -98,8 +97,7 @@ channel types in lowercase without `GUILD_`: `text`, `dm`, `voice`,
 `public_thread`, `private_thread`, `stage_voice` (or `stage`),
 `directory`, `forum`, `media`. `TextChannel` (text and announcement),
 `VoiceChannel` (voice and stage), `Thread` (all threads), `ForumChannel`
-(forum and media) and `CategoryChannel` set it for you. `Thread` is the only
-one you import: `use rda::interaction::resolved::Thread;`.
+(forum and media) and `CategoryChannel` set it for you.
 
 `types = ["image", ".zip"]` limits the files an `Attachment` option
 accepts: the groups `image`, `video` and `audio`, or extensions starting
@@ -109,8 +107,6 @@ and answers the user "`file` must be an image or a .zip file." when it
 does not match. Still check the file's contents before trusting them.
 
 ```rust
-use rda::model::message::Attachment;
-
 /// Sets the server banner
 #[command(guild_only)]
 async fn banner(
@@ -125,9 +121,10 @@ async fn banner(
 
 ## Time zones
 
-A `TimeZone` parameter (feature `cron`) takes a name such as `Europe/Berlin`
-and suggests names while the user types. `zone.next(7, 30, ctx.now())` is the
-next 7:30 there, `zone.parse(..)` reads a time a user wrote.
+A parameter of the type `rda::tasks::TimeZone` (feature `cron`) takes a name
+such as `Europe/Berlin` and suggests names while the user types.
+`zone.next(7, 30, ctx.now())` is the next 7:30 there, `zone.parse(..)` reads
+a time a user wrote.
 
 ## Durations
 
