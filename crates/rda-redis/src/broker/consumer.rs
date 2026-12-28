@@ -1588,8 +1588,12 @@ impl Run {
                         )
                         .await
                     {
-                        // It stays pending and comes back.
+                        // It stays pending and is read again from there.
                         tracing::warn!(%error, "cannot quarantine a broker entry yet");
+                        if let Some(held) = self.held().get_mut(&entry.partition) {
+                            held.recheck = true;
+                            held.claim_at = self.clock.mono().saturating_add(RETRY);
+                        }
                     }
                 }
                 Err(error) => {
