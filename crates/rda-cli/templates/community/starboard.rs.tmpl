@@ -57,6 +57,8 @@ struct Waiting(Mutex<HashSet<MessageId>>);
 
 pub fn plugin(app: &mut App<'_>) -> Result {
     app.requires_store();
+    // Without it the copies have no text and no picture.
+    app.intents(Intents::MESSAGE_CONTENT);
     app.state(Waiting::default());
     app.commands(starboard)
         .on(star_added)
@@ -162,10 +164,15 @@ async fn forget(ctx: &EventCtx, guild: Option<GuildId>, gone: &[MessageId]) -> R
     board
         .update(|board| board.copies.retain(|one| !gone.contains(&one.message)))
         .await?;
+    // One may fail without the others. A moderator may have been faster.
+    let mut outcome = Ok(());
     for (place, copy) in copies {
-        MessageRef::new(place, copy).delete(ctx).await?;
+        let deleted = MessageRef::new(place, copy).delete(ctx).await;
+        if let Err(error) = deleted.none_if_not_found() {
+            outcome = Err(error);
+        }
     }
-    Ok(())
+    outcome
 }
 
 /// Updates the copy of a message in two seconds, once for all the stars it
@@ -269,12 +276,14 @@ async fn update(
         }) => {
             let copy = MessageRef::new(place, copy);
             if enough {
-                copy.edit(ctx, Reply::new().content(text)).await?;
+                // A copy that a moderator deleted does not come back.
+                let edited = copy.edit(ctx, Reply::new().content(text)).await;
+                edited.none_if_not_found()?;
             } else {
                 board
                     .update(|board| board.copies.retain(|one| one.message != id))
                     .await?;
-                copy.delete(ctx).await?;
+                copy.delete(ctx).await.none_if_not_found()?;
             }
             Ok(())
         }

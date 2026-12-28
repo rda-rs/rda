@@ -461,7 +461,7 @@ async fn popular_messages_reach_the_starboard_once_and_hidden_ones_never() {
         .plugin_fn(starboard::plugin)
         .build()
         .unwrap();
-    let mut running = support::connected(&client).await;
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
     let discord = running.discord.clone();
     accept_messages(&discord);
     let starred = |stars: u64| {
@@ -567,7 +567,7 @@ async fn copies_leave_the_starboard_with_their_stars_or_message() {
         .plugin_fn(starboard::plugin)
         .build()
         .unwrap();
-    let mut running = support::connected(&client).await;
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
     let discord = running.discord.clone();
     accept_messages(&discord);
     let starred = |reactions: Value| {
@@ -618,6 +618,36 @@ async fn copies_leave_the_starboard_with_their_stars_or_message() {
             "{event}: {path}"
         );
     }
+    running.stop_within(support::LIMIT).await;
+}
+
+#[tokio::test]
+async fn every_copy_of_a_deleted_message_is_deleted_though_one_fails() {
+    let settings: starboard::Board = serde_json::from_value(json!({
+        "channel": BOARD.to_string(), "copies": [
+            {"message": "100", "copy": [BOARD.to_string(), "900"]},
+            {"message": "101", "copy": [BOARD.to_string(), "901"]}]}))
+    .unwrap();
+    let client = builder()
+        .store(store_with(settings).await)
+        .plugin_fn(starboard::plugin)
+        .build()
+        .unwrap();
+    let mut running = support::connected_with_flags(&client, APPROVED).await;
+    let discord = running.discord.clone();
+    let refused = r#"{"code": 50001, "message": "Missing Access"}"#.to_owned();
+    discord.respond(Method::Delete, MESSAGE, MockResponse::json(403, refused));
+    discord.respond_always(Method::Delete, MESSAGE, MockResponse::no_content());
+    let purged = json!({"ids": ["100", "101"], "channel_id": TEXT.to_string(),
+        "guild_id": GUILD.to_string()});
+    running
+        .connection
+        .dispatch("MESSAGE_DELETE_BULK", &purged.to_string())
+        .await
+        .unwrap();
+    let deleted = calls(&discord, Method::Delete, MESSAGE, 2).await;
+    assert!(deleted[0].path_and_query.ends_with("/600/messages/900"));
+    assert!(deleted[1].path_and_query.ends_with("/600/messages/901"));
     running.stop_within(support::LIMIT).await;
 }
 
