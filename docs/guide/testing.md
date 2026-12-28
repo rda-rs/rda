@@ -82,13 +82,15 @@ JSON:
 
 | Call | What it gives |
 |---|---|
-| `out.assert_replied_with(text)` | Panics with everything that was sent unless a reply has exactly this text (user errors read `"❌ ..."`); returns that reply |
+| `out.assert_replied_with(text)` | Panics with everything that was sent, and the command's error, unless a reply has exactly this text (user errors read `"❌ ..."`); returns that reply |
+| `out.error()` | The error the command ended with, where the user only reads "Something went wrong"; `None` when all went well |
 | `out.reply()`, `out.last_reply()` | The first and the last response that carries a message (after a defer, the last is the real answer) |
 | `response.sent()` | That message as a `SentMessage`: `content`, `embeds` (Discord's embed model), `components`, `files`, `ephemeral()`, `button("Yes")`, `button_labels()`, `custom_ids()`, `texts()` |
 | `out.deferred()`, `out.edits()`, `out.suggestions()`, `out.modal()` | Defers, edits, autocomplete suggestions and modals |
 | `bot.discord().sent_messages()` | The messages sent to channels (`POST /channels/{channel_id}/messages`), each a `SentMessage` with its `channel_id` |
 | `bot.discord().routes()` | Every request as `"METHOD /template"` lines, in order |
 | `.message_fields(json!({..}))` on a click or message menu | What the clicked message holds, for handlers that read `ctx.message()` |
+| `bot.discord().unanswered()` | The requests that got a 404, because the test did not say what Discord answers: set it with `bot.discord().respond(..)` |
 | `bot.discord().calls()` | Every request with its path, headers and body; `call.json()` and `call.message()` read the body |
 
 `TestBot` runs commands, components and forms. For events, plugins and tasks,
