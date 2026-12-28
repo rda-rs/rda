@@ -765,7 +765,9 @@ impl HttpBuilder {
     /// warnings in debug builds. With this on, in every build, such a
     /// message fails with a
     /// [`ValidationError`](crate::builders::ValidationError) and nothing is
-    /// sent, so a test suite or CI run catches it.
+    /// sent, so a test suite or CI run catches it. Of an edit only the parts
+    /// it sets are checked
+    /// ([`Reply::validate_edit_for`](crate::builders::Reply::validate_edit_for)).
     pub fn strict_accessibility(self) -> Self {
         self.strict_accessibility_if(true)
     }

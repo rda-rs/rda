@@ -852,7 +852,9 @@ impl Responder {
         let mut reply = self
             .outgoing(OutgoingKind::InteractionUpdate, reply)
             .await?;
-        reply.validate_edit().map_err(ResponseError::Invalid)?;
+        reply
+            .validate_edit_for(self.http())
+            .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let Some(source) = self.inner.target.source_message else {
             return Err(ResponseError::InvalidResponse(
@@ -1763,6 +1765,46 @@ mod tests {
         let responder = Responder::new(http, target, clock, tracker);
         let receiver = responder.initial_in_http_body();
         (responder, receiver)
+    }
+
+    /// A responder for a click on message 9 whose client checks
+    /// accessibility strictly.
+    fn strict_click(discord: &MockDiscord) -> Responder {
+        let tracker = TaskTracker::new();
+        let runtime = TokioRuntime::new(tracker.clone());
+        let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+            .transport(discord.transport())
+            .strict_accessibility()
+            .build(
+                &runtime,
+                Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+            )
+            .unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+        let target = InteractionTarget::new(
+            InteractionId::new(7).unwrap(),
+            ApplicationId::new(3).unwrap(),
+            "tok",
+            InteractionKind::Component,
+            clock.mono(),
+        )
+        .source_message(MessageId::new(9).unwrap());
+        Responder::new(http, target, clock, tracker)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_update_with_an_accessibility_problem_is_refused_when_strict() {
+        use rda_http::builders::component::{Button, Component};
+
+        let discord = MockDiscord::new();
+        let responder = strict_click(&discord);
+        let row = Component::row([Button::primary("\u{1F44D}", "like")]);
+        let refused = responder.update(Reply::new().component(row)).await;
+        let Err(ResponseError::Invalid(error)) = refused else {
+            panic!("the update was accepted");
+        };
+        assert!(error.accessibility.is_some(), "{error}");
+        assert!(discord.calls().is_empty(), "nothing is sent");
     }
 
     /// A responder for interaction 7 of `kind`, with source message 9 when

@@ -556,7 +556,7 @@ impl WebhookHttp {
         let route = self.message_route(Method::Patch, message);
         let mut reply = edit.into();
         let request = reply
-            .validate_edit()
+            .validate_edit_for(&self.http)
             .map_err(|error| invalid_message(&route, error))
             .map(|()| {
                 let files = reply.take_files();
@@ -1213,6 +1213,32 @@ mod tests {
             .and_then(|e| e.downcast_ref::<ValidationError>());
         assert!(source.is_some_and(|e| e.accessibility.is_some()), "{error}");
         assert!(image(map.description("A map")).request().is_ok());
+    }
+
+    #[tokio::test]
+    async fn strict_accessibility_counts_for_what_an_edit_sets() {
+        use crate::builders::component::{Button, Component};
+
+        let token = rda_model::secret::Token::new("abc.def").unwrap();
+        let http = Http::builder(token)
+            .strict_accessibility()
+            .build_default()
+            .unwrap();
+        let credentials = WebhookCredentials::new(WebhookId::new(5).unwrap(), "t");
+        let webhook = WebhookHttp::with_http(&http, credentials);
+        let edit = |reply: Reply| webhook.edit(MessageId::new(9).unwrap(), reply).request;
+        let buttons = |label: &str| Component::row([Button::primary(label.to_owned(), "like")]);
+
+        assert!(edit(Reply::new().content("New text")).is_ok());
+        assert!(edit(Reply::new().clear_components()).is_ok());
+        assert!(edit(Reply::new().component(buttons("Like"))).is_ok());
+        let Err(error) = edit(Reply::new().component(buttons("\u{1F44D}"))) else {
+            panic!("a button with an emoji alone was accepted");
+        };
+        assert!(
+            error.to_string().contains("components[0].components[0]"),
+            "{error}"
+        );
     }
 
     #[test]

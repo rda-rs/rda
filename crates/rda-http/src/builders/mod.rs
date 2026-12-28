@@ -1436,6 +1436,24 @@ impl Reply {
         self.check_accessibility(http)
     }
 
+    /// [`validate_edit`](Self::validate_edit), then the accessibility checks
+    /// of [`validate_for`](Self::validate_for), for a reply that edits a
+    /// message that was already sent.
+    ///
+    /// Only what the reply sets is checked, since the rest of the message
+    /// stays as it is: an edit of the text alone passes whatever the
+    /// message's images and buttons look like.
+    ///
+    /// # Errors
+    ///
+    /// As [`validate_edit`](Self::validate_edit); with
+    /// [strict accessibility checks](crate::client::HttpBuilder::strict_accessibility)
+    /// also the first accessibility problem.
+    pub fn validate_edit_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
+        self.validate_edit()?;
+        self.check_accessibility(http)
+    }
+
     /// What is wrong between the attached files and the places that refer to
     /// them, as path and advice. Only for a new message: an edit may refer
     /// to files the message has already.

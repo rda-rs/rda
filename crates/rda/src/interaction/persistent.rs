@@ -364,7 +364,7 @@ impl PersistentViews {
         owner: Option<UserId>,
     ) -> Result<Message> {
         let mut reply = self.render(view, owner).await?;
-        reply.validate_edit()?;
+        reply.validate_edit_for(http)?;
         let files = reply.take_files();
         let edited = http
             .api()

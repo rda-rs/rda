@@ -643,7 +643,7 @@ impl ReplyHandle {
         };
         let mut reply =
             crate::ext::run_outgoing(chain, OutgoingKind::MessageEdit, reply.into()).await?;
-        reply.validate_edit()?;
+        reply.validate_edit_for(self.http())?;
         let files = reply.take_files();
         let message = match self.route()? {
             Route::Original(responder, application, token) => {

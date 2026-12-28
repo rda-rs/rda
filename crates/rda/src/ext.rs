@@ -3051,7 +3051,7 @@ pub(crate) fn edit_message(
 ) -> BoxFuture<'static, Result<Message>> {
     Box::pin(async move {
         let mut reply = run_outgoing(outgoing.as_ref(), OutgoingKind::MessageEdit, reply).await?;
-        reply.validate_edit()?;
+        reply.validate_edit_for(&http)?;
         let files = reply.take_files();
         Ok(http
             .api()
