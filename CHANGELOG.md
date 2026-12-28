@@ -1670,6 +1670,9 @@ need none of it.
 
 ### Fixed
 
+- Songs of a voice queue that repeats as a whole stay in it when
+  `Call::play_only` takes over: the song that played goes to the end, as after
+  a skip.
 - A voice connection that a Lavalink node did not take is sent again: a few
   times when the node answers with an error, and when a node that was away for
   a moment is back. Before, the player went on without being heard.

@@ -1075,7 +1075,12 @@ impl Shared {
                     state.upcoming.push_back(again);
                 }
             }
-            TrackEnd::Replaced => state.paused = true,
+            TrackEnd::Replaced => {
+                state.paused = true;
+                if state.repeat == Repeat::Queue {
+                    state.upcoming.push_back(again);
+                }
+            }
             TrackEnd::Failed(error) => {
                 tracing::debug!(%error, "a song of the queue failed");
                 let _ = self.events.send(CallEvent::SongFailed { song, error });

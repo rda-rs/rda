@@ -329,6 +329,24 @@ async fn songs_wait_for_a_track_that_takes_over() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_repeating_queue_keeps_the_song_that_was_taken_over() {
+    let fake = FakeVoice::new();
+    let call = fake.voice().join(guild(), channel(1)).await.unwrap();
+    let queue = call.queue();
+    queue.set_repeat(crate::queue::Repeat::Queue);
+    queue.extend([song("a"), song("b")]);
+    assert_eq!(fake.next_song(GUILD).await.title(), "a");
+    call.play_only(silence(50));
+    fake.finish(GUILD).await;
+    let waiting: Vec<_> = (queue.upcoming().iter())
+        .map(|song| song.title().to_owned())
+        .collect();
+    assert_eq!(waiting, ["b", "a"]);
+    queue.resume();
+    assert_eq!(fake.next_song(GUILD).await.title(), "b");
+}
+
 #[cfg(feature = "mixer")]
 #[tokio::test(start_paused = true)]
 async fn a_song_that_starts_near_its_end_blends_in_shortly() {
