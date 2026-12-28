@@ -677,9 +677,30 @@ need none of it.
 
 ### Added
 
+- `rda i18n check` warns about `.ftl` files that lie outside a locale folder,
+  such as `locales/de.ftl` (code `stray-file`). The bot does not load them.
+  With `--strict` it is an error like the other warnings.
+- `rda new`: `/ban` of the moderation template also bans users who have left
+  the server.
+- `InviteCode::find_all` finds every Discord invite link in a text, with its
+  place and its code, like `Mention::find_all`.
+- The users a message event mentions (`UserWithMember`) have `display_name`
+  (the nickname in the server first), `is_bot`, `mention`, `avatar_url` and
+  `display_avatar_url`, and stand where a user ID or a mention is asked for.
+- `ScheduledEvent::url`, `AnyScheduledEvent::url` and
+  `AnyScheduledEvent::location`.
+- `User::tag`: the username, with the discriminator only for accounts that
+  still have one.
+- `rda-http`: in debug builds a new message logs a warning when an
+  `attachment://` URL names a file the message does not have (often because of
+  a space in the name), and when a Components V2 message has a file that no
+  component shows.
+- `rda-voice`: `Call::is_paused` tells whether the whole call is paused, for a
+  button that pauses and resumes.
 - `Reply::shared_client_theme` shares a client theme in a channel message.
 - `Activity::large_image_url` and `small_image_url`, for assets of an
-  application and for pictures from elsewhere, and `SoundboardSound::url`.
+  application and for pictures from Spotify, Twitch, YouTube and elsewhere,
+  and `SoundboardSound::url`.
 - `Message::component` finds a button or menu of a received message by its
   custom ID, however deep it is, and `interactive_components` lists them all.
   `ComponentCtx::component` is the one that was used, and `selected_labels`
@@ -1478,6 +1499,29 @@ need none of it.
 
 ### Changed
 
+- `rda new`: in the music template only members in the bot's voice channel can
+  control the music while others listen there. `/queue` stays open to all.
+- Guide: "How do I ...?" answers more questions (edit and delete messages,
+  send a picture, ask the user something, find something by name, play a
+  sound), and "Coming from another library" maps more of discord.js and
+  discord.py: moderation, audit logs, cooldowns, formatters, webhooks, voice,
+  greedy and flag arguments. What an event's `old` holds, cooldowns and
+  concurrency limits have sections of their own.
+- On Windows, `shutdown_signal` and `Client::run` now also stop cleanly on
+  Ctrl-Break, when the console window is closed and when the system shuts
+  down. Windows waits only a few seconds after the window is closed.
+- `rda-http`: text, embeds, stickers, a poll or a theme in a Components V2
+  message, a poll, stickers or a theme in an edit, components next to a select
+  menu, and a changed form field that does not exist are reported as broken
+  rules with what to do instead of as counts ("content in a Components V2
+  message is 1, the limit is 0"). Their `ValidationError::kind` is `Invalid`;
+  before, it was `TooMany`, or `TooFew` for the form field.
+- `rda-http`: the errors for an empty command list and for two commands of one
+  name say what to change.
+- `EntitlementEvents::run_reconciliation` waits at least one second between
+  two passes, as `reconcile_every` already did.
+- `rda-voice`: `Call::stop` also ends a pause of the call. Before, the next
+  track stayed silent until `Call::resume`.
 - Helm chart: each pod gets only the files of the Secret that its component
   reads, and no token for the Kubernetes API. Keys that `env` entries of your
   own name go into `secrets.extraKeys`. `networkPolicy.metricsFrom` opens the
@@ -1745,6 +1789,83 @@ need none of it.
 
 ### Fixed
 
+- `rda new`: the music template names the missing permission (View Channel,
+  Connect or Speak) instead of failing to join without a reason.
+- `rda new`: `/ticket-panel` of the community template is refused, with the
+  reason, in a channel that cannot hold private threads and with a staff role
+  that the bot may not mention. Before, the panel was posted and its tickets
+  never reached the staff.
+- `rda new`: the starboard of the community template declares the Message
+  Content intent itself, deletes the other copies when deleting one fails, and
+  copes with copies that a moderator deleted.
+- `rda new`: the README of the community template says who can see
+  `/server-log`.
+- `rda dev` and the commands that build the bot say how to install Rust when
+  cargo is missing.
+- `rda linked-roles` explains a rejected token and a missing connection like
+  the other commands.
+- Guide: the page on translations said that every key must be in the default
+  locale. Only the keys of replies must.
+- Guide: the page on flows named the signing key `SIGNING_SECRET`. It is the
+  key of persistent Views, `VIEW_SECRET` in the other pages.
+- `edit_scheduled_event` sends an edit again after a server error or a dropped
+  connection, unless the edit changes the event's status.
+- A direct message is no longer lost when opening the DM channel fails once:
+  the request is sent again after a server error or a dropped connection.
+- `purge` and `bulk_delete` send a failed bulk delete again instead of
+  stopping at the first server error or dropped connection.
+- The health server answers 500 when rendering `/metrics` panics. Before, each
+  panic used up one of its connections for good, until it answered no probe
+  any more.
+- `code_block` and `MessageBuilder::push_code_block`: a text with four or more
+  backticks in a row no longer ends the block early.
+- `InviteCode::parse` reads `https://discord.gg/invite/abc` and links with an
+  upper-case `HTTPS://`.
+- `CommandSpec::validate` refuses a subcommand that holds subcommands, instead
+  of leaving it to Discord to refuse the registration.
+- `rda-http`: a webhook message with an empty username, a thread name over 100
+  characters, more than five tags or a voice message is refused before
+  sending, with the reason. Discord answered such a message with a 400.
+- `rda-http`: `strict_accessibility` and the accessibility warnings count for
+  messages sent with `WebhookHttp::send` too.
+- `rda-http`: a repeated `id` on a text of a section or an item of an overflow
+  menu is found before sending.
+- Entitlements: a purchase whose handlers were running when the process
+  stopped is delivered as `Created` again by the next reconciliation. It came
+  as `Updated`, so a handler that credits purchases gave the buyer nothing.
+- Entitlements: the end of a subscription is no longer lost when
+  reconciliation meets it while another delivery handles it and that delivery
+  then fails.
+- Jobs: when the store fails to record the result of a run, the worker tries
+  again for up to ten minutes instead of running the finished job a second
+  time. `Drain` tries a second time after a second.
+- Flows: the timeout of a prompt is kept when the clock of the store is ahead
+  of the host's. The job failed its three attempts too early, and the buttons
+  of the prompt stayed.
+- OAuth2: `OAuthManager::revoke` revokes the authorization that is stored, not
+  an older token that this process could not save before the user authorized
+  the bot again.
+- A panic in a frame tap, frame filter or metrics sink no longer loses the
+  event the shard was busy with: the shard resumes from before it, so Discord
+  sends it again. An event that panics a second time is left out, with an
+  error in the log, and a panic on `READY` starts a new session.
+- A shard that Discord closes with 4011 right after a reshard asks for more
+  shards again, also when an earlier request was still being retried. A
+  process no longer asks for shards another process has already asked for.
+- `rda-proxy gateway`: a session lease lost while the proxy waits for the
+  other leases of a new shard generation is taken again instead of ending the
+  reshard for every process.
+- `deploy/prometheus/rda-rules.yaml`: the alerts on a Cloudflare ban and on a
+  used up reconnect budget now also fire for the first one a process counts,
+  and the alert on dead jobs no longer fires when dead jobs are removed.
+- `rda-voice`: a queue whose last song was ended by `Call::play_only` stayed
+  paused, so that a song pushed later never started. It is now paused only
+  when songs wait in it.
+- `rda`: `PlaybackControl::state` of a voice queue was `None` while its song
+  was still loading or its songs waited in a paused queue, so that commands
+  said nothing was playing.
+- `rda-lavalink`: the docs of `Lavalink::load` and `Rest::load_tracks` say
+  that the node opens the links, and what that means for links from members.
 - `create_thread` in an announcement channel asks for an announcement thread,
   the only kind of public thread there, when the cache knows the channel.
 - `Store::in_memory()` follows the clock given to `ClientBuilder::clock`, so
