@@ -69,7 +69,8 @@ How it works:
   cannot run the same shard: each shard is leased in Redis.
 - **Settings must match.** The proxy and every worker use the same
   Redis database and prefix (`--redis-prefix`, `RedisSource::prefix`),
-  partition count (`--partitions`, `RedisSource::partitions`) and, when
+  partition count (`--partitions`, `RedisSource::partitions`; a worker or
+  proxy with another one stops with an error) and, when
   envelopes are signed, the same keys (`--mac-key-file`,
   `RedisSource::keys`). Signing (HMAC-SHA256) keeps a process that can
   write to Redis but does not know the key from injecting events.

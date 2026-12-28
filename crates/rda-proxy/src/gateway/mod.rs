@@ -75,7 +75,9 @@ use rda_gateway::shard::identify::SessionStartGate;
 use rda_gateway::shard::overlap::{DEFAULT_OVERLAP_WINDOW, FrameFilter, Overlap};
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
+use rda_gateway::source::is_passing;
 use rda_gateway::source::log::{LogBroker, PartitionLog};
+use rda_gateway::source::partition::COUNT_TTL;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_kafka::{KafkaLog, SaslMechanism};
@@ -189,6 +191,9 @@ async fn serve(
         Ok(broker) => broker,
         Err(stopped) => return stopped,
     };
+    if let Err(error) = broker.announce_partitions().await {
+        return Stopped::Failed(partitions_failed(&error));
+    }
     let found = tokio::select! {
         found = gateway(&config, &clock) => found,
         () = &mut signal => return Stopped::Clean,
@@ -397,6 +402,7 @@ async fn serve(
     let mut pending_cutover: Option<(u64, u32)> = None;
     let mut requesting: Option<reshard::Requesting> = None;
     let mut sharding_required = false;
+    let mut counting = std::pin::pin!(keep_partitions(broker.clone(), Arc::clone(&clock)));
     let stopped = loop {
         // The cut-over, once this proxy's part of the new generation runs.
         if let Some((next, _)) = pending_cutover
@@ -456,6 +462,7 @@ async fn serve(
         }
         tokio::select! {
             () = &mut signal => break Stopped::Clean,
+            error = &mut counting => break Stopped::Failed(partitions_failed(&error)),
             exit = exited.recv() => match exit {
                 Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
                     if generation >= current.number && coordination.is_some() =>
@@ -1119,6 +1126,26 @@ async fn gateway(
         max_concurrency,
         Some((http, gateway.session_start_limit)),
     ))
+}
+
+/// Why the partition count could not be recorded. A restart may help: the
+/// proxies with the other count may be on their way out.
+fn partitions_failed(error: &rda_store::StoreError) -> String {
+    format!("cannot use this partition count: {error}")
+}
+
+/// Records the partition count again and again while the proxy runs. Returns
+/// only when another proxy of the bot started with another count, which can
+/// happen after the store lost the record.
+async fn keep_partitions(broker: Bus, clock: Arc<dyn Clock>) -> rda_store::StoreError {
+    loop {
+        clock.sleep(COUNT_TTL / 3).await;
+        match broker.announce_partitions().await {
+            Err(error) if !is_passing(&error) => return error,
+            Err(error) => tracing::warn!(%error, "cannot record the partition count; retrying"),
+            Ok(()) => {}
+        }
+    }
 }
 
 /// Announces the shard count to the workers, then reads their commands and

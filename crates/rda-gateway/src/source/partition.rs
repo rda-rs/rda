@@ -10,14 +10,51 @@
 //! The mapping is a fixed hash of the key modulo the partition count. It
 //! must not change between versions, or a rolling upgrade would split a
 //! guild over two partitions; the tests pin it.
+//!
+//! Every process of a bot has to use the same partition count: a worker with
+//! a lower one would never read the partitions above it, and the events there
+//! would be lost without a word. So the gateway processes record their count
+//! in the broker, and every process compares its own with it
+//! ([`check_count`]).
+
+use std::time::Duration;
 
 use rda_model::id::{ChannelId, GuildId};
+use rda_store::StoreError;
 use serde::Deserialize;
 
 use crate::shard::peek::peek;
 
 /// The partition count a broker uses unless configured otherwise.
 pub const DEFAULT_PARTITIONS: u32 = 256;
+
+/// How long the partition count a gateway process recorded counts. While it
+/// runs, it records the count again every third of this time; so once every
+/// gateway process has been stopped for this long, they can start with another
+/// count.
+pub const COUNT_TTL: Duration = Duration::from_secs(60);
+
+/// Compares the partition count `own` of a process with the one the gateway
+/// processes of the bot `recorded`. With none recorded (no gateway process
+/// runs, or only ones of a release that did not record it) every count is
+/// accepted.
+///
+/// # Errors
+///
+/// [`StoreError`] (`Invalid`) when they differ; the message says where to set
+/// the count.
+pub fn check_count(own: u32, recorded: Option<u32>) -> Result<(), StoreError> {
+    match recorded {
+        Some(count) if count != own => Err(StoreError::invalid(format!(
+            "this process splits the events into {own} partitions, but the gateway proxies of \
+             this bot use {count}, so events would be lost: give every gateway proxy \
+             (`--partitions`) and every worker (`.partitions(..)`) the same number. To change the \
+             number of a running bot, stop all its gateway proxies for {} seconds first",
+            COUNT_TTL.as_secs()
+        ))),
+        _ => Ok(()),
+    }
+}
 
 /// What an event is ordered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

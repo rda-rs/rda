@@ -165,7 +165,9 @@ impl RedisBroker {
     /// Splits the events into `partitions` streams (default 256; 256 to
     /// 1024 suit most bots). More partitions spread the work over more
     /// workers; every publisher and worker of a bot must use the same
-    /// number, and changing it reorders guilds, so pick it once.
+    /// number (they check it, see
+    /// [`announce_partitions`](Self::announce_partitions)), and changing it
+    /// reorders guilds, so pick it once.
     ///
     /// # Panics
     ///

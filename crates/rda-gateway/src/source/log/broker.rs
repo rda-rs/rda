@@ -18,7 +18,7 @@ use super::consumer::LogConsumer;
 use super::{Append, LogEntry, LogReader, PartitionLog, Topic};
 use crate::shard::outbound::GatewayCommandError;
 use crate::source::command::{self, CommandKind, CommandSink, ShardCommand};
-use crate::source::partition::{DEFAULT_PARTITIONS, PartitionKey};
+use crate::source::partition::{COUNT_TTL, DEFAULT_PARTITIONS, PartitionKey, check_count};
 use crate::source::{EnvelopeKeys, EventEnvelope, codec};
 
 /// How long [`LogCommandReader::read`] waits for a command.
@@ -78,7 +78,8 @@ impl LogBroker {
     }
 
     /// Splits the events into `partitions` partitions (default 256). Every
-    /// publisher and worker of a bot must use the same number, and the log
+    /// publisher and worker of a bot must use the same number (they check it,
+    /// see [`announce_partitions`](Self::announce_partitions)), and the log
     /// must have at least as many partitions where it fixes them (Kafka).
     ///
     /// # Panics
@@ -171,6 +172,42 @@ impl LogBroker {
             "a consumer group name must not be empty or contain `:`; got `{group}`"
         );
         LogConsumer::new(self.clone(), group)
+    }
+
+    /// Records this broker's [partition count](Self::partitions) for
+    /// [`COUNT_TTL`], so that workers and other gateway processes with
+    /// another count notice. A gateway process calls it before it publishes
+    /// anything, and again every third of that time.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`]: `Invalid` when another gateway process of the bot uses
+    /// another count, as [`check_count`] says; another kind when the store
+    /// fails.
+    pub async fn announce_partitions(&self) -> Result<(), StoreError> {
+        self.check_partitions().await?;
+        let value = self.partitions.to_be_bytes().to_vec();
+        self.kv
+            .put(&self.key("partitions"), value, Some(COUNT_TTL), Expect::Any)
+            .await
+            .map(drop)
+    }
+
+    /// Compares this broker's partition count with the one the gateway
+    /// processes [recorded](Self::announce_partitions). A
+    /// [consumer](Self::consumer) does it by itself, when it starts and while
+    /// it runs, and stops with the error.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`]: `Invalid` when they differ, as [`check_count`] says;
+    /// another kind when the store fails.
+    pub async fn check_partitions(&self) -> Result<(), StoreError> {
+        let entry = self.kv.get(&self.key("partitions")).await?;
+        let recorded = entry
+            .and_then(|entry| entry.value.try_into().ok())
+            .map(u32::from_be_bytes);
+        check_count(self.partitions, recorded)
     }
 
     /// Records that the gateway processes run `total` shards, for workers

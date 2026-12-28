@@ -18,9 +18,10 @@ use rda_store::StoreError;
 use super::{Broker, EnvelopeKeys, LazyCommands, RECONNECT, Shared};
 use crate::store::Store;
 
-/// Opens the log; called again after a failure.
+/// Opens the log for a worker with that many partitions; called again after a
+/// failure.
 type Connect =
-    Arc<dyn Fn() -> BoxFuture<'static, Result<Arc<dyn PartitionLog>, StoreError>> + Send + Sync>;
+    Arc<dyn Fn(u32) -> BoxFuture<'static, Result<Arc<dyn PartitionLog>, StoreError>> + Send + Sync>;
 
 impl Broker {
     /// A broker on `log`, coordinated through `store` (partition leases,
@@ -34,7 +35,7 @@ impl Broker {
     #[cfg(feature = "unstable-event-source")]
     pub fn log(log: Arc<dyn PartitionLog>, store: &Store) -> LogSource {
         LogSource::new(
-            Arc::new(move || {
+            Arc::new(move |_| {
                 let log = Arc::clone(&log);
                 Box::pin(std::future::ready(Ok(log)))
             }),
@@ -67,7 +68,7 @@ impl Broker {
     #[cfg(feature = "nats")]
     pub fn nats_with(log: rda_nats::NatsLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
-            Arc::new(move || {
+            Arc::new(move |_| {
                 let log = log.clone();
                 Box::pin(async move {
                     let log = log.connect().await?;
@@ -81,8 +82,9 @@ impl Broker {
     /// The Kafka broker reachable through `bootstrap` (`host:port` of one
     /// or more brokers), coordinated through `store`, as a worker's event
     /// source; the gateway proxy runs with `--broker kafka://...` and the
-    /// same store. Topics `rda.*` with 256 Kafka partitions, consumer group
-    /// `bot` and 256 partitions unless changed; see
+    /// same store. Topics `rda.*`, consumer group `bot` and 256 partitions
+    /// unless changed; topics that do not exist yet get as many Kafka
+    /// partitions as the worker has partitions. See
     /// [`kafka_with`](Self::kafka_with) for other topic settings. Give it a
     /// store on the proxy's Redis server with the proxy's `--redis-prefix`.
     ///
@@ -105,8 +107,8 @@ impl Broker {
     #[cfg(feature = "kafka")]
     pub fn kafka_with(log: rda_kafka::KafkaLogBuilder, store: &Store) -> LogSource {
         LogSource::new(
-            Arc::new(move || {
-                let log = log.clone();
+            Arc::new(move |partitions| {
+                let log = log.clone().partitions_if_new(partitions);
                 Box::pin(async move {
                     let log = log.connect().await?;
                     Ok(Arc::new(log) as Arc<dyn PartitionLog>)
@@ -179,7 +181,8 @@ impl LogSource {
     }
 
     /// The partition count (default 256); the same as the gateway proxy's
-    /// `--partitions`.
+    /// `--partitions`. A worker with another count would miss events, so its
+    /// client's `run` ends with an error that names both.
     ///
     /// # Panics
     ///
@@ -297,7 +300,7 @@ impl EventSource for LogSource {
             let log = loop {
                 let connected = tokio::select! {
                     () = cancel.cancelled() => return Ok(()),
-                    connected = (self.connect)() => connected,
+                    connected = (self.connect)(self.partitions) => connected,
                 };
                 match connected {
                     Ok(log) => break log,
@@ -441,7 +444,8 @@ mod tests {
         let store = Store::memory(Arc::clone(&clock));
         let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counted = Arc::clone(&tries);
-        let connect: Connect = Arc::new(move || {
+        let connect: Connect = Arc::new(move |partitions| {
+            assert_eq!(partitions, 4, "the log hears of the worker's partitions");
             let first = counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
             Box::pin(std::future::ready(Err(if first {
                 StoreError::unavailable("no broker answers")
@@ -449,7 +453,7 @@ mod tests {
                 StoreError::invalid("the password is wrong")
             })))
         });
-        let source = LogSource::new(connect, &store).clock(clock);
+        let source = LogSource::new(connect, &store).partitions(4).clock(clock);
         let (deliveries, _received) = Deliveries::channel(8);
         let ended = Box::new(source).run(deliveries, Cancellation::new()).await;
         let error = ended.unwrap_err().to_string();

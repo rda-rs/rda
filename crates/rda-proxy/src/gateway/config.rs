@@ -137,7 +137,7 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     (
         "--partitions",
         "RDA_PROXY_PARTITIONS",
-        "Broker partitions; the workers use the same, at most 65536 [default: 256]",
+        "Broker partitions; every proxy and worker of the bot needs the same, at most 65536 [default: 256]",
     ),
     (
         "--stream-max-len",

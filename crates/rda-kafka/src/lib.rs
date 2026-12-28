@@ -36,7 +36,8 @@
 //! # Layout in Kafka
 //!
 //! Three topics, created on [connect](KafkaLogBuilder::connect) when they
-//! do not exist (an existing topic is left alone):
+//! do not exist (an existing topic is left alone, and used with the
+//! partitions it has):
 //!
 //! | Topic | Kafka partitions | Holds |
 //! |---|---|---|
@@ -163,6 +164,7 @@ struct Inner {
     client: Client,
     prefix: String,
     partitions: u32,
+    quarantine_partitions: u32,
     command_partitions: u32,
     fetch_interval: Duration,
     clock: Arc<dyn Clock>,
@@ -181,8 +183,9 @@ impl KafkaLog {
         KafkaLogBuilder {
             bootstrap: bootstrap.into_iter().map(Into::into).collect(),
             prefix: "rda".to_owned(),
-            partitions: DEFAULT_PARTITIONS,
-            command_partitions: DEFAULT_COMMAND_PARTITIONS,
+            partitions: None,
+            if_new: DEFAULT_PARTITIONS,
+            command_partitions: None,
             fetch_interval: DEFAULT_FETCH_INTERVAL,
             replication: 1,
             sasl: None,
@@ -245,6 +248,7 @@ impl Inner {
     fn count(&self, topic: Topic) -> u32 {
         match topic {
             Topic::Commands => self.command_partitions,
+            Topic::Quarantine => self.quarantine_partitions,
             _ => self.partitions,
         }
     }
@@ -287,8 +291,11 @@ struct Tls {
 pub struct KafkaLogBuilder {
     bootstrap: Vec<String>,
     prefix: String,
-    partitions: u32,
-    command_partitions: u32,
+    /// The settings; `None` takes what the topic has.
+    partitions: Option<u32>,
+    /// The Kafka partitions of topics to create without `partitions`.
+    if_new: u32,
+    command_partitions: Option<u32>,
     fetch_interval: Duration,
     replication: i16,
     sasl: Option<(SaslMechanism, String, String)>,
@@ -316,19 +323,35 @@ impl KafkaLogBuilder {
         self
     }
 
-    /// The Kafka partitions of the events and quarantine topics (default
-    /// 256, at least 1). Use the broker's partition count. Applies when the
-    /// topics are created; with an existing topic, give its partition count.
+    /// The Kafka partitions of the events and quarantine topics (at least 1).
+    /// Use the broker's partition count.
+    ///
+    /// Without this setting, topics that exist are used with the partitions
+    /// they have, and new ones get 256 (from a worker of `rda`, its own
+    /// partition count). With it, [`connect`](Self::connect) fails when a topic
+    /// exists with another number.
     pub fn partitions(mut self, partitions: u32) -> Self {
-        self.partitions = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self.partitions = Some(partitions.clamp(1, i32::MAX.unsigned_abs()));
         self
     }
 
-    /// The Kafka partitions of the commands topic (default 16, at least 1).
-    /// Applies when the topic is created; with an existing topic, give its
-    /// partition count.
+    /// The Kafka partitions of the events and quarantine topics when they are
+    /// created and [`partitions`](Self::partitions) was not called.
+    ///
+    /// Only for `rda`, which knows the worker's partition count. Not part of
+    /// the public API.
+    #[doc(hidden)]
+    pub fn partitions_if_new(mut self, partitions: u32) -> Self {
+        self.if_new = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self
+    }
+
+    /// The Kafka partitions of the commands topic (at least 1). Without this
+    /// setting, a topic that exists is used with the partitions it has, and a
+    /// new one gets 16. With it, [`connect`](Self::connect) fails when the
+    /// topic exists with another number.
     pub fn command_partitions(mut self, partitions: u32) -> Self {
-        self.command_partitions = partitions.clamp(1, i32::MAX.unsigned_abs());
+        self.command_partitions = Some(partitions.clamp(1, i32::MAX.unsigned_abs()));
         self
     }
 
@@ -421,8 +444,8 @@ impl KafkaLogBuilder {
     /// A broker whose certificate is refused counts as one that cannot be
     /// reached. `Invalid` when TLS cannot be set up, for example because the
     /// key does not belong to the client certificate, the brokers refuse the
-    /// login, or they do not allow or accept a topic; trying again does not
-    /// help then.
+    /// login, they do not allow or accept a topic, or a topic has another
+    /// number of partitions than was set; trying again does not help then.
     pub async fn connect(self) -> Result<KafkaLog, StoreError> {
         let mut builder = ClientBuilder::new(self.bootstrap)
             .client_id("rda")
@@ -447,16 +470,20 @@ impl KafkaLogBuilder {
             builder = builder.tls_config(Arc::new(config));
         }
         let client = builder.build().await.map_err(connect_error)?;
-        let inner = Inner {
+        let mut inner = Inner {
             client,
             prefix: self.prefix,
-            partitions: self.partitions,
-            command_partitions: self.command_partitions,
+            partitions: self.partitions.unwrap_or(self.if_new),
+            quarantine_partitions: self.partitions.unwrap_or(self.if_new),
+            command_partitions: self
+                .command_partitions
+                .unwrap_or(DEFAULT_COMMAND_PARTITIONS),
             fetch_interval: self.fetch_interval,
             clock: self.clock.unwrap_or_else(|| Arc::new(RealClock::new())),
             clients: Mutex::default(),
         };
         let controller = inner.client.controller_client().map_err(unavailable)?;
+        let mut existing = Vec::new();
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
             let count = i32::try_from(inner.count(topic)).unwrap_or(i32::MAX);
             match controller
@@ -464,9 +491,39 @@ impl KafkaLogBuilder {
                 .await
             {
                 Ok(()) => {}
-                Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => {}
+                Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => {
+                    existing.push(topic);
+                }
                 Err(error) => return Err(topic_error(error)),
             }
+        }
+        // Where a record lies depends on the number of Kafka partitions, so
+        // everybody has to go by the number the topic really has.
+        if !existing.is_empty() {
+            let topics = inner.client.list_topics().await.map_err(unavailable)?;
+            let found = |topic: Topic| {
+                let name = inner.topic(topic);
+                let topic = topics.iter().find(|topic| topic.name == name)?;
+                u32::try_from(topic.partitions.len()).ok()
+            };
+            let mut counts = [
+                (Topic::Events, self.partitions, inner.partitions),
+                (Topic::Quarantine, self.partitions, inner.partitions),
+                (
+                    Topic::Commands,
+                    self.command_partitions,
+                    inner.command_partitions,
+                ),
+            ];
+            for (topic, set, count) in &mut counts {
+                if existing.contains(topic) {
+                    *count = agreed(&inner.topic(*topic), *set, found(*topic), *count)?;
+                }
+            }
+            let [(.., events), (.., quarantine), (.., commands)] = counts;
+            inner.partitions = events;
+            inner.quarantine_partitions = quarantine;
+            inner.command_partitions = commands;
         }
         Ok(KafkaLog {
             inner: Arc::new(inner),
@@ -738,6 +795,33 @@ fn split(batch: Vec<(usize, Record)>, limit: usize) -> Vec<Vec<(usize, Record)>>
     out
 }
 
+/// How many Kafka partitions to go by for a topic that exists: as many as it
+/// has, `found`, which must be what was `set`. `assumed` is for a topic the
+/// cluster does not show (an access rule may hide it).
+fn agreed(
+    topic: &str,
+    set: Option<u32>,
+    found: Option<u32>,
+    assumed: u32,
+) -> Result<u32, StoreError> {
+    let Some(found) = found.filter(|&found| found > 0) else {
+        tracing::warn!(
+            topic,
+            assumed,
+            "kafka: cannot see how many partitions a topic has; going by the settings"
+        );
+        return Ok(assumed);
+    };
+    match set {
+        Some(set) if set != found => Err(StoreError::invalid(format!(
+            "kafka: the topic `{topic}` has {found} partitions, but the settings say {set}, so \
+             events would be looked for in the wrong place: set the number the topic has, or \
+             delete the topic so that it is created again"
+        ))),
+        _ => Ok(found),
+    }
+}
+
 /// Whether `prefix` is a valid topic name prefix.
 fn valid_prefix(prefix: &str) -> bool {
     // Kafka topic names are at most 249 characters of [a-zA-Z0-9._-]
@@ -795,6 +879,8 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> StoreEr
 
 #[cfg(test)]
 mod tests {
+    use rskafka::client::error::RequestContext;
+
     use super::*;
 
     #[test]
@@ -857,7 +943,44 @@ mod tests {
             .replication(3);
         let debug = format!("{builder:?}");
         assert!(!debug.contains("hunter2"), "{debug}");
-        assert!(debug.contains("partitions: 1"), "{debug}");
+        assert!(debug.contains("partitions: Some(1)"), "{debug}");
+    }
+
+    #[test]
+    fn a_topic_with_another_partition_count_is_refused() {
+        assert_eq!(agreed("rda.events", None, Some(64), 256).unwrap(), 64);
+        assert_eq!(agreed("rda.events", Some(64), Some(64), 64).unwrap(), 64);
+        assert_eq!(agreed("rda.events", Some(64), None, 64).unwrap(), 64);
+        let error = agreed("rda.events", Some(256), Some(64), 256).unwrap_err();
+        assert_eq!(error.kind(), StoreErrorKind::Invalid);
+        let text = error.to_string();
+        for part in ["rda.events", "256", "64"] {
+            assert!(text.contains(part), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_refused_login_or_topic_is_not_tried_again() {
+        let refused = |protocol_error| KafkaError::ServerError {
+            protocol_error,
+            error_message: None,
+            request: RequestContext::Topic("rda.events".to_owned()),
+            response: None,
+            is_virtual: false,
+        };
+        let kind = |error| topic_error(refused(error)).kind();
+        assert_eq!(
+            kind(ProtocolError::TopicAuthorizationFailed),
+            StoreErrorKind::Invalid
+        );
+        assert_eq!(
+            kind(ProtocolError::NotController),
+            StoreErrorKind::Unavailable
+        );
+        let login = refused(ProtocolError::SaslAuthenticationFailed);
+        assert_eq!(connect_error(login).kind(), StoreErrorKind::Invalid);
+        let gone = refused(ProtocolError::LeaderNotAvailable);
+        assert_eq!(connect_error(gone).kind(), StoreErrorKind::Unavailable);
     }
 
     #[cfg(feature = "tls")]

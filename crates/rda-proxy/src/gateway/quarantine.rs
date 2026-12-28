@@ -71,6 +71,9 @@ pub(crate) async fn manage(config: &GatewayConfig, action: &Manage) -> Result<St
             Stopped::Failed(error) | Stopped::Config(error) | Stopped::RetryLater(error) => error,
             Stopped::Clean => "the broker was closed".to_owned(),
         })?;
+    bus.check_partitions()
+        .await
+        .map_err(|error| error.to_string())?;
     run(&bus, action)
         .await
         .map_err(|error| format!("the broker failed: {error}"))

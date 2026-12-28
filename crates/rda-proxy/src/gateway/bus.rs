@@ -53,6 +53,23 @@ impl Bus {
         }
     }
 
+    /// Records the partition count, so that workers and proxies with another
+    /// one notice; fails when another proxy of the bot has another one.
+    pub(crate) async fn announce_partitions(&self) -> Result<(), StoreError> {
+        match self {
+            Self::Redis(broker) => broker.announce_partitions().await,
+            Self::Log(broker) => broker.announce_partitions().await,
+        }
+    }
+
+    /// Fails when the running proxies of the bot have another partition count.
+    pub(crate) async fn check_partitions(&self) -> Result<(), StoreError> {
+        match self {
+            Self::Redis(broker) => broker.check_partitions().await,
+            Self::Log(broker) => broker.check_partitions().await,
+        }
+    }
+
     /// Records the total shard count for the workers.
     pub(crate) async fn announce_shards(&self, total: u32) -> Result<(), StoreError> {
         match self {

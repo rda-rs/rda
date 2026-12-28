@@ -269,7 +269,8 @@ impl RedisSource {
     }
 
     /// The partition count (default 256); the same as the gateway proxy's
-    /// `--partitions`.
+    /// `--partitions`. A worker with another count would miss events, so its
+    /// client's `run` ends with an error that names both.
     ///
     /// # Panics
     ///

@@ -690,6 +690,7 @@ impl Run {
     ) -> Result<Option<(Self, mpsc::UnboundedReceiver<Ack>)>, StoreError> {
         loop {
             let attempt = async {
+                config.broker.check_partitions().await?;
                 let name = match &config.name {
                     Some(name) => name.to_string(),
                     None => {
@@ -794,6 +795,8 @@ impl Run {
     /// Renews the membership and the leases, and moves partitions towards
     /// this consumer's share.
     async fn rebalance(&self) -> Result<(), StoreError> {
+        // A gateway process may have started, or been set up anew, since.
+        self.config.broker.check_partitions().await?;
         let store = &self.config.broker.store;
         let ttl = self.config.lease_ttl;
         let members: Value = HEARTBEAT

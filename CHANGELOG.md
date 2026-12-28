@@ -280,11 +280,25 @@ need none of it.
   `ApplicationId` instead of two numbers that could be swapped.
 - `rda-gateway`: the notices with fields in `Lifecycle` need `..` in a `match`.
   Make one with `Lifecycle::disconnected(..)`, `guild_left(..)` and so on.
+- **Workers and gateway proxies of a bot must have the same partition count,
+  and now they check it.** A worker with a lower one never saw the events of
+  the partitions above it, without a word. The proxy records its count in the
+  broker; a worker, or a second proxy, with another one stops with an error
+  that names both numbers. To change the count, stop every proxy of the bot
+  for a minute. Workers go on as before next to a proxy of an older release,
+  which records nothing. In `rda-gateway` and `rda-redis`: `announce_partitions`
+  and `check_partitions` of the two brokers, and `TestBroker` of the broker
+  tests has `announce_partitions` too.
 - **A broker error that cannot heal ends the bot.** With a wrong password, an
   invalid URL or damaged records, a worker tried again for ever and received
   no events; now `run` returns the error. A broker that cannot be reached is
   tried again as before. `rda_gateway::source::is_passing` tells the two apart
   for sources of your own.
+- **`KafkaLogBuilder::partitions` and `command_partitions` are checked** against
+  topics that exist, and `connect` fails when they differ: the records were
+  looked for in the wrong partitions. Without the setting, the topic is used
+  with the partitions it has, and a worker of `rda` creates it with its own
+  partition count.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 

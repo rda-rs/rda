@@ -22,6 +22,7 @@ use rda_gateway::source::{EventEnvelope, QuarantinedEvent};
 use rda_redis::RedisStore;
 use rda_redis::broker::{CommandReader, ConsumerStats, EnvelopeKeys, RedisBroker};
 use rda_rt::tokio::RealClock;
+use rda_store::StoreError;
 
 mod common;
 
@@ -127,6 +128,11 @@ impl TestBroker for Harness {
         let probe = Arc::new(Stats(consumer.stats()));
         let commands = Arc::new(consumer.commands()) as Arc<dyn CommandSink>;
         TestConsumer::new(Box::new(consumer), probe, commands)
+    }
+
+    fn announce_partitions(&self, partitions: u32) -> BoxFuture<'_, Result<(), StoreError>> {
+        let broker = self.broker.clone().partitions(partitions);
+        Box::pin(async move { broker.announce_partitions().await })
     }
 
     fn announce_shards(&self, total: u32) -> BoxFuture<'_, ()> {
@@ -253,4 +259,5 @@ suite!(
     reply_partition,
     hooks,
     handover,
+    partition_count,
 );

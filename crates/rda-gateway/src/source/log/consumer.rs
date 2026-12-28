@@ -434,6 +434,7 @@ impl Run {
         let clock = Arc::clone(&config.broker.clock);
         loop {
             let named = async {
+                config.broker.check_partitions().await?;
                 match &config.name {
                     Some(name) => Ok(name.to_string()),
                     None => next_number(&config.broker)
@@ -578,6 +579,8 @@ impl Run {
         deliveries: &Deliveries,
         cancel: &Cancellation,
     ) -> Result<(), StoreError> {
+        // A gateway process may have started, or been set up anew, since.
+        self.broker().check_partitions().await?;
         let members = self.heartbeat(false).await?;
         let Some(index) = members.iter().position(|member| *member == self.name) else {
             return Ok(());

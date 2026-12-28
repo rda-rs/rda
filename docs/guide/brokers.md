@@ -16,6 +16,13 @@ after three failed deliveries, signed envelopes and gateway commands.
 | Progress kept in | the consumer group's pending lists | the store, per group and partition | the store, per group and partition |
 | Good for | bots that already run Redis | high event rates, clustered and replicated storage | teams that already run Kafka |
 
+**Partitions.** The proxy and every worker need the same partition count: 256,
+or the number given to `--partitions` and to `.partitions(..)` of the worker's
+source. The proxy records its number in the broker, and a worker or a second
+proxy with another one stops with an error that names both. To change the
+number, stop all proxies of the bot, wait a minute, and start everything with
+the new one.
+
 **Errors.** While a broker cannot be reached, workers and proxy try again. An
 error that trying again cannot heal, such as a wrong password, ends the
 worker's `run` with that error.
@@ -76,7 +83,8 @@ rda-proxy gateway --redis redis://redis:6379 \
 ```
 
 The topics are created on first connect, the events and quarantine
-topics with `--partitions` Kafka partitions (one per broker partition)
+topics with `--partitions` Kafka partitions (one per broker partition; topics
+that exist keep the number they have)
 and the commands topic with 16, using the server's default replication
 factor of one and its default retention; create them yourself with
 more replicas, or set `retention.ms`/`retention.bytes` on them, for how

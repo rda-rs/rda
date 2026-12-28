@@ -20,7 +20,9 @@
 //!   delivery carries a cache position that grows within its partition;
 //! - [`handover`]: a consumer that gives a partition up while it is in the
 //!   middle of handing out a batch stops there, so the partition is never
-//!   delivered by two consumers at once.
+//!   delivered by two consumers at once;
+//! - [`partition_count`]: a consumer with another partition count than the
+//!   gateway process stops with an error that says so.
 //!
 //! Run them from the backend's tests with [`all`]:
 //!
@@ -42,6 +44,7 @@ use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Wall};
 use rda_model::id::GuildId;
 use rda_rt::tokio::Cancellation;
+use rda_store::{StoreError, StoreErrorKind};
 use tokio::sync::mpsc;
 
 use super::command::{CommandKind, CommandSink, ShardCommand};
@@ -81,6 +84,10 @@ pub trait TestBroker: Send + Sync {
     /// A consumer in the group `bot` set up as `setup` says; it does not
     /// run until the suite runs its source.
     fn consumer(&self, setup: ConsumerSetup) -> TestConsumer;
+
+    /// Records the partition count, as a gateway process with `partitions`
+    /// partitions does.
+    fn announce_partitions(&self, partitions: u32) -> BoxFuture<'_, Result<(), StoreError>>;
 
     /// Records the total shard count for the workers' command sinks.
     fn announce_shards(&self, total: u32) -> BoxFuture<'_, ()>;
@@ -208,6 +215,7 @@ pub async fn all(factory: &dyn BrokerFactory, clock: Arc<dyn Clock>) {
     reply_partition(&*factory.broker("reply").await, &clock).await;
     hooks(&*factory.broker("hooks").await, &clock).await;
     handover(&*factory.broker("handover").await, &clock).await;
+    partition_count(&*factory.broker("count").await, &clock).await;
 }
 
 /// A MESSAGE_CREATE of guild `guild` with sequence number `seq` on shard 0.
@@ -299,6 +307,55 @@ async fn eventually(clock: &Arc<dyn Clock>, what: &str, mut condition: impl FnMu
         assert!(clock.mono() < deadline, "timed out waiting until {what}");
         clock.sleep(STEP).await;
     }
+}
+
+/// A consumer runs while no partition count, or its own, is recorded. One
+/// with another count than the gateway process stops with an error that names
+/// both, also when the gateway process started after it, and so does a gateway
+/// process with another count than the one that runs.
+///
+/// # Panics
+///
+/// Panics when the contract is violated.
+pub async fn partition_count(broker: &dyn TestBroker, clock: &Arc<dyn Clock>) {
+    let running = Running::start(broker.consumer(ConsumerSetup::named("a")));
+    eventually(clock, "a consumer runs without a recorded count", || {
+        running.probe.partitions() == PARTITIONS as usize
+    })
+    .await;
+    running.stop().await;
+
+    // The consumer runs already when the first gateway process starts.
+    let (sender, deliveries) = Deliveries::channel(64);
+    let consumer = broker.consumer(ConsumerSetup::named("a"));
+    let running = tokio::spawn(consumer.source.run(sender, Cancellation::new()));
+    eventually(clock, "the consumer holds every partition", || {
+        consumer.probe.partitions() == PARTITIONS as usize
+    })
+    .await;
+    let other = PARTITIONS * 2;
+    let announced = broker.announce_partitions(other).await;
+    announced.expect("the first count is recorded");
+    let stopped = tokio::select! {
+        stopped = running => stopped.expect("the source does not panic"),
+        () = clock.sleep(LIMIT) => panic!("a consumer with another partition count went on"),
+    };
+    let error = stopped
+        .expect_err("another partition count is an error")
+        .to_string();
+    for count in [PARTITIONS, other] {
+        assert!(error.contains(&count.to_string()), "{error}");
+    }
+    drop(deliveries);
+
+    let error = broker
+        .announce_partitions(PARTITIONS)
+        .await
+        .expect_err("two gateway processes with different counts");
+    assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
+    let again = broker.announce_partitions(other).await;
+    again.expect("the same count is recorded again");
+    broker.cleanup().await;
 }
 
 /// Two consumers share the partitions; each event is delivered once, in
@@ -894,6 +951,11 @@ impl TestBroker for LogTestBroker {
             commands: Arc::new(consumer.commands()),
             source: Box::new(consumer),
         }
+    }
+
+    fn announce_partitions(&self, partitions: u32) -> BoxFuture<'_, Result<(), StoreError>> {
+        let broker = self.broker.clone().partitions(partitions);
+        Box::pin(async move { broker.announce_partitions().await })
     }
 
     fn announce_shards(&self, total: u32) -> BoxFuture<'_, ()> {

@@ -80,6 +80,7 @@ suite!(
     reply_partition,
     hooks,
     handover,
+    partition_count,
 );
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

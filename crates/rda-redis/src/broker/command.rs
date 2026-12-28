@@ -17,14 +17,14 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_gateway::shard::outbound::GatewayCommandError;
 use rda_gateway::source::command::{self, CommandKind, CommandSink, ShardCommand};
-use rda_gateway::source::partition::PartitionKey;
+use rda_gateway::source::partition::{COUNT_TTL, PartitionKey, check_count};
 use rda_store::StoreError;
 use redis::Value;
 
 use super::consumer::{StreamEntry, streams};
 use super::{FIELD, RedisBroker};
 use crate::connection::Connection;
-use crate::unavailable;
+use crate::{millis, unavailable};
 
 /// How many commands each shard's stream keeps; commands are read within
 /// moments, so only a gateway process that is down lets them pile up.
@@ -38,6 +38,46 @@ const GROUP: &str = "gateway";
 pub(super) type Owned = Arc<Mutex<BTreeSet<u32>>>;
 
 impl RedisBroker {
+    /// Records this broker's [partition count](Self::partitions) for
+    /// [`COUNT_TTL`], so that workers and other gateway processes with
+    /// another count notice. A gateway process calls it before it publishes
+    /// anything, and again every third of that time.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`]: `Invalid` when another gateway process of the bot uses
+    /// another count, as [`check_count`] says; `Unavailable` when Redis cannot
+    /// be reached.
+    pub async fn announce_partitions(&self) -> Result<(), StoreError> {
+        self.check_partitions().await?;
+        redis::cmd("SET")
+            .arg(self.shared("partitions"))
+            .arg(self.partitions)
+            .arg("PX")
+            .arg(millis(COUNT_TTL))
+            .query_async::<()>(&mut self.store.connection())
+            .await
+            .map_err(unavailable)
+    }
+
+    /// Compares this broker's partition count with the one the gateway
+    /// processes [recorded](Self::announce_partitions). A
+    /// [consumer](Self::consumer) does it by itself, when it starts and while
+    /// it runs, and stops with the error.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`]: `Invalid` when they differ, as [`check_count`] says;
+    /// `Unavailable` when Redis cannot be reached.
+    pub async fn check_partitions(&self) -> Result<(), StoreError> {
+        let recorded: Option<u32> = redis::cmd("GET")
+            .arg(self.shared("partitions"))
+            .query_async(&mut self.store.connection())
+            .await
+            .map_err(unavailable)?;
+        check_count(self.partitions, recorded)
+    }
+
     /// Records that the gateway processes run `total` shards, for workers
     /// to route their commands; a gateway process calls it on start.
     ///
