@@ -55,7 +55,7 @@
 //! Topics are created with the server's default retention: set
 //! `retention.ms` or `retention.bytes` on them for how long workers may
 //! fall behind (this client cannot set topic configuration). Records
-//! carry the [clock](KafkaLogBuilder::clock)'s wall time as their
+//! carry the publishing process's wall time as their
 //! timestamp, which time-based retention uses.
 //!
 //! # Delivery
@@ -187,11 +187,10 @@ impl KafkaLog {
             if_new: DEFAULT_PARTITIONS,
             command_partitions: None,
             fetch_interval: DEFAULT_FETCH_INTERVAL,
-            replication: 1,
+            replicas: 1,
             sasl: None,
             #[cfg(feature = "tls")]
             tls: None,
-            clock: None,
         }
     }
 
@@ -202,7 +201,7 @@ impl KafkaLog {
     ///
     /// [`StoreError`] (`Unavailable`) when Kafka cannot be reached or
     /// refuses (topic deletion may be turned off on the server).
-    pub async fn delete_topics(&self) -> Result<(), StoreError> {
+    pub async fn delete_all(&self) -> Result<(), StoreError> {
         let controller = self.inner.client.controller_client().map_err(unavailable)?;
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
             controller
@@ -297,11 +296,10 @@ pub struct KafkaLogBuilder {
     if_new: u32,
     command_partitions: Option<u32>,
     fetch_interval: Duration,
-    replication: i16,
+    replicas: i16,
     sasl: Option<(SaslMechanism, String, String)>,
     #[cfg(feature = "tls")]
     tls: Option<Tls>,
-    clock: Option<Arc<dyn Clock>>,
 }
 
 impl KafkaLogBuilder {
@@ -373,8 +371,8 @@ impl KafkaLogBuilder {
 
     /// How many brokers store each partition (default 1; 3 in a
     /// production cluster). Applies when the topics are created.
-    pub fn replication(mut self, replication: u16) -> Self {
-        self.replication = i16::try_from(replication.max(1)).unwrap_or(i16::MAX);
+    pub fn replicas(mut self, replicas: u16) -> Self {
+        self.replicas = i16::try_from(replicas.max(1)).unwrap_or(i16::MAX);
         self
     }
 
@@ -429,12 +427,6 @@ impl KafkaLogBuilder {
         self
     }
 
-    /// The clock for record timestamps (default the system clock).
-    pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = Some(clock);
-        self
-    }
-
     /// Connects and creates the topics that do not exist yet.
     ///
     /// # Errors
@@ -479,7 +471,7 @@ impl KafkaLogBuilder {
                 .command_partitions
                 .unwrap_or(DEFAULT_COMMAND_PARTITIONS),
             fetch_interval: self.fetch_interval,
-            clock: self.clock.unwrap_or_else(|| Arc::new(RealClock::new())),
+            clock: Arc::new(RealClock::new()),
             clients: Mutex::default(),
         };
         let controller = inner.client.controller_client().map_err(unavailable)?;
@@ -487,7 +479,7 @@ impl KafkaLogBuilder {
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
             let count = i32::try_from(inner.count(topic)).unwrap_or(i32::MAX);
             match controller
-                .create_topic(inner.topic(topic), count, self.replication, 30_000)
+                .create_topic(inner.topic(topic), count, self.replicas, 30_000)
                 .await
             {
                 Ok(()) => {}
@@ -543,7 +535,7 @@ impl fmt::Debug for KafkaLogBuilder {
             .field("partitions", &self.partitions)
             .field("command_partitions", &self.command_partitions)
             .field("fetch_interval", &self.fetch_interval)
-            .field("replication", &self.replication)
+            .field("replicas", &self.replicas)
             .field("sasl", &self.sasl.as_ref().map(|(mechanism, ..)| mechanism))
             .finish_non_exhaustive()
     }
@@ -940,7 +932,7 @@ mod tests {
         let builder = KafkaLog::builder(["127.0.0.1:9092"])
             .sasl(SaslMechanism::ScramSha512, "bot", "hunter2")
             .partitions(0)
-            .replication(3);
+            .replicas(3);
         let debug = format!("{builder:?}");
         assert!(!debug.contains("hunter2"), "{debug}");
         assert!(debug.contains("partitions: Some(1)"), "{debug}");

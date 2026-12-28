@@ -61,7 +61,7 @@ async fn records_travel_over_tls() {
     let record = Append::new(0, None, b"sealed");
     let first = log.append(Topic::Events, &[record]).await.unwrap();
     assert_eq!(first, [0]);
-    log.delete_topics().await.unwrap();
+    log.delete_all().await.unwrap();
 }
 
 struct Kafka {
@@ -81,7 +81,6 @@ impl BrokerFactory for Kafka {
                 .prefix(&format!("rdatest.{test}.{nanos}"))
                 .partitions(PARTITIONS)
                 .command_partitions(1)
-                .clock(clock())
                 .connect()
                 .await
                 .unwrap();
@@ -95,8 +94,7 @@ impl BrokerFactory for Kafka {
             .clock(clock());
             let cleanup = move || {
                 let log = log.clone();
-                Box::pin(async move { log.delete_topics().await.unwrap() })
-                    as BoxFuture<'static, ()>
+                Box::pin(async move { log.delete_all().await.unwrap() }) as BoxFuture<'static, ()>
             };
             Box::new(LogTestBroker::new(broker).cleanup(cleanup)) as Box<dyn TestBroker>
         })

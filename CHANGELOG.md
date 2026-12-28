@@ -321,6 +321,15 @@ need none of it.
 - `LogSource::prefix` is `store_prefix`: it changes the keys of a NATS or Kafka
   broker in the bot's store, not the names of its streams or topics, as
   `RedisSource::prefix` does for Redis.
+- **The settings of the NATS and Kafka logs have the same names.** `prefix` of
+  `NatsLogBuilder` names its streams and its subjects at once: write
+  `.prefix("bot")` for `.stream("BOT").subject("bot")`. The proxy has
+  `--nats-prefix` (`RDA_PROXY_NATS_PREFIX`) in place of `--nats-stream` and
+  `--nats-subject`. The default names stay the same. `replication` of
+  `KafkaLogBuilder` is `replicas`, which takes a `u16` for both.
+  `delete_topics` and `delete_streams` are `delete_all`. `clock` of
+  `KafkaLogBuilder` is gone: Kafka deletes records by their time, so
+  it has to be the real one.
 
 ### Added
 

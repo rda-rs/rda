@@ -978,13 +978,9 @@ async fn broker(
             url,
             credentials,
             tls,
-            stream,
-            subject,
+            prefix,
         } => {
-            let mut log = NatsLog::builder(url)
-                .stream(stream)
-                .subject(subject)
-                .max_len(config.max_len);
+            let mut log = NatsLog::builder(url).prefix(prefix).max_len(config.max_len);
             if let Some(path) = credentials {
                 log = log.credentials_file(path);
             }
@@ -1013,8 +1009,7 @@ async fn broker(
         } => {
             let mut log = KafkaLog::builder(brokers.clone())
                 .prefix(prefix)
-                .partitions(config.partitions)
-                .clock(Arc::clone(clock));
+                .partitions(config.partitions);
             if let Some((mechanism, user, password)) = sasl {
                 let mechanism = match mechanism {
                     KafkaSasl::Plain => SaslMechanism::Plain,

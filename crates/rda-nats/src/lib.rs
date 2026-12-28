@@ -16,8 +16,8 @@
 //! use rda_nats::NatsLog;
 //!
 //! let settings = NatsLog::builder("nats://127.0.0.1:4222")
-//!     .stream("BOT")
-//!     .subject("bot");
+//!     .prefix("bot")
+//!     .replicas(3);
 //! # let _ = settings;
 //! ```
 //!
@@ -37,11 +37,12 @@
 //!
 //! | Stream | Subjects | Holds |
 //! |---|---|---|
-//! | `<stream>_EVENTS` | `<subject>.events.<partition>` | gateway events, at most [`max_len`](NatsLogBuilder::max_len) per partition |
-//! | `<stream>_QUARANTINE` | `<subject>.quarantine.<partition>` | events that failed too often |
-//! | `<stream>_COMMANDS` | `<subject>.commands.<shard>` | worker commands, at most 1,000 per shard |
+//! | `<PREFIX>_EVENTS` | `<prefix>.events.<partition>` | gateway events, at most [`max_len`](NatsLogBuilder::max_len) per partition |
+//! | `<PREFIX>_QUARANTINE` | `<prefix>.quarantine.<partition>` | events that failed too often |
+//! | `<PREFIX>_COMMANDS` | `<prefix>.commands.<shard>` | worker commands, at most 1,000 per shard |
 //!
-//! The defaults are `RDA` and `rda`. A partition's offsets are the stream
+//! The [prefix](NatsLogBuilder::prefix) defaults to `rda`; the names of the
+//! streams have it in capital letters (`RDA_EVENTS`). A partition's offsets are the stream
 //! sequences of its subject's messages: they grow within the partition, with
 //! gaps where other partitions' messages sit.
 //!
@@ -87,9 +88,9 @@
 //! of their choosing: give publishers and workers the same
 //! [`EnvelopeKeys`](rda_gateway::source::EnvelopeKeys) (envelopes and
 //! commands are then signed), and restrict the NATS accounts: gateway
-//! processes publish to `<subject>.events.>` and read `<subject>.commands.>`,
-//! workers read `<subject>.events.>` and publish to `<subject>.commands.>`
-//! and `<subject>.quarantine.>`.
+//! processes publish to `<prefix>.events.>` and read `<prefix>.commands.>`,
+//! workers read `<prefix>.events.>` and publish to `<prefix>.commands.>`
+//! and `<prefix>.quarantine.>`.
 #![doc(
     html_logo_url = "https://rda.rs/brand/mark.svg",
     html_favicon_url = "https://rda.rs/brand/favicon.svg"
@@ -135,6 +136,15 @@ struct Names {
 }
 
 impl Names {
+    /// The names for `prefix`: the subjects start with it as it is, and the
+    /// streams with it in capital letters, where no `.` may be.
+    fn new(prefix: &str) -> Self {
+        Self {
+            stream: prefix.to_ascii_uppercase().replace('.', "_"),
+            subject: prefix.to_owned(),
+        }
+    }
+
     fn stream(&self, topic: Topic) -> String {
         let suffix = match topic {
             Topic::Commands => "COMMANDS",
@@ -162,8 +172,7 @@ impl NatsLog {
     pub fn builder(url: &str) -> NatsLogBuilder {
         NatsLogBuilder {
             url: url.to_owned(),
-            stream: "RDA".to_owned(),
-            subject: "rda".to_owned(),
+            prefix: "rda".to_owned(),
             max_len: i64::try_from(DEFAULT_MAX_LEN).unwrap_or(i64::MAX),
             replicas: 1,
             duplicate_window: Duration::from_secs(120),
@@ -179,7 +188,7 @@ impl NatsLog {
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when NATS cannot be reached or refuses.
-    pub async fn delete_streams(&self) -> Result<(), StoreError> {
+    pub async fn delete_all(&self) -> Result<(), StoreError> {
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
             self.context
                 .delete_stream(self.names.stream(topic))
@@ -204,8 +213,7 @@ impl fmt::Debug for NatsLog {
 #[must_use = "the settings do nothing until `connect` is called"]
 pub struct NatsLogBuilder {
     url: String,
-    stream: String,
-    subject: String,
+    prefix: String,
     max_len: i64,
     replicas: usize,
     duplicate_window: Duration,
@@ -215,40 +223,26 @@ pub struct NatsLogBuilder {
 }
 
 impl NatsLogBuilder {
-    /// The stream name prefix (default `RDA`): the streams are
-    /// `<stream>_EVENTS`, `<stream>_QUARANTINE` and `<stream>_COMMANDS`.
+    /// The prefix of the stream and subject names (default `rda`). With
+    /// `bot`, the streams are `BOT_EVENTS`, `BOT_QUARANTINE` and
+    /// `BOT_COMMANDS`, and events go to `bot.events.<partition>`. A `.` in
+    /// the prefix becomes a `_` in the streams' names.
+    ///
+    /// Bots that share a NATS account need different prefixes. The gateway
+    /// process and the workers of a bot use the same.
     ///
     /// # Panics
     ///
-    /// Panics when `stream` is empty or holds a space, `.`, `*`, `>`, `/`
-    /// or `\`, which stream names cannot.
-    pub fn stream(mut self, stream: &str) -> Self {
+    /// Panics when `prefix` is empty, longer than 200 bytes, holds a character
+    /// other than ASCII letters, digits, `.`, `_` and `-`, or has an empty
+    /// part (`.bot`, `a..b`), which NATS subjects cannot.
+    pub fn prefix(mut self, prefix: &str) -> Self {
         assert!(
-            valid_name(stream),
-            "a JetStream stream name must not be empty or contain spaces, `.`, `*`, `>`, `/` or \
-             `\\`; got `{stream}`"
+            valid_prefix(prefix),
+            "a NATS prefix must be 1 to 200 ASCII letters, digits, `.`, `_` or `-`, without an \
+             empty part between two `.`; got `{prefix}`"
         );
-        self.stream = stream.to_owned();
-        self
-    }
-
-    /// The subject prefix (default `rda`): events go to
-    /// `<subject>.events.<partition>`.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `subject` is empty or holds a space, `*` or `>`, or
-    /// starts or ends with `.`.
-    pub fn subject(mut self, subject: &str) -> Self {
-        assert!(
-            !subject.is_empty()
-                && !subject.contains([' ', '*', '>'])
-                && !subject.starts_with('.')
-                && !subject.ends_with('.'),
-            "a subject prefix must not be empty, contain spaces, `*` or `>`, or start or end \
-             with `.`; got `{subject}`"
-        );
-        self.subject = subject.to_owned();
+        self.prefix = prefix.to_owned();
         self
     }
 
@@ -263,8 +257,8 @@ impl NatsLogBuilder {
 
     /// How many servers store each stream (default 1; 3 or 5 in a
     /// cluster). Applies when the streams are created.
-    pub fn replicas(mut self, replicas: usize) -> Self {
-        self.replicas = replicas.clamp(1, 5);
+    pub fn replicas(mut self, replicas: u16) -> Self {
+        self.replicas = usize::from(replicas.clamp(1, 5));
         self
     }
 
@@ -334,10 +328,7 @@ impl NatsLogBuilder {
             .connect(servers(&self.url))
             .await
             .map_err(connect_error)?;
-        let names = Names {
-            stream: self.stream,
-            subject: self.subject,
-        };
+        let names = Names::new(&self.prefix);
         let context = jetstream::new(client);
         for (topic, max_len) in [
             (Topic::Events, self.max_len),
@@ -370,8 +361,7 @@ impl fmt::Debug for NatsLogBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The URL may hold a password.
         f.debug_struct("NatsLogBuilder")
-            .field("stream", &self.stream)
-            .field("subject", &self.subject)
+            .field("prefix", &self.prefix)
             .field("max_len", &self.max_len)
             .field("replicas", &self.replicas)
             .finish_non_exhaustive()
@@ -485,9 +475,16 @@ fn deliver_policy(from: Option<u64>) -> consumer::DeliverPolicy {
     }
 }
 
-/// Whether `name` is a valid JetStream stream name (prefix).
-fn valid_name(name: &str) -> bool {
-    !name.is_empty() && !name.contains([' ', '\t', '.', '*', '>', '/', '\\'])
+/// Whether subjects and, with its `.` replaced, stream names can start with
+/// `prefix`.
+fn valid_prefix(prefix: &str) -> bool {
+    prefix.len() <= 200
+        && prefix.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
 }
 
 /// One partition read through an ordered consumer.
@@ -588,12 +585,12 @@ mod tests {
 
     #[test]
     fn names_and_start_positions() {
-        let names = Names {
-            stream: "BOT".to_owned(),
-            subject: "bot.prod".to_owned(),
-        };
-        assert_eq!(names.stream(Topic::Events), "BOT_EVENTS");
-        assert_eq!(names.stream(Topic::Commands), "BOT_COMMANDS");
+        let names = Names::new("rda");
+        assert_eq!(names.stream(Topic::Events), "RDA_EVENTS");
+        assert_eq!(names.wildcard(Topic::Events), "rda.events.*");
+        let names = Names::new("bot.prod");
+        assert_eq!(names.stream(Topic::Events), "BOT_PROD_EVENTS");
+        assert_eq!(names.stream(Topic::Commands), "BOT_PROD_COMMANDS");
         assert_eq!(names.subject(Topic::Quarantine, 7), "bot.prod.quarantine.7");
         assert_eq!(names.wildcard(Topic::Events), "bot.prod.events.*");
         assert_eq!(deliver_policy(None), consumer::DeliverPolicy::New);
@@ -602,7 +599,12 @@ mod tests {
             deliver_policy(Some(42)),
             consumer::DeliverPolicy::ByStartSequence { start_sequence: 42 }
         );
-        assert!(valid_name("RDA") && !valid_name("a.b") && !valid_name(""));
+        for valid in ["rda", "bot.prod", "my_bot-2"] {
+            assert!(valid_prefix(valid), "{valid}");
+        }
+        for invalid in ["", "a b", "a..b", ".a", "a.", "a.*", "a.>", "a/b"] {
+            assert!(!valid_prefix(invalid), "{invalid}");
+        }
     }
 
     #[test]
@@ -638,9 +640,9 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "stream name")]
-    fn invalid_stream_names_are_refused() {
-        let _ = NatsLog::builder("nats://127.0.0.1:4222").stream("a b");
+    #[should_panic(expected = "NATS prefix")]
+    fn invalid_prefixes_are_refused() {
+        let _ = NatsLog::builder("nats://127.0.0.1:4222").prefix("a b");
     }
 }
 

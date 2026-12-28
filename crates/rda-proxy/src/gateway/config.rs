@@ -40,14 +40,9 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "NATS credentials file (.creds) to authenticate with",
     ),
     (
-        "--nats-stream",
-        "RDA_PROXY_NATS_STREAM",
-        "JetStream stream name prefix; the workers use the same [default: RDA]",
-    ),
-    (
-        "--nats-subject",
-        "RDA_PROXY_NATS_SUBJECT",
-        "NATS subject prefix; the workers use the same [default: rda]",
+        "--nats-prefix",
+        "RDA_PROXY_NATS_PREFIX",
+        "NATS subject and JetStream stream name prefix; the workers use the same [default: rda]",
     ),
     (
         "--nats-ca-file",
@@ -261,10 +256,8 @@ pub(crate) enum BrokerChoice {
         credentials: Option<String>,
         /// Own certificates for TLS; `None` for what the URL says.
         tls: Option<TlsFiles>,
-        /// The stream name prefix.
-        stream: String,
-        /// The subject prefix.
-        subject: String,
+        /// The subject and stream name prefix.
+        prefix: String,
     },
     /// Apache Kafka.
     Kafka {
@@ -323,12 +316,9 @@ impl fmt::Debug for BrokerChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Redis => f.write_str("Redis"),
-            Self::Nats {
-                stream, subject, ..
-            } => f
+            Self::Nats { prefix, .. } => f
                 .debug_struct("Nats")
-                .field("stream", stream)
-                .field("subject", subject)
+                .field("prefix", prefix)
                 .finish_non_exhaustive(),
             Self::Kafka {
                 brokers,
@@ -532,8 +522,7 @@ impl GatewayConfig {
         };
         if !matches!(broker, BrokerChoice::Nats { .. })
             && let Some((source, _)) = value("--nats-creds-file")
-                .or_else(|| value("--nats-stream"))
-                .or_else(|| value("--nats-subject"))
+                .or_else(|| value("--nats-prefix"))
                 .or_else(|| NATS_TLS.iter().find_map(|flag| value(flag)))
         {
             return Err(ConfigError::Invalid(format!(
@@ -813,18 +802,13 @@ fn remote(
                 .to_owned(),
         ));
     }
-    let name = |flag: &str, default: &str, valid: fn(&str) -> bool| {
-        let (source, text) = value(flag).unwrap_or_else(|| (flag.to_owned(), default.to_owned()));
-        if valid(&text) {
-            Ok(text)
-        } else {
-            Err(ConfigError::Invalid(format!(
-                "`{source}` must not be empty or contain spaces, `.`, `*` or `>`"
-            )))
-        }
-    };
-    fn plain(text: &str) -> bool {
-        !text.is_empty() && !text.contains([' ', '*', '>', '/', '\\'])
+    let (source, prefix) =
+        value("--nats-prefix").unwrap_or_else(|| ("--nats-prefix".to_owned(), "rda".to_owned()));
+    if !valid_prefix(&prefix) || prefix.split('.').any(str::is_empty) {
+        return Err(ConfigError::Invalid(format!(
+            "`{source}` must be 1 to 200 ASCII letters, digits, `.`, `_` or `-`, without an empty \
+             part between two `.`"
+        )));
     }
     Ok(BrokerChoice::Nats {
         url,
@@ -833,13 +817,16 @@ fn remote(
             true => Some(tls_files(NATS_TLS, value, read)?),
             false => None,
         },
-        stream: name("--nats-stream", "RDA", |text| {
-            plain(text) && !text.contains('.')
-        })?,
-        subject: name("--nats-subject", "rda", |text| {
-            plain(text) && !text.starts_with('.') && !text.ends_with('.')
-        })?,
+        prefix,
     })
+}
+
+/// Whether topics, subjects and streams can start with `prefix`.
+fn valid_prefix(prefix: &str) -> bool {
+    (1..=200).contains(&prefix.len())
+        && prefix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 /// The options for TLS connections to Kafka: authorities, certificate, key.
@@ -940,12 +927,7 @@ fn kafka(
     };
     let (source, prefix) =
         value("--kafka-prefix").unwrap_or_else(|| ("--kafka-prefix".to_owned(), "rda".to_owned()));
-    if prefix.is_empty()
-        || prefix.len() > 200
-        || !prefix
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-    {
+    if !valid_prefix(&prefix) {
         return Err(ConfigError::Invalid(format!(
             "`{source}` must be 1 to 200 ASCII letters, digits, `.`, `_` or `-`"
         )));
@@ -1207,8 +1189,8 @@ mod tests {
             &[
                 "--broker-file",
                 "nats.txt",
-                "--nats-stream",
-                "BOT",
+                "--nats-prefix",
+                "bot.prod",
                 "--nats-creds-file",
                 "bot.creds",
             ],
@@ -1221,8 +1203,7 @@ mod tests {
                 url: "nats://worker:hunter3@10.0.0.6:4222".to_owned(),
                 credentials: Some("bot.creds".to_owned()),
                 tls: None,
-                stream: "BOT".to_owned(),
-                subject: "rda".to_owned(),
+                prefix: "bot.prod".to_owned(),
             }
         );
         assert!(!format!("{config:?}").contains("hunter3"));
@@ -1316,14 +1297,14 @@ mod tests {
         );
         assert!(invalid(&kafka(&files[2..4])).contains("needs its pair"));
         assert!(invalid(&kafka(&["--kafka-ca-file", "client-key.pem"])).contains("no certificate"));
-        assert!(invalid(&["--broker", "kafka://k:9092", "--nats-stream", "A"]).contains("NATS"));
-        assert!(invalid(&["--nats-stream", "BOT"]).contains("NATS broker"));
+        assert!(invalid(&["--broker", "kafka://k:9092", "--nats-prefix", "a"]).contains("NATS"));
+        assert!(invalid(&["--nats-prefix", "bot"]).contains("NATS broker"));
         assert!(invalid(&["--nats-ca-file", "ca.pem"]).contains("NATS broker"));
         assert!(invalid(&["--redis-ca-file", "ca.pem"]).contains("rediss://"));
         let half = ["--broker", "nats://x", "--nats-cert-file", "client.pem"];
         assert!(invalid(&half).contains("both `--nats-cert-file` and `--nats-key-file`"));
         assert!(
-            invalid(&["--broker", "nats://x", "--nats-stream", "a.b"]).contains("--nats-stream")
+            invalid(&["--broker", "nats://x", "--nats-prefix", "a..b"]).contains("--nats-prefix")
         );
         assert!(
             invalid(&["--broker", "nats://x", "--broker-file", "nats.txt"]).contains("not both")

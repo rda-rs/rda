@@ -55,8 +55,8 @@ rda-proxy gateway --redis redis://redis:6379 \
 The streams are created on first connect (file storage, one replica;
 create them yourself with more replicas, or use
 `Broker::nats_with(NatsLog::builder(url).replicas(3), &store)` from the
-first process that starts). `--nats-stream`/`--nats-subject` (and
-`NatsLog::builder(..).stream(..).subject(..)`) change the names, so
+first process that starts). `--nats-prefix bot` (and
+`NatsLog::builder(..).prefix("bot")`) changes the names, so
 several bots share a NATS account; `--nats-creds-file` authenticates
 with a `.creds` file. Each partition keeps `--stream-max-len` events.
 Workers read each partition with an ordered consumer from the group's

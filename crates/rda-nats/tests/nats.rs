@@ -38,10 +38,8 @@ impl BrokerFactory for Nats {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let stream = format!("RDATEST_{}_{nanos}", test.to_uppercase());
             let log = NatsLog::builder(&self.url)
-                .stream(&stream)
-                .subject(&format!("rdatest.{test}.{nanos}"))
+                .prefix(&format!("rdatest.{test}.{nanos}"))
                 .connect()
                 .await
                 .unwrap();
@@ -55,8 +53,7 @@ impl BrokerFactory for Nats {
             .clock(clock());
             let cleanup = move || {
                 let log = log.clone();
-                Box::pin(async move { log.delete_streams().await.unwrap() })
-                    as BoxFuture<'static, ()>
+                Box::pin(async move { log.delete_all().await.unwrap() }) as BoxFuture<'static, ()>
             };
             Box::new(LogTestBroker::new(broker).cleanup(cleanup)) as Box<dyn TestBroker>
         })
