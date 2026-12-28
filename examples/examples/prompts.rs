@@ -9,7 +9,7 @@
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
-use rda::interaction::prompt::Answer;
+use rda::interaction::prompt::ConfirmAnswer;
 use rda::prelude::*;
 
 /// Pretends to clear the channel's recent messages, after asking
@@ -29,8 +29,8 @@ async fn clear(
         .answer()
         .await?;
     let text = match answer {
-        Answer::Yes => format!("Deleted {count} messages (not really, this is an example)."),
-        Answer::No => "Nothing was deleted.".to_owned(),
+        ConfirmAnswer::Yes => format!("Deleted {count} messages (not really, this is an example)."),
+        ConfirmAnswer::No => "Nothing was deleted.".to_owned(),
         _ => "No answer, so nothing was deleted.".to_owned(),
     };
     ctx.followup(text).ephemeral().await?;

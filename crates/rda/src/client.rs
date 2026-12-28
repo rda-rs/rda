@@ -531,14 +531,6 @@ impl ClientBuilder {
     /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "flows")]
-    pub fn flow(mut self, flow: impl crate::flow::IntoFlow) -> Self {
-        self.add_flow(flow.into_flow());
-        self
-    }
-
-    /// Registers flows: one or a tuple of them, such as `#[flow]`
-    /// functions. See [`flow`](Self::flow).
-    #[cfg(feature = "flows")]
     pub fn flows(mut self, flows: impl crate::flow::IntoFlows) -> Self {
         for flow in flows.into_flows() {
             self.add_flow(flow);
@@ -2105,6 +2097,7 @@ impl ClientBuilder {
         check_commands(&self.router, &mut problems);
         check_guild_commands(&self.router, &mut problems);
         self.bind_tasks();
+        self.bind_expiry();
         check_prefixes("component", &self.components, &mut problems);
         check_prefixes("modal", &self.modals, &mut problems);
         check_view_prefixes(&self.router, &mut problems);
@@ -2961,14 +2954,7 @@ impl ClientBuilder {
         let Ok(tasks) = states.get::<crate::tasks::Tasks>() else {
             return;
         };
-        let jobs = states.get::<crate::jobs::Jobs>().ok();
-        let jobs = jobs
-            .filter(|jobs| jobs.is_bound())
-            .map(|jobs| crate::jobs::Jobs::clone(&jobs))
-            .or_else(|| {
-                let store = states.get::<crate::store::Store>().ok()?;
-                Some(crate::jobs::Jobs::new(crate::store::Store::clone(&store)))
-            });
+        let jobs = self.jobs_or_store();
         if let Some(warning) = task_store_warning(&tasks, jobs.is_some()) {
             tracing::warn!("{warning}");
         }
@@ -2976,6 +2962,58 @@ impl ClientBuilder {
             && tasks.has_cluster_tasks()
         {
             self.add_state(jobs.run_tasks(&tasks));
+        }
+    }
+
+    /// The bot's jobs, or ones made from its store when it registered none.
+    fn jobs_or_store(&self) -> Option<crate::jobs::Jobs> {
+        let states = self.router.states();
+        if let Ok(jobs) = states.get::<crate::jobs::Jobs>()
+            && jobs.is_bound()
+        {
+            return Some(crate::jobs::Jobs::clone(&jobs));
+        }
+        let store = states.get::<crate::store::Store>().ok()?;
+        Some(crate::jobs::Jobs::new(crate::store::Store::clone(&store)))
+    }
+
+    /// Lets the bot's jobs remove the components of Views and flows that
+    /// expire, for those that ask for it, and warns when no store can.
+    fn bind_expiry(&mut self) {
+        use crate::jobs::JobHandler;
+
+        #[cfg(feature = "gateway")]
+        {
+            use crate::interaction::persistent::{PersistentViewExpiry, ViewTags};
+
+            let tags = self.router.states().get::<ViewTags>().ok();
+            let views = tags
+                .as_ref()
+                .map_or(&[][..], |tags| tags.removed_on_expiry());
+            if !views.is_empty() {
+                match self.jobs_or_store() {
+                    Some(jobs) if jobs.is_registered(PersistentViewExpiry::NAME) => {}
+                    Some(jobs) => self.add_state(jobs.register(PersistentViewExpiry)),
+                    None => tracing::warn!(
+                        "the Views `{}` remove their components when they expire \
+                         (`remove_on_expiry`), which needs a store; the bot has none, so the \
+                         components stay. Add one with `store(..)`, for example \
+                         `Store::redis(..)`",
+                        views.join("`, `")
+                    ),
+                }
+            }
+        }
+        #[cfg(feature = "flows")]
+        if self
+            .router
+            .states()
+            .get::<crate::flow::FlowRegistry>()
+            .is_ok()
+            && let Some(jobs) = self.jobs_or_store()
+            && !jobs.is_registered(crate::flow::FlowTimeouts::NAME)
+        {
+            self.add_state(jobs.register(crate::flow::FlowTimeouts));
         }
     }
 
@@ -6539,6 +6577,82 @@ mod tests {
                 .unwrap();
             let states = client.inner.router.states();
             assert!(states.get::<Jobs>().unwrap().is_registered("rda:task"));
+        }
+    }
+
+    /// A View with a persistent type of the name `NAME`.
+    #[cfg(feature = "framework")]
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Poll;
+
+    #[cfg(feature = "framework")]
+    impl crate::interaction::view::View for Poll {
+        type Action = String;
+
+        fn render(&self, _: &mut crate::interaction::view::Ui<Self>) {}
+
+        async fn on_action(
+            &mut self,
+            _: crate::interaction::component::ComponentCtx,
+            _: String,
+        ) -> crate::error::Result {
+            Ok(())
+        }
+    }
+
+    #[cfg(feature = "framework")]
+    impl crate::interaction::persistent::PersistentView for Poll {
+        const NAME: &'static str = "poll";
+        const REMOVE_ON_EXPIRY: bool = true;
+    }
+
+    #[cfg(feature = "framework")]
+    #[test]
+    fn views_that_remove_their_components_need_no_registered_job() {
+        use crate::interaction::persistent::PersistentViewExpiry;
+        use crate::jobs::{JobHandler, Jobs};
+
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(RealClock::new()));
+        let signer = || {
+            let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
+            rda_rt::crypto::CustomIdSigner::new(key, Arc::new(RealClock::new()))
+        };
+        for jobs in [
+            None,
+            Some(Jobs::new(store.clone()).register(PersistentViewExpiry)),
+        ] {
+            let mut builder = builder()
+                .view::<Poll>()
+                .custom_id_signer(signer())
+                .store(store.clone());
+            if let Some(jobs) = jobs {
+                builder = builder.jobs(jobs);
+            }
+            let client = builder.build().unwrap();
+            let jobs = client.inner.router.states().get::<Jobs>().unwrap();
+            assert!(jobs.is_registered(PersistentViewExpiry::NAME));
+        }
+        // Without a store it builds, with a warning.
+        let client = builder()
+            .view::<Poll>()
+            .custom_id_signer(signer())
+            .build()
+            .unwrap();
+        assert!(client.inner.router.states().get::<Jobs>().is_err());
+
+        #[cfg(feature = "flows")]
+        {
+            use crate::flow::{Flow, FlowBuilder, FlowTimeouts};
+
+            let survey = FlowBuilder::new("survey", 1).run(async |_: Flow| Ok(()));
+            let client = builder()
+                .flows(survey)
+                .custom_id_signer(signer())
+                .store(store)
+                .build()
+                .unwrap();
+            let jobs = client.inner.router.states().get::<Jobs>().unwrap();
+            assert!(jobs.is_registered(FlowTimeouts::NAME));
         }
     }
 

@@ -47,7 +47,7 @@
 //!
 //! The [`#[flow]`](macro@crate::flow) attribute writes the same with a
 //! plain `async fn`. Register each flow with
-//! [`ClientBuilder::flow`](crate::client::ClientBuilder::flow) or
+//! [`ClientBuilder::flows`](crate::client::ClientBuilder::flows) or
 //! [`flows`](crate::client::ClientBuilder::flows) (or
 //! [`Router::flow`](crate::interaction::router::Router::flow)); the client
 //! also needs a [`Store`](crate::store::Store) to keep the flows in and a
@@ -91,9 +91,9 @@
 //! Every prompt must be answered within the flow's
 //! [`idle`](FlowBuilder::idle) time, and the whole flow ends at its
 //! [`ttl`](FlowBuilder::ttl). A late answer ends the flow: its
-//! components are removed and the user gets "This menu expired." To end
-//! flows on time even when nobody clicks, also after a restart, register
-//! the [`FlowTimeouts`] job with the bot's [`Jobs`](crate::jobs::Jobs).
+//! components are removed and the user gets "This menu expired." A client
+//! also ends flows on time when nobody clicks, even after a restart: it
+//! runs the [`FlowTimeouts`] job by itself.
 //! A click on an older prompt of the same flow is acknowledged and
 //! ignored; one on the prompt behind a modal the user closed opens the
 //! modal again (see [`Flow::modal`]).
@@ -155,7 +155,7 @@ pub use self::inspect::{FlowSnapshot, FlowStatus, inspect};
 use self::record::StepKind;
 pub use self::timeout::FlowTimeouts;
 use self::turn::Turn;
-pub(crate) use self::turn::{check, route_of};
+pub(crate) use self::turn::{FlowRegistry, check, route_of};
 use crate::error::{Error, Result};
 use crate::interaction::IncomingInteraction;
 use crate::interaction::component::parse_values;
@@ -590,8 +590,57 @@ impl Flow {
         self.turn.prompt(key, render).instrument(span).await
     }
 
+    /// Asks with one button per variant of the `#[derive(Choice)]` enum `T`,
+    /// labelled with its name, and returns the variant that was clicked. See
+    /// [`ask`](Self::ask).
+    ///
+    /// The enum is one of strings (the default of the derive), with at most
+    /// 25 variants. What is saved is the variant's value: a flow that is
+    /// open while a new version of the bot renames it fails, as after any
+    /// other change of the body.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ask`](Self::ask).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// #[derive(Choice)]
+    /// enum Plan {
+    ///     Basic,
+    ///     Pro,
+    /// }
+    ///
+    /// #[flow(version = 1)]
+    /// async fn ticket(flow: Flow) -> Result {
+    ///     let text = match flow.pick("plan", "Which plan are you on?").await? {
+    ///         Plan::Basic => "We answer within two days.",
+    ///         Plan::Pro => "We answer today.",
+    ///     };
+    ///     flow.finish(text).await
+    /// }
+    /// # let _ = ticket;
+    /// ```
+    pub async fn pick<T: crate::interaction::modal::StringChoice>(
+        &self,
+        key: &str,
+        content: impl Into<Str>,
+    ) -> Result<T> {
+        let value = self.choose(key, content, T::OPTIONS).await?;
+        T::from_value(&value).ok_or_else(|| {
+            Error::internal(format!(
+                "the answer `{value}` to `{key}` is not a choice of the enum any more"
+            ))
+        })
+    }
+
     /// Asks with one button per `(label, value)` and returns the value of
-    /// the button clicked. See [`ask`](Self::ask).
+    /// the button clicked: for choices that only the running bot knows. For
+    /// fixed ones, [`pick`](Self::pick) gives an enum. See
+    /// [`ask`](Self::ask).
     ///
     /// # Errors
     ///

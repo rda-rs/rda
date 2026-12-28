@@ -29,17 +29,21 @@ struct Detail {
     text: String,
 }
 
+#[derive(Choice)]
+enum Plan {
+    Basic,
+    Pro,
+}
+
 #[flow(version = 1, idle = mins(10), ttl = hours(24))]
 async fn ticket(flow: Flow, State(db): State<Db>) -> Result {
-    let plan = flow
-        .choose("plan", "Which plan are you on?", &[("Basic", "basic"), ("Pro", "pro")])
-        .await?;
+    let plan: Plan = flow.pick("plan", "Which plan are you on?").await?;
     let detail: Detail = flow.modal("detail").await?;
-    if !flow.confirm("confirm", format!("Open a {plan} ticket?")).await? {
+    if !flow.confirm("confirm", format!("Open a {} ticket?", plan.choice_name())).await? {
         return flow.finish("Cancelled.").await;
     }
     let number: u64 = flow
-        .once("create", async || db.create_ticket(&plan, &detail.text).await)
+        .once("create", async || db.create_ticket(plan.choice_value(), &detail.text).await)
         .await?;
     flow.finish(format!("Ticket #{number} opened.")).await
 }
@@ -78,6 +82,7 @@ The steps:
 | Step | Shows | Returns |
 |---|---|---|
 | `flow.ask(key, \|ui\| ..)` | a message built with buttons and selects | `Answer { action, values }` |
+| `flow.pick::<T>(key, text)` | one button per variant of a `#[derive(Choice)]` enum | the variant |
 | `flow.choose(key, text, &[(label, value)])` | one button per choice | the chosen value |
 | `flow.confirm(key, text)` | "Yes" and "No" | `bool` |
 | `flow.modal::<M>(key)` | the modal `M` | the submitted `M` |
@@ -137,16 +142,8 @@ and replaying them takes microseconds.
 - Each prompt waits `idle` (default 10 minutes) for its answer, and the
   whole flow ends after `ttl` (default 24 hours).
 - A late answer ends the flow: the prompt's components are removed and
-  the user gets "This menu expired.". To end flows on time even when
-  nobody clicks, also after a restart, register the `FlowTimeouts` job
-  with the bot's [jobs](jobs.md):
-
-  ```rust
-  use rda::flow::FlowTimeouts;
-
-  # let store: Store = any();
-  let client = Client::from_env()?.store(store).jobs(FlowTimeouts) /* .. */;
-  ```
+  the user gets "This menu expired.". When nobody clicks, a flow still ends
+  on time, also after a restart.
 
 - A second click on a prompt that was already answered (a double click,
   or two devices) changes nothing: the record is saved with a

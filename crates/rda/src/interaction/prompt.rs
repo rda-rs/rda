@@ -113,7 +113,7 @@ const NOT_YOURS: &str = "This menu isn't yours.";
 /// The answer to a [`Ctx::confirm`] question, from [`Confirm::answer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Answer {
+pub enum ConfirmAnswer {
     /// The user clicked the yes button.
     Yes,
     /// The user clicked the no button.
@@ -123,7 +123,7 @@ pub enum Answer {
     TimedOut,
 }
 
-impl Answer {
+impl ConfirmAnswer {
     /// Whether the user clicked yes; `false` for [`No`](Self::No) and
     /// [`TimedOut`](Self::TimedOut).
     pub fn is_yes(self) -> bool {
@@ -169,7 +169,7 @@ impl fmt::Debug for Confirm<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConfirmState {
     Open,
-    Answered(Answer),
+    Answered(ConfirmAnswer),
 }
 
 impl<'a> Confirm<'a> {
@@ -355,8 +355,8 @@ impl<'a> Confirm<'a> {
         self
     }
 
-    /// Asks the question and waits for the answer: [`Answer::Yes`],
-    /// [`Answer::No`], or [`Answer::TimedOut`] when nobody answered in
+    /// Asks the question and waits for the answer: [`ConfirmAnswer::Yes`],
+    /// [`ConfirmAnswer::No`], or [`ConfirmAnswer::TimedOut`] when nobody answered in
     /// time or the client shut down.
     ///
     /// Only the invoking user (or the one given with [`user`](Self::user))
@@ -370,7 +370,7 @@ impl<'a> Confirm<'a> {
     /// # Examples
     ///
     /// ```no_run
-    /// use rda::interaction::prompt::Answer;
+    /// use rda::interaction::prompt::ConfirmAnswer;
     /// use rda::prelude::*;
     ///
     /// /// Resets the server's settings
@@ -385,8 +385,8 @@ impl<'a> Confirm<'a> {
     ///         .answer()
     ///         .await?;
     ///     match answer {
-    ///         Answer::Yes => ctx.followup("Settings reset.").await?,
-    ///         Answer::No => ctx.followup("Nothing changed.").await?,
+    ///         ConfirmAnswer::Yes => ctx.followup("Settings reset.").await?,
+    ///         ConfirmAnswer::No => ctx.followup("Nothing changed.").await?,
     ///         _ => ctx.followup("No answer; nothing changed.").await?,
     ///     };
     ///     Ok(())
@@ -408,7 +408,7 @@ impl<'a> Confirm<'a> {
     /// [`UserIdExt::send`](crate::ext::UserIdExt::send).
     /// A failure to update the message after the answer or the timeout is
     /// logged, not returned: the answer is known by then.
-    pub async fn answer(mut self) -> Result<Answer> {
+    pub async fn answer(mut self) -> Result<ConfirmAnswer> {
         let ctx = self.ctx;
         self.in_place &= !self.in_dm;
         if self.in_place && ctx.interaction().is_none() {
@@ -457,7 +457,7 @@ impl<'a> Confirm<'a> {
         // On the clicked message the handler may write next, whatever
         // became of the question.
         let timed_out =
-            (!self.in_place).then(|| looks.render(ConfirmState::Answered(Answer::TimedOut)));
+            (!self.in_place).then(|| looks.render(ConfirmState::Answered(ConfirmAnswer::TimedOut)));
         let mut open = Open::new(ctx, &handle, &clicks, timed_out);
         while let Some(click) = clicks.next().await {
             if click.user_id() != self.user {
@@ -465,9 +465,9 @@ impl<'a> Confirm<'a> {
                 continue;
             }
             let answer = if click.custom_id() == yes_id {
-                Answer::Yes
+                ConfirmAnswer::Yes
             } else {
-                Answer::No
+                ConfirmAnswer::No
             };
             open.last = None;
             if let Err(error) = click
@@ -479,9 +479,9 @@ impl<'a> Confirm<'a> {
             return Ok(answer);
         }
         drop(clicks);
-        open.last = Some(looks.render(ConfirmState::Answered(Answer::TimedOut)));
+        open.last = Some(looks.render(ConfirmState::Answered(ConfirmAnswer::TimedOut)));
         open.finish().await;
-        Ok(Answer::TimedOut)
+        Ok(ConfirmAnswer::TimedOut)
     }
 }
 
@@ -520,7 +520,7 @@ struct ConfirmLooks {
 impl ConfirmLooks {
     fn render(&self, state: ConfirmState) -> Reply {
         let open = state == ConfirmState::Open;
-        let content = if state == ConfirmState::Answered(Answer::TimedOut) {
+        let content = if state == ConfirmState::Answered(ConfirmAnswer::TimedOut) {
             if self.question.is_empty() {
                 format!("*{}*", self.timed_out)
             } else {
@@ -531,14 +531,14 @@ impl ConfirmLooks {
         };
         let yes_lit = matches!(
             state,
-            ConfirmState::Open | ConfirmState::Answered(Answer::Yes)
+            ConfirmState::Open | ConfirmState::Answered(ConfirmAnswer::Yes)
         );
         let yes = match (yes_lit, self.danger) {
             (true, true) => Button::danger(self.yes.as_str(), self.yes_id.as_str()),
             (true, false) => Button::success(self.yes.as_str(), self.yes_id.as_str()),
             (false, _) => Button::secondary(self.yes.as_str(), self.yes_id.as_str()),
         };
-        let no = if state == ConfirmState::Answered(Answer::No) {
+        let no = if state == ConfirmState::Answered(ConfirmAnswer::No) {
             Button::primary(self.no.as_str(), self.no_id.as_str())
         } else {
             Button::secondary(self.no.as_str(), self.no_id.as_str())

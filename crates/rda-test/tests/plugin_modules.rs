@@ -192,7 +192,7 @@ async fn persistent_views_and_flows_belong_to_their_plugin() {
                 app.toggleable(Toggle::On)
                     .commands((poll, ask))
                     .view::<Poll>()
-                    .flow(survey())
+                    .flows(survey())
                     .on_error(over);
             }))
     })
@@ -223,7 +223,7 @@ async fn persistent_views_and_flows_belong_to_their_plugin() {
 fn two_flows_of_one_name_are_a_build_error() {
     let with_survey = |name| {
         named(name, |app: &mut App<'_>| {
-            app.flow(survey());
+            app.flows(survey());
         })
     };
     let found = problems(

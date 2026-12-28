@@ -245,7 +245,7 @@ pub trait View: MaybeSend + Sized + 'static {
     ///
     /// It runs after the View's owner is checked, so a View with a rule of
     /// its own is usually opened for
-    /// [`anyone`](super::ctx::StartView::anyone). In a
+    /// [`anyone`](super::ctx::ReplyView::anyone). In a
     /// [`#[view]`](crate::view) block, mark a method with `#[check]`.
     ///
     /// # Errors
@@ -1334,7 +1334,7 @@ impl Drop for Closing {
 
 /// An open in-memory [`View`] from outside its actions: change its state
 /// and show the change, close it, or wait until it is over. From
-/// [`Ctx::start_view`](super::ctx::Ctx::start_view).
+/// [`Ctx::reply_view`](super::ctx::Ctx::reply_view).
 ///
 /// Use it for what no click causes: a countdown, a panel that follows a
 /// queue or a game, a lobby that starts by itself. Clones name the same
@@ -1378,7 +1378,7 @@ impl Drop for Closing {
 /// #[command]
 /// async fn play(ctx: Ctx) -> Result {
 ///     let game = Lobby { players: vec![], seconds: 30 };
-///     let view = ctx.start_view(game).anyone().await?;
+///     let view = ctx.reply_view(game).anyone().await?;
 ///     for _ in 0..3 {
 ///         tokio::time::sleep(secs(10)).await;
 ///         view.update(|game| game.seconds -= 10).await?;
@@ -1465,7 +1465,7 @@ impl<V> ViewHandle<V> {
     /// /// Gives something away
     /// #[command]
     /// async fn give(ctx: Ctx) -> Result {
-    ///     let view = ctx.start_view(Offer { taken_by: None }).anyone().await?;
+    ///     let view = ctx.reply_view(Offer { taken_by: None }).anyone().await?;
     ///     view.closed().await;
     ///     match view.read(|offer| offer.taken_by).await? {
     ///         Some(user) => ctx.followup(format!("It goes to {}.", user.mention())).await?,

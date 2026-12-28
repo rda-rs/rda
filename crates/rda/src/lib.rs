@@ -1754,7 +1754,7 @@ pub mod __private {
     pub use crate::interaction::component::{Component, ComponentCtx, ComponentId, IdSegment};
     pub use crate::interaction::ctx::sealed::EntryImpl;
     pub use crate::interaction::ctx::{Ctx, Entry, Extract, HybridExtract};
-    pub use crate::interaction::modal::{Modal, ModalField, StringChoice};
+    pub use crate::interaction::modal::{Modal, ModalField, ModalHandler, StringChoice};
     pub use crate::interaction::needs::StateNeeds;
     #[cfg(feature = "gateway")]
     pub use crate::interaction::persistent::PersistentView;

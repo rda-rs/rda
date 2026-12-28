@@ -1428,7 +1428,7 @@ impl Ctx {
 
     /// The client's open in-memory Views, for counting them or for opening
     /// one whose render you send yourself, such as in another channel.
-    /// [`start_view`](Self::start_view) covers the rest, a View anyone may
+    /// [`reply_view`](Self::reply_view) covers the rest, a View anyone may
     /// click included.
     ///
     /// # Errors
@@ -1480,32 +1480,21 @@ impl Ctx {
     /// on its components run the View's actions, one at a time, and update the
     /// message to the new render.
     ///
-    /// For a View anyone may click, or one that changes without a click,
-    /// use [`start_view`](Self::start_view).
+    /// The View is the invoking user's: others get "This menu isn't yours.".
+    /// Before the `.await`, [`anyone`](ReplyView::anyone) lets everyone click,
+    /// [`ephemeral`](ReplyView::ephemeral) shows it to the user only, and
+    /// [`with`](ReplyView::with) changes the message.
+    ///
+    /// The [`ViewHandle`](super::view::ViewHandle) it gives changes the View
+    /// from outside its actions, closes it, waits for its end, and has its
+    /// [`message`](super::view::ViewHandle::message). Drop it when you need
+    /// none of that: the View stays open.
     ///
     /// # Errors
     ///
-    /// As for [`views`](Self::views) and [`reply`](Self::reply). When the
-    /// reply cannot be sent, the View is closed again, since nobody can
-    /// click it.
-    pub async fn reply_view(&self, view: impl super::view::View) -> Result<ReplyHandle> {
-        let views = self.views()?;
-        let (id, reply) =
-            views.open_slot(view, Some(self.user_id()), Some(self.states().clone()))?;
-        self.send_view(views, id, reply).await
-    }
-
-    /// Opens `view` and answers with its first render, as
-    /// [`reply_view`](Self::reply_view) does, with a choice of who may
-    /// click; `.await` it for a [`ViewHandle`](super::view::ViewHandle)
-    /// that changes the View from outside its actions, closes it, or waits
-    /// for its end.
-    ///
-    /// Without a choice the View is the invoking user's.
-    ///
-    /// # Errors
-    ///
-    /// As for [`reply_view`](Self::reply_view), at the `.await`.
+    /// At the `.await`: as for [`views`](Self::views) and
+    /// [`reply`](Self::reply). When the reply cannot be sent, the View is
+    /// closed again, since nobody can click it.
     ///
     /// # Examples
     ///
@@ -1540,13 +1529,13 @@ impl Ctx {
     /// #[command]
     /// async fn duel(ctx: Ctx, opponent: UserId) -> Result {
     ///     let players = [ctx.user_id(), opponent];
-    ///     ctx.start_view(Duel { players, moves: 0 }).anyone().await?;
+    ///     ctx.reply_view(Duel { players, moves: 0 }).anyone().await?;
     ///     Ok(())
     /// }
     /// # let _ = duel;
     /// ```
-    pub fn start_view<V: super::view::View>(&self, view: V) -> StartView<'_, V> {
-        StartView {
+    pub fn reply_view<V: super::view::View>(&self, view: V) -> ReplyView<'_, V> {
+        ReplyView {
             ctx: self,
             view,
             owner: Some(self.user_id()),
@@ -2569,10 +2558,10 @@ pub(crate) fn take_interaction(ctx: Ctx) -> Result<IncomingInteraction> {
         .map_err(|_| Error::needs_interaction())
 }
 
-/// A View about to open, from [`Ctx::start_view`]: say who may click it,
+/// A View about to be sent, from [`Ctx::reply_view`]: say who may click it,
 /// then `.await` it for its [`ViewHandle`](super::view::ViewHandle).
 #[must_use = "a View opens only when it is awaited"]
-pub struct StartView<'a, V> {
+pub struct ReplyView<'a, V> {
     ctx: &'a Ctx,
     view: V,
     owner: Option<UserId>,
@@ -2582,16 +2571,16 @@ pub struct StartView<'a, V> {
 /// A change to a View's first render.
 pub(super) type ChangeReply<'a> = Box<dyn crate::sync::SendFnOnce<Reply, Reply> + 'a>;
 
-impl<V> fmt::Debug for StartView<'_, V> {
+impl<V> fmt::Debug for ReplyView<'_, V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StartView")
+        f.debug_struct("ReplyView")
             .field("owner", &self.owner)
             .finish_non_exhaustive()
     }
 }
 
-impl<'a, V> StartView<'a, V> {
-    /// Lets everyone who sees the message click. To let some of them act,
+impl<'a, V> ReplyView<'a, V> {
+    /// Lets everyone who sees the message click. To let only some of them,
     /// give the View a [`check`](super::view::View::check) as well.
     pub fn anyone(mut self) -> Self {
         self.owner = None;
@@ -2622,7 +2611,7 @@ impl<'a, V> StartView<'a, V> {
     }
 }
 
-impl<'a, V: super::view::View> IntoFuture for StartView<'a, V> {
+impl<'a, V: super::view::View> IntoFuture for ReplyView<'a, V> {
     type Output = Result<super::view::ViewHandle<V>>;
     type IntoFuture = BoxFuture<'a, Self::Output>;
 

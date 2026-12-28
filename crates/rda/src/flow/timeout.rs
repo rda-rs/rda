@@ -13,14 +13,18 @@ use crate::store::Store;
 
 /// The job that ends flows whose prompt was not answered in time.
 ///
-/// Without it a flow still ends when its prompt is answered late (the
-/// answer is refused and the prompt's components are removed then), but
-/// nothing happens while nobody clicks. Register it to end every flow on
-/// time, also after a restart: each prompt then enqueues one job for its
-/// deadline, which marks the flow as timed out and removes the prompt's
-/// components with the bot token (not possible for ephemeral messages). A
+/// Each prompt enqueues one job for its deadline, which marks the flow as
+/// timed out and removes the prompt's components with the bot token (not
+/// possible for ephemeral messages), also after a restart. A
 /// prompt made of components alone, such as a Components V2 message, keeps
 /// them grayed out instead, as Discord allows no empty message.
+///
+/// A client with flows registers and runs it by itself. A bot that gets its
+/// interactions over HTTP has no jobs of its own: it registers this one with
+/// the [`Jobs`] it gets as a state, and a
+/// [`Worker`](crate::jobs::Worker) on the same store runs them. Without it a
+/// flow still ends when its prompt is answered late, but nothing happens
+/// while nobody clicks.
 ///
 /// ```no_run
 /// use rda::flow::FlowTimeouts;
@@ -32,9 +36,6 @@ use crate::store::Store;
 /// }
 /// ```
 ///
-/// Give the [`Jobs`] to the client with
-/// [`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs), on the
-/// same store as the flows.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FlowTimeouts;
 

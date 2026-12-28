@@ -85,8 +85,7 @@ ID carries only the record's key.
   action method makes the old buttons that name it answer "This button
   is no longer valid.".
 - An expired View keeps its buttons unless its type sets
-  `remove_on_expiry` (`REMOVE_ON_EXPIRY = true` by hand) and the bot's [jobs](jobs.md) run the
-  `PersistentViewExpiry` job: `Jobs::new(store).register(PersistentViewExpiry)`.
+  `remove_on_expiry` (`REMOVE_ON_EXPIRY = true` by hand) and the bot has a store.
   Each render then schedules the removal of its message's components at
   its expiry; a later click moves it. A failed edit is tried again. A
   message made of components alone keeps them, grayed out.

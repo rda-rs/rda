@@ -243,7 +243,7 @@ impl Turn {
             .is_ok_and(|registry| registry.flows.contains_key(def.name()));
         if !registered {
             return Err(Error::internal(format!(
-                "the flow `{}` is not registered; add it with `ClientBuilder::flow`",
+                "the flow `{}` is not registered; add it with `ClientBuilder::flows`",
                 def.name()
             )));
         }

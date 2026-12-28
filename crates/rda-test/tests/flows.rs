@@ -19,6 +19,12 @@ use serde::{Deserialize, Serialize};
 
 const EDIT: &str = "/channels/{channel_id}/messages/{message_id}";
 
+#[derive(rda::Choice)]
+enum Plan {
+    Basic,
+    Pro,
+}
+
 #[derive(rda::Modal, Serialize, Deserialize)]
 #[modal(title = "Details")]
 struct Detail {
@@ -43,13 +49,10 @@ fn ticket() -> FlowDef {
                     Ok(effects.numbers.fetch_add(1, Ordering::SeqCst) + 1)
                 })
                 .await?;
-            let plan = flow
-                .choose(
-                    "plan",
-                    format!("Ticket {number}: which plan?"),
-                    &[("Basic", "basic"), ("Pro", "pro")],
-                )
+            let plan: Plan = flow
+                .pick("plan", format!("Ticket {number}: which plan?"))
                 .await?;
+            let plan = plan.choice_value();
             let detail: Detail = flow.modal("detail").await?;
             flow.once("create", async || {
                 effects.created.fetch_add(1, Ordering::SeqCst);

@@ -17,25 +17,8 @@ use rda::helpers::roles::check_role_choice;
 use rda::interaction::component::IdList;
 use rda::prelude::*;
 
-/// The roles of one menu, carried in the menu's custom ID, so a click
-/// needs no database and works after a restart.
-struct MenuRoles(Vec<RoleId>);
-
-impl IdSegment for MenuRoles {
-    // Four IDs of up to 20 digits and three dots: the custom ID stays
-    // within Discord's 100 characters.
-    const MAX_LEN: usize = 4 * 20 + 3;
-
-    fn write(&self, out: &mut String) {
-        let ids: Vec<String> = self.0.iter().map(|id| id.to_string()).collect();
-        out.push_str(&ids.join("."));
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        let ids = text.split('.').map(|id| id.parse().ok());
-        Some(Self(ids.collect::<Option<Vec<_>>>()?))
-    }
-}
+/// The most roles one menu offers.
+const MAX_ROLES: usize = 4;
 
 /// Posts a menu where members pick their own roles
 #[command(

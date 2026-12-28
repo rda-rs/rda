@@ -239,7 +239,7 @@ async fn duel(ctx: Ctx, State(handles): State<Handles>) -> Result {
         cells: [0; 3],
         note: String::new(),
     };
-    let handle = ctx.start_view(board).anyone().await?;
+    let handle = ctx.reply_view(board).anyone().await?;
     *handles.0.lock().unwrap() = Some(handle);
     Ok(())
 }
@@ -324,7 +324,7 @@ type PanelHandle = Arc<std::sync::Mutex<Option<ViewHandle<Panel>>>>;
 /// Opens a private panel
 #[command]
 async fn private(ctx: Ctx, State(kept): State<PanelHandle>) -> Result {
-    let handle = ctx.start_view(Panel { count: 0 }).ephemeral().await?;
+    let handle = ctx.reply_view(Panel { count: 0 }).ephemeral().await?;
     *kept.lock().unwrap() = Some(handle);
     Ok(())
 }

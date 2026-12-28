@@ -329,6 +329,8 @@ mod missing_states {
     use rda::event::Ready;
     use rda::interaction::component::ComponentCtx;
     use rda::interaction::ctx::{Ctx, State};
+    use rda::interaction::modal::ModalCtx;
+    use rda::interaction::view::Ui;
     use rda::plugin::{App, Plugin};
 
     use super::*;
@@ -356,6 +358,12 @@ mod missing_states {
 
     #[rda::component("page:{number}")]
     async fn page(ctx: ComponentCtx, number: u8, db: State<Db>) -> Result {
+        let _ = (ctx, number, db);
+        Ok(())
+    }
+
+    #[rda::modal("jump:{number}")]
+    async fn jump(ctx: ModalCtx, number: u8, db: State<Db>) -> Result {
         let _ = (ctx, number, db);
         Ok(())
     }
@@ -405,6 +413,38 @@ mod missing_states {
         }
     }
 
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Poll;
+
+    #[rda::view(persistent, remove_on_expiry)]
+    impl Poll {
+        fn render(&self, ui: &mut Ui<Self>) {
+            ui.content("Which one?");
+        }
+
+        #[action]
+        async fn pick(&mut self, _ctx: ComponentCtx) -> Result {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_view_that_cannot_remove_its_components_is_a_warning_at_build() {
+        let log = Log::default();
+        let _logging = crate::logs::set_default(log.clone());
+        let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
+        let signer = rda_rt::crypto::CustomIdSigner::new(key, Arc::new(RealClock::new()));
+        let _client = Client::builder(token())
+            .view::<Poll>()
+            .custom_id_signer(signer)
+            .build()
+            .expect("the bot can still start");
+        let warnings = log.lines(Level::WARN, "`remove_on_expiry`");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("::Poll`"), "{warnings:?}");
+        assert!(warnings[0].contains("store(..)"), "{warnings:?}");
+    }
+
     #[cfg(feature = "http-mode")]
     #[test]
     fn a_bot_over_http_warns_too() {
@@ -413,13 +453,13 @@ mod missing_states {
         let key = rda_rt::crypto::PublicKey::from_hex(&"ab".repeat(32)).unwrap();
         let _bot = rda::http_mode::HttpBot::builder(key)
             .commands(panel)
-            .modals(page)
+            .modals(jump)
             .build()
             .unwrap();
         let warnings = log.lines(Level::WARN, "cannot run");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(warnings[0].contains("`/panel`"), "{warnings:?}");
-        assert!(warnings[1].contains("the modal `page:`"), "{warnings:?}");
+        assert!(warnings[1].contains("the modal `jump:`"), "{warnings:?}");
     }
 
     #[test]

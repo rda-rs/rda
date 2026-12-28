@@ -238,8 +238,7 @@ const CLICK: &str = r#"{"id":"8","application_id":"3","type":3,"token":"tok2","g
 
 #[tokio::test(start_paused = true)]
 async fn a_collector_claims_a_click_before_the_handler_sees_it() {
-    use rda::interaction::collect::{CollectorOptions, ComponentCollector, wait_for_component};
-    use rda_gateway::waiter::Registry;
+    use rda_gateway::waiter::{Mode, Registry, WaitKey, WaitOptions};
     use rda_model::id::{MessageId, UserId};
 
     let discord = MockDiscord::new();
@@ -275,12 +274,17 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
 
     // Someone else's click goes to the handler; the user's goes to the
     // collector.
-    let collector = ComponentCollector::new(
-        &waiters,
-        message,
-        CollectorOptions::new().user(UserId::new(7).unwrap()),
-    )
-    .unwrap();
+    let clicks_of = |user: Option<u64>, seconds: u64| {
+        let user = user.map(|user| UserId::new(user).unwrap());
+        let options = WaitOptions::new(
+            Mode::Exclusive,
+            vec![WaitKey::Message(message)],
+            Duration::from_secs(seconds),
+        )
+        .filter(move |click: &IncomingInteraction| user.is_none() || click.core.user_id == user);
+        waiters.subscribe(options).unwrap()
+    };
+    let collector = clicks_of(Some(7), 300);
     worker.accept(frame(&*clock, CLICK));
     tokio::task::yield_now().await;
     assert_eq!(*handled.lock().unwrap(), 1);

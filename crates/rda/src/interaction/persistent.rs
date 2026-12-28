@@ -110,11 +110,12 @@
 //! longer valid."; the other buttons keep working.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rda_base::rt::BoxFuture;
+use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_http::builders::Reply;
 use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, UserId};
@@ -188,10 +189,10 @@ pub trait PersistentView: View + Serialize + DeserializeOwned + Send + Sync {
     /// expires, so nobody clicks a dead button. A message made of components
     /// alone (Components V2, or buttons without a text) cannot lose them all:
     /// it stays as it is with its buttons and menus grayed out, for which the
-    /// bot needs `READ_MESSAGE_HISTORY` in a server. Needs the
-    /// [`PersistentViewExpiry`] job registered with the bot's
-    /// [`Jobs`]; each render then keeps one small store entry and one job
-    /// until it expires. Default `false`: an expired View keeps its
+    /// bot needs `READ_MESSAGE_HISTORY` in a server. The bot needs a store
+    /// for it, and says so in the log when it is built without one: each
+    /// render keeps one small entry and one [`PersistentViewExpiry`] job
+    /// there until it expires. Default `false`: an expired View keeps its
     /// components, and a click on them gets the expired note.
     const REMOVE_ON_EXPIRY: bool = false;
 
@@ -602,10 +603,10 @@ impl Router {
         let mut tags = self
             .states()
             .get::<ViewTags>()
-            .map(|tags| tags.0.as_ref().clone())
+            .map(|tags| ViewTags::clone(&tags))
             .unwrap_or_default();
         let name = std::any::type_name::<T>();
-        match tags.0.get(&tag) {
+        match tags.names.get(&tag) {
             Some(other) if *other == name => return self,
             Some(other) => panic!(
                 "the persistent Views `{other}` and `{name}` have the same type tag `{tag}`; \
@@ -613,8 +614,11 @@ impl Router {
             ),
             None => {}
         }
-        let first = tags.0.is_empty();
-        tags.0.insert(tag.clone(), name);
+        let first = tags.names.is_empty();
+        tags.names.insert(tag.clone(), name);
+        if T::REMOVE_ON_EXPIRY {
+            tags.removed_on_expiry.push(name);
+        }
         // The route of clicks on types that are not registered belongs to
         // no plugin: it answers for all of them.
         let scope = self.enter_scope(None);
@@ -640,12 +644,21 @@ impl Router {
 /// The type tags of the registered persistent Views, with their types'
 /// names.
 #[derive(Clone, Default)]
-pub(crate) struct ViewTags(HashMap<String, &'static str>);
+pub(crate) struct ViewTags {
+    names: HashMap<String, &'static str>,
+    /// The names of those with [`PersistentView::REMOVE_ON_EXPIRY`].
+    removed_on_expiry: Vec<&'static str>,
+}
 
 impl ViewTags {
     /// The name of the registered type with `tag`.
     pub(crate) fn type_name(&self, tag: &str) -> Option<&'static str> {
-        self.0.get(tag).copied()
+        self.names.get(tag).copied()
+    }
+
+    /// The types whose components are to be removed when they expire.
+    pub(crate) fn removed_on_expiry(&self) -> &[&'static str] {
+        &self.removed_on_expiry
     }
 }
 
@@ -909,9 +922,10 @@ impl Ctx {
     }
 
     /// Renders `view` as a persistent View owned by the invoking user, to
-    /// send: change it before sending if needed, then pass it to
-    /// [`reply`](Self::reply). For a View anyone may click, use
-    /// `ctx.persistent_views()?.render(&view, None)`.
+    /// pass to a component's `update` or to
+    /// [`followup`](Self::followup). To answer with one, use
+    /// [`reply_persistent_view`](Self::reply_persistent_view); for one that
+    /// anyone may click, `ctx.persistent_views()?.render(&view, None)`.
     ///
     /// # Errors
     ///
@@ -923,41 +937,156 @@ impl Ctx {
             .await
     }
 
-    /// Answers with a persistent View owned by the invoking user. Its
-    /// components keep working after a restart, until they expire.
-    /// Returns the handle of the sent message, as [`reply`](Self::reply)
-    /// does.
+    /// Answers with a persistent View, once awaited. Its components keep
+    /// working after a restart, until they expire.
+    ///
+    /// The View is the invoking user's: others get "This menu isn't yours.".
+    /// Before the `.await`, [`anyone`](ReplyPersistentView::anyone) lets
+    /// everyone click, as for a panel in a channel, and
+    /// [`with`](ReplyPersistentView::with) changes the message. It gives the
+    /// handle of the sent message, as [`reply`](Self::reply) does.
     ///
     /// # Errors
     ///
-    /// As for [`open_persistent_view`](Self::open_persistent_view) and
+    /// At the `.await`: as for
+    /// [`open_persistent_view`](Self::open_persistent_view) and
     /// [`reply`](Self::reply).
-    pub async fn reply_persistent_view<T: PersistentView>(&self, view: T) -> Result<ReplyHandle> {
-        let views = self.persistent_views()?;
-        let reply = views.render(&view, Some(self.user_id())).await?;
-        let sent = self.reply(reply).await?;
-        // The expiry job needs the message; an answer in an HTTP response
-        // body does not return it, so it is fetched then.
-        match sent.message().await {
-            Ok(message) => {
-                views
-                    .expire_later(&view, message.channel_id, message.id)
-                    .await;
-            }
-            Err(error) => tracing::debug!(
-                %error,
-                "the persistent View's message could not be read; its expiry is not scheduled"
-            ),
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Tickets;
+    ///
+    /// #[view(persistent)]
+    /// impl Tickets {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content("Need help?").button("Open a ticket", Self::open);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn open(&mut self, ctx: ComponentCtx) -> Result {
+    ///         ctx.reply("Somebody will help you soon.").ephemeral().await?;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// Puts the ticket panel in this channel
+    /// #[command(guild_only, default_permissions = MANAGE_GUILD)]
+    /// async fn panel(ctx: Ctx) -> Result {
+    ///     ctx.reply_persistent_view(Tickets).anyone().await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = panel;
+    /// ```
+    pub fn reply_persistent_view<T: PersistentView>(&self, view: T) -> ReplyPersistentView<'_, T> {
+        ReplyPersistentView {
+            ctx: self,
+            view,
+            owner: Some(self.user_id()),
+            changes: Vec::new(),
         }
-        Ok(sent)
+    }
+}
+
+/// A persistent View about to be sent, from [`Ctx::reply_persistent_view`]:
+/// say who may click it, then `.await` it for the handle of its message.
+#[must_use = "a View is sent only when it is awaited"]
+pub struct ReplyPersistentView<'a, T> {
+    ctx: &'a Ctx,
+    view: T,
+    owner: Option<UserId>,
+    changes: Vec<super::ctx::ChangeReply<'a>>,
+}
+
+impl<T> fmt::Debug for ReplyPersistentView<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReplyPersistentView")
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a, T> ReplyPersistentView<'a, T> {
+    /// Lets everyone who sees the message click.
+    pub fn anyone(mut self) -> Self {
+        self.owner = None;
+        self
+    }
+
+    /// Lets `user` click instead of the invoking user: others get "This
+    /// menu isn't yours.".
+    pub fn user(mut self, user: impl Into<rda_model::id::UserId>) -> Self {
+        self.owner = Some(user.into());
+        self
+    }
+
+    /// Shows the message only to the invoking user.
+    pub fn ephemeral(self) -> Self {
+        self.with(Reply::ephemeral)
+    }
+
+    /// Changes the first render before it is sent, for what
+    /// [`Ui`] does not have, such as who it pings. Later
+    /// renders do not get the change.
+    pub fn with(mut self, change: impl FnOnce(Reply) -> Reply + MaybeSend + 'a) -> Self {
+        self.changes.push(Box::new(change));
+        self
+    }
+}
+
+impl<'a, T: PersistentView> IntoFuture for ReplyPersistentView<'a, T> {
+    type Output = Result<ReplyHandle>;
+    type IntoFuture = BoxFuture<'a, Self::Output>;
+
+    /// Renders the View and sends it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Ctx::reply_persistent_view`].
+    fn into_future(self) -> Self::IntoFuture {
+        let Self {
+            ctx,
+            view,
+            owner,
+            changes,
+        } = self;
+        Box::pin(async move {
+            let views = ctx.persistent_views()?;
+            let mut reply = views.render(&view, owner).await?;
+            for change in changes {
+                reply = change(reply);
+            }
+            let sent = ctx.reply(reply).await?;
+            // The expiry job needs the message; an answer in an HTTP response
+            // body does not return it, so it is fetched then.
+            match sent.message().await {
+                Ok(message) => {
+                    views
+                        .expire_later(&view, message.channel_id, message.id)
+                        .await;
+                }
+                Err(error) => tracing::debug!(
+                    %error,
+                    "the persistent View's message could not be read; its expiry is not scheduled"
+                ),
+            }
+            Ok(sent)
+        })
     }
 }
 
 /// The job that removes the components of persistent Views with
 /// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) once they
-/// expire, or grays them out in a message that has nothing else. Register
-/// it with the bot's [`Jobs`], on the same store, and give those to the
-/// client ([`ClientBuilder::jobs`](crate::client::ClientBuilder::jobs)):
+/// expire, or grays them out in a message that has nothing else.
+///
+/// A client with a store registers and runs it by itself when one of its
+/// Views asks for it, so a bot has nothing to do. Register it only for a
+/// [`Worker`](crate::jobs::Worker) in a process of its own, on the same
+/// store:
 ///
 /// ```no_run
 /// use rda::interaction::persistent::PersistentViewExpiry;

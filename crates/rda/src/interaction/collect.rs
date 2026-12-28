@@ -33,16 +33,14 @@
 //! }
 //! ```
 //!
-//! A [`ComponentCollector`] registers with the client's waiter registry
-//! the moment it is created, so a click that arrives before the first
-//! `next().await` is not lost. A wait built from a handler's context
-//! registers when it is awaited (or [`stream`](CollectComponents::stream)
-//! is called), with every filter set by then, so no click is taken under
-//! a filter that was still being set; send the message first, then wait.
+//! A wait registers when it is awaited (or
+//! [`stream`](CollectComponents::stream) is called), with every filter set
+//! by then, so no click is taken under a filter that was still being set;
+//! send the message first, then wait.
 //!
-//! The client offers every interaction to the registry before any handler
-//! sees it; an interaction a collector takes does not reach the handler, and
-//! one no collector takes goes on to the handlers as usual. Collectors
+//! The client offers every click to the waits before any handler sees it; a
+//! click a wait takes does not reach the handler, and one no wait takes goes
+//! on to the handlers as usual. Waits
 //! always have a timeout (at most 15 minutes), run on the client's clock,
 //! unregister when dropped and end at once when the client shuts down.
 //!
@@ -65,10 +63,9 @@
 //! the custom ID unique to the use, for example with the interaction's
 //! ID: `format!("reset-confirm:{}", interaction.core.id)`.
 //!
-//! The interactions a collector returns still need an answer: use their
-//! [`responder`](super::IncomingInteraction::responder) (the automatic defer covers
-//! them like any other interaction). Those a wait of a [`Ctx`] takes are
-//! answered like its own: ephemerally by default when the command is
+//! The clicks a wait returns still need an answer (the automatic defer covers
+//! them like any other). Those a wait of a [`Ctx`] takes are answered like its
+//! own: ephemerally by default when the command is
 //! `ephemeral`, and through the same outgoing middleware.
 //!
 //! [`Ctx::wait_for_component`]: super::ctx::Ctx::wait_for_component
@@ -98,147 +95,8 @@ use super::{IncomingInteraction, InteractionCore};
 use crate::error::{Error, Result};
 use crate::sync::SharedFn;
 
-/// The default time a collector waits: five minutes.
+/// The default time to wait for a click: five minutes.
 pub const DEFAULT_COLLECTOR_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-
-/// Collects component interactions (button clicks, select choices) on one
-/// message.
-#[derive(Debug)]
-pub struct ComponentCollector {
-    subscription: Subscription<IncomingInteraction>,
-}
-
-/// What a [`ComponentCollector`] accepts.
-#[derive(Clone, Debug)]
-#[must_use]
-pub struct CollectorOptions {
-    user: Option<UserId>,
-    timeout: Duration,
-    max: Option<u32>,
-}
-
-impl Default for CollectorOptions {
-    fn default() -> Self {
-        Self {
-            user: None,
-            timeout: DEFAULT_COLLECTOR_TIMEOUT,
-            max: None,
-        }
-    }
-}
-
-impl CollectorOptions {
-    /// Every component interaction on the message, for five minutes.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Only interactions from `user`; others go on to the handlers.
-    pub fn user(mut self, user: UserId) -> Self {
-        self.user = Some(user);
-        self
-    }
-
-    /// Waits at most `timeout` (at most 15 minutes), and in a handler of an
-    /// interaction not past the end of its own time.
-    pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
-        self
-    }
-
-    /// Ends after `max` interactions.
-    pub fn max(mut self, max: u32) -> Self {
-        self.max = Some(max);
-        self
-    }
-}
-
-impl ComponentCollector {
-    /// Starts collecting component interactions on `message`.
-    ///
-    /// # Errors
-    ///
-    /// [`CapacityExceeded`] when too many collectors are open.
-    pub fn new(
-        waiters: &Registry<IncomingInteraction>,
-        message: MessageId,
-        options: CollectorOptions,
-    ) -> Result<Self, CapacityExceeded> {
-        let user = options.user;
-        let mut wait = WaitOptions::new(
-            Mode::Exclusive,
-            vec![WaitKey::Message(message)],
-            crate::waiting::capped(options.timeout),
-        )
-        .filter(move |interaction: &IncomingInteraction| {
-            let core = &interaction.core;
-            core.kind == InteractionType::MessageComponent
-                && core.message_id == Some(message)
-                && user.is_none_or(|user| core.user_id == Some(user))
-        });
-        if let Some(user) = user {
-            wait = wait.user(user);
-        }
-        if let Some(max) = options.max {
-            wait = wait.max_items(max);
-        }
-        Ok(Self {
-            subscription: waiters.subscribe(wait)?,
-        })
-    }
-
-    /// The next interaction, or `None` once the collector ended (see
-    /// [`end_reason`](Self::end_reason)).
-    pub async fn next(&mut self) -> Option<IncomingInteraction> {
-        crate::waiting::waiting(self.subscription.next()).await
-    }
-
-    /// Why the collector ended, once it has.
-    pub fn end_reason(&self) -> Option<EndReason> {
-        self.subscription.end_reason()
-    }
-}
-
-/// Waits for the next component interaction on `message`, from `user` if
-/// given. `None` when `timeout` passes first.
-///
-/// # Errors
-///
-/// [`CapacityExceeded`] when too many collectors are open.
-pub async fn wait_for_component(
-    waiters: &Registry<IncomingInteraction>,
-    message: MessageId,
-    user: Option<UserId>,
-    timeout: Duration,
-) -> Result<Option<IncomingInteraction>, CapacityExceeded> {
-    let mut options = CollectorOptions::new().timeout(timeout).max(1);
-    if let Some(user) = user {
-        options = options.user(user);
-    }
-    let mut collector = ComponentCollector::new(waiters, message, options)?;
-    Ok(collector.next().await)
-}
-
-/// Registers a wait for `user` to submit the modal with `custom_id`, and
-/// returns the future of it: `None` when `timeout` passes first (the user
-/// closed the modal, or never sent it).
-///
-/// The wait starts with this call, not with the `.await`. Call it, open the
-/// modal, then await the future: however late that is, a submission that came
-/// meanwhile is not missed. Dropping the future ends the wait.
-///
-/// # Errors
-///
-/// [`CapacityExceeded`] when too many collectors are open.
-pub fn wait_for_modal(
-    waiters: &Registry<IncomingInteraction>,
-    custom_id: &str,
-    user: UserId,
-    timeout: Duration,
-) -> Result<impl Future<Output = Option<IncomingInteraction>> + use<>, CapacityExceeded> {
-    let mut subscription = modal_subscription(waiters, custom_id, user, timeout)?;
-    Ok(async move { crate::waiting::waiting(subscription.next()).await })
-}
 
 /// Registers a wait for `user` to submit the modal with `custom_id`, at
 /// once; the submission is the subscription's next item.
@@ -575,9 +433,9 @@ macro_rules! component_filters {
 
         /// Takes only clicks by `user`; others' clicks go on to the
         /// handlers as if nobody waited.
-        pub fn user(mut self, user: UserId) -> Self {
+        pub fn user(mut self, user: impl Into<UserId>) -> Self {
             if let Ok(pending) = &mut self.pending {
-                pending.criteria.user = Some(user);
+                pending.criteria.user = Some(user.into());
             }
             self
         }

@@ -62,8 +62,8 @@ async fn counter(ctx: Ctx) -> Result {
   keeps its old render.
 - Clicks on one View run one at a time, so `&mut self` needs no lock.
   `ctx.reply_view` makes the View the invoking user's: others get "This
-  menu isn't yours.". `ctx.start_view(view).anyone().await?` opens one
-  anyone may click; a `#[check] fn(&self, ctx: &ComponentCtx) -> Result`
+  menu isn't yours.". `ctx.reply_view(view).anyone().await?` lets
+  everyone click, and `.ephemeral()` shows it to them only; a `#[check] fn(&self, ctx: &ComponentCtx) -> Result`
   in the block then decides who may act.
 - `#[action(row)]` on `async fn pick(&mut self, ctx: ComponentCtx, row: u8)`
   puts `row` on the button: `ui.button("3", CounterAction::Pick(3))`.
@@ -116,8 +116,8 @@ what `disable_on_timeout` does. Neither runs when the bot shuts down.
 
 ## Changing it without a click
 
-`ctx.start_view(view).await?` returns a handle, for a countdown or a panel
-that follows something:
+The handle that `ctx.reply_view(view).await?` returns is for a countdown or a
+panel that follows something:
 
 ```rust
 # struct Counter { count: u32 }
@@ -128,7 +128,7 @@ that follows something:
 #     async fn add(&mut self, _ctx: ComponentCtx) -> Result { Ok(()) }
 # }
 # let ctx: Ctx = any();
-let view = ctx.start_view(Counter { count: 0 }).anyone().await?;
+let view = ctx.reply_view(Counter { count: 0 }).anyone().await?;
 view.update(|counter| counter.count += 10).await?; // shows it as well
 view.closed().await;                               // or `view.close().await?`
 let count = view.read(|counter| counter.count).await?;

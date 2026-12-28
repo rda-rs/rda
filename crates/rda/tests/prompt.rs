@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rda::__private::{InteractionWorker, WorkerConfig};
 use rda::interaction::IncomingInteraction;
 use rda::interaction::ctx::Ctx;
-use rda::interaction::prompt::{Answer, Paginator};
+use rda::interaction::prompt::{ConfirmAnswer, Paginator};
 use rda::interaction::router::Router;
 use rda_base::time::{Clock, Wall};
 use rda_gateway::shard::interaction::InteractionFrame;
@@ -153,8 +153,8 @@ type Slot<T> = Arc<Mutex<Option<T>>>;
 
 /// A worker whose command asks "Delete 50 messages?" and records the
 /// answer.
-fn confirm_setup() -> (Setup, Slot<Answer>) {
-    let answer: Slot<Answer> = Slot::default();
+fn confirm_setup() -> (Setup, Slot<ConfirmAnswer>) {
+    let answer: Slot<ConfirmAnswer> = Slot::default();
     let setup = setup({
         let answer = Arc::clone(&answer);
         move |ctx: Ctx| {
@@ -198,7 +198,7 @@ async fn yes_answers_true_and_disables_the_buttons() {
     settle().await;
     setup.click(11, INVOKER, "rda:confirm:8:yes");
     settle().await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::Yes));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::Yes));
     let update = setup.answer(11);
     assert!(update.contains(r#""type":7"#), "{update}");
     assert!(update.contains(r#""disabled":true"#), "{update}");
@@ -217,7 +217,7 @@ async fn a_click_that_comes_before_discord_confirms_the_question_counts() {
     settle().await;
     assert_eq!(*answer.lock().unwrap(), None);
     RealClock::new().sleep(Duration::from_secs(3)).await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::Yes));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::Yes));
     // The message is not asked for.
     assert!(setup.discord.calls_to(Method::Get, ORIGINAL).is_empty());
 }
@@ -262,7 +262,7 @@ async fn no_answers_false() {
     settle().await;
     setup.click(11, INVOKER, "rda:confirm:8:no");
     settle().await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::No));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::No));
     assert!(setup.answer(11).contains(r#""type":7"#));
 }
 
@@ -275,7 +275,7 @@ async fn a_confirmation_nobody_answers_times_out_as_no() {
     assert_eq!(*answer.lock().unwrap(), None, "still waiting");
     RealClock::new().sleep(Duration::from_secs(2)).await;
     settle().await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::TimedOut));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::TimedOut));
     let edits = setup.edits();
     assert_eq!(edits.len(), 1, "{edits:?}");
     assert!(edits[0].contains("No answer in time."), "{}", edits[0]);
@@ -297,7 +297,7 @@ async fn someone_elses_answer_is_turned_away() {
     assert_eq!(*answer.lock().unwrap(), None, "the question stays open");
     setup.click(12, INVOKER, "rda:confirm:8:no");
     settle().await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::No));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::No));
 }
 
 /// More clicks by others than a prompt keeps waiting, while Discord takes
@@ -315,7 +315,7 @@ async fn many_clicks_by_others_do_not_hide_the_answer() {
     }
     setup.click(12, INVOKER, "rda:confirm:8:yes");
     RealClock::new().sleep(Duration::from_secs(1)).await;
-    assert_eq!(*answer.lock().unwrap(), Some(Answer::Yes));
+    assert_eq!(*answer.lock().unwrap(), Some(ConfirmAnswer::Yes));
     for id in 100..140 {
         assert!(setup.answer(id).contains("isn't yours"));
     }
@@ -347,8 +347,8 @@ async fn a_confirmation_awaited_directly_gives_a_bool() {
 
 /// A worker whose command and `ask` button ask "Clear the list?" in place
 /// and record the result.
-fn in_place_setup() -> (Setup, Slot<rda::Result<Answer>>) {
-    let result: Slot<rda::Result<Answer>> = Slot::default();
+fn in_place_setup() -> (Setup, Slot<rda::Result<ConfirmAnswer>>) {
+    let result: Slot<rda::Result<ConfirmAnswer>> = Slot::default();
     let setup = setup({
         let result = Arc::clone(&result);
         move |ctx: Ctx| {
@@ -382,7 +382,10 @@ async fn in_place_asks_by_updating_the_clicked_message() {
 
     setup.click(21, INVOKER, "rda:confirm:20:yes");
     settle().await;
-    assert!(matches!(*result.lock().unwrap(), Some(Ok(Answer::Yes))));
+    assert!(matches!(
+        *result.lock().unwrap(),
+        Some(Ok(ConfirmAnswer::Yes))
+    ));
     let update = setup.answer(21);
     assert!(update.contains(r#""type":7"#), "{update}");
     assert!(update.contains(r#""disabled":true"#), "{update}");
@@ -398,7 +401,7 @@ async fn in_place_disables_the_buttons_on_the_clicked_message_after_a_timeout() 
     settle().await;
     assert!(matches!(
         *result.lock().unwrap(),
-        Some(Ok(Answer::TimedOut))
+        Some(Ok(ConfirmAnswer::TimedOut))
     ));
     let edits: Vec<String> = setup
         .discord

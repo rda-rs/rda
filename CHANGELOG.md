@@ -975,8 +975,8 @@ need none of it.
   the error has its cause as `source()`. So does the Kafka source.
 - `rda-test`: `TestGuild::member_role(user, role)` gives a role to a member of
   the test server.
-- **Views do more by themselves.** `ctx.start_view(view)` sends a View and
-  returns a `ViewHandle` that changes, reads and closes it from a task. An
+- **Views do more by themselves.** The `ViewHandle` of `ctx.reply_view(view)`
+  changes, reads and closes the View from a task. An
   `#[action(index)]` takes data that its button carries, and `#[check]` decides
   who may click.
 - **Menus give objects.** `Selected<User>`, `<Member>`, `<GuildRole>` and
@@ -1692,6 +1692,10 @@ need none of it.
   prompt when the final message has none of its own.
 - The documentation of `Confirm::ephemeral` says what happens to a deferred
   answer of the other visibility.
+- Views with `remove_on_expiry` lose their buttons, and flows end, on time in
+  every bot with a store. That needed a job the bot had to register, and
+  nothing said so when it did not. A View that cannot do it, because the bot has
+  no store, is a warning when the bot is built.
 - The `defer` setting of `#[component]` and `#[modal]` (and of
   `ComponentBuilder`) works for handlers added with `.components(..)` and
   `.modals(..)`. It was ignored, so a click could be acknowledged before its
