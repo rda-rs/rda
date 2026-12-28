@@ -11,12 +11,21 @@ locales/
 ```
 
 ```ftl
+# locales/en-US/main.ftl
+rolled = { $user } rolled a { $number }.
+```
+
+```ftl
 # locales/de/main.ftl
 cmd-roll-name = wuerfeln
 cmd-roll-desc = Wirf einen Wuerfel
 cmd-roll-opt-sides-desc = Anzahl der Seiten
 rolled = { $user } hat eine { $number } geworfen.
 ```
+
+The English name and description of a command are in its code, so only the
+other languages have `cmd-` keys. A complete bot is in the cookbook:
+[A bot in two languages](recipe-translations.md).
 
 `rda::i18n!` reads the folder at compile time and generates a `msg`
 module: one struct per message, with one field per `$variable`, and
@@ -58,9 +67,12 @@ let client = Client::from_env()?
   a channel reads; both are a `Locale` (`Locale::De`, ...), and
   `Locale::value()` gives the tag (`"de"`).
 
-Every key must exist in the default locale (`en-US`, or
-`i18n!("locales", default = "en-GB")`); a key only some translation has is
-a compile error. Cargo rebuilds when a file changes; after adding a new
+The key of every reply must exist in the default locale (`en-US`, or
+`i18n!("locales", default = "en-GB")`); one that only a translation has is
+a compile error. Keys of commands (`cmd-..`) and of
+[RDA's own texts](#rdas-own-texts) may be missing there.
+
+Cargo rebuilds when a file changes; after adding a new
 file, touch the source file that calls `i18n!`. To read the folder at
 start-up instead, use `Locales::from_dir("locales", "en-US")?` with
 `ctx.t_key`. A [Worker](workers.md#registering-commands) registers its
