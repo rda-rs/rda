@@ -330,6 +330,13 @@ impl Reply {
     /// Attaches a file. Refer to it from an embed or component as
     /// `attachment://<name>` with [`Upload::name`](upload::Upload::name).
     ///
+    /// A Components V2 message shows a file only where a component refers to
+    /// it: add a [`FileDisplay`](component::FileDisplay), a
+    /// [`MediaGallery`](component::MediaGallery) or a
+    /// [`Thumbnail`](component::Thumbnail). In debug builds a new message
+    /// that forgets this, or refers to a file it does not have, logs a
+    /// warning.
+    ///
     /// In an edit, new files replace every file the message has; name the
     /// ones that stay with [`keep_file`](Self::keep_file).
     pub fn file(mut self, file: upload::Upload) -> Self {
@@ -1411,12 +1418,80 @@ impl Reply {
     /// of [`validate_for`](Self::validate_for). This is what RDA's own send
     /// paths call before sending a new message.
     ///
+    /// In debug builds it also logs a warning for an `attachment://` URL
+    /// that names no attached [`file`](Self::file), and for a file that a
+    /// Components V2 message does not show anywhere.
+    ///
     /// # Errors
     ///
     /// As [`validate_for`](Self::validate_for), and an empty message.
     pub fn validate_new_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
         self.validate_new()?;
+        if cfg!(debug_assertions) {
+            for (path, problem) in self.file_problems() {
+                tracing::warn!(%path, "{problem}");
+            }
+        }
         self.check_accessibility(http)
+    }
+
+    /// What is wrong between the attached files and the places that refer to
+    /// them, as path and advice. Only for a new message: an edit may refer
+    /// to files the message has already.
+    fn file_problems(&self) -> Vec<(String, String)> {
+        let mut references = component::FileReferences::default();
+        for (index, embed) in self.embeds.iter().enumerate() {
+            let image = embed.image.as_ref().and_then(|image| image.url.as_deref());
+            let thumbnail = embed.thumbnail.as_ref();
+            let thumbnail = thumbnail.and_then(|thumbnail| thumbnail.url.as_deref());
+            let footer = embed.footer.as_ref();
+            let footer = footer.and_then(|footer| footer.icon_url.as_deref());
+            let author = embed.author.as_ref();
+            let author = author.and_then(|author| author.icon_url.as_deref());
+            for (key, url) in [
+                ("image", image),
+                ("thumbnail", thumbnail),
+                ("footer.icon_url", footer),
+                ("author.icon_url", author),
+            ] {
+                if let Some(url) = url {
+                    references.url(format!("embeds[{index}].{key}"), url);
+                }
+            }
+        }
+        references.components(&self.components, "components");
+
+        let mut problems = Vec::new();
+        for (path, name) in &references.found {
+            if !self.files.iter().any(|file| file.name() == *name) {
+                problems.push((
+                    path.clone(),
+                    format!(
+                        "the message has no file named `{name}`; attach it with `Reply::file` \
+                         and take the name from `Upload::name`, which replaces spaces and \
+                         special characters"
+                    ),
+                ));
+            }
+        }
+        // discord: developers/components/reference.mdx, on the
+        // IS_COMPONENTS_V2 flag: "Attachments won't show by default - they
+        // must be exposed through components".
+        if self.is_v2() && !references.raw {
+            for (index, file) in self.files.iter().enumerate() {
+                let name = file.name();
+                if !references.found.iter().any(|(_, shown)| *shown == name) {
+                    problems.push((
+                        format!("attachments[{index}]"),
+                        format!(
+                            "a Components V2 message shows a file only where a component refers \
+                             to it; add `FileDisplay::new(\"{name}\")` or a media gallery"
+                        ),
+                    ));
+                }
+            }
+        }
+        problems
     }
 
     fn check_accessibility(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
@@ -2153,6 +2228,56 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn references_to_files_the_message_lacks_are_reported() {
+        use component::{Container, MediaGallery, MediaItem};
+
+        let file = || upload::Upload::bytes("my chart.png", vec![0u8; 4]);
+        let paths = |reply: Reply| -> Vec<String> {
+            reply
+                .file_problems()
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect()
+        };
+        let embed = |url: &str| Reply::new().file(file()).embed(Embed::new().image(url));
+        assert_eq!(paths(embed("https://example.com/a.png")), [""; 0]);
+        assert_eq!(paths(embed("attachment://my_chart.png")), [""; 0]);
+        let wrong = embed("attachment://my chart.png");
+        assert_eq!(paths(wrong.clone()), ["embeds[0].image"]);
+        let (_, advice) = wrong.file_problems().remove(0);
+        assert!(advice.contains("no file named `my chart.png`"), "{advice}");
+
+        let gallery = MediaGallery::new([
+            MediaItem::new("attachment://my_chart.png"),
+            MediaItem::new("attachment://other.png"),
+        ]);
+        let card = Container::new([Component::from(gallery)]);
+        assert_eq!(
+            paths(Reply::new().file(file()).component(card)),
+            ["components[0].components[0].items[1]"]
+        );
+    }
+
+    #[test]
+    fn files_a_components_v2_message_does_not_show_are_reported() {
+        use component::FileDisplay;
+
+        let reply = || {
+            Reply::new()
+                .file(upload::Upload::bytes("log.txt", "text"))
+                .component(Component::text("The log:"))
+        };
+        let problems = reply().file_problems();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].0, "attachments[0]");
+        assert!(problems[0].1.contains("FileDisplay::new(\"log.txt\")"));
+        let shown = reply().component(FileDisplay::new("log.txt"));
+        assert!(shown.file_problems().is_empty());
+        let plain = Reply::new().file(upload::Upload::bytes("log.txt", "text"));
+        assert!(plain.file_problems().is_empty());
     }
 
     #[test]

@@ -474,6 +474,62 @@ pub(crate) fn accessibility(components: &[Component], issues: &mut Vec<Accessibi
     }
 }
 
+/// Where a message refers to its own files.
+#[derive(Default)]
+pub(super) struct FileReferences<'a> {
+    /// The path of each `attachment://` URL with the file name in it.
+    pub(super) found: Vec<(String, &'a str)>,
+    /// Whether a raw component is among the components; it may refer to
+    /// files too, in a form that is not read here.
+    pub(super) raw: bool,
+}
+
+impl<'a> FileReferences<'a> {
+    /// Adds the file `url` refers to, if it is an `attachment://` URL.
+    pub(super) fn url(&mut self, path: impl Into<String>, url: &'a str) {
+        if let Some(name) = url.strip_prefix("attachment://") {
+            self.found.push((path.into(), name));
+        }
+    }
+
+    /// Adds the files `components` and those inside them refer to.
+    pub(super) fn components(&mut self, components: &'a [Component], path: &str) {
+        for (index, component) in components.iter().enumerate() {
+            self.component(component, &format!("{path}[{index}]"));
+        }
+    }
+
+    fn component(&mut self, component: &'a Component, path: &str) {
+        match component {
+            Component::Container(container) => {
+                self.components(&container.children, &format!("{path}.components"));
+            }
+            Component::Section(section) => {
+                self.component(&section.accessory, &format!("{path}.accessory"));
+            }
+            Component::Collapsible(collapsible) => {
+                for (index, item) in collapsible.items.iter().enumerate() {
+                    self.components(&item.children, &format!("{path}.items[{index}].components"));
+                }
+            }
+            Component::MediaGallery(gallery) => {
+                for (index, item) in gallery.items.iter().enumerate() {
+                    self.url(format!("{path}.items[{index}]"), &item.url);
+                }
+            }
+            Component::Thumbnail(thumbnail) => self.url(path, &thumbnail.url),
+            Component::File(file) => self.url(path, &file.url),
+            Component::Raw(_) => self.raw = true,
+            Component::ActionRow(_)
+            | Component::Button(_)
+            | Component::Select(_)
+            | Component::OverflowMenu(_)
+            | Component::TextDisplay(_)
+            | Component::Separator(_) => {}
+        }
+    }
+}
+
 /// Where a component sits, for the placement rules of
 /// [`validate_message`].
 #[derive(Clone, Copy, PartialEq, Eq)]
