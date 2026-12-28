@@ -677,6 +677,10 @@ need none of it.
 
 ### Added
 
+- `GenerationStore::mark_ready_of` reports shards ready only for a generation
+  with the shard count they connected with.
+- `MemoryLog::clear` empties the log and counts from 0 again, to test what a
+  bot does when its topic was deleted.
 - The guide shows a first test of the tutorial's bot, how to deploy a bot
   with a database, translations or more secrets, and points kept in SQLite.
 - An autocomplete function can return a `Result` of its suggestions, so `?`

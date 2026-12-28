@@ -45,6 +45,21 @@ async fn only_the_first_of_two_requests_wins_and_both_see_its_generation() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn shards_with_another_count_are_not_ready() {
+    let (generations, _, _) = setup();
+    let seen = generations.load(4).await.unwrap();
+    generations.request(&seen, 8, LEAD).await.unwrap();
+    generations.abort(1).await.unwrap();
+    generations.request(&seen, 16, LEAD).await.unwrap();
+    // Connected before the generation was given up.
+    let late = generations.mark_ready_of(1, 8, 0, 8).await.unwrap();
+    assert!(!late.changed);
+    assert!(late.record.next.unwrap().ready.is_empty());
+    let done = generations.mark_ready_of(1, 16, 0, 16).await.unwrap();
+    assert_eq!(done.record, GenerationRecord::new(1, 16));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_last_ready_report_cuts_over() {
     let (generations, _, _) = setup();
     let seen = generations.load(4).await.unwrap();

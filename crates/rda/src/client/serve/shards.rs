@@ -198,8 +198,15 @@ impl Shards {
             let stop = generation.cancel.clone();
             // Tracked: it ends with the report or when the generation stops.
             self.spawn(async move {
-                let reporting =
-                    report_ready(&store, number, part.start(), part.end(), &watch, &*clock);
+                let generation = (number, part.total());
+                let reporting = report_ready(
+                    &store,
+                    generation,
+                    part.start(),
+                    part.end(),
+                    &watch,
+                    &*clock,
+                );
                 tokio::select! {
                     () = reporting => {}
                     () = stop.cancelled() => {}

@@ -605,7 +605,14 @@ async fn serve(
                     );
                     let _ = shard_tasks.spawn(async move {
                         let reporting =
-                            report_ready(&store, number, slice.start, slice.end, &report, &*clock);
+                            report_ready(
+                            &store,
+                            (number, slice.total),
+                            slice.start,
+                            slice.end,
+                            &report,
+                            &*clock,
+                        );
                         tokio::select! {
                             () = reporting => {}
                             () = stop.cancelled() => {}

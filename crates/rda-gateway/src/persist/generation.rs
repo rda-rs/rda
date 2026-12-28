@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda_base::time::Clock;
-use rda_store::generation::{GenerationRecord, GenerationStore};
+use rda_store::generation::{GenerationRecord, GenerationStore, NextGeneration};
 use rda_store::identify::IDENTIFY_INTERVAL;
 use tokio::sync::Notify;
 
@@ -303,7 +303,10 @@ pub enum GenerationStep {
 ///
 /// A process that missed a whole preparation sees the cut-over alone, and
 /// one that also missed the cut-over sees the cut-over followed by the next
-/// preparation. Ready reports change nothing a process acts on.
+/// preparation. A preparation that was given up and asked for again has the
+/// same number, and is seen as given up, then prepared: the ready reports
+/// start again, and its shard count may be another one. Ready reports change
+/// nothing a process acts on.
 ///
 /// # Examples
 ///
@@ -323,23 +326,27 @@ pub fn steps(last: Option<&GenerationRecord>, now: &GenerationRecord) -> Vec<Gen
     let mut steps = Vec::new();
     let last_generation = last.map_or(now.generation, |last| last.generation);
     let last_next = last.and_then(|last| last.next.as_ref());
+    // Whether `last` prepared the generation that is prepared now.
+    let same = |last: &NextGeneration| {
+        now.next.as_ref().is_some_and(|now| {
+            (now.generation, now.total, now.requested_at)
+                == (last.generation, last.total, last.requested_at)
+        })
+    };
     if now.generation > last_generation {
         steps.push(GenerationStep::CutOver {
             generation: now.generation,
             total: now.total,
         });
     } else if let Some(next) = last_next
-        && now
-            .next
-            .as_ref()
-            .is_none_or(|now| now.generation != next.generation)
+        && !same(next)
     {
         steps.push(GenerationStep::Abandoned {
             generation: next.generation,
         });
     }
     if let Some(next) = &now.next
-        && last_next.is_none_or(|last| last.generation != next.generation)
+        && !last_next.is_some_and(same)
     {
         steps.push(GenerationStep::Prepare {
             generation: next.generation,
@@ -521,12 +528,12 @@ impl GenerationSteps {
 }
 
 /// Waits until `watch` saw each shard of `start..end` (this process's part
-/// of generation `generation`) receive `READY`, then reports them ready in
+/// of generation `generation` with `total` shards) receive `READY`, then reports them ready in
 /// `store`, retrying every second while the store cannot be reached. The
 /// report that completes the generation cuts it over.
 pub async fn report_ready(
     store: &GenerationStore,
-    generation: u64,
+    (generation, total): (u64, u32),
     start: u32,
     end: u32,
     watch: &ReadyWatch,
@@ -540,7 +547,7 @@ pub async fn report_ready(
         "this process's new shards are connected; reporting them ready"
     );
     loop {
-        match store.mark_ready(generation, start, end).await {
+        match store.mark_ready_of(generation, total, start, end).await {
             Ok(_) => return,
             Err(error) => {
                 tracing::warn!(%error, generation, "cannot report the new shards ready; trying again");
@@ -607,8 +614,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn steps_follow_the_record() {
-        let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
-        let store = GenerationStore::new(Arc::new(Memory::new(clock)));
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(1)));
+        let store = GenerationStore::new(Arc::new(Memory::new(clock.clone())));
         let stable = store.load(4).await.unwrap();
         assert_eq!(steps(None, &stable), []);
         assert_eq!(steps(Some(&stable), &stable), []);
@@ -626,7 +633,13 @@ mod tests {
             steps(Some(&half), &abandoned),
             [GenerationStep::Abandoned { generation: 1 }]
         );
+        clock.advance(Duration::from_millis(100)).await;
         let again = store.request(&abandoned, 8, LEAD).await.unwrap().record;
+        assert_eq!(
+            steps(Some(&half), &again),
+            [GenerationStep::Abandoned { generation: 1 }, prepare],
+            "given up and asked for again between two looks"
+        );
         let done = store.mark_ready(1, 0, 8).await.unwrap().record;
         let cut_over = GenerationStep::CutOver {
             generation: 1,

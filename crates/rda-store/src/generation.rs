@@ -288,9 +288,44 @@ impl GenerationStore {
         start: u32,
         end: u32,
     ) -> Result<Change, StoreError> {
+        self.report(generation, None, start, end).await
+    }
+
+    /// Like [`mark_ready`](Self::mark_ready), for shards that connected with
+    /// a shard count of `total`: nothing changes when the generation being
+    /// prepared has another count.
+    ///
+    /// A generation that was given up and asked for again has the same
+    /// number, but may have more shards. Shards that connected with the
+    /// earlier count must not count for it: they would serve other guilds
+    /// than their number says.
+    ///
+    /// # Errors
+    ///
+    /// Like [`request`](Self::request).
+    pub async fn mark_ready_of(
+        &self,
+        generation: u64,
+        total: u32,
+        start: u32,
+        end: u32,
+    ) -> Result<Change, StoreError> {
+        self.report(generation, Some(total), start, end).await
+    }
+
+    async fn report(
+        &self,
+        generation: u64,
+        total: Option<u32>,
+        start: u32,
+        end: u32,
+    ) -> Result<Change, StoreError> {
         self.change(0, |record| {
             let next = record.next.as_ref()?;
-            if next.generation != generation || start >= end.min(next.total) {
+            if next.generation != generation
+                || total.is_some_and(|total| total != next.total)
+                || start >= end.min(next.total)
+            {
                 return None;
             }
             let mut ready = next.ready.clone();
