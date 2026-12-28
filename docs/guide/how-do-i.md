@@ -180,7 +180,14 @@ starts. When the bot leaves:
 Do not use `GuildDelete` for that, since it also comes when Discord has an
 outage and the server comes back.
 
-`cache.guild_count()` is the number of servers.
+`cache.guild_count()` is the number of servers of this process. Discord knows
+the total of a bot in several processes, roughly:
+
+```rust
+# let ctx: Ctx = any();
+let application = ctx.http().api().get_my_application().await?;
+println!("{:?} servers", application.approximate_guild_count);
+```
 
 ### Set the bot's status
 
