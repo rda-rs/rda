@@ -60,11 +60,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
 use rda_cache::Cache;
-use rda_gateway::persist::generation::{
-    GENERATION_EPOCHS, GenerationStep, GenerationSteps, GenerationWatch, ReadyWatch, report_ready,
-};
+use rda_gateway::persist::coordination::{Action, Coordinator, Refused, retire};
+use rda_gateway::persist::generation::{GENERATION_EPOCHS, ReadyWatch, report_ready};
 use rda_gateway::persist::lease;
 use rda_gateway::persist::{DEFAULT_MAX_SESSION_AGE, SessionPark, StoredSession, resume_from};
 use rda_gateway::pipeline::lost_guilds::LostGuildCreates;
@@ -87,7 +87,7 @@ use rda_redis::broker::RedisBroker;
 use rda_redis::{RedisCacheProjection, RedisIdentifyQueue, RedisStore};
 use rda_rt::tokio::{Cancellation, TaskTracker, TokioRuntime};
 use rda_store::Lease;
-use rda_store::generation::{GenerationRecord, GenerationStore};
+use rda_store::generation::GenerationStore;
 use rda_store::identify::SessionStartLedger;
 use rda_store::session::{SessionStore, SnapshotStore};
 use tokio::sync::{mpsc, oneshot};
@@ -214,12 +214,15 @@ async fn serve(
     // together through the generation record in Redis. Without GET
     // /gateway/bot (`--gateway-url`) the proxy cannot read a new shard
     // count, so it runs generation 0 and 4011 stays fatal.
-    let generations = GenerationStore::new(Arc::new(store.clone()));
     let configured = shards;
-    let (number, shards) = match &limit {
-        Some(_) => match generations.load(configured.total).await {
-            Ok(record) => match reshard::scaled(configured, record.total) {
-                Some(shards) => (record.generation, shards),
+    let mut coordinator = limit.as_ref().map(|_| {
+        let generations = GenerationStore::new(Arc::new(store.clone()));
+        Coordinator::new(generations, Arc::clone(&clock), configured.slice())
+    });
+    let (number, shards) = match &mut coordinator {
+        Some(coordinator) => match coordinator.start().await {
+            Ok(record) => match coordinator.state().slice_of(record.total) {
+                Some(slice) => (record.generation, slice.into()),
                 None => {
                     return Stopped::Config(format!(
                         "the shard range {configured} runs no shard of the current generation of \
@@ -379,28 +382,13 @@ async fn serve(
         forwarding.clone(),
     ));
     tracing::info!(%shards, generation = number, partitions = config.partitions, "rda-proxy gateway is running");
-    let mut coordination = limit.map(|(http, _)| {
-        let mut steps = GenerationSteps::new(GenerationWatch::new(
-            generations.clone(),
-            Arc::clone(&clock),
-            configured.total,
-        ));
-        steps.start_at(&GenerationRecord::new(number, shards.total));
-        reshard::Coordination {
-            store: generations.clone(),
-            steps,
-            configured,
-            http,
-        }
-    });
-    // The generation being prepared, the leases of one being taken, the
-    // cut-over waiting for it, a request for the next generation, and
-    // whether a shard of this proxy got 4011.
+    // Reads the recommended shard count when Discord requires more shards.
+    let rest = limit.map(|(http, _)| starts::rest(http));
+    // The generation being prepared, the leases of one being taken, and a
+    // request for the next generation.
     let mut prepared: Option<Running> = None;
     let mut acquiring: Option<Pin<Box<dyn Future<Output = Option<Taken>> + Send>>> = None;
-    let mut pending_cutover: Option<(u64, u32)> = None;
-    let mut requesting: Option<reshard::Requesting> = None;
-    let mut sharding_required = false;
+    let mut asking: Option<BoxFuture<'static, Result<bool, Refused>>> = None;
     // The shards that stopped because their session lease was lost, and
     // those whose lease is back.
     let mut suspended = std::collections::HashSet::<u32>::new();
@@ -408,12 +396,10 @@ async fn serve(
     let mut counting = std::pin::pin!(keep_partitions(broker.clone(), Arc::clone(&clock)));
     let stopped = loop {
         // The cut-over, once this proxy's part of the new generation runs.
-        if let Some((next, _)) = pending_cutover
-            && prepared
-                .as_ref()
-                .is_some_and(|prepared| prepared.number == next)
+        let running = prepared.as_ref().map(|prepared| prepared.number);
+        if let Some(coordinator) = &mut coordinator
+            && coordinator.state_mut().cut_over(running)
         {
-            pending_cutover = None;
             let new = prepared.take().expect("checked");
             tracing::info!(
                 generation = new.number,
@@ -442,60 +428,41 @@ async fn serve(
             ));
             reshard::count(&stats, "cut_over");
             reshard::count_generation(&stats, new.number);
-            sharding_required = false;
             suspended.clear();
             let old = std::mem::replace(&mut current, new);
-            reshard::retire(
+            let _ = shard_tasks.spawn(retire(
                 old.retire(),
                 overlap.clone(),
                 Arc::clone(&clock),
-                &cancel,
-                &shard_tasks,
-            );
+                cancel.clone(),
+            ));
         }
         // The leases of this proxy's part of a new generation are taken
         // before its shards start.
-        if let Some(coordination) = &coordination
+        if let Some(coordinator) = &coordinator
             && prepared.is_none()
             && acquiring.is_none()
-            && let Some((next, total)) =
-                reshard::wanted(coordination.steps.last(), pending_cutover, current.number)
-            && let Some(slice) = reshard::scaled(coordination.configured, total)
+            && let Some((next, total)) = coordinator.state().wanted()
+            && let Some(slice) = coordinator.state().slice_of(total)
         {
-            acquiring = Some(Box::pin(leasing.take(next, slice, false, cancel.child())));
+            acquiring = Some(Box::pin(leasing.take(
+                next,
+                slice.into(),
+                false,
+                cancel.child(),
+            )));
         }
+        // What the coordinator decided about what happened, if anything.
+        let mut action = Action::None;
         tokio::select! {
             () = &mut signal => break Stopped::Clean,
             error = &mut counting => break Stopped::Failed(partitions_failed(&error)),
             exit = exited.recv() => match exit {
                 Some((generation, _, ShardExit::Fatal(FatalReason::ShardingRequired)))
-                    if generation >= current.number && coordination.is_some() =>
+                    if generation >= current.number && coordinator.is_some() =>
                 {
-                    let coordination = coordination.as_ref().expect("guarded");
-                    sharding_required = true;
-                    if generation > current.number {
-                        // Discord's count moved on while the new shards
-                        // connected: give the generation up and ask again.
-                        tracing::warn!(
-                            generation,
-                            "Discord requires more shards than the new generation has; giving it up"
-                        );
-                        reshard::abandon(coordination.store.clone(), generation, &shard_tasks);
-                        continue;
-                    }
-                    if requesting.is_none()
-                        && coordination.steps.last().is_some_and(|last| last.next.is_none())
-                    {
-                        requesting = Some(reshard::request(
-                            coordination.store.clone(),
-                            coordination.http.clone(),
-                            coordination.steps.last().cloned().expect("checked"),
-                            coordination.configured,
-                            session_starts.clone(),
-                            Arc::clone(&clock),
-                            Arc::clone(&stats),
-                        ));
-                    }
+                    let state = coordinator.as_mut().expect("guarded").state_mut();
+                    action = state.sharding_required(generation);
                 }
                 // A replaced generation's shards closing.
                 Some((generation, ..)) if generation < current.number => {}
@@ -510,13 +477,13 @@ async fn serve(
                     if generation > current.number && !matches!(exit, ShardExit::Fatal(_)) =>
                 {
                     if prepared.as_ref().is_some_and(|prepared| prepared.number == generation)
-                        && let Some(coordination) = &coordination
+                        && let Some(coordinator) = &coordinator
                     {
                         tracing::warn!(
                             generation,
                             "a shard of the new generation stopped; giving the generation up"
                         );
-                        reshard::abandon(coordination.store.clone(), generation, &shard_tasks);
+                        let _ = shard_tasks.spawn(coordinator.give_up(generation));
                     }
                 }
                 Some((_, _, exit)) => break starts::stopped_by(Some(exit)),
@@ -590,61 +557,22 @@ async fn serve(
                     generation = lost.number,
                     "lost a new shard's session lease; giving up the new generation"
                 );
-                if let Some(coordination) = &coordination {
-                    reshard::abandon(coordination.store.clone(), lost.number, &shard_tasks);
+                if let Some(coordinator) = &coordinator {
+                    let _ = shard_tasks.spawn(coordinator.give_up(lost.number));
                 }
                 reshard::count(&stats, "aborted");
                 let _ = shard_tasks.spawn(lost.retire());
             }
-            step = async { coordination.as_mut().expect("guarded").next().await },
-                if coordination.is_some() =>
-            {
-                match step {
-                    GenerationStep::CutOver { generation, total, .. } if generation == current.number + 1 => {
-                        pending_cutover = Some((generation, total));
-                    }
-                    GenerationStep::Abandoned { generation, .. } => {
-                        if let Some(given_up) = prepared.take_if(|prepared| prepared.number == generation) {
-                            reshard::count(&stats, "aborted");
-                            let _ = shard_tasks.spawn(given_up.retire());
-                        }
-                        let coordination = coordination.as_ref().expect("guarded");
-                        if sharding_required && requesting.is_none() {
-                            requesting = Some(reshard::request(
-                                coordination.store.clone(),
-                                coordination.http.clone(),
-                                coordination.steps.last().cloned().unwrap_or_else(|| {
-                                    GenerationRecord::new(current.number, current.taken.shards.total)
-                                }),
-                                coordination.configured,
-                                session_starts.clone(),
-                                Arc::clone(&clock),
-                                Arc::clone(&stats),
-                            ));
-                        }
-                    }
-                    GenerationStep::Prepare { generation, .. }
-                    | GenerationStep::CutOver { generation, .. }
-                        if generation > current.number + 1 =>
-                    {
-                        break Stopped::Failed(format!(
-                            "the bot's processes moved from shard generation {} to {generation} \
-                             without this proxy; restart it to join the current generation",
-                            current.number
-                        ));
-                    }
-                    // A preparation starts at the top of the loop.
-                    _ => {}
-                }
-            }
+            decided = async { coordinator.as_mut().expect("guarded").next().await },
+                if coordinator.is_some() => action = decided,
             acquired = async { acquiring.as_mut().expect("guarded").await },
                 if acquiring.is_some() =>
             {
                 acquiring = None;
                 let Some(mut taken) = acquired else { continue };
-                let wanted = coordination.as_ref().and_then(|coordination| {
-                    reshard::wanted(coordination.steps.last(), pending_cutover, current.number)
-                });
+                let wanted = coordinator
+                    .as_ref()
+                    .and_then(|coordinator| coordinator.state().wanted());
                 if prepared.is_some() || wanted != Some((taken.number, taken.shards.total)) {
                     // Given up or replaced while the leases were taken.
                     let _ = shard_tasks.spawn(async move { taken.leases.release().await });
@@ -668,20 +596,22 @@ async fn serve(
                         &generation_cancel,
                     )
                     .await;
-                let (store, report, clock, stop) = (
-                    generations.clone(),
-                    Arc::clone(&watch),
-                    Arc::clone(&clock),
-                    generation_cancel.clone(),
-                );
-                let _ = shard_tasks.spawn(async move {
-                    let reporting =
-                        report_ready(&store, number, slice.start, slice.end, &report, &*clock);
-                    tokio::select! {
-                        () = reporting => {}
-                        () = stop.cancelled() => {}
-                    }
-                });
+                if let Some(coordinator) = &coordinator {
+                    let (store, report, clock, stop) = (
+                        coordinator.store().clone(),
+                        Arc::clone(&watch),
+                        Arc::clone(&clock),
+                        generation_cancel.clone(),
+                    );
+                    let _ = shard_tasks.spawn(async move {
+                        let reporting =
+                            report_ready(&store, number, slice.start, slice.end, &report, &*clock);
+                        tokio::select! {
+                            () = reporting => {}
+                            () = stop.cancelled() => {}
+                        }
+                    });
+                }
                 prepared = Some(Running {
                     number,
                     taken,
@@ -691,17 +621,56 @@ async fn serve(
                     watch: Some(watch),
                 });
             }
-            requested = async { requesting.as_mut().expect("guarded").await },
-                if requesting.is_some() =>
-            {
-                requesting = None;
-                if let Err(stopped) = requested {
-                    break stopped;
+            asked = async { asking.as_mut().expect("guarded").await }, if asking.is_some() => {
+                asking = None;
+                if let Some(coordinator) = &mut coordinator {
+                    coordinator.state_mut().asked();
+                }
+                match asked {
+                    Ok(true) => reshard::count(&stats, "requested"),
+                    Ok(false) => {}
+                    Err(refused) => break Stopped::RetryLater(refused.message),
                 }
             }
         }
+        let Some(coordinator) = &coordinator else {
+            continue;
+        };
+        let ask = match action {
+            Action::None => false,
+            Action::Ask => true,
+            Action::GiveUp { generation } => {
+                tracing::warn!(
+                    generation,
+                    "Discord requires more shards than the new generation has; giving it up"
+                );
+                let _ = shard_tasks.spawn(coordinator.give_up(generation));
+                false
+            }
+            Action::Discard { generation, ask } => {
+                if let Some(given_up) = prepared.take_if(|prepared| prepared.number == generation) {
+                    reshard::count(&stats, "aborted");
+                    let _ = shard_tasks.spawn(given_up.retire());
+                }
+                ask
+            }
+            Action::LeftBehind { serving, now } => {
+                break Stopped::Failed(format!(
+                    "the bot's processes moved from shard generation {serving} to {now} without \
+                     this proxy; restart it to join the current generation"
+                ));
+            }
+        };
+        if ask && let Some(rest) = &rest {
+            asking = Some(coordinator.ask(
+                Arc::clone(rest),
+                Arc::clone(&clock),
+                None,
+                session_starts.clone(),
+            ));
+        }
     };
-    drop((acquiring, requesting, coordination));
+    drop((acquiring, asking, coordinator, rest));
     tracing::info!("shutting down: publishing the last events");
     stats.stop();
     cancel.cancel();

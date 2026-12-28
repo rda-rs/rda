@@ -33,13 +33,18 @@ pub(super) fn gate(
     metrics: Arc<dyn MetricsSink>,
 ) -> SessionStartGate {
     let mut gate = SessionStartGate::new(limit, clock, shard_total)
-        .rest(Arc::new(ProxyRest(http)))
+        .rest(rest(http))
         .metrics(metrics)
         .allow_mass_identify_if(config.allow_mass_identify);
     if let Some(reserve) = config.session_start_reserve {
         gate = gate.fixed_reserve(reserve);
     }
     gate
+}
+
+/// The calls the gateway makes on its own, over `http`.
+pub(super) fn rest(http: Http) -> Arc<dyn GatewayRest> {
+    Arc::new(ProxyRest(http))
 }
 
 /// Checks before any shard connects that `identifying` shards (those

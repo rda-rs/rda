@@ -36,8 +36,8 @@ use rda_base::metrics::MetricsSink as _;
 use rda_base::rt::BoxFuture;
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
 use rda_gateway::persist::SessionPark;
-pub(super) use rda_gateway::persist::generation::ReadyWatch;
-use rda_gateway::persist::generation::{GENERATION_EPOCHS, next_total};
+use rda_gateway::persist::coordination::Refused;
+use rda_gateway::persist::generation::{GENERATION_EPOCHS, ReadyWatch, next_total};
 use rda_gateway::pipeline::process;
 use rda_gateway::shard::close::FatalReason;
 use rda_gateway::shard::control::{self, ShardHandle};
@@ -62,21 +62,13 @@ pub(super) type Exit = (u64, u32, ShardExit);
 /// A generation being prepared: done once it is ready to take over, or
 /// with the reason it cannot.
 pub(super) type Preparing =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Generation, PrepareError>> + Send>>;
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Generation, Refused>> + Send>>;
 
 /// Takes the session leases a generation of that many shards needs on top
 /// of the ones held already, and returns where its shards leave their
 /// sessions, by shard number. Only used with persisted sessions.
 pub(super) type Leasing =
-    Box<dyn FnOnce(u32) -> BoxFuture<'static, Result<Vec<SessionPark>, PrepareError>> + Send>;
-
-/// Why a new generation could not be started: the client stops with
-/// `reason`, logging `message`.
-#[derive(Debug)]
-pub(super) struct PrepareError {
-    pub(super) reason: FatalReason,
-    pub(super) message: String,
-}
+    Box<dyn FnOnce(u32) -> BoxFuture<'static, Result<Vec<SessionPark>, Refused>> + Send>;
 
 /// A running generation of shards.
 #[derive(Debug)]
@@ -612,12 +604,12 @@ impl Launcher {
         number: u64,
         old: u32,
         leasing: Option<Leasing>,
-    ) -> Result<Generation, PrepareError> {
+    ) -> Result<Generation, Refused> {
         let gateway = http
             .api()
             .get_bot_gateway()
             .await
-            .map_err(|error| PrepareError {
+            .map_err(|error| Refused {
                 reason: FatalReason::ShardingRequired,
                 message: format!("cannot read the recommended shard count: {error}"),
             })?;
@@ -629,7 +621,7 @@ impl Launcher {
             // "Session Start Limit Object": every new shard identifies.
             starts.update(&gateway.session_start_limit);
             starts.set_shard_total(total);
-            starts.check_mass(total).map_err(|reason| PrepareError {
+            starts.check_mass(total).map_err(|reason| Refused {
                 reason,
                 message: format!(
                     "{total} new shards would each use a session start, and only {} are left: {reason}",
@@ -683,8 +675,8 @@ pub(super) fn leasing(
 /// while a new generation connects: another process may run that shard now,
 /// and a start later waits for the lease before it connects anything.
 #[cfg(feature = "persist")]
-pub(super) fn lease_lost(shard: u32) -> PrepareError {
-    PrepareError {
+pub(super) fn lease_lost(shard: u32) -> Refused {
+    Refused {
         reason: FatalReason::ShardingRequired,
         message: format!(
             "the session lease of shard {shard} was lost while the client was starting more \

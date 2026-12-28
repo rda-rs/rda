@@ -42,6 +42,8 @@ use crate::shard::session::ShardId;
 // across processes, and the leases that keep two processes from running the
 // same shard.
 #[doc(hidden)]
+pub mod coordination;
+#[doc(hidden)]
 pub mod fatal;
 #[doc(hidden)]
 pub mod generation;

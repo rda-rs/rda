@@ -6,6 +6,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use rda_gateway::persist::coordination::ShardSlice;
 use rda_gateway::source::EnvelopeKeys;
 use rda_gateway::source::partition::DEFAULT_PARTITIONS;
 use rda_http::proxy::ProxySecret;
@@ -316,6 +317,12 @@ pub(crate) struct Shards {
 }
 
 impl Shards {
+    /// The range as the gateway crate counts it.
+    pub(crate) fn slice(self) -> ShardSlice {
+        let Self { start, end, total } = self;
+        ShardSlice { start, end, total }
+    }
+
     /// Whether the range owns whole identify buckets for
     /// `max_concurrency`.
     pub(crate) fn is_aligned(self, max_concurrency: u32) -> bool {
@@ -324,6 +331,13 @@ impl Shards {
         let concurrency = max_concurrency.max(1);
         self.start.is_multiple_of(concurrency)
             && (self.end.is_multiple_of(concurrency) || self.end == self.total)
+    }
+}
+
+impl From<ShardSlice> for Shards {
+    fn from(slice: ShardSlice) -> Self {
+        let ShardSlice { start, end, total } = slice;
+        Self { start, end, total }
     }
 }
 

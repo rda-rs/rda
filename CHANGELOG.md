@@ -677,7 +677,7 @@ need none of it.
 
 ### Added
 
-- - The guide shows a first test of the tutorial's bot, how to deploy a bot
+- The guide shows a first test of the tutorial's bot, how to deploy a bot
   with a database, translations or more secrets, and points kept in SQLite.
 - An autocomplete function can return a `Result` of its suggestions, so `?`
   works in it; an error reaches the error handlers and shows an empty list. A
@@ -1672,97 +1672,97 @@ need none of it.
 
 ### Fixed
 
-- - `create_channel(..).require_tag(true)` works: Discord ignores the flags of
+- `create_channel(..).require_tag(true)` works: Discord ignores the flags of
   a new channel, so they are set with a second request.
-- - Permissions in a voice channel that the bot or a member is connected to
+- Permissions in a voice channel that the bot or a member is connected to
   without View Channel are unknown, not empty, so requests there are sent.
-- - A bot without `persist_sessions` ends its gateway sessions when it stops,
+- A bot without `persist_sessions` ends its gateway sessions when it stops,
   so Discord shows it offline at once.
-- - `check_target` asks Discord for the server when a member has a role that
+- `check_target` asks Discord for the server when a member has a role that
   is newer than the copy at hand. In HTTP mode, a moderator could act on
   somebody above them for up to ten seconds.
-- - With `CachePolicy::thread_members`, the cache knows the permissions of
+- With `CachePolicy::thread_members`, the cache knows the permissions of
   listed members in private threads.
-- - `ChannelIdExt::sync_overwrites` checks for Manage Channels too, which
+- `ChannelIdExt::sync_overwrites` checks for Manage Channels too, which
   Discord asks for.
-- - `GuildIdExt::bulk_ban` returns who is banned when a later batch fails,
+- `GuildIdExt::bulk_ban` returns who is banned when a later batch fails,
   instead of only the error.
-- - `OAuthManager::forget` also drops a token that could not be saved.
-- - When the private answer after a public "thinking..." could not be sent,
+- `OAuthManager::forget` also drops a token that could not be saved.
+- When the private answer after a public "thinking..." could not be sent,
   the user gets a note instead of nothing.
-- - A click on a form of a shared flow that somebody else has open is answered
+- A click on a form of a shared flow that somebody else has open is answered
   with a note.
-- - `wait_for` no longer loses an event that arrives together with its
+- `wait_for` no longer loses an event that arrives together with its
   timeout.
-- - `Request::max_wait` limits the waits of all attempts together. Each
+- `Request::max_wait` limits the waits of all attempts together. Each
   attempt could wait as long again.
-- - Deleting new messages, those older than two weeks and the others is rate
+- Deleting new messages, those older than two weeks and the others is rate
   limited apart, as Discord does it. A purge of old messages drew 429s.
-- - A 401 for a missing scope no longer turns off a user token that works.
-- - `Debug` of `Redirect` and `AuthorizationUrl` hides the `state`.
-- - An embed, file, reaction or sticker of a message that cannot be read is
+- A 401 for a missing scope no longer turns off a user token that works.
+- `Debug` of `Redirect` and `AuthorizationUrl` hides the `state`.
+- An embed, file, reaction or sticker of a message that cannot be read is
   left out, and the message arrives.
-- - `rda new --template community`: `/welcome`, `/server-log`, `/starboard`
+- `rda new --template community`: `/welcome`, `/server-log`, `/starboard`
   and `/ticket-panel` refuse a channel the bot cannot write in and a role it
   cannot give, instead of failing later where only the log shows it.
   `/welcome` names a placeholder that does not exist, and the invite link asks
   for Attach Files, which saved tickets need.
-- - The dry run of `rda commands sync` and `rda linked-roles sync` no longer
+- The dry run of `rda commands sync` and `rda linked-roles sync` no longer
   prints a command to copy that has lost `--global` and the other arguments.
-- - `rda jobs --help` says that `cancel` also stops a running job.
-- - The guide's `/give` for points no longer asks for the bot to have Manage
+- `rda jobs --help` says that `cancel` also stops a running job.
+- The guide's `/give` for points no longer asks for the bot to have Manage
   Server.
-- - A Redis worker no longer counts an event as delivered that it read and
+- A Redis worker no longer counts an event as delivered that it read and
   never handed to a handler, because it shut down or lost touch with Redis for
   a while. After a few of those, events were quarantined unseen.
-- - Workers with hundreds of partitions renew their leases side by side, and a
+- Workers with hundreds of partitions renew their leases side by side, and a
   partition whose lease or pending events cannot be taken care of does not
   hold up the others.
-- - The NATS and Kafka brokers keep the progress of a partition small while
+- The NATS and Kafka brokers keep the progress of a partition small while
   one event takes long. It grew by 8 bytes with every event handled meanwhile
   and was written as a whole each time. A partition with over 1,024 such
   events gets a record that workers of 0.1.1 cannot read, so update all
   workers.
-- - Of two gateway proxies with different partition counts that start
+- Of two gateway proxies with different partition counts that start
   together, one is refused. Both could pass the check.
-- - `rda-proxy rest` with shared limits lets other requests on a new route go
+- `rda-proxy rest` with shared limits lets other requests on a new route go
   at once when it refuses one, instead of after ten seconds.
-- - The gateway proxy lets at most 128 member requests and similar commands of
+- The gateway proxy lets at most 128 member requests and similar commands of
   workers wait for a shard, drops those whose worker gave up meanwhile, and
   sends presences and voice states without waiting behind them. After a burst
   of requests, a voice join could go out minutes late.
-- - The gateway proxy says in its log when it drops worker commands for their
+- The gateway proxy says in its log when it drops worker commands for their
   age, which also happens when the clocks of the two differ.
-- - Two gateway proxies that started in the same millisecond, in containers
+- Two gateway proxies that started in the same millisecond, in containers
   with the same process ID, could both run a shard.
-- - `Client::request_members` ends with the new `ChunkError::ShardStopped`
+- `Client::request_members` ends with the new `ChunkError::ShardStopped`
   when the shard that asked stops, for example in a reshard, instead of
   waiting ten seconds for an answer that cannot come.
-- - `is_replay` is right again after a process that stopped before Discord had
+- `is_replay` is right again after a process that stopped before Discord had
   sent the missed events: the process after it took them for new ones.
-- - The Kafka broker reads a topic that was deleted and created again from its
+- The Kafka broker reads a topic that was deleted and created again from its
   beginning, as the NATS broker did already. Its events were skipped, and
   later ones could end up in quarantine without a handler having seen them.
-- - The NATS and Kafka brokers create a stream or topic that vanished while
+- The NATS and Kafka brokers create a stream or topic that vanished while
   the bot runs. Publishing and reading failed until a process was restarted.
-- - Kafka: a worker asks for 256 KiB of a partition at a time instead of 4
+- Kafka: a worker asks for 256 KiB of a partition at a time instead of 4
   MiB. A worker that had to catch up on 256 partitions could hold 1 GiB of
   events.
-- - `KafkaLogBuilder::connect` no longer tries to create topics that exist,
+- `KafkaLogBuilder::connect` no longer tries to create topics that exist,
   which accounts without that right were refused.
-- - The Redis broker acknowledges an event that failed too often only once it
+- The Redis broker acknowledges an event that failed too often only once it
   is in the quarantine stream. When Redis refused to store it there, for
   example because it was out of memory, the event was gone from both.
-- - A worker on the Redis broker goes on reading its partitions while the
+- A worker on the Redis broker goes on reading its partitions while the
   cache snapshots of newly taken ones are fetched. One gateway proxy that did
   not answer held up every partition of the worker, long enough for
   interactions to fail.
-- - `rda-proxy gateway` survives an outage of Redis. A shard whose session
+- `rda-proxy gateway` survives an outage of Redis. A shard whose session
   lease could not be renewed for about 18 seconds used to end the whole proxy,
   without saving a session. Now only that shard disconnects, keeps the events
   that are not published yet, and resumes its session once it has the lease
   again.
-- - Resharding across processes no longer disturbs the cache of the shards
+- Resharding across processes no longer disturbs the cache of the shards
   that still serve. While the new shards wait for the cut-over, their events
   used to leave positions in the cache that made it skip the serving shards'
   events, and their `GUILD_CREATE`s replaced complete member lists with
@@ -1772,7 +1772,7 @@ need none of it.
   members that are still missing. `Stages::standby` (with `Standby` and
   `StandbyState`), `Cache::expect_shard_guilds` and `Cache::set_shard_total`
   offer the same to programs that run shards themselves.
-- - A session lease that is lost while the new shards of a coordinated reshard
+- A session lease that is lost while the new shards of a coordinated reshard
   wait gives that shard generation up at once. Before, the cut-over went ahead
   when the shard had already been reported ready, and its guilds got no events
   until the next restart.
