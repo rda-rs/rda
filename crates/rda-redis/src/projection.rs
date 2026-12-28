@@ -136,6 +136,7 @@ impl Op {
 /// The stored entry that an event changes only in part.
 #[derive(Default)]
 struct Kept {
+    channel: Option<GuildChannel>,
     thread: Option<Thread>,
     member: Option<GuildMember>,
 }
@@ -162,13 +163,13 @@ fn readable<T>(read: Result<Option<T>, StoreError>) -> Result<Option<T>, StoreEr
 /// | Data | From | Redis |
 /// |---|---|---|
 /// | guild metadata (without channels, members, roles, emojis and stickers) | `GUILD_CREATE`, `GUILD_UPDATE` | `<prefix>proj:{g<id>}:meta`, field `guild` |
-/// | guild channels (not threads) | `GUILD_CREATE`, `CHANNEL_*` | `<prefix>proj:{g<id>}:channels` |
+/// | guild channels (not threads) | `GUILD_CREATE`, `CHANNEL_*`, `CHANNEL_PINS_UPDATE` (time of the last pin) | `<prefix>proj:{g<id>}:channels` |
 /// | roles | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_ROLE_*` | `<prefix>proj:{g<id>}:roles` |
 /// | custom emojis | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_EMOJIS_UPDATE` | `<prefix>proj:{g<id>}:emojis` |
 /// | custom stickers | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_STICKERS_UPDATE` | `<prefix>proj:{g<id>}:stickers` |
 /// | members, up to a limit per guild (off by default) | `GUILD_CREATE`, `GUILD_MEMBER_*`, `GUILD_MEMBERS_CHUNK` | `<prefix>proj:{g<id>}:members` |
 /// | voice states of users in a voice channel (off by default) | `GUILD_CREATE`, `VOICE_STATE_UPDATE` | `<prefix>proj:{g<id>}:voice` |
-/// | active threads, and archived ones the writer saw archived | `GUILD_CREATE`, `THREAD_*`, `THREAD_LIST_SYNC`, `THREAD_MEMBERS_UPDATE` (member count) | `<prefix>proj:{g<id>}:threads` |
+/// | active threads, and archived ones the writer saw archived | `GUILD_CREATE`, `THREAD_*`, `THREAD_LIST_SYNC`, `THREAD_MEMBERS_UPDATE` (member count), `CHANNEL_PINS_UPDATE` (time of the last pin) | `<prefix>proj:{g<id>}:threads` |
 /// | channel → guild index | channel writes | `<prefix>proj:channels` |
 /// | thread → guild index | thread writes | `<prefix>proj:threads` |
 ///
@@ -357,6 +358,7 @@ impl RedisCacheProjection {
             | DispatchEvent::ChannelCreate(_)
             | DispatchEvent::ChannelUpdate(_)
             | DispatchEvent::ChannelDelete(_)
+            | DispatchEvent::ChannelPinsUpdate(_)
             | DispatchEvent::ThreadCreate(_)
             | DispatchEvent::ThreadUpdate(_)
             | DispatchEvent::ThreadDelete(_)
@@ -708,6 +710,16 @@ impl RedisCacheProjection {
                 let id = update.id.get();
                 kept.thread = readable(self.entry(update.guild_id, "threads", id, "thread").await)?;
             }
+            DispatchEvent::ChannelPinsUpdate(pins) => {
+                // Pins of a direct message channel have no guild.
+                if let Some(guild) = pins.guild_id {
+                    let id = pins.channel_id.get();
+                    kept.channel = readable(self.entry(guild, "channels", id, "channel").await)?;
+                    if kept.channel.is_none() {
+                        kept.thread = readable(self.entry(guild, "threads", id, "thread").await)?;
+                    }
+                }
+            }
             // discord: developers/events/gateway-events.mdx, "Guild Member
             // Update": `joined_at` may be null and `deaf`, `mute`, `pending`
             // may be missing (`flags` too, in discord-api-types).
@@ -818,6 +830,22 @@ impl RedisCacheProjection {
                 // Only if the thread is still there when the write runs.
                 ops.push(Op::new("thread?", update.id.get(), json(&thread)?));
                 update.guild_id
+            }
+            DispatchEvent::ChannelPinsUpdate(pins) => {
+                // discord: developers/events/gateway-events.mdx, "Channel Pins
+                // Update": carries the time of the newest pin; the channel
+                // may be a thread, as in the local cache.
+                let guild = pins.guild_id?;
+                let id = pins.channel_id.get();
+                if let Some(mut channel) = kept.channel {
+                    channel.last_pin_timestamp = pins.last_pin_timestamp;
+                    ops.push(Op::new("channel?", id, json(&channel)?));
+                } else {
+                    let mut thread = kept.thread?;
+                    thread.last_pin_timestamp = pins.last_pin_timestamp;
+                    ops.push(Op::new("thread?", id, json(&thread)?));
+                }
+                guild
             }
             DispatchEvent::GuildRoleCreate(event) | DispatchEvent::GuildRoleUpdate(event) => {
                 ops.push(Op::new("role", event.role.id.get(), json(&event.role)?));

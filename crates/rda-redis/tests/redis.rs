@@ -977,6 +977,7 @@ mod projection {
     use rda_cache::{EventPosition, ExternalStore};
     use rda_model::gateway::{DispatchEvent, EventKind};
     use rda_model::id::{ChannelId, GuildId, RoleId, UserId};
+    use rda_model::timestamp::Timestamp;
     use rda_redis::RedisCacheProjection;
 
     const FIXTURE: &str = include_str!("../../rda-model/tests/fixtures/guild_create.json");
@@ -1209,6 +1210,54 @@ mod projection {
             .query_async(&mut connection)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn pins_change_the_kept_channel_or_thread() {
+        let Some(url) = url() else { return };
+        let prefix = prefix("projection-pins");
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let projection = RedisCacheProjection::new(store);
+        apply(&projection, &[(guild_create(), at(1))]).await;
+        let name = projection
+            .channel(channel(TEXT))
+            .await
+            .unwrap()
+            .unwrap()
+            .name;
+
+        let pins = |id: u64, last: Option<&str>| {
+            let last = last.map_or("null".to_owned(), |at| format!("\"{at}\""));
+            let json = format!(
+                r#"{{"guild_id":"{GUILD}","channel_id":"{id}","last_pin_timestamp":{last}}}"#
+            );
+            event(EventKind::ChannelPinsUpdate, &json)
+        };
+        const PINNED: &str = "2026-01-02T03:04:05.678+00:00";
+        let events = [
+            (pins(TEXT, Some(PINNED)), at(2)),
+            (pins(THREAD, Some(PINNED)), at(3)),
+            // A channel the projection does not have stays unknown.
+            (pins(77, Some(PINNED)), at(4)),
+        ];
+        apply(&projection, &events).await;
+        let pinned = Some(PINNED.parse::<Timestamp>().unwrap());
+        let text = projection.channel(channel(TEXT)).await.unwrap().unwrap();
+        assert_eq!((text.last_pin_timestamp, text.name), (pinned, name));
+        let thread = projection.thread(channel(THREAD)).await.unwrap().unwrap();
+        assert_eq!(thread.last_pin_timestamp, pinned);
+        assert!(projection.channel(channel(77)).await.unwrap().is_none());
+        assert!(projection.thread(channel(77)).await.unwrap().is_none());
+
+        // The last pin is gone.
+        apply(&projection, &[(pins(TEXT, None), at(5))]).await;
+        let text = projection.channel(channel(TEXT)).await.unwrap().unwrap();
+        assert_eq!(text.last_pin_timestamp, None);
+        cleanup(&url, &prefix).await;
     }
 
     #[tokio::test]
