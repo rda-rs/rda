@@ -437,17 +437,10 @@ pub(crate) async fn check_on(interaction: &IncomingInteraction, scope: usize) ->
     Ok(())
 }
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 async fn check_plugin(ctx: &Ctx, plugin: &'static str, default: bool) -> Result {
     use crate::plugin::{Gate, Toggle};
     let default = if default { Toggle::On } else { Toggle::Off };
     Gate { plugin, default }.check(ctx).await
-}
-
-/// Without the plugin system nothing can be switched off.
-#[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
-async fn check_plugin(_: &Ctx, _: &'static str, _: bool) -> Result {
-    Ok(())
 }
 
 /// Whether the plugin of `scope`, or one around it, is off in the server.
@@ -474,7 +467,6 @@ pub(crate) async fn is_off(
     Ok(off)
 }
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 async fn enabled(ctx: &Ctx, plugin: &'static str, default: bool) -> Result<bool> {
     use crate::plugin::{PluginToggles, Toggle};
     let Ok(store) = ctx.state::<crate::store::Store>() else {
@@ -486,12 +478,6 @@ async fn enabled(ctx: &Ctx, plugin: &'static str, default: bool) -> Result<bool>
     };
     let default = if default { Toggle::On } else { Toggle::Off };
     toggles.is_enabled(plugin, guild, default).await
-}
-
-/// Without the plugin system nothing can be switched off.
-#[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
-async fn enabled(_: &Ctx, _: &'static str, _: bool) -> Result<bool> {
-    Ok(true)
 }
 
 /// The text of a `name`/`description` pair in `locale`, else the default.

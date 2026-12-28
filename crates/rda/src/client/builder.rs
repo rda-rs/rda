@@ -22,11 +22,11 @@ use super::leader::CommandSyncPolicy;
 use super::rest_settings::RestSettings;
 #[cfg(any(feature = "gateway", feature = "flows"))]
 use super::views_key_from;
-use super::{Client, ClientBuilder, DevMode, Stopped, intent_sources, start_up};
+use super::{Client, ClientBuilder, DevMode, Stopped, start_up};
 use crate::error::Result;
-use crate::event::{Event, EventFn, Handlers};
-use crate::interaction::router::{ErrorHandler, Router};
-use crate::setup::{IntoCommands, IntoComponents, IntoModals, Registered};
+use crate::event::{Event, EventFn};
+use crate::interaction::router::ErrorHandler;
+use crate::setup::{IntoCommands, IntoComponents, IntoModals, Registration};
 
 impl Client {
     /// Starts a builder for a bot with `token`.
@@ -35,14 +35,10 @@ impl Client {
         let clock: Arc<dyn Clock> = Arc::new(real_clock.clone());
         ClientBuilder {
             token,
-            router: Router::new(Arc::clone(&clock)),
-            clock,
+            setup: Registration::new(clock),
             real_clock: Some(real_clock),
             intents: Intents::GUILDS,
-            listened: Intents::empty(),
             left_out: Intents::empty(),
-            listened_by: intent_sources::IntentSources::default(),
-            plugins: Vec::new(),
             dev_guild: None,
             allow_mass_delete: false,
             clear_commands_if_none: false,
@@ -50,17 +46,12 @@ impl Client {
             dev_mode: DevMode::GuildOnly,
             strict_accessibility: false,
             message_nonces: true,
-            components: Vec::new(),
-            modals: Vec::new(),
-            registered: Registered::default(),
-            events: Handlers::default(),
             event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,
             interaction_timeout: crate::interaction::worker::DEFAULT_INTERACTION_TIMEOUT,
             max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
             max_concurrent_interactions:
                 crate::interaction::worker::DEFAULT_MAX_CONCURRENT_INTERACTIONS,
             replaced: Vec::new(),
-            on_stopped: Vec::new(),
             include_own_messages: false,
             health_address: None,
             metrics_public: false,
@@ -128,7 +119,7 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// An [`Error`] whose [culprit](Error::culprit) is
+    /// An [`Error`] whose [culprit](super::Error::culprit) is
     /// [`Config`](rda_base::error::Culprit::Config) (so `#[rda::main]`
     /// exits with code 78) when:
     ///
@@ -155,6 +146,8 @@ impl Client {
     ///     Client::from_env()?.commands(ping).run().await
     /// }
     /// ```
+    ///
+    /// [`Error`]: super::Error
     pub fn from_env() -> Result<ClientBuilder> {
         Self::from_lookup(Token::from_env(), |name| std::env::var(name).ok())
     }
@@ -181,7 +174,7 @@ impl ClientBuilder {
     /// registered ones alone unless
     /// [`clear_commands_if_none`](Self::clear_commands_if_none) is set.
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
-        self.add_commands(commands);
+        self.setup.add_commands(commands);
         self
     }
 
@@ -238,7 +231,7 @@ impl ClientBuilder {
         guilds: impl IntoIterator<Item = GuildId>,
         commands: impl IntoCommands,
     ) -> Self {
-        self.add_guild_commands(guilds, commands);
+        self.setup.add_guild_commands(guilds, commands);
         self
     }
 
@@ -284,7 +277,7 @@ impl ClientBuilder {
         F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
-        self.set_unknown_command(handler);
+        self.setup.set_unknown_command(handler);
         self
     }
 
@@ -292,7 +285,7 @@ impl ClientBuilder {
     /// also to one that a plugin registers; see
     /// [`App::extend_group`](crate::plugin::App::extend_group).
     pub fn extend_group(mut self, group: &str, commands: impl IntoCommands) -> Self {
-        self.add_to_group(group, commands);
+        self.setup.add_to_group(group, commands);
         self
     }
 
@@ -307,7 +300,7 @@ impl ClientBuilder {
     /// [`State<GuildConfigs>`](crate::config::GuildConfigs) has, which
     /// deletes, exports and imports all settings of a guild at once.
     pub fn guild_config<T: crate::config::ConfigSection>(mut self) -> Self {
-        self.declare_guild_config::<T>();
+        self.setup.declare_guild_config::<T>();
         self
     }
 
@@ -355,19 +348,19 @@ impl ClientBuilder {
         Fut: Future + Send + 'static,
         Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
     {
-        self.set_unknown_autocomplete(completer);
+        self.setup.set_unknown_autocomplete(completer);
         self
     }
 
     /// Registers `#[component]` handlers: one or a tuple of them.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
-        self.add_components(components);
+        self.setup.add_components(components);
         self
     }
 
     /// Registers `#[modal]` submission handlers: one or a tuple of them.
     pub fn modals(mut self, modals: impl IntoModals) -> Self {
-        self.add_modals(modals);
+        self.setup.add_modals(modals);
         self
     }
 
@@ -375,9 +368,11 @@ impl ClientBuilder {
     /// reach it, also after a restart; see [`Router::view`] and
     /// [`persistent`](crate::interaction::persistent). Needs a
     /// [`custom_id_signer`](Self::custom_id_signer).
+    ///
+    /// [`Router::view`]: super::Router::view
     #[cfg(feature = "gateway")]
     pub fn view<T: crate::interaction::persistent::PersistentView>(mut self) -> Self {
-        self.add_view::<T>();
+        self.setup.add_view::<T>();
         self
     }
 
@@ -445,10 +440,12 @@ impl ClientBuilder {
     /// them, also after a restart; see [`Router::flows`] and
     /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
     /// [`custom_id_signer`](Self::custom_id_signer).
+    ///
+    /// [`Router::flows`]: super::Router::flows
     #[cfg(feature = "flows")]
     pub fn flows(mut self, flows: impl crate::flow::IntoFlows) -> Self {
         for flow in flows.into_flows() {
-            self.add_flow(flow);
+            self.setup.add_flow(flow);
         }
         self
     }
@@ -484,7 +481,7 @@ impl ClientBuilder {
     /// assert!(client.intents().contains(Intents::GUILD_MEMBERS));
     /// ```
     pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
-        crate::plugin::add(&mut self, plugin);
+        crate::plugin::add(&mut self.setup, plugin);
         self
     }
 
@@ -514,11 +511,13 @@ impl ClientBuilder {
     ///     .expect("a valid setup");
     /// assert!(client.intents().contains(Intents::GUILD_MESSAGES));
     /// ```
+    ///
+    /// [`BuildError`]: super::BuildError
     pub fn plugin_fn(
         mut self,
         build: impl FnOnce(&mut crate::plugin::App<'_>) -> Result + 'static,
     ) -> Self {
-        crate::plugin::add_fn(&mut self, build);
+        crate::plugin::add_fn(&mut self.setup, build);
         self
     }
 
@@ -588,6 +587,8 @@ impl ClientBuilder {
     /// Turn it off with `.preflight(false)` to send every request and let
     /// Discord decide, for example when a test checks how a handler copes
     /// with Discord's own 403 answers.
+    ///
+    /// [`Http`]: super::Http
     #[cfg(feature = "cache")]
     pub fn preflight(mut self, enabled: bool) -> Self {
         self.preflight = enabled;
@@ -671,8 +672,10 @@ impl ClientBuilder {
     /// modal and event handler with a `State<T>` parameter that neither the
     /// bot nor a plugin provides, since every use of it would fail. An
     /// `Option<State<T>>` is `None` then and gives no warning.
+    ///
+    /// [`Router::state`]: super::Router::state
     pub fn state<T: Send + Sync + 'static>(mut self, value: T) -> Self {
-        self.set_state(value);
+        self.setup.set_state(value);
         self
     }
 
@@ -698,9 +701,12 @@ impl ClientBuilder {
     ///     Client::builder(token).external_store(store).build()
     /// }
     /// ```
+    ///
+    /// [`Router::external_store`]: super::Router::external_store
     #[cfg(feature = "cache")]
     pub fn external_store(mut self, store: impl rda_cache::ExternalStore) -> Self {
-        self.change_router(|router| router.external_store(store));
+        self.setup
+            .change_router(|router| router.external_store(store));
         self
     }
 
@@ -709,9 +715,12 @@ impl ClientBuilder {
     /// each kind by default); see [`Router::resolver_memo`] and
     /// [`RestMemo`](crate::resolve::RestMemo). Gateway events that change
     /// a remembered value make the client forget it.
+    ///
+    /// [`Router::resolver_memo`]: super::Router::resolver_memo
     #[cfg(feature = "cache")]
     pub fn resolver_memo(mut self, memo: crate::resolve::RestMemo) -> Self {
-        self.change_router(|router| router.resolver_memo(memo));
+        self.setup
+            .change_router(|router| router.resolver_memo(memo));
         self
     }
 
@@ -781,7 +790,7 @@ impl ClientBuilder {
     /// name of one given before, and a job function given without any
     /// store, are reported by [`build`](Self::build).
     pub fn jobs(mut self, jobs: impl crate::jobs::IntoJobs) -> Self {
-        self.add_jobs(jobs);
+        self.setup.add_jobs(jobs);
         self
     }
 
@@ -802,7 +811,7 @@ impl ClientBuilder {
     /// options cannot work (see
     /// [`Tasks::register`](crate::tasks::Tasks::register)).
     pub fn tasks(mut self, tasks: impl crate::tasks::IntoTasks) -> Self {
-        self.add_tasks(tasks, None);
+        self.setup.add_tasks(tasks, None);
         self
     }
 
@@ -813,7 +822,7 @@ impl ClientBuilder {
     /// the event needs are added to the client's. See the
     /// [`event`](crate::event) module.
     pub fn on<E: Event, M>(mut self, handler: impl EventFn<E, M>) -> Self {
-        self.add_handler(handler);
+        self.setup.add_handler(handler);
         self
     }
 
@@ -860,7 +869,7 @@ impl ClientBuilder {
         Fut: Future<Output = Result> + Send + 'static,
     {
         let handler = crate::event::owned::on_failure(handler);
-        if self.events.set_on_failure(None, handler) {
+        if self.setup.events.set_on_failure(None, handler) {
             self.replaced.push("on_event_error");
         }
         self
@@ -972,6 +981,8 @@ impl ClientBuilder {
     ///     .unwrap();
     /// # let _ = client;
     /// ```
+    ///
+    /// [`Http`]: super::Http
     pub fn allowed_mentions(self, mentions: rda_http::builders::AllowedMentions) -> Self {
         self.middleware(crate::middleware::outgoing(
             move |reply: rda_http::builders::Reply, next| {
@@ -995,7 +1006,7 @@ impl ClientBuilder {
         mut self,
         middleware: impl crate::middleware::Middleware<I>,
     ) -> Self {
-        self.add_middleware(middleware);
+        self.setup.add_middleware(middleware);
         self
     }
 
@@ -1091,7 +1102,7 @@ impl ClientBuilder {
         F: Fn(Stopped) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
-        self.add_on_stopped(handler);
+        self.setup.add_on_stopped(handler);
         self
     }
 
@@ -1103,11 +1114,13 @@ impl ClientBuilder {
     /// [`build`](Self::build) logs a warning. To handle the errors of some
     /// commands differently, give a command, group or plugin an error
     /// handler of its own (see [`scope`](crate::interaction::scope)).
+    ///
+    /// [`Router::on_error`]: super::Router::on_error
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
-        if self.router.has_error_handler() {
+        if self.setup.router.has_error_handler() {
             self.replaced.push("on_error");
         }
-        self.router = self.router.on_error(handler);
+        self.setup.router = self.setup.router.on_error(handler);
         self
     }
 
@@ -1131,7 +1144,7 @@ impl ClientBuilder {
     /// # Ok(()) }
     /// ```
     pub fn listen<E: Event>(mut self) -> Self {
-        self.add_intents(
+        self.setup.add_intents(
             crate::event::intents_of::<E>(),
             format!("`listen::<{}>()`", crate::event::event_name::<E>()),
         );
@@ -1452,6 +1465,8 @@ impl ClientBuilder {
     ///     .expect("a valid setup");
     /// # let _ = client;
     /// ```
+    ///
+    /// [`METRICS_COLLECT_INTERVAL`]: super::METRICS_COLLECT_INTERVAL
     pub fn metrics_sink(mut self, sink: impl rda_base::metrics::MetricsSink) -> Self {
         self.metrics_sink = Some(Arc::new(sink));
         self
@@ -1731,7 +1746,7 @@ impl ClientBuilder {
     /// states. A later call replaces the backend.
     pub fn voice_connector(mut self, connector: Arc<dyn crate::voice::VoiceConnector>) -> Self {
         self.voice = Some(connector);
-        self.add_intents(Intents::GUILD_VOICE_STATES, "voice");
+        self.setup.add_intents(Intents::GUILD_VOICE_STATES, "voice");
         self
     }
 
@@ -2073,18 +2088,11 @@ impl ClientBuilder {
         self
     }
 
-    /// The time now, by the client's clock.
-    pub(crate) fn now(&self) -> rda_model::timestamp::Timestamp {
-        rda_model::timestamp::Timestamp::from_wall(self.clock.wall())
-            .expect("the clock is within the years 0000 to 9999")
-    }
-
     /// Uses `clock` for all timing (tests pass a test clock). A
     /// [`Store::in_memory`](crate::store::Store::in_memory) given to
     /// [`store`](Self::store) uses it too.
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.router = self.router.with_clock(Arc::clone(&clock));
-        self.clock = clock;
+        self.setup.set_clock(clock);
         self.real_clock = None;
         self
     }
@@ -2095,6 +2103,8 @@ impl ClientBuilder {
     ///
     /// The [`BuildError`] (as an internal error) or any error of
     /// [`Client::run`].
+    ///
+    /// [`BuildError`]: super::BuildError
     pub async fn run(self) -> Result {
         self.build()?.run().await
     }
@@ -2103,7 +2113,7 @@ impl ClientBuilder {
 impl fmt::Debug for ClientBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClientBuilder")
-            .field("router", &self.router)
+            .field("router", &self.setup.router)
             .field("intents", &self.intents)
             .field("dev_guild", &self.dev_guild)
             .field("shards", &self.shards)

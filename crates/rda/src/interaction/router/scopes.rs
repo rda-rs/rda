@@ -1,9 +1,9 @@
 //! The scopes and plugins a route belongs to.
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
 use std::sync::PoisonError;
 
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_model::interaction::InteractionType;
 
 use super::super::IncomingInteraction;
@@ -123,15 +123,13 @@ impl Router {
 
     /// Whether `inner` is `outer` or inside it; the bot itself is around
     /// every plugin.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn encloses(&self, outer: Option<usize>, inner: Option<usize>) -> bool {
         outer.is_none_or(|outer| self.scope_path(inner).contains(&outer))
     }
 
     /// Changes the shared value of type `T`, made with `T::default()` when
     /// there is none; `false` when a handler holds it already.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    pub(crate) fn update_state<T: Default + Send + Sync + 'static>(
+    pub(crate) fn update_state<T: Default + MaybeSend + MaybeSync + 'static>(
         &mut self,
         change: impl FnOnce(&mut T),
     ) -> bool {
@@ -154,7 +152,6 @@ impl Router {
                 .unwrap_or_else(PoisonError::into_inner);
             plugins.push(ListedPlugin {
                 name: None,
-                #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
                 type_id: None,
                 parent: outer,
                 toggle: None,
@@ -172,7 +169,6 @@ impl Router {
     }
 
     /// Names the plugin of scope `index`, for lists of the commands.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn name_plugin(&self, index: usize, name: &'static str, type_id: TypeId) {
         if let Ok(catalog) = self.states.get::<Catalog>() {
             catalog.change_plugin(index, |plugin| {
@@ -184,7 +180,6 @@ impl Router {
 
     /// Notes that servers can switch off the plugin of scope `index`, and
     /// whether it is on in those that never did.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn note_toggle(&self, index: usize, default: bool) {
         if let Ok(catalog) = self.states.get::<Catalog>() {
             catalog.change_plugin(index, |plugin| plugin.toggle = Some(default));

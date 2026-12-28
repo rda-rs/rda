@@ -2,7 +2,6 @@
 //! bot builder: the [`IntoCommands`], [`IntoComponents`] and [`IntoModals`]
 //! conversions, [`BuildError`] and the setup checks both builders run.
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
@@ -17,6 +16,10 @@ use crate::interaction::component::Component;
 use crate::interaction::modal::ModalHandler;
 use crate::interaction::router::Router;
 use crate::interaction::view::VIEW_PREFIX;
+
+mod registration;
+
+pub(crate) use registration::Registration;
 
 /// Commands to register: one command or a tuple of up to 64. Tuples nest,
 /// so `((a, b), c)` works too, for larger sets.
@@ -299,14 +302,16 @@ impl What {
 
 /// Who registered what, kept while a bot is set up, so that a clash is
 /// reported with the names of the plugins.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 #[derive(Default)]
 pub(crate) struct Registered {
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     names: HashMap<(What, String), Owner>,
     /// The settings types by their name in the store.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     settings: HashMap<&'static str, (TypeId, &'static str, Owner)>,
     values: HashMap<TypeId, Value>,
     /// The settings of a plugin's `Jobs` registry that apply to every job.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     job_settings: Vec<(Owner, Vec<&'static str>)>,
     /// What makes the build fail.
     pub(crate) problems: Vec<String>,
@@ -318,50 +323,13 @@ pub(crate) struct Registered {
 }
 
 /// Who set a value there is one of in the bot.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 struct Value {
     owner: Owner,
     /// Whether plugins add to it, so that replacing it loses their parts.
     collected: bool,
 }
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 impl Registered {
-    /// Takes `name` for `owner`. When it is taken, notes the problem and
-    /// returns `false`.
-    pub(crate) fn claim(&mut self, what: What, name: &str, owner: Owner) -> bool {
-        use std::collections::hash_map::Entry;
-        match self.names.entry((what, name.to_owned())) {
-            Entry::Vacant(free) => {
-                free.insert(owner);
-                true
-            }
-            Entry::Occupied(taken) => {
-                self.problems.push(format!(
-                    "two {} are named `{name}`{}; give one another name",
-                    what.name(),
-                    registered_by(&[*taken.get(), owner])
-                ));
-                false
-            }
-        }
-    }
-
-    /// Notes that `owner` keeps the settings type `T` under `name`.
-    pub(crate) fn claim_settings<T: 'static>(&mut self, name: &'static str, owner: Owner) {
-        let (id, type_name) = (TypeId::of::<T>(), std::any::type_name::<T>());
-        let (first, first_type, first_owner) =
-            *self.settings.entry(name).or_insert((id, type_name, owner));
-        if first != id {
-            self.problems.push(format!(
-                "the settings types `{first_type}` and `{type_name}`{} are both named `{name}`, \
-                 so each would overwrite what the other saved; give one another \
-                 `ConfigSection::NAME`",
-                registered_by(&[first_owner, owner])
-            ));
-        }
-    }
-
     /// Notes that `owner` sets the one value of type `T`, called `what` in
     /// messages. `encloses` says whether a scope is around another: whoever
     /// is around a plugin may replace what it set without a note.
@@ -403,6 +371,72 @@ impl Registered {
             .collected = true;
     }
 
+    /// Logs what is wrong but keeps no bot from running.
+    pub(crate) fn log_notes(&self) {
+        for note in &self.notes {
+            tracing::warn!("{note}");
+        }
+        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        for (owner, settings) in &self.job_settings {
+            let others = self
+                .names
+                .iter()
+                .any(|((what, _), other)| *what == What::Job && other != owner);
+            if others {
+                tracing::warn!(
+                    "{owner} gave a `Jobs` registry with {}: the bot has one `Jobs`, so this \
+                     applies to the jobs of the whole bot, or to none if another registry set it \
+                     first. A plugin should register its job functions alone",
+                    settings.join(", ")
+                );
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl Registered {
+    /// Whether anyone registered something of the kind `what`.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn has(&self, what: What) -> bool {
+        self.names.keys().any(|(found, _)| *found == what)
+    }
+
+    /// Takes `name` for `owner`. When it is taken, notes the problem and
+    /// returns `false`.
+    pub(crate) fn claim(&mut self, what: What, name: &str, owner: Owner) -> bool {
+        use std::collections::hash_map::Entry;
+        match self.names.entry((what, name.to_owned())) {
+            Entry::Vacant(free) => {
+                free.insert(owner);
+                true
+            }
+            Entry::Occupied(taken) => {
+                self.problems.push(format!(
+                    "two {} are named `{name}`{}; give one another name",
+                    what.name(),
+                    registered_by(&[*taken.get(), owner])
+                ));
+                false
+            }
+        }
+    }
+
+    /// Notes that `owner` keeps the settings type `T` under `name`.
+    pub(crate) fn claim_settings<T: 'static>(&mut self, name: &'static str, owner: Owner) {
+        let (id, type_name) = (TypeId::of::<T>(), std::any::type_name::<T>());
+        let (first, first_type, first_owner) =
+            *self.settings.entry(name).or_insert((id, type_name, owner));
+        if first != id {
+            self.problems.push(format!(
+                "the settings types `{first_type}` and `{type_name}`{} are both named `{name}`, \
+                 so each would overwrite what the other saved; give one another \
+                 `ConfigSection::NAME`",
+                registered_by(&[first_owner, owner])
+            ));
+        }
+    }
+
     /// Takes `name`, in use already, for `owner` unless it was claimed.
     pub(crate) fn assume(&mut self, what: What, name: &str, owner: Owner) {
         self.names.entry((what, name.to_owned())).or_insert(owner);
@@ -417,27 +451,6 @@ impl Registered {
     pub(crate) fn job_settings(&mut self, owner: Owner, settings: Vec<&'static str>) {
         if owner.plugin.is_some() && !settings.is_empty() {
             self.job_settings.push((owner, settings));
-        }
-    }
-
-    /// Logs what is wrong but keeps no bot from running.
-    pub(crate) fn log_notes(&self) {
-        for note in &self.notes {
-            tracing::warn!("{note}");
-        }
-        for (owner, settings) in &self.job_settings {
-            let others = self
-                .names
-                .iter()
-                .any(|((what, _), other)| *what == What::Job && other != owner);
-            if others {
-                tracing::warn!(
-                    "{owner} gave a `Jobs` registry with {}: the bot has one `Jobs`, so this \
-                     applies to the jobs of the whole bot, or to none if another registry set it \
-                     first. A plugin should register its job functions alone",
-                    settings.join(", ")
-                );
-            }
         }
     }
 }

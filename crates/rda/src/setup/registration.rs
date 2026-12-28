@@ -1,79 +1,91 @@
-//! What a builder and its plugins add to a bot.
+//! [`Registration`]: what a bot consists of before it is built.
 
 use std::future::Future;
 use std::sync::Arc;
 
-#[cfg(feature = "http-mode")]
+use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::Clock;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
-#[cfg(feature = "http-mode")]
-use rda_model::secret::Token;
 
-#[cfg(feature = "http-mode")]
-use super::Client;
-#[cfg(any(feature = "gateway", feature = "flows"))]
-use super::views_signer;
-use super::{ClientBuilder, Stopped, task_store_warning};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use super::What;
+use super::{IntoCommands, IntoComponents, IntoModals, Prefix, Registered};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use crate::client::intent_sources::IntentSources;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use crate::client::{Stopped, StoppedHandler, task_store_warning};
 use crate::error::Result;
-use crate::event::{Event, EventFn};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+use crate::event::{Event, EventFn, Handlers};
 use crate::interaction::router::Router;
-#[cfg(feature = "http-mode")]
-use crate::setup::Registered;
-use crate::setup::{IntoCommands, IntoComponents, IntoModals, Prefix, What};
 
-/// The registration steps the builder's methods and a plugin's
-/// [`App`](crate::plugin::App) share, so both register the same way.
-impl ClientBuilder {
+/// What the author of a bot and its plugins registered. A gateway bot, a
+/// bot over HTTP and a plugin's [`App`](crate::plugin::App) fill in the
+/// same one, so all register the same way.
+pub(crate) struct Registration {
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) router: Router,
+    /// The added plugins, for the checks of `build`.
+    pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
+    /// The registered component and modal prefixes, for the checks of
+    /// `build`.
+    pub(crate) components: Vec<Prefix>,
+    pub(crate) modals: Vec<Prefix>,
+    /// Who registered what, for the checks of `build`.
+    pub(crate) registered: Registered,
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) events: Handlers,
+    /// What runs when the last handler has ended.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) on_stopped: Vec<StoppedHandler>,
+    /// Intents added by `listen` and by plugins, kept apart so
+    /// `intents(..)` does not drop them.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) listened: Intents,
+    /// Who asked for the intents in `listened`.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub(crate) listened_by: IntentSources,
+}
+
+impl Registration {
+    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            router: Router::new(Arc::clone(&clock)),
+            clock,
+            plugins: Vec::new(),
+            components: Vec::new(),
+            modals: Vec::new(),
+            registered: Registered::default(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            events: Handlers::default(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            on_stopped: Vec::new(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            listened: Intents::empty(),
+            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            listened_by: IntentSources::default(),
+        }
+    }
+
+    /// Counts the time with `clock`, also in what is registered already.
+    pub(crate) fn set_clock(&mut self, clock: Arc<dyn Clock>) {
+        self.change_router(|router| router.with_clock(Arc::clone(&clock)));
+        self.clock = clock;
+    }
+
     /// Replaces the router with `change(router)`.
-    pub(super) fn change_router(&mut self, change: impl FnOnce(Router) -> Router) {
+    pub(crate) fn change_router(&mut self, change: impl FnOnce(Router) -> Router) {
         let empty = Router::new(Arc::clone(&self.clock));
         let router = std::mem::replace(&mut self.router, empty);
         self.router = change(router);
     }
 
-    /// Adds `plugin` to the parts of a bot without a gateway, by way of a
-    /// client builder that is never built.
-    #[cfg(feature = "http-mode")]
-    pub(crate) fn plugin_for_http(
-        parts: HttpParts,
-        clock: &Arc<dyn Clock>,
-        plugin: impl crate::plugin::Plugin,
-    ) -> HttpParts {
-        // Never sent: no client is built from it.
-        let Ok(token) = Token::new("http-mode") else {
-            return parts;
-        };
-        let mut builder = Client::builder(token);
-        builder.clock = Arc::clone(clock);
-        builder.router = parts.router;
-        builder.plugins = parts.plugins;
-        builder.registered = parts.registered;
-        crate::plugin::add(&mut builder, plugin);
-        let mut idle = parts.idle;
-        for (found, what) in [
-            (!builder.events.is_empty(), "event handlers"),
-            (!builder.on_stopped.is_empty(), "`on_stopped` handlers"),
-            (builder.has_state::<crate::tasks::Tasks>(), "tasks"),
-            (builder.has_state::<crate::jobs::Jobs>(), "jobs"),
-        ] {
-            if found && !idle.contains(&what) {
-                idle.push(what);
-            }
-        }
-        HttpParts {
-            router: builder.router,
-            plugins: builder.plugins,
-            registered: builder.registered,
-            components: [parts.components, builder.components].concat(),
-            modals: [parts.modals, builder.modals].concat(),
-            idle,
-        }
-    }
-
-    #[cfg(feature = "http-mode")]
-    fn has_state<T: Send + Sync + 'static>(&self) -> bool {
-        self.router.states().get::<T>().is_ok()
+    /// The time now, by the client's clock.
+    pub(crate) fn now(&self) -> rda_model::timestamp::Timestamp {
+        rda_model::timestamp::Timestamp::from_wall(self.clock.wall())
+            .expect("the clock is within the years 0000 to 9999")
     }
 
     pub(crate) fn router_mut(&mut self) -> &mut Router {
@@ -104,32 +116,6 @@ impl ClientBuilder {
         }
     }
 
-    /// Adds the persistent View type `T`, unless another type has its name.
-    #[cfg(feature = "gateway")]
-    pub(crate) fn add_view<T: crate::interaction::persistent::PersistentView>(&mut self) {
-        use crate::interaction::persistent::{ViewTags, type_tag};
-        let known = self.router.states().get::<ViewTags>().ok();
-        let known = known.and_then(|tags| tags.type_name(&type_tag::<T>()));
-        if known == Some(std::any::type_name::<T>()) {
-            // Registering a type twice changes nothing.
-            return;
-        }
-        let name = format!("{} (version {})", T::NAME, T::VERSION);
-        let owner = self.router.owner();
-        if self.registered.claim(What::View, &name, owner) {
-            self.change_router(Router::view::<T>);
-        }
-    }
-
-    /// Adds `flow`, unless another one has its name.
-    #[cfg(feature = "flows")]
-    pub(crate) fn add_flow(&mut self, flow: crate::flow::FlowDef) {
-        let owner = self.router.owner();
-        if self.registered.claim(What::Flow, flow.name(), owner) {
-            self.change_router(|router| router.flows(flow));
-        }
-    }
-
     /// Adds subcommands to the group `group` of the bot.
     pub(crate) fn add_to_group(&mut self, group: &str, commands: impl IntoCommands) {
         // An empty router collects them, whatever `commands` is.
@@ -141,8 +127,8 @@ impl ClientBuilder {
 
     pub(crate) fn set_unknown_command<F, Fut>(&mut self, handler: F)
     where
-        F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result> + Send + 'static,
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
     {
         /// Stands for the handler among the values there is one of.
         struct UnknownCommands;
@@ -153,10 +139,10 @@ impl ClientBuilder {
     pub(crate) fn set_unknown_autocomplete<F, Fut>(&mut self, completer: F)
     where
         F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
-            + Send
-            + Sync
+            + MaybeSend
+            + MaybeSync
             + 'static,
-        Fut: Future + Send + 'static,
+        Fut: Future + MaybeSend + 'static,
         Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
     {
         /// Stands for the completer among the values there is one of.
@@ -187,7 +173,7 @@ impl ClientBuilder {
     }
 
     /// Provides a shared value the bot's author or a plugin gave.
-    pub(crate) fn set_state<T: Send + Sync + 'static>(&mut self, value: T) {
+    pub(crate) fn set_state<T: MaybeSend + MaybeSync + 'static>(&mut self, value: T) {
         self.note_value::<T>(&format!(
             "the state of type `{}`",
             std::any::type_name::<T>()
@@ -197,7 +183,7 @@ impl ClientBuilder {
 
     /// Changes the shared value of type `T`, made with `T::default()` when
     /// there is none yet.
-    pub(crate) fn update_state<T: Default + Send + Sync + 'static>(
+    pub(crate) fn update_state<T: Default + MaybeSend + MaybeSync + 'static>(
         &mut self,
         change: impl FnOnce(&mut T),
     ) {
@@ -209,6 +195,61 @@ impl ClientBuilder {
                  already",
                 std::any::type_name::<T>()
             ));
+        }
+    }
+
+    pub(crate) fn add_state<T: MaybeSend + MaybeSync + 'static>(&mut self, value: T) {
+        self.change_router(|router| router.state(value));
+    }
+
+    pub(crate) fn add_middleware<I: crate::middleware::Invocation>(
+        &mut self,
+        middleware: impl crate::middleware::Middleware<I>,
+    ) {
+        self.change_router(|router| router.middleware(middleware));
+    }
+}
+
+/// What only a bot with a gateway can run.
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+impl Registration {
+    /// What plugins registered that never runs without a gateway.
+    #[cfg(feature = "http-mode")]
+    pub(crate) fn idle(&self) -> Vec<&'static str> {
+        let tasks = self.router.states().get::<crate::tasks::Tasks>().is_ok();
+        [
+            (!self.events.is_empty(), "event handlers"),
+            (!self.on_stopped.is_empty(), "`on_stopped` handlers"),
+            (tasks, "tasks"),
+            (self.registered.has(What::Job), "jobs"),
+        ]
+        .into_iter()
+        .filter_map(|(found, what)| found.then_some(what))
+        .collect()
+    }
+
+    /// Adds the persistent View type `T`, unless another type has its name.
+    pub(crate) fn add_view<T: crate::interaction::persistent::PersistentView>(&mut self) {
+        use crate::interaction::persistent::{ViewTags, type_tag};
+        let known = self.router.states().get::<ViewTags>().ok();
+        let known = known.and_then(|tags| tags.type_name(&type_tag::<T>()));
+        if known == Some(std::any::type_name::<T>()) {
+            // Registering a type twice changes nothing.
+            return;
+        }
+        let name = format!("{} (version {})", T::NAME, T::VERSION);
+        let owner = self.router.owner();
+        if self.registered.claim(What::View, &name, owner) {
+            self.change_router(Router::view::<T>);
+        }
+    }
+
+    /// Adds `flow`, unless another one has its name.
+    #[cfg(feature = "flows")]
+    pub(crate) fn add_flow(&mut self, flow: crate::flow::FlowDef) {
+        let owner = self.router.owner();
+        if self.registered.claim(What::Flow, flow.name(), owner) {
+            self.change_router(|router| router.flows(flow));
         }
     }
 
@@ -251,7 +292,7 @@ impl ClientBuilder {
 
     /// Gives job functions registered without a `Jobs` registry the bot's
     /// store, or reports that there is none.
-    pub(super) fn bind_jobs(&mut self, problems: &mut Vec<String>) {
+    pub(crate) fn bind_jobs(&mut self, problems: &mut Vec<String>) {
         let Ok(jobs) = self.router.states().get::<crate::jobs::Jobs>() else {
             return;
         };
@@ -274,7 +315,7 @@ impl ClientBuilder {
 
     /// Lets the bot's jobs run its cluster tasks, once every plugin has
     /// added its own, and warns about tasks that cannot run.
-    pub(super) fn bind_tasks(&mut self) {
+    pub(crate) fn bind_tasks(&mut self) {
         let Ok(tasks) = self.router.states().get::<crate::tasks::Tasks>() else {
             return;
         };
@@ -303,10 +344,9 @@ impl ClientBuilder {
 
     /// Lets the bot's jobs remove the components of Views and flows that
     /// expire, for those that ask for it, and warns when no store can.
-    pub(super) fn bind_expiry(&mut self) {
+    pub(crate) fn bind_expiry(&mut self) {
         use crate::jobs::JobHandler;
 
-        #[cfg(feature = "gateway")]
         {
             use crate::interaction::persistent::{PersistentViewExpiry, ViewTags};
 
@@ -371,22 +411,6 @@ impl ClientBuilder {
         self.add_state(tasks);
     }
 
-    /// Makes the signer of [`views_secret_from_env`](Self::views_secret_from_env)
-    /// with the final clock, or records why it cannot.
-    #[cfg(any(feature = "gateway", feature = "flows"))]
-    pub(super) fn add_views_signer(&mut self, problems: &mut Vec<String>) {
-        let secret = self.views_secret.take();
-        match views_signer(secret, &self.router, &self.clock) {
-            Ok(None) => {}
-            Ok(Some(signer)) => self.add_state(signer),
-            Err(problem) => problems.push(problem),
-        }
-    }
-
-    pub(crate) fn add_state<T: Send + Sync + 'static>(&mut self, value: T) {
-        self.change_router(|router| router.state(value));
-    }
-
     pub(crate) fn add_handler<E: Event, M>(&mut self, handler: impl EventFn<E, M>) {
         self.events.add_from(handler, self.router.owner());
     }
@@ -400,28 +424,9 @@ impl ClientBuilder {
             .push(Arc::new(move |stopped| Box::pin(handler(stopped))));
     }
 
-    pub(crate) fn add_middleware<I: crate::middleware::Invocation>(
-        &mut self,
-        middleware: impl crate::middleware::Middleware<I>,
-    ) {
-        self.change_router(|router| router.middleware(middleware));
-    }
-
     /// Adds `intents` that `source` (a phrase for messages) needs.
     pub(crate) fn add_intents(&mut self, intents: Intents, source: impl Into<String>) {
         self.listened |= intents;
         self.listened_by.add(intents, source);
     }
-}
-
-/// What a bot without a gateway takes from its plugins.
-#[cfg(feature = "http-mode")]
-pub(crate) struct HttpParts {
-    pub(crate) router: Router,
-    pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
-    pub(crate) registered: Registered,
-    pub(crate) components: Vec<Prefix>,
-    pub(crate) modals: Vec<Prefix>,
-    /// What the plugins registered that never runs without a gateway.
-    pub(crate) idle: Vec<&'static str>,
 }

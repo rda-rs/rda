@@ -199,7 +199,7 @@ pub use crate::setup::{BuildError, IntoCommands, IntoComponents, IntoModals};
 
 mod replay;
 mod scheduled;
-use crate::setup::{Prefix, check_commands, check_prefixes, check_view_prefixes};
+use crate::setup::{Registration, check_commands, check_prefixes, check_view_prefixes};
 use crate::sync::{Either, SystemClock, TaskTracker, first, oneshot};
 use rda_model::interaction::InteractionType;
 pub use replay::ReplayStore;
@@ -247,20 +247,10 @@ pub const DEFAULT_PATH: &str = "/interactions";
 #[must_use]
 pub struct HttpBotBuilder {
     key: PublicKey,
-    clock: Arc<dyn Clock>,
-    router: Router,
+    /// What the bot consists of; its plugins add to the same.
+    setup: Registration,
     path: String,
     window: Option<Duration>,
-    components: Vec<Prefix>,
-    modals: Vec<Prefix>,
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    plugins: Vec<crate::plugin::PluginRecord>,
-    /// Who registered what, for the checks of `build`.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    registered: crate::setup::Registered,
-    /// What the plugins registered that never runs without a gateway.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    idle: Vec<&'static str>,
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
     config: WorkerConfig,
@@ -282,7 +272,7 @@ impl fmt::Debug for HttpBotBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HttpBotBuilder")
             .field("path", &self.path)
-            .field("router", &self.router)
+            .field("router", &self.setup.router)
             .finish_non_exhaustive()
     }
 }
@@ -304,31 +294,19 @@ impl HttpBotBuilder {
         doc = "[`ClientBuilder::commands`]: crate#feature-flags"
     )]
     pub fn commands(mut self, commands: impl IntoCommands) -> Self {
-        self.router = commands.register_into(self.router);
+        self.setup.add_commands(commands);
         self
     }
 
     /// Registers component handlers (`#[component]`), one or a tuple.
     pub fn components(mut self, components: impl IntoComponents) -> Self {
-        for component in components.into_components() {
-            self.components.push(Prefix {
-                text: component.prefix(),
-                owner: self.router.owner(),
-            });
-            self.router = self.router.register_component(component);
-        }
+        self.setup.add_components(components);
         self
     }
 
     /// Registers modal handlers (`#[modal]`), one or a tuple.
     pub fn modals(mut self, modals: impl IntoModals) -> Self {
-        for modal in modals.into_modals() {
-            self.modals.push(Prefix {
-                text: modal.prefix(),
-                owner: self.router.owner(),
-            });
-            self.router = self.router.register_modal(modal);
-        }
+        self.setup.add_modals(modals);
         self
     }
 
@@ -339,7 +317,7 @@ impl HttpBotBuilder {
         F: Fn(crate::interaction::ctx::Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
         Fut: Future<Output = crate::error::Result> + MaybeSend + 'static,
     {
-        self.router = self.router.unknown_command(handler);
+        self.setup.set_unknown_command(handler);
         self
     }
 
@@ -354,12 +332,11 @@ impl HttpBotBuilder {
         Fut: Future + MaybeSend + 'static,
         Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
     {
-        self.router = self.router.unknown_autocomplete(completer);
+        self.setup.set_unknown_autocomplete(completer);
         self
     }
 
-    /// Adds a [`Plugin`](crate::plugin::Plugin), as
-    /// [`ClientBuilder::plugin`](crate::client::ClientBuilder::plugin) does:
+    /// Adds a [`Plugin`](crate::plugin::Plugin), as `ClientBuilder::plugin` does:
     /// its commands, components, modals, values, middleware and error
     /// handlers work here too, in its own scope, so one plugin serves both
     /// kinds of bot.
@@ -368,8 +345,6 @@ impl HttpBotBuilder {
     /// running client and never run here; [`build`](Self::build) logs a
     /// warning that names them. A plugin that needs a store finds one given
     /// with [`state`](Self::state).
-    ///
-    /// Needs the `gateway` feature, which plugins are part of.
     ///
     /// # Examples
     ///
@@ -399,23 +374,8 @@ impl HttpBotBuilder {
     /// # let _ = bot;
     /// # }
     /// ```
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn plugin(mut self, plugin: impl crate::plugin::Plugin) -> Self {
-        let parts = crate::client::HttpParts {
-            router: std::mem::replace(&mut self.router, Router::new(Arc::clone(&self.clock))),
-            plugins: self.plugins,
-            registered: self.registered,
-            components: self.components,
-            modals: self.modals,
-            idle: self.idle,
-        };
-        let parts = crate::client::ClientBuilder::plugin_for_http(parts, &self.clock, plugin);
-        self.router = parts.router;
-        self.plugins = parts.plugins;
-        self.registered = parts.registered;
-        self.components = parts.components;
-        self.modals = parts.modals;
-        self.idle = parts.idle;
+        crate::plugin::add(&mut self.setup, plugin);
         self
     }
 
@@ -479,7 +439,7 @@ impl HttpBotBuilder {
     /// Provides a shared value to every handler, for a `State<T>`
     /// parameter; see [`Router::state`].
     pub fn state<T: MaybeSend + MaybeSync + 'static>(mut self, value: T) -> Self {
-        self.router = self.router.state(value);
+        self.setup.set_state(value);
         self
     }
 
@@ -543,7 +503,7 @@ impl HttpBotBuilder {
         mut self,
         middleware: impl crate::middleware::Middleware<I>,
     ) -> Self {
-        self.router = self.router.middleware(middleware);
+        self.setup.add_middleware(middleware);
         self
     }
 
@@ -554,7 +514,7 @@ impl HttpBotBuilder {
     /// store it always asks Discord.
     #[cfg(feature = "cache")]
     pub fn external_store(mut self, store: impl rda_cache::ExternalStore) -> Self {
-        self.router = self.router.external_store(store);
+        self.setup.router = self.setup.router.external_store(store);
         self
     }
 
@@ -565,14 +525,14 @@ impl HttpBotBuilder {
     /// seconds by default).
     #[cfg(feature = "cache")]
     pub fn resolver_memo(mut self, memo: crate::resolve::RestMemo) -> Self {
-        self.router = self.router.resolver_memo(memo);
+        self.setup.router = self.setup.router.resolver_memo(memo);
         self
     }
 
     /// Sets the global error handler, replacing an earlier one; see
     /// [`Router::on_error`].
     pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
-        self.router = self.router.on_error(handler);
+        self.setup.router = self.setup.router.on_error(handler);
         self
     }
 
@@ -595,8 +555,11 @@ impl HttpBotBuilder {
     /// # }
     /// ```
     pub fn router(mut self, change: impl FnOnce(Router) -> Router) -> Self {
-        let router = std::mem::replace(&mut self.router, Router::new(Arc::clone(&self.clock)));
-        self.router = change(router);
+        let router = std::mem::replace(
+            &mut self.setup.router,
+            Router::new(Arc::clone(&self.setup.clock)),
+        );
+        self.setup.router = change(router);
         self
     }
 
@@ -708,8 +671,7 @@ impl HttpBotBuilder {
     /// Times requests, deadlines and the signature window by `clock`
     /// instead of the system clock; for tests.
     pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.router = self.router.with_clock(Arc::clone(&clock));
-        self.clock = clock;
+        self.setup.set_clock(clock);
         self
     }
 
@@ -764,72 +726,82 @@ impl HttpBotBuilder {
     /// with `/`, webhook events on the interactions path, or persistent
     /// Views or flows without the signing key (and, for flows, the store)
     /// they need.
-    #[cfg_attr(
-        not(all(feature = "gateway", not(target_arch = "wasm32"))),
-        allow(unused_mut)
-    )]
     pub fn build(mut self) -> std::result::Result<HttpBot, BuildError> {
         let mut problems = Vec::new();
-        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-        {
-            self.router.apply_extensions(&mut problems);
-            problems.append(&mut self.registered.problems);
-            self.registered.log_notes();
-        }
+        self.setup.router.apply_extensions(&mut problems);
+        problems.append(&mut self.setup.registered.problems);
+        self.setup.registered.log_notes();
         #[cfg(feature = "i18n")]
         {
             if let Some(locales) = self.locales.take() {
-                self.router = self.router.state(locales);
+                self.setup.router = self.setup.router.state(locales);
             }
-            let own = self.router.states().get::<crate::i18n::Locales>().ok();
-            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            let own = self
+                .setup
+                .router
+                .states()
+                .get::<crate::i18n::Locales>()
+                .ok();
             let own = {
                 // The bot's own texts win over those of its plugins.
-                let mut sets = std::mem::take(&mut self.registered.locales);
+                let mut sets = std::mem::take(&mut self.setup.registered.locales);
                 match own {
                     own if sets.is_empty() => own,
                     own => {
                         sets.splice(0..0, own.map(|own| own.0));
                         if let Some(locales) = crate::i18n::Locales::joined(sets) {
-                            self.router = self.router.state(locales);
+                            self.setup.router = self.setup.router.state(locales);
                         }
-                        self.router.states().get::<crate::i18n::Locales>().ok()
+                        self.setup
+                            .router
+                            .states()
+                            .get::<crate::i18n::Locales>()
+                            .ok()
                     }
                 }
             };
             if let Some(locales) = own {
-                self.router.map_specs(|spec| locales.localize(spec));
+                self.setup.router.map_specs(|spec| locales.localize(spec));
             }
         }
-        check_commands(&self.router, &mut problems);
-        check_prefixes("component", &self.components, &mut problems);
-        check_prefixes("modal", &self.modals, &mut problems);
-        check_view_prefixes(&self.router, &mut problems);
+        check_commands(&self.setup.router, &mut problems);
+        check_prefixes("component", &self.setup.components, &mut problems);
+        check_prefixes("modal", &self.setup.modals, &mut problems);
+        check_view_prefixes(&self.setup.router, &mut problems);
+        let given = crate::plugin::Given {
+            states: self.setup.router.states(),
+            #[cfg(feature = "cache")]
+            cache: None,
+        };
+        crate::plugin::check(&self.setup.plugins, &given, &mut problems);
+        self.setup.router = crate::plugin::provide_toggles(self.setup.router);
         #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
         {
-            let given = crate::plugin::Given {
-                states: self.router.states(),
-                #[cfg(feature = "cache")]
-                cache: None,
-            };
-            crate::plugin::check(&self.plugins, &given, &mut problems);
-            self.router = crate::plugin::provide_toggles(self.router);
             let secret = self.views_secret.take();
-            match crate::client::views_signer(secret, &self.router, &self.clock) {
+            match crate::client::views_signer(secret, &self.setup.router, &self.setup.clock) {
                 Ok(None) => {}
-                Ok(Some(signer)) => self.router = self.router.state(signer),
+                Ok(Some(signer)) => self.setup.router = self.setup.router.state(signer),
                 Err(problem) => problems.push(problem),
             }
-            crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
+            crate::interaction::persistent::check(
+                &self.setup.router,
+                &self.setup.components,
+                &mut problems,
+            );
             #[cfg(feature = "flows")]
-            crate::flow::check(&self.router.states(), &self.components, &mut problems);
-            if !self.idle.is_empty() {
+            crate::flow::check(
+                &self.setup.router.states(),
+                &self.setup.components,
+                &mut problems,
+            );
+            let idle = self.setup.idle();
+            if !idle.is_empty() {
                 tracing::warn!(
                     "plugins of this bot have {}, which never run without a gateway",
-                    self.idle.join(", ")
+                    idle.join(", ")
                 );
             }
-            let states = self.router.states();
+            let states = self.setup.router.states();
             if let Ok(jobs) = states.get::<crate::jobs::Jobs>()
                 && !jobs.is_bound()
             {
@@ -837,7 +809,7 @@ impl HttpBotBuilder {
                     Ok(store) => {
                         let bound = crate::jobs::Jobs::clone(&jobs)
                             .bind(crate::store::Store::clone(&store));
-                        self.router = self.router.state(bound);
+                        self.setup.router = self.setup.router.state(bound);
                     }
                     Err(_) => tracing::warn!(
                         "plugins of this bot have jobs, but it has no store: jobs that its \
@@ -869,25 +841,26 @@ impl HttpBotBuilder {
         if !problems.is_empty() {
             return Err(BuildError::new(problems));
         }
-        for warning in self.router.missing_states() {
+        for warning in self.setup.router.missing_states() {
             tracing::warn!("{warning}");
         }
         if self.owners_skip_permissions
             && let Ok(owners) = self
+                .setup
                 .router
                 .states()
                 .get::<crate::interaction::command::Owners>()
         {
             owners.set_skip_permissions(true);
         }
-        if let Some(warning) = missing_owners(&self.router) {
+        if let Some(warning) = missing_owners(&self.setup.router) {
             tracing::warn!("{warning}");
         }
         Ok(HttpBot {
-            specs: self.router.specs().to_vec(),
+            specs: self.setup.router.specs().to_vec(),
             key: self.key,
-            clock: self.clock,
-            router: Arc::new(self.router),
+            clock: self.setup.clock,
+            router: Arc::new(self.setup.router),
             path: self.path,
             window: self.window,
             config: self.config,
@@ -1068,18 +1041,9 @@ impl HttpBot {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         HttpBotBuilder {
             key,
-            router: Router::new(Arc::clone(&clock)),
-            clock,
+            setup: Registration::new(clock),
             path: DEFAULT_PATH.to_owned(),
             window: None,
-            components: Vec::new(),
-            modals: Vec::new(),
-            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-            plugins: Vec::new(),
-            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-            registered: crate::setup::Registered::default(),
-            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-            idle: Vec::new(),
             #[cfg(feature = "i18n")]
             locales: None,
             config: WorkerConfig::default(),
@@ -1844,10 +1808,10 @@ mod tests {
                     .build(),
             ))
         };
-        let warning = missing_owners(&builder().router).unwrap();
+        let warning = missing_owners(&builder().setup.router).unwrap();
         assert!(warning.contains("`admin stop`, `reload`,"), "{warning}");
         let told = builder().owners([rda_model::id::UserId::new(9).unwrap()]);
-        assert_eq!(missing_owners(&told.router), None);
+        assert_eq!(missing_owners(&told.setup.router), None);
     }
 
     #[test]

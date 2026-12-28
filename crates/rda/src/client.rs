@@ -46,11 +46,11 @@ use rda_store::identify::IdentifyQueue;
 
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Result};
-use crate::event::{Dispatcher, Handlers};
+use crate::event::Dispatcher;
 use crate::health::{Health, HealthMonitor};
 use crate::interaction::mention::CommandIds;
 use crate::interaction::router::Router;
-use crate::setup::{Prefix, Registered};
+use crate::setup::Registration;
 use crate::skew::ClockSkewTracker;
 
 mod build;
@@ -71,7 +71,6 @@ mod metrics;
 mod presence;
 #[cfg(feature = "cache")]
 mod refresh;
-mod register;
 mod reshard;
 mod reshard_tool;
 mod rest_settings;
@@ -83,15 +82,14 @@ mod views_key;
 #[cfg(rda_worker)]
 mod worker;
 
-use self::build::{lacks_members, start_chunking, task_store_warning};
+pub(crate) use self::build::task_store_warning;
+use self::build::{lacks_members, start_chunking};
 pub use self::commands::DevMode;
 use self::commands::{mode_from_env, sync_guild};
 pub(crate) use self::errors::{MissingIntents, ShardStopped};
 pub use self::guild_requests::GatewayRequestError;
 pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;
-#[cfg(feature = "http-mode")]
-pub(crate) use self::register::HttpParts;
 pub use self::rest_settings::RestSettings;
 use self::upkeep::run_purges;
 #[cfg(feature = "cache")]
@@ -112,21 +110,14 @@ const EVENT_SLOTS: usize = 1024;
 #[must_use]
 pub struct ClientBuilder {
     token: Token,
-    clock: Arc<dyn Clock>,
+    /// What the bot consists of; its plugins add to the same.
+    setup: Registration,
     /// The default clock, whose jump detector the client starts; `None`
     /// after [`clock`](Self::clock) replaced it.
     real_clock: Option<RealClock>,
-    router: Router,
     intents: Intents,
-    /// Intents added by `listen` and by plugins, kept apart so
-    /// `intents(..)` does not drop them.
-    listened: Intents,
     /// Intents that are not asked for, whoever needs them.
     left_out: Intents,
-    /// Who asked for the intents in `listened`.
-    listened_by: intent_sources::IntentSources,
-    /// The added plugins, for the checks of `build`.
-    pub(crate) plugins: Vec<crate::plugin::PluginRecord>,
     dev_guild: Option<GuildId>,
     allow_mass_delete: bool,
     clear_commands_if_none: bool,
@@ -136,11 +127,6 @@ pub struct ClientBuilder {
     dev_mode: DevMode,
     strict_accessibility: bool,
     message_nonces: bool,
-    components: Vec<Prefix>,
-    modals: Vec<Prefix>,
-    /// Who registered what, for the checks of `build`.
-    pub(crate) registered: Registered,
-    pub(crate) events: Handlers,
     event_handler_timeout: Duration,
     interaction_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
@@ -148,8 +134,6 @@ pub struct ClientBuilder {
     /// The methods that replaced a handler set before, for the warnings of
     /// `build`.
     replaced: Vec<&'static str>,
-    /// What runs when the last handler has ended.
-    on_stopped: Vec<StoppedHandler>,
     include_own_messages: bool,
     health_address: Option<SocketAddr>,
     /// Whether `/metrics` is served on a non-loopback health server.
@@ -221,7 +205,7 @@ pub struct ClientBuilder {
     views_secret: Option<std::result::Result<rda_rt::crypto::SigningKey, String>>,
 }
 
-type StoppedHandler =
+pub(crate) type StoppedHandler =
     Arc<dyn Fn(Stopped) -> rda_base::rt::BoxFuture<'static, Result> + Send + Sync>;
 
 /// What a handler of [`ClientBuilder::on_stopped`] gets: the bot's shared

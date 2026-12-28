@@ -294,14 +294,9 @@ impl ErrorCtx {
 /// panic, is logged as a failure of the error handler, and the original
 /// error goes on to the next one.
 ///
-#[cfg_attr(
-    feature = "gateway",
-    doc = "[`App::on_error`]: crate::plugin::App::on_error"
-)]
-#[cfg_attr(
-    not(feature = "gateway"),
-    doc = "[`App::on_error`]: crate#feature-flags"
-)]
+/// [`App::on_error`]: crate::plugin::App::on_error
+/// [`Scope`]: super::Scope
+/// [`Router`]: super::Router
 pub trait ErrorHandler: MaybeSend + MaybeSync + 'static {
     /// Handles the error in `ctx`.
     ///

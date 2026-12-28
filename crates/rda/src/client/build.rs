@@ -55,50 +55,59 @@ impl ClientBuilder {
         let mut problems = Vec::new();
         // Without a declared type a handler gets an empty one, not an error.
         if !self
+            .setup
             .router
             .states()
             .contains(std::any::TypeId::of::<crate::config::GuildConfigs>())
         {
-            self.add_state(crate::config::GuildConfigs::new());
+            self.setup.add_state(crate::config::GuildConfigs::new());
         }
-        self.router.apply_extensions(&mut problems);
+        self.setup.router.apply_extensions(&mut problems);
         #[cfg(feature = "i18n")]
         {
             // The bot's own texts win over those of its plugins.
-            let mut sets = std::mem::take(&mut self.registered.locales);
+            let mut sets = std::mem::take(&mut self.setup.registered.locales);
             if let Some(own) = self.locales.take() {
                 sets.insert(0, Arc::new(own));
             }
             if let Some(locales) = crate::i18n::Locales::joined(sets) {
-                self.router.map_specs(|spec| locales.localize(spec));
-                self.router = self.router.state(locales);
+                self.setup.router.map_specs(|spec| locales.localize(spec));
+                self.setup.router = self.setup.router.state(locales);
             }
         }
-        problems.append(&mut self.registered.problems);
-        self.bind_jobs(&mut problems);
-        check_commands(&self.router, &mut problems);
-        check_guild_commands(&self.router, &mut problems);
-        self.bind_tasks();
-        self.bind_expiry();
-        check_prefixes("component", &self.components, &mut problems);
-        check_prefixes("modal", &self.modals, &mut problems);
-        check_view_prefixes(&self.router, &mut problems);
+        problems.append(&mut self.setup.registered.problems);
+        self.setup.bind_jobs(&mut problems);
+        check_commands(&self.setup.router, &mut problems);
+        check_guild_commands(&self.setup.router, &mut problems);
+        self.setup.bind_tasks();
+        self.setup.bind_expiry();
+        check_prefixes("component", &self.setup.components, &mut problems);
+        check_prefixes("modal", &self.setup.modals, &mut problems);
+        check_view_prefixes(&self.setup.router, &mut problems);
         #[cfg(any(feature = "gateway", feature = "flows"))]
         self.add_views_signer(&mut problems);
         #[cfg(feature = "gateway")]
-        crate::interaction::persistent::check(&self.router, &self.components, &mut problems);
+        crate::interaction::persistent::check(
+            &self.setup.router,
+            &self.setup.components,
+            &mut problems,
+        );
         #[cfg(feature = "flows")]
-        crate::flow::check(&self.router.states(), &self.components, &mut problems);
+        crate::flow::check(
+            &self.setup.router.states(),
+            &self.setup.components,
+            &mut problems,
+        );
         crate::plugin::check(
-            &self.plugins,
+            &self.setup.plugins,
             &crate::plugin::Given {
-                states: self.router.states(),
+                states: self.setup.router.states(),
                 #[cfg(feature = "cache")]
                 cache: self.cache.clone(),
             },
             &mut problems,
         );
-        self.registered.log_notes();
+        self.setup.registered.log_notes();
         let shards = self
             .shards
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
@@ -143,7 +152,13 @@ impl ClientBuilder {
             (None, Ok(_)) => None,
         };
         #[cfg(feature = "persist")]
-        if self.persistence.is_some() && self.router.states().get::<crate::store::Store>().is_err()
+        if self.persistence.is_some()
+            && self
+                .setup
+                .router
+                .states()
+                .get::<crate::store::Store>()
+                .is_err()
         {
             problems.push(
                 "`persist_sessions` needs a store to save the sessions in; add one with \
@@ -152,21 +167,24 @@ impl ClientBuilder {
             );
         }
         #[cfg(feature = "gateway")]
-        if let Ok(store) = self.router.states().get::<crate::store::Store>() {
-            store.note_toggleable(self.router.toggleable_plugins());
+        if let Ok(store) = self.setup.router.states().get::<crate::store::Store>() {
+            store.note_toggleable(self.setup.router.toggleable_plugins());
             #[cfg(not(target_arch = "wasm32"))]
             if self.real_clock.is_none() {
-                store.follow(&self.clock);
+                store.follow(&self.setup.clock);
             }
         }
-        self.router = crate::plugin::provide_toggles(self.router);
-        self.events.settle(&self.router);
+        self.setup.router = crate::plugin::provide_toggles(self.setup.router);
+        self.setup.events.settle(&self.setup.router);
         let command_ids = CommandIds::default();
         let shard_handles = Arc::new(std::sync::Mutex::new(Vec::new()));
         let presences = presence::Presences::new(Arc::clone(&shard_handles));
         let router = self
+            .setup
             .router
-            .state(crate::event::EventWaiters::new(Arc::clone(&self.clock)))
+            .state(crate::event::EventWaiters::new(Arc::clone(
+                &self.setup.clock,
+            )))
             .state(command_ids.clone())
             .state(crate::shards::Shards::new(Arc::clone(&shard_handles)))
             .state(presences.clone())
@@ -209,17 +227,18 @@ impl ClientBuilder {
             router.add_dev_guild(guild);
         }
         let wants_messages = self
+            .setup
             .events
             .handles(rda_model::gateway::EventKind::MessageCreate);
         #[cfg(feature = "cache")]
         let cache_intents = cache_intents(
             self.cache.as_ref(),
-            self.intents | self.listened | self.events.intents(),
+            self.intents | self.setup.listened | self.setup.events.intents(),
         );
         #[cfg(not(feature = "cache"))]
         let cache_intents = Intents::empty();
         #[cfg(feature = "cache")]
-        for note in old_value_notes(&self.events, self.cache.as_ref()) {
+        for note in old_value_notes(&self.setup.events, self.cache.as_ref()) {
             tracing::info!("{note}");
         }
         #[cfg(feature = "cache")]
@@ -240,15 +259,15 @@ impl ClientBuilder {
             Some(cache) if self.preflight => {
                 router.state(crate::helpers::preflight::Preflighter::new(
                     Arc::clone(cache),
-                    Arc::clone(&self.clock),
+                    Arc::clone(&self.setup.clock),
                 ))
             }
             _ => router,
         };
         add_prefix_dispatch(
-            &mut self.events,
+            &mut self.setup.events,
             self.prefix.take(),
-            self.intents | self.listened,
+            self.intents | self.setup.listened,
             &router,
             &mut problems,
         );
@@ -256,19 +275,20 @@ impl ClientBuilder {
         for warning in router
             .missing_states()
             .into_iter()
-            .chain(self.events.missing_states(&router.states()))
+            .chain(self.setup.events.missing_states(&router.states()))
         {
             tracing::warn!("{warning}");
         }
-        let wanted = self.intents | self.listened | self.events.intents() | cache_intents;
+        let wanted =
+            self.intents | self.setup.listened | self.setup.events.intents() | cache_intents;
         let intents = wanted - self.left_out;
         if let Some(warning) = hidden_text_warning(wants_messages, intents) {
             tracing::warn!("{warning}");
         }
         let mut intent_sources = intent_sources::IntentSources::default();
         intent_sources.add(self.intents, "`intents(..)`");
-        intent_sources.extend(&self.listened_by);
-        intent_sources.extend(self.events.intent_sources());
+        intent_sources.extend(&self.setup.listened_by);
+        intent_sources.extend(self.setup.events.intent_sources());
         if self.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
             problems.push(
                 "`chunk_guilds` requests every guild's full member list, which needs the \
@@ -293,20 +313,20 @@ impl ClientBuilder {
         if let Ok(members) = router.states().get::<crate::members::MemberSource>() {
             let _ = members.intents.set(intents);
         }
-        let health = Arc::new(HealthMonitor::new(Arc::clone(&self.clock)));
+        let health = Arc::new(HealthMonitor::new(Arc::clone(&self.setup.clock)));
         if let Ok(shards) = router.states().get::<crate::shards::Shards>() {
             shards.watch(&health);
         }
-        let clock_skew = ClockSkewTracker::new(Arc::clone(&self.clock));
+        let clock_skew = ClockSkewTracker::new(Arc::clone(&self.setup.clock));
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
-                clock: self.clock,
+                clock: self.setup.clock,
                 real_clock: self.real_clock,
                 watching: std::sync::atomic::AtomicBool::new(false),
                 commands: router.specs().to_vec(),
                 events: Arc::new(Dispatcher::new(
-                    self.events.clone(),
+                    self.setup.events.clone(),
                     router.states(),
                     self.include_own_messages,
                     router.middleware_chain(),
@@ -317,7 +337,7 @@ impl ClientBuilder {
                 interaction_timeout: self.interaction_timeout,
                 max_concurrent_handlers: self.max_concurrent_handlers,
                 max_concurrent_interactions: self.max_concurrent_interactions,
-                on_stopped: self.on_stopped,
+                on_stopped: self.setup.on_stopped,
                 intents,
                 intent_sources,
                 dev_guild,
@@ -373,6 +393,18 @@ impl ClientBuilder {
                 cache_refresh: self.cache_refresh,
             }),
         })
+    }
+
+    /// Makes the signer of [`views_secret_from_env`](Self::views_secret_from_env)
+    /// with the final clock, or records why it cannot.
+    #[cfg(any(feature = "gateway", feature = "flows"))]
+    pub(super) fn add_views_signer(&mut self, problems: &mut Vec<String>) {
+        let secret = self.views_secret.take();
+        match super::views_signer(secret, &self.setup.router, &self.setup.clock) {
+            Ok(None) => {}
+            Ok(Some(signer)) => self.setup.add_state(signer),
+            Err(problem) => problems.push(problem),
+        }
     }
 }
 
@@ -705,7 +737,7 @@ fn add_prefix_dispatch(
 
 /// The warning about tasks that need a store in a bot without one: they
 /// would never run.
-pub(super) fn task_store_warning(tasks: &crate::tasks::Tasks, has_store: bool) -> Option<String> {
+pub(crate) fn task_store_warning(tasks: &crate::tasks::Tasks, has_store: bool) -> Option<String> {
     let names = tasks.needing_a_store();
     if has_store || names.is_empty() {
         return None;

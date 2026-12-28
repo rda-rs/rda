@@ -61,10 +61,9 @@ needed.
 
 [Plugins](plugins.md) work in both kinds of bot:
 `HttpBot::builder(key).plugin(Moderation)` takes a plugin's commands, forms and
-middleware. Its event handlers and tasks never run there, and plugins need the
-`gateway` feature. Jobs that a plugin's commands enqueue are saved in the
-`Store` given with `.state(store)`; a process with a gateway on the same store
-runs them.
+middleware, also on Cloudflare Workers. Its event handlers and tasks never run
+there. Jobs that its commands enqueue are saved in the `Store` given with
+`.state(store)`; a process with a gateway on the same store runs them.
 
 Without the gateway, what needs gateway events does not exist: event
 handlers, prefix commands, tasks, jobs, the cache, and waiting for a click

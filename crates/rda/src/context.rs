@@ -299,7 +299,6 @@ pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
     ///     }
     /// }
     /// ```
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     fn plugin_enabled<P: crate::plugin::Plugin>(
         &self,
         guild: GuildId,

@@ -216,7 +216,7 @@ pub mod persist;
     not(target_arch = "wasm32")
 ))]
 pub mod playback;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(feature = "framework")]
 pub mod plugin;
 #[cfg(any(
     feature = "framework",
@@ -364,7 +364,6 @@ pub mod prelude {
     // The derive; the trait of the same name comes from `interaction::modal`.
     pub use crate::Modal;
     pub use crate::interaction::component::{Selected, SelectedOne};
-    #[cfg(feature = "gateway")]
     pub use crate::plugin::{App, Plugin, Toggle};
     pub use crate::{Args, Choice, command, component, group, modal};
     pub use crate::{Error, OrUser, Result, ResultExt, bail, ensure};
@@ -494,7 +493,7 @@ pub mod tls {
 
 /// The clock the bot's parts read the time from, and points in time.
 ///
-/// A bot rarely needs more than the durations of the [`prelude`]
+/// A bot rarely needs more than the durations of the `prelude`
 /// (`secs(30)`, `days(7)`) and `ctx.now()`. The rest is for parts built by
 /// hand: a store, a `CustomIdSigner` or a task runner takes a
 /// [`Clock`](time::Clock), which is `RealClock` outside of tests.

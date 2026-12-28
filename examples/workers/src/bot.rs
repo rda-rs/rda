@@ -1,4 +1,4 @@
-//! The Worker: commands, a component and the `fetch` entry point.
+//! The Worker: commands, a plugin and the `fetch` entry point.
 
 use rda::crypto::PublicKey;
 use rda::http_mode::HttpBot;
@@ -48,6 +48,17 @@ fn rolled(sides: i64, seed: u64) -> Reply {
         )]))
 }
 
+/// The die as a plugin: its command and its button in one value, which a bot
+/// with a gateway can add as well.
+struct Dice;
+
+impl Plugin for Dice {
+    fn build(self, app: &mut App) -> Result {
+        app.commands(roll).components(again);
+        Ok(())
+    }
+}
+
 /// The Worker's entry point: every request to the Worker's URL.
 #[event(fetch)]
 async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<Response> {
@@ -61,8 +72,8 @@ async fn fetch(request: Request, env: Env, context: Context) -> worker::Result<R
         // Jobs are saved in the `BotJobs` Durable Object, which runs them.
         let jobs = crate::reminders::register(Jobs::new(rda::workers::job_store(env, "JOBS")?));
         Ok(HttpBot::builder(key)
-            .commands((ping, roll, crate::reminders::remindme))
-            .components(again)
+            .commands((ping, crate::reminders::remindme))
+            .plugin(Dice)
             .state(jobs))
     })
     .await

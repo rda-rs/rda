@@ -465,6 +465,7 @@ mod tests {
     use super::{PluginToggles, Toggle, key};
     use crate::store::Store;
 
+    #[cfg(feature = "gateway")]
     #[test]
     fn a_name_no_toggleable_plugin_has_is_noticed() {
         let store =

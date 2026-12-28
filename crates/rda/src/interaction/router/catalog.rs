@@ -1,6 +1,5 @@
 //! What a bot offers, for its help.
 
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
 use std::fmt;
 use std::sync::{Arc, PoisonError};
@@ -31,7 +30,6 @@ pub(super) struct ListedPlugin {
     /// The plugin's name; `None` for a scope that is no plugin's.
     pub(super) name: Option<&'static str>,
     /// The type of the plugin.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(super) type_id: Option<TypeId>,
     /// The scope it was opened in.
     pub(super) parent: Option<usize>,
@@ -140,7 +138,6 @@ impl Catalog {
 
     /// Every plugin that can be switched off, each with whether it is on by
     /// default.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn all_toggles(&self) -> Vec<(&'static str, bool)> {
         let plugins = self.plugins.read().unwrap_or_else(PoisonError::into_inner);
         plugins
@@ -160,7 +157,6 @@ impl Catalog {
 
     /// The [`toggles`](Self::toggles) of the plugin of type `plugin`; `None`
     /// when it was not added.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn toggles_of(&self, plugin: TypeId) -> Option<Vec<(&'static str, bool)>> {
         let scope = self
             .plugins
@@ -171,7 +167,6 @@ impl Catalog {
         Some(self.toggles(scope))
     }
 
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(super) fn change_plugin(&self, scope: usize, change: impl FnOnce(&mut ListedPlugin)) {
         let mut plugins = self.plugins.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(plugin) = plugins.get_mut(scope) {

@@ -481,7 +481,6 @@ fn view_origin(interaction: &IncomingInteraction) -> Option<Arc<RouteOrigin>> {
 }
 
 /// Moves the last of `items` to `place`, in place of what is there.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(super) fn replace_with_last<T>(items: &mut Vec<T>, place: Option<usize>) {
     if let Some(place) = place.filter(|place| place + 1 < items.len()) {
         drop(items.swap_remove(place));

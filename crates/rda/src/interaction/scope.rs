@@ -59,8 +59,7 @@
     doc = "[`ClientBuilder`]: crate#feature-flags"
 )]
 //!
-#![cfg_attr(feature = "gateway", doc = "[`App`]: crate::plugin::App")]
-#![cfg_attr(not(feature = "gateway"), doc = "[`App`]: crate#feature-flags")]
+//! [`App`]: crate::plugin::App
 
 use std::fmt;
 use std::sync::Arc;
@@ -95,22 +94,8 @@ use crate::middleware::{Chain, Invocation, Middleware, Middlewares, ScopedInvoca
 /// assert!(!scope.is_empty());
 /// ```
 ///
-#[cfg_attr(
-    feature = "gateway",
-    doc = "[`App::on_error`]: crate::plugin::App::on_error"
-)]
-#[cfg_attr(
-    not(feature = "gateway"),
-    doc = "[`App::on_error`]: crate#feature-flags"
-)]
-#[cfg_attr(
-    feature = "gateway",
-    doc = "[`App::middleware`]: crate::plugin::App::middleware"
-)]
-#[cfg_attr(
-    not(feature = "gateway"),
-    doc = "[`App::middleware`]: crate#feature-flags"
-)]
+/// [`App::on_error`]: crate::plugin::App::on_error
+/// [`App::middleware`]: crate::plugin::App::middleware
 #[derive(Clone, Default)]
 #[must_use]
 pub struct Scope {

@@ -992,7 +992,8 @@ need none of it.
   their own, and `ctx.guild_commands()` creates, lists and removes a server's
   commands while the bot runs (`Http::guild_commands` without a context).
 - `HttpBotBuilder::plugin` adds a plugin to a bot that receives its
-  interactions over HTTP.
+  interactions over HTTP. Plugins no longer need the `gateway` feature, so a
+  bot on Cloudflare Workers can use them too.
 - `Fetcher::request` sets headers, asks whether a file has changed
   (`if_none_match`, `if_modified_since`) and gives the answer's status and
   headers (`etag`, `retry_after`).

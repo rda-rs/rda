@@ -18,11 +18,12 @@
 //! while (30 seconds, doubling on each trip, at most 15 minutes); its
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
 //! crashing handler cannot turn every use into a silent failure.
+//!
+//! [`ErrorKind::HandlerTimeout`]: crate::error::ErrorKind::HandlerTimeout
 
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::sync::PoisonError;
 use std::sync::{Arc, OnceLock};
 
@@ -59,7 +60,6 @@ use catalog::ListedPlugin;
 pub(crate) use catalog::{Catalog, Listed};
 pub(crate) use dispatch::before;
 use dispatch::command_type;
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use dispatch::replace_with_last;
 #[cfg(feature = "test-util")]
 pub use error_ctx::ErrorWatch;
@@ -514,7 +514,6 @@ impl Router {
     }
 
     /// Every registered command.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn registered_commands(&self) -> Vec<Arc<dyn Command>> {
         let catalog = self.states.get::<Catalog>();
         let listed = catalog.map(|catalog| catalog.listed()).unwrap_or_default();
@@ -523,7 +522,6 @@ impl Router {
 
     /// Adds `command` as a subcommand of the slash command `group` when the
     /// bot is built; see `App::extend_group`.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn extend_group(&mut self, group: &str, command: Arc<dyn Command>) {
         self.pending_extensions.push(super::extend::Pending {
             group: group.to_owned(),
@@ -534,7 +532,6 @@ impl Router {
 
     /// Adds the subcommands of [`extend_group`](Self::extend_group) to their
     /// groups, now that every command is registered.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(crate) fn apply_extensions(&mut self, problems: &mut Vec<String>) {
         let Ok(catalog) = self.states.get::<Catalog>() else {
             return;

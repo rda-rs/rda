@@ -26,8 +26,7 @@ impl States {
 
     /// Changes the value of type `T`, made with `T::default()` when there is
     /// none; `false` when it is in use already.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-    pub(crate) fn update<T: Default + Send + Sync + 'static>(
+    pub(crate) fn update<T: Default + MaybeSend + MaybeSync + 'static>(
         &mut self,
         change: impl FnOnce(&mut T),
     ) -> bool {
@@ -107,6 +106,8 @@ impl fmt::Debug for States {
 ///
 /// The field is public so a parameter can destructure it:
 /// `State(db): State<Db>` gives the `Arc<Db>`.
+///
+/// [`Ctx::state`]: super::Ctx::state
 pub struct State<T: ?Sized>(pub Arc<T>);
 
 impl<T: ?Sized> State<T> {

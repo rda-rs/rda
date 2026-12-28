@@ -3,6 +3,7 @@ use super::build::{
 };
 use super::commands::sync_failed;
 use super::*;
+use crate::event::Handlers;
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
 
@@ -636,9 +637,14 @@ fn job_functions_are_saved_in_the_store_given_later() {
     let store = crate::store::Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let mut builder = builder().jobs((Remind,)).store(store.clone());
     let mut problems = Vec::new();
-    builder.bind_jobs(&mut problems);
+    builder.setup.bind_jobs(&mut problems);
     assert!(problems.is_empty(), "{problems:?}");
-    let jobs = builder.router.states().get::<crate::jobs::Jobs>().unwrap();
+    let jobs = builder
+        .setup
+        .router
+        .states()
+        .get::<crate::jobs::Jobs>()
+        .unwrap();
     assert!(jobs.is_bound());
     assert!(jobs.is_registered("remind"));
     assert!(Arc::ptr_eq(jobs.store().kv(), store.kv()));

@@ -845,7 +845,6 @@ async fn http_mode_resolves_through_the_external_store() {
     handler.shutdown().await;
 }
 
-#[cfg(feature = "gateway")]
 #[tokio::test]
 async fn a_plugin_serves_an_http_bot_too() {
     use rda::plugin::{App, Plugin};
@@ -898,6 +897,49 @@ async fn a_plugin_serves_an_http_bot_too() {
         error.contains("needs a store") && error.contains("depends on"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn a_server_switches_a_plugin_of_an_http_bot_off() {
+    use rda::plugin::{App, Plugin, PluginToggles, Toggle};
+    use rda::store::Store;
+
+    struct Music;
+
+    impl Plugin for Music {
+        fn name(&self) -> &'static str {
+            "music"
+        }
+
+        fn build(self, app: &mut App) -> rda::Result {
+            app.toggleable(Toggle::On).commands(ping);
+            Ok(())
+        }
+    }
+
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
+    let signer = Signer::new();
+    let bot = HttpBot::builder(signer.public_key())
+        .plugin(Music)
+        .state(store.clone())
+        .build()
+        .unwrap();
+    let discord = MockDiscord::new();
+    let handler = bot.into_handler(http(&discord));
+    let guild = rda_model::id::GuildId::new(5).unwrap();
+    let toggles = PluginToggles::new(&store);
+    for (id, on, answer) in [
+        (1, true, "Pong!"),
+        (2, false, "This feature is turned off in this server."),
+        (3, true, "Pong!"),
+    ] {
+        toggles.set("music", guild, on).await.unwrap();
+        let body = command(id, "ping");
+        let response = handler.handle(handler_request(&signer, &body, 0)).await;
+        let text = String::from_utf8_lossy(response.body()).into_owned();
+        assert!(text.contains(answer), "{text}");
+    }
+    handler.shutdown().await;
 }
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

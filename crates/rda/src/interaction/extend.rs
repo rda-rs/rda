@@ -24,14 +24,9 @@ use crate::setup::Owner;
 
 // discord: developers/interactions/application-commands.mdx, "Application
 // Command Object": a command has at most 25 options, subcommands included.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 const MAX_SUBCOMMANDS: usize = 25;
 
 /// A subcommand waiting for its group to be registered.
-#[cfg_attr(
-    not(all(feature = "gateway", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 pub(super) struct Pending {
     pub(super) group: String,
     pub(super) command: Arc<dyn Command>,
@@ -42,20 +37,12 @@ pub(super) struct Pending {
 #[derive(Clone)]
 pub(super) struct Added {
     pub(super) name: String,
-    #[cfg_attr(
-        not(all(feature = "gateway", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
     pub(super) command: Arc<dyn Command>,
     /// The scopes of its plugins that are not the group's as well,
     /// outermost first.
     pub(super) scopes: Vec<Scope>,
     /// The plugin scope that added it.
     pub(super) scope: Option<usize>,
-    #[cfg_attr(
-        not(all(feature = "gateway", not(target_arch = "wasm32"))),
-        allow(dead_code)
-    )]
     pub(super) owner: Owner,
 }
 
@@ -68,7 +55,6 @@ impl Extensions {
         self.0.get(group)?.get(name).cloned()
     }
 
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub(super) fn add(&mut self, group: &str, added: &[Added]) {
         let commands = self.0.entry(group.to_owned()).or_default();
         for added in added {
@@ -78,7 +64,6 @@ impl Extensions {
 }
 
 /// The subcommands by group, in the order they were added.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(super) fn by_group(pending: Vec<Pending>) -> Vec<(String, Vec<Pending>)> {
     let mut groups: Vec<(String, Vec<Pending>)> = Vec::new();
     for pending in pending {
@@ -91,7 +76,6 @@ pub(super) fn by_group(pending: Vec<Pending>) -> Vec<(String, Vec<Pending>)> {
 }
 
 /// The problems of subcommands whose group is not registered.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(super) fn missing(group: &str, added: &[Pending]) -> Vec<String> {
     added
         .iter()
@@ -108,7 +92,6 @@ pub(super) fn missing(group: &str, added: &[Pending]) -> Vec<String> {
 
 /// The ones of `added` that `group`, registered by `owner`, can take; the
 /// others go to `problems`.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub(super) fn check(
     group: &dyn Command,
     owner: Owner,
@@ -159,7 +142,6 @@ pub(super) fn check(
 }
 
 /// The names of the subcommands and subcommand groups of `spec`.
-#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 fn subcommands(spec: &CommandSpec) -> Vec<String> {
     spec.normalized()
         .as_value()
@@ -172,19 +154,11 @@ fn subcommands(spec: &CommandSpec) -> Vec<String> {
 }
 
 /// A group with subcommands from elsewhere.
-#[cfg_attr(
-    not(all(feature = "gateway", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 pub(super) struct Extended {
     group: Arc<dyn Command>,
     added: Vec<Added>,
 }
 
-#[cfg_attr(
-    not(all(feature = "gateway", not(target_arch = "wasm32"))),
-    allow(dead_code)
-)]
 impl Extended {
     pub(super) fn new(group: Arc<dyn Command>, added: Vec<Added>) -> Self {
         Self { group, added }

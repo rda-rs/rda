@@ -96,26 +96,53 @@
 //! at run time; this is how a feature is switched off without a restart.
 //! [`PluginToggles::set_everywhere`] switches one off for the whole bot.
 //!
+//! # Without a gateway connection
+//!
+//! A bot that gets its interactions over HTTP adds plugins with
+//! `HttpBotBuilder::plugin`; a plugin crate that is meant for such bots too
+//! needs only the `framework` feature of `rda`. The methods of [`App`] for
+//! what needs a connection or a running process (events, intents, tasks,
+//! jobs, Views, flows, saved guild settings) come with the `gateway`
+//! feature. When a bot over HTTP is built with that feature, they can be
+//! called, but its event handlers and tasks never run, which `build` warns
+//! about.
+//!
 //! # Ready-made plugins
 //!
 //! [`ReactionRoles`] hands out roles for reactions on messages.
+//!
+//! [`ClientBuilder`]: crate::client::ClientBuilder
+//! [`ClientBuilder::plugin`]: crate::client::ClientBuilder::plugin
+//! [`ClientBuilder::plugin_fn`]: crate::client::ClientBuilder::plugin_fn
+//! [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+//! [`ReactionRoles`]: reaction_roles::ReactionRoles
 
+// The docs also name what only a bot with a gateway has.
+#![cfg_attr(
+    not(all(feature = "gateway", not(target_arch = "wasm32"))),
+    allow(rustdoc::broken_intra_doc_links)
+)]
+
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 mod reaction_roles;
 pub(crate) mod toggle;
 
 use std::any::TypeId;
 
-use rda_base::rt::MaybeSend;
+use rda_base::rt::{MaybeSend, MaybeSync};
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
 
-use crate::client::{ClientBuilder, IntoCommands, IntoComponents, IntoModals};
 use crate::error::Result;
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use crate::event::{Event, EventCtx, EventFn};
 use crate::interaction::ctx::States;
 use crate::interaction::router::{Catalog, ErrorHandler, Router};
 use crate::middleware::{Invocation, Middleware, point};
+use crate::setup::{IntoCommands, IntoComponents, IntoModals, Registration};
 
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 pub use reaction_roles::{ReactionRoleMode, ReactionRoles};
 pub(crate) use toggle::Gate;
 pub use toggle::{PluginToggles, Toggle, ToggleablePlugin};
@@ -132,6 +159,9 @@ pub use toggle::{PluginToggles, Toggle, ToggleablePlugin};
 /// The trait has no async methods: `build` only registers things. Work
 /// that needs the connection belongs in an event handler, such as one for
 /// [`Ready`](crate::event::Ready).
+///
+/// [`ClientBuilder::plugin`]: crate::client::ClientBuilder::plugin
+/// [`ClientBuilder::plugin_fn`]: crate::client::ClientBuilder::plugin_fn
 pub trait Plugin: MaybeSend + 'static {
     /// The plugin's name, used in [`BuildError`](crate::client::BuildError)
     /// messages and to find a plugin added twice. Defaults to the type's
@@ -145,6 +175,8 @@ pub trait Plugin: MaybeSend + 'static {
     /// added with [`ClientBuilder::plugin_fn`] are exempt from this check:
     /// their name is the enclosing function's, which several closures can
     /// share.)
+    ///
+    /// [`ClientBuilder::plugin_fn`]: crate::client::ClientBuilder::plugin_fn
     fn name(&self) -> &'static str {
         core::any::type_name::<Self>()
     }
@@ -158,6 +190,9 @@ pub trait Plugin: MaybeSend + 'static {
     /// its settings are invalid. [`ClientBuilder::build`] then fails with a
     /// [`BuildError`](crate::client::BuildError) naming the plugin and
     /// quoting the error.
+    ///
+    /// [`ClientBuilder::plugin`]: crate::client::ClientBuilder::plugin
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     fn build(self, app: &mut App<'_>) -> Result;
 }
 
@@ -226,43 +261,43 @@ pub(crate) fn provide_toggles(router: Router) -> Router {
 }
 
 /// Adds `plugin` to `builder`: records it and runs its `build`.
-pub(crate) fn add<P: Plugin>(builder: &mut ClientBuilder, plugin: P) {
+pub(crate) fn add<P: Plugin>(setup: &mut Registration, plugin: P) {
     let record = PluginRecord::new::<P>(plugin.name(), false);
-    set_up(builder, record, |app| plugin.build(app));
+    set_up(setup, record, |app| plugin.build(app));
 }
 
 /// Adds the closure plugin `build` to `builder`: records it, named after
 /// the closure's type (the enclosing function's path), and runs it.
-pub(crate) fn add_fn<F>(builder: &mut ClientBuilder, build: F)
+pub(crate) fn add_fn<F>(setup: &mut Registration, build: F)
 where
     F: FnOnce(&mut App<'_>) -> Result + 'static,
 {
     let record = PluginRecord::new::<F>(core::any::type_name::<F>(), true);
-    set_up(builder, record, build);
+    set_up(setup, record, build);
 }
 
 /// Records the plugin `record` and runs its `build` in its own scope.
 fn set_up(
-    builder: &mut ClientBuilder,
+    setup: &mut Registration,
     record: PluginRecord,
     build: impl FnOnce(&mut App<'_>) -> Result,
 ) {
-    let index = builder.plugins.len();
+    let index = setup.plugins.len();
     let (name, type_id) = (record.name, record.type_id);
-    builder.plugins.push(record);
+    setup.plugins.push(record);
     // Everything the plugin registers belongs to its scope, inside the
     // scope of the plugin that added it, if any.
-    let (outer, scope) = builder.router_mut().open_scope();
-    builder.router_mut().name_plugin(scope, name, type_id);
+    let (outer, scope) = setup.router_mut().open_scope();
+    setup.router_mut().name_plugin(scope, name, type_id);
     let mut app = App {
-        builder: &mut *builder,
+        setup: &mut *setup,
         index,
         scope,
     };
     let built = build(&mut app);
-    builder.router_mut().close_scope(outer);
+    setup.router_mut().close_scope(outer);
     if let Err(error) = built {
-        builder.plugins[index].failure = Some(error.to_string());
+        setup.plugins[index].failure = Some(error.to_string());
     }
 }
 
@@ -411,10 +446,13 @@ fn dependency_cycle(plugins: &[PluginRecord]) -> Option<Vec<&'static str>> {
 /// registers (its [scope](crate::interaction::scope)), including what the
 /// plugins it adds register. Settings that belong to the whole bot (token, clock, dev guild,
 /// cache policy, health server) are only on [`ClientBuilder`].
+///
+/// [`ClientBuilder`]: crate::client::ClientBuilder
+/// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
 #[must_use = "an App registers through its methods; it does nothing by itself"]
 pub struct App<'a> {
-    builder: &'a mut ClientBuilder,
-    /// The plugin being set up, in `builder.plugins`.
+    setup: &'a mut Registration,
+    /// The plugin being set up, in `setup.plugins`.
     index: usize,
     /// The plugin's scope in the router.
     scope: usize,
@@ -431,7 +469,7 @@ impl std::fmt::Debug for App<'_> {
 impl App<'_> {
     /// The [name](Plugin::name) of the plugin being set up.
     pub fn name(&self) -> &'static str {
-        self.builder.plugins[self.index].name
+        self.setup.plugins[self.index].name
     }
 
     /// The time now, by the client's clock, for example to remember since
@@ -441,30 +479,38 @@ impl App<'_> {
     /// # Panics
     ///
     /// When the clock is outside the years 0000 to 9999.
+    ///
+    /// [`ClientBuilder::clock`]: crate::client::ClientBuilder::clock
     pub fn now(&self) -> rda_model::timestamp::Timestamp {
-        self.builder.now()
+        self.setup.now()
     }
 
     /// Registers `commands`: one `#[command]`/`#[group]` or a tuple of them.
     /// Works like [`ClientBuilder::commands`]; names must be unique across
     /// the whole bot, plugins included.
+    ///
+    /// [`ClientBuilder::commands`]: crate::client::ClientBuilder::commands
     pub fn commands(&mut self, commands: impl IntoCommands) -> &mut Self {
-        self.builder.add_commands(commands);
+        self.setup.add_commands(commands);
         self
     }
 
     /// Registers `#[component]` handlers: one or a tuple of them. Works
     /// like [`ClientBuilder::components`]; a prefix that overlaps one of
     /// another plugin is a build error.
+    ///
+    /// [`ClientBuilder::components`]: crate::client::ClientBuilder::components
     pub fn components(&mut self, components: impl IntoComponents) -> &mut Self {
-        self.builder.add_components(components);
+        self.setup.add_components(components);
         self
     }
 
     /// Registers `#[modal]` submission handlers: one or a tuple of them.
     /// Works like [`ClientBuilder::modals`].
+    ///
+    /// [`ClientBuilder::modals`]: crate::client::ClientBuilder::modals
     pub fn modals(&mut self, modals: impl IntoModals) -> &mut Self {
-        self.builder.add_modals(modals);
+        self.setup.add_modals(modals);
         self
     }
 
@@ -524,8 +570,10 @@ impl App<'_> {
     ///     .expect("a valid setup");
     /// assert_eq!(client.commands().len(), 1);
     /// ```
+    ///
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     pub fn extend_group(&mut self, group: &str, commands: impl IntoCommands) -> &mut Self {
-        self.builder.add_to_group(group, commands);
+        self.setup.add_to_group(group, commands);
         self
     }
 
@@ -534,12 +582,15 @@ impl App<'_> {
     /// later one, from any plugin or the builder, replaces it, and
     /// [`ClientBuilder::build`] logs a warning when a plugin replaced that
     /// of another plugin or of the bot.
+    ///
+    /// [`ClientBuilder::unknown_command`]: crate::client::ClientBuilder::unknown_command
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     pub fn unknown_command<F, Fut>(&mut self, handler: F) -> &mut Self
     where
-        F: Fn(crate::interaction::ctx::Ctx) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result> + Send + 'static,
+        F: Fn(crate::interaction::ctx::Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+        Fut: Future<Output = Result> + MaybeSend + 'static,
     {
-        self.builder.set_unknown_command(handler);
+        self.setup.set_unknown_command(handler);
         self
     }
 
@@ -548,16 +599,18 @@ impl App<'_> {
     /// plugin that handles them with
     /// [`unknown_command`](Self::unknown_command). The bot has one such
     /// completer: a later one replaces it, with a warning as there.
+    ///
+    /// [`ClientBuilder::unknown_autocomplete`]: crate::client::ClientBuilder::unknown_autocomplete
     pub fn unknown_autocomplete<F, Fut>(&mut self, completer: F) -> &mut Self
     where
         F: Fn(crate::interaction::autocomplete::AutocompleteCtx, String) -> Fut
-            + Send
-            + Sync
+            + MaybeSend
+            + MaybeSync
             + 'static,
-        Fut: Future + Send + 'static,
+        Fut: Future + MaybeSend + 'static,
         Fut::Output: crate::interaction::autocomplete::IntoSuggestions,
     {
-        self.builder.set_unknown_autocomplete(completer);
+        self.setup.set_unknown_autocomplete(completer);
         self
     }
 
@@ -565,12 +618,14 @@ impl App<'_> {
     /// [`ClientBuilder::guild_commands`]: for a plugin whose tools belong to
     /// the bot's support server, for example. Names must be unique across
     /// the whole bot.
+    ///
+    /// [`ClientBuilder::guild_commands`]: crate::client::ClientBuilder::guild_commands
     pub fn guild_commands(
         &mut self,
         guilds: impl IntoIterator<Item = GuildId>,
         commands: impl IntoCommands,
     ) -> &mut Self {
-        self.builder.add_guild_commands(guilds, commands);
+        self.setup.add_guild_commands(guilds, commands);
         self
     }
 
@@ -579,8 +634,12 @@ impl App<'_> {
     /// after a restart. The plugin's component middleware, error handler and
     /// [toggle](Self::toggleable) apply to them. Another type with the same
     /// name and version is reported by [`ClientBuilder::build`].
+    ///
+    /// [`ClientBuilder::view`]: crate::client::ClientBuilder::view
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn view<T: crate::interaction::persistent::PersistentView>(&mut self) -> &mut Self {
-        self.builder.add_view::<T>();
+        self.setup.add_view::<T>();
         self
     }
 
@@ -595,10 +654,13 @@ impl App<'_> {
     ///
     /// When a flow's name is invalid or its version is 0 (see
     /// [`Router::flows`](crate::interaction::router::Router::flows)).
-    #[cfg(feature = "flows")]
+    ///
+    /// [`ClientBuilder::flows`]: crate::client::ClientBuilder::flows
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
     pub fn flows(&mut self, flows: impl crate::flow::IntoFlows) -> &mut Self {
         for flow in flows.into_flows() {
-            self.builder.add_flow(flow);
+            self.setup.add_flow(flow);
         }
         self
     }
@@ -607,7 +669,7 @@ impl App<'_> {
     /// and [`Ctx::t`](crate::interaction::ctx::Ctx::t).
     ///
     /// A text comes from the bot's own
-    /// [`locales`](ClientBuilder::locales) if they have its key in the
+    /// [`locales`](crate::client::ClientBuilder::locales) if they have its key in the
     /// user's language, else from the plugins' in the order they were added,
     /// so the bot can reword a plugin's texts. When none has the user's
     /// language, the bot's fallback locale is tried, then the plugins'. Put
@@ -634,7 +696,7 @@ impl App<'_> {
     #[cfg(feature = "i18n")]
     pub fn locales(&mut self, locales: crate::i18n::Locales) -> &mut Self {
         let locales = std::sync::Arc::new(locales);
-        self.builder.registered.locales.push(locales);
+        self.setup.registered.locales.push(locales);
         self
     }
 
@@ -661,9 +723,12 @@ impl App<'_> {
     /// [cluster task](crate::tasks#cluster-tasks): the store knows those by
     /// their names, and with a name that depends on the order of the plugins
     /// one task could go on with the progress of the other.
+    ///
+    /// [`ClientBuilder::tasks`]: crate::client::ClientBuilder::tasks
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn tasks(&mut self, tasks: impl crate::tasks::IntoTasks) -> &mut Self {
         let plugin = self.name();
-        self.builder.add_tasks(tasks, Some(plugin));
+        self.setup.add_tasks(tasks, Some(plugin));
         self
     }
 
@@ -671,7 +736,7 @@ impl App<'_> {
     /// or a [`Jobs`](crate::jobs::Jobs) registry. Works like
     /// [`ClientBuilder::jobs`]: the bot has one `Jobs`, so job names must
     /// be unique across the whole bot, plugins included, and the jobs are
-    /// saved in the bot's [store](ClientBuilder::store). A name used twice is
+    /// saved in the bot's [store](crate::client::ClientBuilder::store). A name used twice is
     /// reported by [`ClientBuilder::build`].
     ///
     /// Give the job functions alone, not a registry with settings: shard
@@ -682,8 +747,12 @@ impl App<'_> {
     /// # Panics
     ///
     /// As for [`ClientBuilder::jobs`].
+    ///
+    /// [`ClientBuilder::jobs`]: crate::client::ClientBuilder::jobs
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn jobs(&mut self, jobs: impl crate::jobs::IntoJobs) -> &mut Self {
-        self.builder.add_jobs(jobs);
+        self.setup.add_jobs(jobs);
         self
     }
 
@@ -698,8 +767,11 @@ impl App<'_> {
     ///
     /// For a value that several plugins add to, use
     /// [`update_state`](Self::update_state).
-    pub fn state<T: Send + Sync + 'static>(&mut self, value: T) -> &mut Self {
-        self.builder.set_state(value);
+    ///
+    /// [`ClientBuilder::state`]: crate::client::ClientBuilder::state
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    pub fn state<T: MaybeSend + MaybeSync + 'static>(&mut self, value: T) -> &mut Self {
+        self.setup.set_state(value);
         self
     }
 
@@ -735,18 +807,23 @@ impl App<'_> {
     ///     Ok(())
     /// }
     /// ```
-    pub fn update_state<T: Default + Send + Sync + 'static>(
+    ///
+    /// [`ClientBuilder::state`]: crate::client::ClientBuilder::state
+    pub fn update_state<T: Default + MaybeSend + MaybeSync + 'static>(
         &mut self,
         change: impl FnOnce(&mut T),
     ) -> &mut Self {
-        self.builder.update_state(change);
+        self.setup.update_state(change);
         self
     }
 
     /// Registers an event handler, like [`ClientBuilder::on`]. The intents
     /// the event needs are added to the client's.
+    ///
+    /// [`ClientBuilder::on`]: crate::client::ClientBuilder::on
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn on<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
-        self.builder.add_handler(handler);
+        self.setup.add_handler(handler);
         self
     }
 
@@ -784,6 +861,7 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn on_enabled<E: Event, M>(&mut self, handler: impl EventFn<E, M>) -> &mut Self {
         let scope = self.scope;
         let gate: crate::event::gated::Gate = std::sync::Arc::new(move |ctx: EventCtx, guild| {
@@ -796,8 +874,8 @@ impl App<'_> {
                 toggle::all_on(&toggles, &plugins, guild).await
             })
         });
-        let owner = self.builder.router_mut().owner();
-        self.builder.events.add_gated(handler, owner, &gate);
+        let owner = self.setup.router_mut().owner();
+        self.setup.events.add_gated(handler, owner, &gate);
         self
     }
 
@@ -826,26 +904,30 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
+    ///
+    /// [`ClientBuilder::on_event_error`]: crate::client::ClientBuilder::on_event_error
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn on_event_error<F, Fut>(&mut self, handler: F) -> &mut Self
     where
         F: Fn(crate::event::EventErrorCtx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
         let handler = crate::event::owned::on_failure(handler);
-        self.builder
-            .events
-            .set_on_failure(Some(self.scope), handler);
+        self.setup.events.set_on_failure(Some(self.scope), handler);
         self
     }
 
     /// Runs `handler` when the bot has stopped, like
     /// [`ClientBuilder::on_stopped`].
+    ///
+    /// [`ClientBuilder::on_stopped`]: crate::client::ClientBuilder::on_stopped
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn on_stopped<F, Fut>(&mut self, handler: F) -> &mut Self
     where
         F: Fn(crate::client::Stopped) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
-        self.builder.add_on_stopped(handler);
+        self.setup.add_on_stopped(handler);
         self
     }
 
@@ -883,11 +965,13 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
+    ///
+    /// [`ClientBuilder::middleware`]: crate::client::ClientBuilder::middleware
     pub fn middleware<I: Invocation>(&mut self, middleware: impl Middleware<I>) -> &mut Self {
         if TypeId::of::<I>() == TypeId::of::<point::Interaction>() {
-            self.builder.add_middleware(middleware);
+            self.setup.add_middleware(middleware);
         } else {
-            self.builder
+            self.setup
                 .router_mut()
                 .plugin_scope_mut(self.scope)
                 .add_any_middleware(middleware);
@@ -937,15 +1021,18 @@ impl App<'_> {
     /// ```
     ///
     /// See [Toggleable plugins](self#toggleable-plugins) for what is gated.
+    ///
+    /// [`ClientBuilder::store`]: crate::client::ClientBuilder::store
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     pub fn toggleable(&mut self, default: Toggle) -> &mut Self {
         let gate = toggle::Gate {
             plugin: self.name(),
             default,
         };
-        let record = &mut self.builder.plugins[self.index];
+        let record = &mut self.setup.plugins[self.index];
         record.toggleable = true;
         record.needs_store = true;
-        let router = self.builder.router_mut();
+        let router = self.setup.router_mut();
         router.note_toggle(self.scope, default == Toggle::On);
         let scope = router.plugin_scope_mut(self.scope);
         scope.add_any_middleware::<point::Command>(gate);
@@ -985,8 +1072,10 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
+    ///
+    /// [`ClientBuilder::on_error`]: crate::client::ClientBuilder::on_error
     pub fn on_error(&mut self, handler: impl ErrorHandler) -> &mut Self {
-        self.builder
+        self.setup
             .router_mut()
             .plugin_scope_mut(self.scope)
             .set_on_error(handler);
@@ -995,9 +1084,12 @@ impl App<'_> {
 
     /// Adds the intents needed to receive `E` without a handler, like
     /// [`ClientBuilder::listen`].
+    ///
+    /// [`ClientBuilder::listen`]: crate::client::ClientBuilder::listen
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn listen<E: Event>(&mut self) -> &mut Self {
         let source = format!("the plugin `{}`", self.name());
-        self.builder
+        self.setup
             .add_intents(crate::event::intents_of::<E>(), source);
         self
     }
@@ -1007,24 +1099,31 @@ impl App<'_> {
     /// the builder and of every plugin are combined, so each plugin gets
     /// what it asked for. Privileged intents must also be enabled in the
     /// developer portal.
+    ///
+    /// [`ClientBuilder::intents`]: crate::client::ClientBuilder::intents
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn intents(&mut self, intents: Intents) -> &mut Self {
         let source = format!("the plugin `{}`", self.name());
-        self.builder.add_intents(intents, source);
+        self.setup.add_intents(intents, source);
         self
     }
 
     /// Adds another plugin, like [`ClientBuilder::plugin`]: its `build`
     /// runs at once, before the rest of this plugin's.
+    ///
+    /// [`ClientBuilder::plugin`]: crate::client::ClientBuilder::plugin
     pub fn plugin(&mut self, plugin: impl Plugin) -> &mut Self {
-        add(self.builder, plugin);
+        add(self.setup, plugin);
         self
     }
 
     /// Adds a closure as another plugin, like
     /// [`ClientBuilder::plugin_fn`]: it runs at once, before the rest of
     /// this plugin's `build`.
+    ///
+    /// [`ClientBuilder::plugin_fn`]: crate::client::ClientBuilder::plugin_fn
     pub fn plugin_fn(&mut self, build: impl FnOnce(&mut App<'_>) -> Result + 'static) -> &mut Self {
-        add_fn(self.builder, build);
+        add_fn(self.setup, build);
         self
     }
 
@@ -1062,7 +1161,7 @@ impl App<'_> {
     /// }
     /// ```
     pub fn ensure<P: Plugin>(&mut self, plugin: P) -> &mut Self {
-        let plugins = &self.builder.plugins;
+        let plugins = &self.setup.plugins;
         if plugins
             .iter()
             .any(|known| known.type_id == TypeId::of::<P>())
@@ -1070,10 +1169,10 @@ impl App<'_> {
             return self;
         }
         let (by, index) = (self.name(), plugins.len());
-        let scope = self.builder.router_mut().enter_scope(None);
-        add(self.builder, plugin);
-        self.builder.router_mut().enter_scope(scope);
-        self.builder.plugins[index].ensured_by = Some(by);
+        let scope = self.setup.router_mut().enter_scope(None);
+        add(self.setup, plugin);
+        self.setup.router_mut().enter_scope(scope);
+        self.setup.plugins[index].ensured_by = Some(by);
         self
     }
 
@@ -1087,8 +1186,12 @@ impl App<'_> {
     /// overwrite each other's values. The type is also added to the
     /// client's [`GuildConfigs`](crate::config::GuildConfigs), with which the
     /// bot deletes or exports all settings of a guild.
+    ///
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    /// [`ClientBuilder::guild_config`]: crate::client::ClientBuilder::guild_config
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
     pub fn guild_config<T: crate::config::ConfigSection>(&mut self) -> &mut Self {
-        self.builder.declare_guild_config::<T>();
+        self.setup.declare_guild_config::<T>();
         self.requires_store()
     }
 
@@ -1097,8 +1200,11 @@ impl App<'_> {
     /// plugin, before or after this one. When nobody does,
     /// [`ClientBuilder::build`] fails naming this plugin and `T`, instead of
     /// every use failing later.
-    pub fn requires_state<T: Send + Sync + 'static>(&mut self) -> &mut Self {
-        self.builder.plugins[self.index]
+    ///
+    /// [`ClientBuilder::state`]: crate::client::ClientBuilder::state
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
+    pub fn requires_state<T: MaybeSend + MaybeSync + 'static>(&mut self) -> &mut Self {
+        self.setup.plugins[self.index]
             .needs_states
             .push((TypeId::of::<T>(), core::any::type_name::<T>()));
         self
@@ -1124,13 +1230,15 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
+    ///
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     #[cfg(feature = "cache")]
     pub fn requires_cache(
         &mut self,
         what: &'static str,
         keeps: impl Fn(&rda_cache::CachePolicy) -> bool + Send + Sync + 'static,
     ) -> &mut Self {
-        self.builder.plugins[self.index]
+        self.setup.plugins[self.index]
             .needs_cache
             .push((what, Box::new(keeps)));
         self
@@ -1140,8 +1248,10 @@ impl App<'_> {
     /// [`Store`](crate::store::Store). If the client has none,
     /// [`ClientBuilder::build`] fails naming this plugin, instead of its
     /// handlers failing later.
+    ///
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     pub fn requires_store(&mut self) -> &mut Self {
-        self.builder.plugins[self.index].needs_store = true;
+        self.setup.plugins[self.index].needs_store = true;
         self
     }
 
@@ -1154,8 +1264,10 @@ impl App<'_> {
     /// so a plugin must not rely on `P`'s registrations inside its own
     /// `build`. Handlers run only after the client is built, when all
     /// plugins are set up.
+    ///
+    /// [`ClientBuilder::build`]: crate::client::ClientBuilder::build
     pub fn depends_on<P: Plugin>(&mut self) -> &mut Self {
-        self.builder.plugins[self.index]
+        self.setup.plugins[self.index]
             .needs
             .push((TypeId::of::<P>(), core::any::type_name::<P>()));
         self

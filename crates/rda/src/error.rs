@@ -527,11 +527,11 @@ impl Error {
     /// off in the guild ([`App::toggleable`]).
     ///
     #[cfg_attr(
-        feature = "gateway",
+        feature = "framework",
         doc = "[`App::toggleable`]: crate::plugin::App::toggleable"
     )]
     #[cfg_attr(
-        not(feature = "gateway"),
+        not(feature = "framework"),
         doc = "[`App::toggleable`]: crate#feature-flags"
     )]
     pub fn plugin_disabled() -> Self {
@@ -542,7 +542,7 @@ impl Error {
     }
 
     /// The user error for a plugin that is turned off for the whole bot.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[cfg(feature = "framework")]
     pub(crate) fn plugin_unavailable() -> Self {
         Self::user_text(
             crate::texts::NOT_AVAILABLE,

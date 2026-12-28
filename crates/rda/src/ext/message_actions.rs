@@ -389,9 +389,8 @@ impl MoveMembers {
         let mut outcome = BulkOutcome::default();
         let mut users = self.users.into_iter();
         while let Some(user) = users.next() {
-            let request =
-                EditMember::new(self.http.clone(), self.gate.clone(), self.guild, user)
-                    .move_to(self.channel);
+            let request = EditMember::new(self.http.clone(), self.gate.clone(), self.guild, user)
+                .move_to(self.channel);
             match request
                 .reason(self.reason.as_deref().unwrap_or_default())
                 .await
