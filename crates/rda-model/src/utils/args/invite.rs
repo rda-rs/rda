@@ -11,7 +11,7 @@ use crate::str::Str;
 ///
 /// [`parse`](Self::parse) accepts a bare code or an invite link:
 ///
-/// - `discord.gg/{code}`,
+/// - `discord.gg/{code}` or `discord.gg/invite/{code}`,
 /// - `discord.com/invite/{code}` (also on `www.`, `canary.` and `ptb.`),
 /// - `discordapp.com/invite/{code}`, the old domain.
 ///
@@ -46,8 +46,9 @@ pub struct InviteCode(Str);
 // the `discord.com/invite/discord-developers` link). The `discordapp.com`
 // domain is not in the docs; discord.py's `resolve_invite` accepts it, and
 // old links still use it. The character set is discord.py's as well
-// (`[a-zA-Z0-9\-_]+`); the docs give none. The length cap only rejects
-// text that cannot be a code.
+// (`[a-zA-Z0-9\-_]+`); the docs give none. `discord.gg/invite/{code}` is from
+// discord.js (`InvitesPattern`). The length cap only rejects text that cannot
+// be a code.
 const SHORT_HOSTS: [&str; 2] = ["discord.gg", "www.discord.gg"];
 const INVITE_HOSTS: [&str; 5] = [
     "discord.com",
@@ -79,7 +80,7 @@ impl InviteCode {
                     .iter()
                     .any(|known| host.eq_ignore_ascii_case(known))
                 {
-                    path
+                    path.strip_prefix("invite/").unwrap_or(path)
                 } else if INVITE_HOSTS
                     .iter()
                     .any(|known| host.eq_ignore_ascii_case(known))
@@ -155,6 +156,7 @@ mod tests {
             "<https://discord.gg/abc>",
             "https://Discord.GG/abc?event=1",
             "https://www.discord.gg/abc",
+            "https://discord.gg/invite/abc",
             "https://discord.com/invite/abc/?event=1",
             "https://canary.discord.com/invite/abc",
             "https://ptb.discord.com/invite/abc",
@@ -181,6 +183,7 @@ mod tests {
             "https://example.com/invite/abc",
             "https://evil.com/discord.gg/abc",
             "https://discord.gg/abc/def",
+            "https://discord.gg/invite/abc/def",
             "two words",
             "<@80351110224678912>",
             &"a".repeat(101),
