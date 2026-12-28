@@ -7,6 +7,7 @@ use std::future::IntoFuture;
 use rda_base::rt::BoxFuture;
 use rda_http::api::{CreateWebhookRequest, UpdateWebhookRequest};
 use rda_http::client::Http;
+use rda_http::webhook::{WebhookCredentials, WebhookHttp};
 use rda_model::id::{ChannelId, WebhookId};
 use rda_model::limits;
 use rda_model::permissions::Permissions;
@@ -77,6 +78,38 @@ impl CreateWebhook {
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
         self
+    }
+}
+
+impl CreateWebhook {
+    /// Creates the webhook and gives a client to post with it, instead of the
+    /// webhook itself: the same as
+    /// [`WebhookHttp::with_http`] with its credentials.
+    ///
+    /// The webhook stays in the channel until it is deleted. Keep its
+    /// [`WebhookCredentials`] and use it again, as a channel holds only a
+    /// limited number of them.
+    ///
+    /// # Errors
+    ///
+    /// As when the builder is awaited.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// # async fn run(ctx: Ctx, channel: ChannelId) -> Result {
+    /// let webhook = channel.create_webhook(&ctx, "Deploys").client().await?;
+    /// webhook.send("Version 2 is out.").username("Release bot").await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn client(self) -> Result<WebhookHttp> {
+        let http = self.http.clone();
+        let webhook = self.await?;
+        let credentials = WebhookCredentials::try_from(&webhook)
+            .map_err(|error| Error::internal(error.to_string()))?;
+        Ok(WebhookHttp::with_http(&http, credentials))
     }
 }
 

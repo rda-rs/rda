@@ -106,7 +106,7 @@ use rda::cache::{CachePolicy, MemberPolicy};
 Client::from_env()?
     .cache(CachePolicy::default().members(MemberPolicy::all()))
     .intents(Intents::GUILDS | Intents::GUILD_MEMBERS) // privileged
-    .chunk_guilds(true) // asks Discord for the full lists after the start
+    .chunk_guilds() // asks Discord for the full lists after the start
 ```
 
 This costs memory and makes the start slower, so look for a smaller way first:

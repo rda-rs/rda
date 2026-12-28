@@ -4,11 +4,12 @@
 //! enabled whenever its text changes. A completer named with
 //! `#[option(autocomplete = path)]` is an
 //! `async fn(ctx: AutocompleteCtx, typed: String) -> impl IntoSuggestions`:
-//! it gets what was typed so far, can read the other options' partial
-//! values typed with [`AutocompleteCtx::option`], and returns up to 25
-//! suggestions; [`filter`] picks them from a list. Hand-written handlers answer through [`suggest`]. Autocomplete requests
-//! cannot be deferred: the answer must come within about 2.5 seconds, and a
-//! late one is dropped (Discord shows only the latest request anyway).
+//! it gets what was typed so far, can read the partial values of the other
+//! options with [`AutocompleteCtx::partial`], and returns up to 25
+//! suggestions; [`filter`] picks them from a list. Hand-written handlers
+//! answer through [`suggest`]. Autocomplete requests cannot be deferred: the
+//! answer must come within about 2.5 seconds, and a late one is dropped
+//! (Discord shows only the latest request anyway).
 //!
 //! Discord does not force the user to pick a suggestion; any text can be
 //! submitted, so the command still validates the final value.
@@ -121,11 +122,11 @@ impl AutocompleteCtx {
     ///     rda::interaction::autocomplete::filter(list.iter().copied(), &typed)
     /// }
     /// ```
-    pub fn option<T: SlashOption>(&self, name: &str) -> Option<T> {
+    pub fn partial<T: SlashOption>(&self, name: &str) -> Option<T> {
         self.ctx.options().partial(name)
     }
 
-    /// All options, for anything [`option`](Self::option) does not cover.
+    /// All options, for anything [`partial`](Self::partial) does not cover.
     pub fn options(&self) -> Options<'_> {
         self.ctx.options()
     }

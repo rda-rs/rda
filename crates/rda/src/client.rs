@@ -526,8 +526,9 @@ impl ClientBuilder {
         self
     }
 
-    /// Registers `flow`, so handlers can start it and the answers to its
-    /// prompts reach it, also after a restart; see [`Router::flow`] and
+    /// Registers flows: one or a tuple of them, such as `#[flow]` functions.
+    /// Handlers can then start them and the answers to their prompts reach
+    /// them, also after a restart; see [`Router::flow`] and
     /// [`flow`](mod@crate::flow). Needs a [`store`](Self::store) and a
     /// [`custom_id_signer`](Self::custom_id_signer).
     #[cfg(feature = "flows")]
@@ -911,7 +912,7 @@ impl ClientBuilder {
     /// error too (the latter as
     /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout)).
     ///
-    /// Without it they are logged, like the errors of commands: errors made
+    /// Without it these errors are logged, like those of commands: errors made
     /// for a user at INFO, all others at WARN, or on standard error when no
     /// `tracing` subscriber is installed. With it, an error is dealt with when
     /// `handler` returns `Ok`; one that it returns, such as with
@@ -1542,10 +1543,16 @@ impl ClientBuilder {
     ///
     /// let builder = Client::builder(Token::new("token").unwrap())
     ///     .intents(Intents::GUILDS | Intents::GUILD_MEMBERS)
-    ///     .chunk_guilds(true);
+    ///     .chunk_guilds();
     /// ```
-    pub fn chunk_guilds(mut self, enabled: bool) -> Self {
-        self.chunk_guilds = enabled;
+    pub fn chunk_guilds(self) -> Self {
+        self.chunk_guilds_if(true)
+    }
+
+    /// [`chunk_guilds`](Self::chunk_guilds) if `condition` is true, such as a
+    /// setting of the bot; off if it is false.
+    pub fn chunk_guilds_if(mut self, condition: bool) -> Self {
+        self.chunk_guilds = condition;
         self
     }
 
@@ -2950,8 +2957,7 @@ impl ClientBuilder {
     /// Lets the bot's jobs run its cluster tasks, once every plugin has
     /// added its own, and warns about tasks that cannot run.
     fn bind_tasks(&mut self) {
-        let states = self.router.states();
-        let Ok(tasks) = states.get::<crate::tasks::Tasks>() else {
+        let Ok(tasks) = self.router.states().get::<crate::tasks::Tasks>() else {
             return;
         };
         let jobs = self.jobs_or_store();

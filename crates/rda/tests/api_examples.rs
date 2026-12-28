@@ -107,7 +107,6 @@ mod errors {
     #[command(guild_only)]
     pub async fn ban(
         ctx: Ctx,
-        cache: Arc<Cache>,
         #[option(desc = "Who to ban")] target: Member,
         #[option(desc = "Why")] reason: Option<String>,
     ) -> Result {
@@ -116,7 +115,7 @@ mod errors {
             bail!("You can't ban yourself.");
         }
         ensure!(
-            target.bannable(&ctx, &cache)?,
+            target.bannable(&ctx)?,
             "My highest role is below {}.",
             target.display_name()
         );
@@ -622,12 +621,11 @@ mod progressive {
     )]
     pub async fn ban(
         ctx: Ctx,
-        cache: Arc<Cache>,
         #[option(desc = "Who to ban")] target: Member,
         #[option(desc = "Why", max_length = 512)] reason: Option<String>,
     ) -> Result {
         ensure!(
-            target.bannable(&ctx, &cache)?,
+            target.bannable(&ctx)?,
             "I can't ban {}: their role is above mine.",
             target.display_name()
         );

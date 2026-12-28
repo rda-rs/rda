@@ -277,6 +277,74 @@ need none of it.
   the form Discord wants. The builders of `rda::ext` take the bytes as before.
   The `entity_metadata` of stage and voice events, which Discord ignores, is
   gone.
+- **`ctx.reply_view(view)`** takes `.anyone()`, `.user(..)`, `.ephemeral()` and
+  `.with(..)` before the `.await`, and gives a `ViewHandle`; its `message()` is
+  what `reply_view` gave before. `reply_persistent_view(view)` takes the same,
+  so a panel for everyone needs no `persistent_views()?.render(..)`.
+- `AutocompleteCtx::option` is called `partial`, as on `Options`: it gives an
+  `Option`, where `ctx.option(..)?` of a command gives a `Result`.
+- `ErrorCtx::interaction` is called `core`, after the `InteractionCore` it
+  gives; `user_id()`, `channel_id()` and `guild_id()` are new and also know a
+  prefix command.
+- `interaction::collect` has no `ComponentCollector`, `CollectorOptions`,
+  `wait_for_component` and `wait_for_modal` functions any more. They needed
+  parts of the client that a bot does not have; `ctx.wait_for_component(..)`,
+  `ctx.collect_components(..)` and `ctx.modal::<M>()` do the same.
+- **`singleton` of a task is a scope**: `#[task(every = mins(1), singleton)]`
+  becomes `scope = singleton`, and `TaskOptions::singleton()` becomes
+  `.scope(TaskScope::Singleton)`. It and `scope = cluster` were two settings
+  that excluded each other.
+- Dead jobs are chosen with a `JobFilter` everywhere:
+  `jobs.retry_all_dead(Some("remind"), Some(time))` becomes
+  `jobs.retry_all_dead(&JobFilter::new().name("remind").died_since(time))`,
+  and `jobs.dead(50)` becomes `jobs.list_dead(&JobFilter::new()).await?.items`.
+- `interaction::prompt::Answer`, the answer to `ctx.confirm(..)`, is called
+  `ConfirmAnswer`; `Answer` is the one of a flow.
+- `LocalTime::weekday` is a `Weekday` (`Weekday::Monday`) instead of a number;
+  `weekday.number()` gives that.
+- **One trait for the parameters of every handler**: a type of your own that
+  implements `FromContext` is a parameter of commands (also with a prefix form),
+  components, forms, events, tasks, jobs and flows. `Extract` and
+  `FromEventCtx` stay for values that need the command or event itself;
+  `FlowExtract` is gone.
+- The builder of a form is called `Form` (`builders::modal::Form`, also in the
+  prelude); `Modal` is the trait of a typed form and its derive macro.
+- What needs a user takes a `User` or a member too: `guild.ban(&ctx, &member)`,
+  `guild.add_role(&ctx, &member, &role)`, `.user(&user)` of a question or a
+  View. They take `impl Into<UserId>`, which an ID still is; only a value that
+  the call itself converted (`"..".parse()?`, `id.into()`) needs its type
+  named now.
+- `resolve::ResolvedMember`, the deprecated name of `AnyMember`, is gone.
+- Switches that are off by default take no `bool`: `chunk_guilds()` instead of
+  `chunk_guilds(true)`, and `unique_args()` of `JobOptions`. With a condition
+  there are `chunk_guilds_if(..)` and `unique_args_if(..)`.
+- `ClientBuilder` and `App` have only `.flows(..)`, which takes one flow or a
+  tuple of them, as `.commands(..)` does; `.flow(..)` is gone.
+- `PollWinner` has one `emoji` instead of `emoji_id`, `emoji_name` and
+  `emoji_animated`.
+- **One handler for the errors of events**: `on_event_error` is async and gets
+  an `EventErrorCtx`, as `App::on_event_error` in a plugin.
+  `.on_event_error(|error, event| ..)` becomes
+  `.on_event_error(async |failed: EventErrorCtx| ..)` with `failed.error()` and
+  `failed.event()`; return `Ok(())` when the error is dealt with, or
+  `failed.propagate()` to have it logged. In the same way `Tasks::on_error`
+  gets one `TaskErrorCtx`, and `WebhookEvents::on_error` is async and gets a
+  `WebhookEventErrorCtx`.
+- **The moderation helpers need no `cache`**: `target.bannable(&ctx)?`,
+  `moderation_block(&ctx, action)?`, `can_moderate(&ctx, moderator, &target,
+  action)?` and so on read the client's cache through `ctx`. Remove the
+  argument, and the handler's `Arc<Cache>` if nothing else uses it.
+- **A `Member` of an interaction knows its server** (`guild_id`):
+  `member.display_avatar_url()` and `avatar_url()` take no argument, and
+  `.author(&member)` shows the avatar of the server, which it left out.
+  `Member::embed_author(guild)` is gone; pass `&member`. `Resolved::new` and
+  `Options::from_data` take the server's ID in place of a `bool`.
+- **Form handlers are their own type.** `.modals(..)` and `register_modal`
+  take only `#[modal]` functions, and `.components(..)` only `#[component]`
+  ones: the wrong one compiled and never ran. Without macros, make a form
+  handler with `ModalHandlerBuilder` instead of `ComponentBuilder`; a type of
+  your own implements `ModalHandler` instead of `Component`, and what takes
+  form handlers takes `impl IntoModals`.
 - `rda-postgres`: `PostgresLedger` takes and returns an `EntitlementId` and an
   `ApplicationId` instead of two numbers that could be swapped.
 - `rda-gateway`: the notices with fields in `Lifecycle` need `..` in a `match`.
@@ -420,6 +488,36 @@ need none of it.
   `rda::rt::TaskHandle` (what `ctx.spawn` returns) and `BoxFuture`,
   `rda::skew::ClockSkew` and `SkewWarning`, and
   `rda::interaction::collect::EndReason`.
+- `HttpBotBuilder` has `store(..)` and `middleware(..)`, as `ClientBuilder`
+  does.
+- The macros take `desc` and `description` for the same key everywhere: in
+  `#[command]`, `#[option]`, `#[group]` and `#[input]`.
+- The prelude has `Jobs`, `Separator`, `Thumbnail`, `CachePolicy`,
+  `MemberPolicy` and `WebhookCredentials`.
+- `Reply` and `Container` have `.button(..)`, `.buttons(..)` and
+  `.select(..)`, which make the rows themselves; `Container::empty()` starts one
+  without components.
+- A `Duration` option of a command takes `min` and `max`:
+  `#[option(desc = "How long", min = secs(10), max = days(1))]`.
+- A cached server answers the common questions itself: `cache.guild(id)?`
+  has `guild()`, `name()`, `role(id)`, `channel_named(..)` and more, so
+  `.structure()` is only needed for reads that must fit together.
+- A placeholder of a custom ID can be an `Option`: `page:{filter}` with
+  `filter: Option<RoleId>`.
+- A typed form can be titled and labelled when it opens, such as in the user's
+  language: `ctx.modal::<Report>().form(|form| form.title(..))`, with
+  `Form::title`, `relabel` and `describe`.
+- `channel.create_webhook(&ctx, "Deploys").client().await?` makes a webhook and
+  gives the client that posts with it.
+- A `#[derive(Args)]` group with `#[args(prefix)]` works in commands with a
+  prefix form.
+- `flow.pick::<Plan>("plan", "Which plan?")` asks with a button per variant of
+  a `#[derive(Choice)]` enum and returns the variant.
+- `check_target(&ctx, &member, action)`: one line that makes sure both the
+  moderator and the bot may kick, ban, time out or manage a member, and tells
+  the moderator why not. It asks Discord for what is not cached, so it works
+  in HTTP mode. `Resolver::moderation_block_for` and
+  `moderation_block_for_bot` give the reason for answers of your own.
 - `GuildLeft`, the event for deleting what is stored about a server: the bot
   left, was removed, or the server is gone. With a store that outlives the
   process it also comes for servers left while the bot was offline, at the
@@ -1281,6 +1379,8 @@ need none of it.
 
 ### Fixed
 
+- `types = [..]` of an `Attachment` option is checked for files of a message
+  too, not only in the slash form of a command.
 - A call whose connection was lost while a move to another channel got no
   answer could end instead of going back to its channel, and its tracks and
   queue with it.

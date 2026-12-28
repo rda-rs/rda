@@ -268,7 +268,7 @@ async fn guilds_without_all_members_are_requested_automatically() {
 
     // Without the members intent the build fails.
     let error = Client::builder(Token::new("test.token").unwrap())
-        .chunk_guilds(true)
+        .chunk_guilds()
         .components(
             rda::interaction::builder::ComponentBuilder::new("v:mine")
                 .handler(|_: rda::interaction::component::ComponentCtx| async { Ok(()) }),
@@ -281,7 +281,7 @@ async fn guilds_without_all_members_are_requested_automatically() {
     let client = Client::builder(Token::new("test.token").unwrap())
         .intents(Intents::GUILDS | Intents::GUILD_MEMBERS)
         .cache(CachePolicy::default().members(MemberPolicy::all()))
-        .chunk_guilds(true)
+        .chunk_guilds()
         .listen::<Ready>()
         .build()
         .unwrap();

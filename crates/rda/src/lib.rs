@@ -342,7 +342,7 @@ pub mod prelude {
         all(feature = "gateway", not(target_arch = "wasm32")),
         all(feature = "worker-09", target_arch = "wasm32")
     ))]
-    pub use crate::jobs::{Job, JobCtx};
+    pub use crate::jobs::{Job, JobCtx, Jobs};
     pub use crate::monetization::{ApplicationIdExt, EntitlementExt};
     pub use crate::store::Store;
     #[cfg(feature = "gateway")]
@@ -379,7 +379,7 @@ pub mod prelude {
     pub use rda_http::builders::upload::Upload;
     pub use rda_http::builders::{AllowedMentions, Embed, Reply};
     pub use rda_http::client::Http;
-    pub use rda_http::webhook::WebhookHttp;
+    pub use rda_http::webhook::{WebhookCredentials, WebhookHttp};
     pub use rda_model::channel::{Channel, ChannelType};
     pub use rda_model::color::Color;
     pub use rda_model::format::Mention;
@@ -1774,7 +1774,9 @@ pub mod __private {
         all(feature = "worker-09", target_arch = "wasm32")
     ))]
     pub use crate::jobs::{Backoff, Job, JobCtx, JobHandler, JobOptions, JobPriority, Misfire};
-    pub use crate::middleware::command as command_middleware;
+    pub use crate::middleware::{
+        command as command_middleware, component as component_middleware, modal as modal_middleware,
+    };
     #[cfg(feature = "gateway")]
     pub use crate::tasks::{Overlap, TaskCtx, TaskHandler, TaskMisfire, TaskOptions, TaskScope};
 

@@ -2,7 +2,7 @@
 
 use rda_model::gateway::{DispatchEvent, EventKind, MessageCreate};
 use rda_model::id::{ChannelId, EmojiId, GuildId, MessageId};
-use rda_model::message::{EmbedType, MessageEmbed, MessageType};
+use rda_model::message::{EmbedType, MessageEmbed, MessageType, ReactionEmoji};
 
 use super::{Event, EventImpl};
 
@@ -48,12 +48,8 @@ pub struct PollWinner {
     pub answer_id: u32,
     /// The answer's text.
     pub text: Option<String>,
-    /// The answer's custom emoji, if it has one.
-    pub emoji_id: Option<EmojiId>,
-    /// The answer's emoji name (a Unicode emoji, or a custom emoji's name).
-    pub emoji_name: Option<String>,
-    /// Whether the answer's custom emoji is animated.
-    pub emoji_animated: bool,
+    /// The answer's emoji, if it has one.
+    pub emoji: Option<ReactionEmoji>,
 }
 
 impl PollEnded {
@@ -77,9 +73,15 @@ impl PollEnded {
         let winner = answer.map(|answer_id| PollWinner {
             answer_id,
             text: field("victor_answer_text").map(str::to_owned),
-            emoji_id: number("victor_answer_emoji_id").and_then(EmojiId::new),
-            emoji_name: field("victor_answer_emoji_name").map(str::to_owned),
-            emoji_animated: field("victor_answer_emoji_animated") == Some("true"),
+            emoji: field("victor_answer_emoji_name").map(|name| {
+                match number("victor_answer_emoji_id").and_then(EmojiId::new) {
+                    Some(id) if field("victor_answer_emoji_animated") == Some("true") => {
+                        ReactionEmoji::custom(id, name).animated()
+                    }
+                    Some(id) => ReactionEmoji::custom(id, name),
+                    None => ReactionEmoji::unicode(name),
+                }
+            }),
         });
         Some(Self {
             channel_id: message.channel_id,
@@ -201,8 +203,7 @@ mod tests {
         let winner = ended.winner.unwrap();
         assert_eq!(winner.answer_id, 2);
         assert_eq!(winner.text.as_deref(), Some("Pizza"));
-        assert_eq!(winner.emoji_name.as_deref(), Some("🍕"));
-        assert!(winner.emoji_id.is_none() && !winner.emoji_animated);
+        assert_eq!(winner.emoji, Some(ReactionEmoji::unicode("🍕")));
     }
 
     #[test]
