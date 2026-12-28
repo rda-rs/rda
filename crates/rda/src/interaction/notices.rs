@@ -26,6 +26,7 @@ enum Kind {
     Late,
     AnsweredElsewhere,
     NoAnswer,
+    ErrorNotAnswered,
     NoHandler,
 }
 
@@ -94,7 +95,7 @@ impl Notices {
         const TEXT: &str = "an error handler returned `Ok` without answering, so the user got a \
              note that the interaction failed; answer with `ctx.reply(..)` or \
              `ctx.reply_default()`, or return `ctx.propagate()`";
-        if self.is_first(Kind::NoAnswer, handler) {
+        if self.is_first(Kind::ErrorNotAnswered, handler) {
             warn(handler, None, TEXT);
         } else {
             tracing::debug!(handler, "{TEXT}");
@@ -221,6 +222,11 @@ mod tests {
         assert!(notices.is_first(Kind::NoAnswer, "ping"));
         assert!(!notices.is_first(Kind::NoAnswer, "ping"));
         assert!(notices.is_first(Kind::Late, "ping"));
+        notices.error_not_answered("ping");
+        assert!(
+            !notices.is_first(Kind::ErrorNotAnswered, "ping"),
+            "logged, though the handler itself was named before"
+        );
         for index in 0..2 * REMEMBERED {
             notices.is_first(Kind::NoHandler, &index.to_string());
         }
