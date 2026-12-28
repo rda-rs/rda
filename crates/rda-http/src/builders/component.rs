@@ -580,6 +580,24 @@ impl Check {
         Ok(())
     }
 
+    /// Checks that no other component has the same `id`.
+    // discord: developers/components/reference.mdx, "Anatomy of a
+    // Component": `id` is unique within the message; 0 counts as not set.
+    fn number(&mut self, path: &str, number: Option<u32>) -> Result<(), ValidationError> {
+        let Some(number) = number.filter(|number| *number != 0) else {
+            return Ok(());
+        };
+        if self.numbers.contains(&number) {
+            return Err(ValidationError::invalid(
+                path,
+                "another component of the message has the same `id`; give each its own or leave \
+                 it out",
+            ));
+        }
+        self.numbers.push(number);
+        Ok(())
+    }
+
     fn visit(
         &mut self,
         component: &Component,
@@ -593,15 +611,7 @@ impl Check {
         if let Some(id) = component.custom_id() {
             self.custom_id(path, id)?;
         }
-        if let Some(number) = component.number().filter(|number| *number != 0) {
-            if self.numbers.contains(&number) {
-                return Err(ValidationError::invalid(
-                    path,
-                    "another component of the message has the same `id`",
-                ));
-            }
-            self.numbers.push(number);
-        }
+        self.number(path, component.number())?;
         match component {
             Component::ActionRow(row) => {
                 let children = &row.components;
@@ -687,6 +697,9 @@ impl Check {
                 }
                 self.count += texts.len();
                 self.text_chars += texts.map(|text| text.chars().count()).sum::<usize>();
+                for (index, text) in section.texts.iter().enumerate() {
+                    self.number(&format!("{path}.components[{index}]"), text.id)?;
+                }
                 self.visit(
                     &section.accessory,
                     &format!("{path}.accessory"),
@@ -712,6 +725,7 @@ impl Check {
                 menu.check(path)?;
                 for (path, item) in menu.items(path) {
                     self.count += 1;
+                    self.number(&path, item.id)?;
                     if let Some(id) = &item.custom_id {
                         self.custom_id(&path, id)?;
                     }
@@ -2217,6 +2231,35 @@ mod tests {
         assert!(validate(&[text, row]).is_err(), "both have the number 9");
         let error = validate(&[numbered.clone(), numbered]).unwrap_err();
         assert!(error.to_string().contains("same `id`"), "{error}");
+    }
+
+    #[test]
+    fn section_texts_and_menu_items_share_the_numbers_of_the_message() {
+        let section = |first, second, accessory| {
+            let texts = [
+                TextDisplay::new("One").id(first),
+                TextDisplay::new("Two").id(second),
+            ];
+            let button = Button::primary("Go", "go").id(accessory);
+            validate(&[Section::new(texts, button).into()])
+        };
+        assert!(section(1, 2, 3).is_ok());
+        assert!(section(0, 0, 0).is_ok(), "0 is the same as no number");
+        let error = section(1, 1, 3).unwrap_err();
+        assert_eq!(error.path, "components[0].components[1]");
+        let error = section(1, 2, 2).unwrap_err();
+        assert_eq!(error.path, "components[0].accessory");
+
+        let menu = |id| {
+            let items = [
+                MenuItem::new("Kick", "kick").id(4),
+                MenuItem::new("Ban", "ban").id(id),
+            ];
+            validate(&[Component::row([OverflowMenu::new(items)])])
+        };
+        assert!(menu(5).is_ok());
+        let error = menu(4).unwrap_err();
+        assert!(error.path.ends_with("groups[0].components[1]"), "{error}");
     }
 
     #[test]
