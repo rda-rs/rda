@@ -464,7 +464,7 @@ async fn an_expiry_that_fails_is_tried_again() {
             .view::<Tally>()
             .register(tally)
     });
-    // More answers of 500 than one run of the job gets.
+    // As many answers of 500 as one run of the job tries.
     for _ in 0..3 {
         bot.discord()
             .respond(Method::Patch, EDIT, MockResponse::json(500, "{}"));

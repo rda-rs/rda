@@ -302,6 +302,7 @@ impl IntoFuture for EditTemplate {
                 .http
                 .api()
                 .update_guild_template(self.guild, code, body)
+                .idempotent()
                 .await?)
         })
     }

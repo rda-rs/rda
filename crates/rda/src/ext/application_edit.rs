@@ -162,7 +162,12 @@ impl IntoFuture for EditApplication {
             if let Some(image) = self.cover_image {
                 body = body.cover_image(image_data(&image, NO_LIMIT, "cover image")?);
             }
-            Ok(self.http.api().update_my_application(body).await?)
+            Ok(self
+                .http
+                .api()
+                .update_my_application(body)
+                .idempotent()
+                .await?)
         })
     }
 }

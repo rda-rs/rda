@@ -8,6 +8,7 @@ use rda::interaction::{
 };
 use rda_base::time::{Clock, Wall};
 use rda_http::builders::Reply;
+use rda_http::builders::poll::Poll;
 use rda_http::client::Http;
 use rda_http::route::Method;
 use rda_http::transport::TransportErrorKind;
@@ -252,6 +253,25 @@ async fn an_ambiguous_failure_is_sent_once_more_and_concurrent_calls_send_one_in
     a.unwrap();
     b.unwrap();
     assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn filling_a_placeholder_is_tried_again_unless_it_has_a_poll() {
+    let poll = Poll::new("Tea or coffee?").answer("Tea").answer("Coffee");
+    for (reply, tries) in [(Reply::from("done"), 2), (Reply::new().poll(poll), 1)] {
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+        discord.respond(
+            Method::Patch,
+            ORIGINAL,
+            MockResponse::error(502, 0, "bad gateway"),
+        );
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        let responder = responder(&discord, InteractionKind::Command, false);
+        responder.defer(false).await.unwrap();
+        assert_eq!(responder.reply(reply).await.is_ok(), tries == 2);
+        assert_eq!(discord.calls_to(Method::Patch, ORIGINAL).len(), tries);
+    }
 }
 
 #[tokio::test(start_paused = true)]

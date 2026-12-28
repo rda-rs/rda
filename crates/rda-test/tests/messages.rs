@@ -352,10 +352,65 @@ async fn a_message_with_a_nonce_is_sent_again_after_a_server_error() {
     assert_eq!(body["nonce"], "order-7");
     assert_eq!(body["enforce_nonce"], true);
 
-    // Without one, it may have arrived: not repeated.
-    discord.respond(Method::Post, MESSAGES, failed());
+    // A message without one gets its own, the same for every try.
+    let created = || MockResponse::json(200, message_json(30, 20, ""));
+    for _ in 0..2 {
+        discord.respond(Method::Post, MESSAGES, failed());
+        discord.respond(Method::Post, MESSAGES, created());
+        channel.send(&http, "hello").await.unwrap();
+    }
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    let nonces: Vec<serde_json::Value> = calls[2..]
+        .iter()
+        .map(|call| {
+            let body: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
+            assert_eq!(body["enforce_nonce"], true);
+            body["nonce"].clone()
+        })
+        .collect();
+    assert_eq!(nonces.len(), 4);
+    assert_eq!(nonces[0], nonces[1]);
+    assert_eq!(nonces[2], nonces[3]);
+    assert_ne!(nonces[0], nonces[2], "another message, not a repeat");
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_nonces_a_message_that_may_have_arrived_is_not_repeated() {
+    use rda::ext::ChannelIdExt as _;
+
+    let discord = MockDiscord::new();
+    discord.respond(Method::Post, MESSAGES, MockResponse::json(502, "{}"));
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .message_nonces(false)
+        .build(
+            &runtime,
+            Arc::new(TestClock::new(Wall::from_unix_millis(0))),
+        )
+        .unwrap();
+    let channel = ChannelId::new(20).unwrap();
     channel.send(&http, "hello").await.unwrap_err();
-    assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 3);
+    let calls = discord.calls_to(Method::Post, MESSAGES);
+    assert_eq!(calls.len(), 1);
+    let body: serde_json::Value = serde_json::from_slice(&calls[0].body).unwrap();
+    assert!(body.get("nonce").is_none(), "{body}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_edit_is_sent_again_after_a_server_error() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Patch, ONE, MockResponse::json(502, "{}"));
+    discord.respond(
+        Method::Patch,
+        ONE,
+        MockResponse::json(200, message_json(5, 10, "new")),
+    );
+    let http = client(&discord);
+    message(5, 10, "old").edit(&http, "new").await.unwrap();
+    let calls = discord.calls_to(Method::Patch, ONE);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].body, calls[1].body);
 }
 
 #[tokio::test(start_paused = true)]

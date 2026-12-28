@@ -223,9 +223,11 @@ impl IntoFuture for SetVoiceStatus {
             let mut request = if self.status.is_empty() {
                 // The request type cannot say `null`.
                 api.update_voice_channel_status(self.channel, body)
+                    .idempotent()
                     .json(&serde_json::json!({ "status": null }))
             } else {
                 api.update_voice_channel_status(self.channel, body.status(self.status))
+                    .idempotent()
             };
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);

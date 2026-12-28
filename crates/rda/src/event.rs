@@ -1015,6 +1015,7 @@ impl std::future::IntoFuture for MessageReply {
             .await?;
             reply.validate_new_for(&http)?;
             let files = reply.take_files();
+            let reply = crate::ext::repeatable(&http, reply);
             let safe_to_repeat = reply.has_nonce();
             let body = reply.into_message(Some(reference), self.ping_reply);
             Ok(http

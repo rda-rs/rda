@@ -267,7 +267,8 @@ impl IntoFuture for EditSticker {
             let mut request = self
                 .http
                 .api()
-                .update_guild_sticker(self.guild, self.sticker, body);
+                .update_guild_sticker(self.guild, self.sticker, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

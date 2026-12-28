@@ -133,6 +133,7 @@ pub struct ClientBuilder {
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
+    message_nonces: bool,
     components: Vec<Prefix>,
     modals: Vec<Prefix>,
     /// Who registered what, for the checks of `build`.
@@ -1331,6 +1332,20 @@ impl ClientBuilder {
         self
     }
 
+    /// Whether each new channel message without a
+    /// [`nonce`](rda_http::builders::Reply::nonce) gets a random one, so
+    /// that it is sent again after a network error or a server error of
+    /// Discord and still posted once. On by default.
+    ///
+    /// It applies to the REST client [`run`](Client::run) builds; with
+    /// [`run_with_http`](Client::run_with_http), set
+    /// [`HttpBuilder::message_nonces`](rda_http::client::HttpBuilder::message_nonces)
+    /// on your client instead.
+    pub fn message_nonces(mut self, enabled: bool) -> Self {
+        self.message_nonces = enabled;
+        self
+    }
+
     /// Lets a client with no commands remove the registered ones when it
     /// starts.
     ///
@@ -2391,6 +2406,7 @@ impl ClientBuilder {
                 command_sync: self.command_sync,
                 dev_mode: self.dev_mode,
                 strict_accessibility: self.strict_accessibility,
+                message_nonces: self.message_nonces,
                 health,
                 health_address: self.health_address,
                 metrics: metrics::ClientMetrics::new(
@@ -3186,6 +3202,7 @@ struct Inner {
     /// What a dev guild sync does with the global commands.
     dev_mode: DevMode,
     strict_accessibility: bool,
+    message_nonces: bool,
     shutdown: Cancellation,
     /// Wakes the running client to send [`Reload`](crate::event::Reload).
     /// Counts reload requests; each running client watches it.
@@ -3406,6 +3423,7 @@ impl Client {
             command_sync: CommandSyncPolicy::every_start(),
             dev_mode: DevMode::GuildOnly,
             strict_accessibility: false,
+            message_nonces: true,
             components: Vec::new(),
             modals: Vec::new(),
             registered: Registered::default(),
@@ -3922,7 +3940,7 @@ impl Client {
         let inner = &self.inner;
         let tracker = TaskTracker::new();
         let runtime = TokioRuntime::new(tracker.clone());
-        let mut builder = Http::builder(inner.token.clone());
+        let mut builder = Http::builder(inner.token.clone()).message_nonces(inner.message_nonces);
         if inner.strict_accessibility {
             builder = builder.strict_accessibility();
         }

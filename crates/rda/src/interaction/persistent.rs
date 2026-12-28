@@ -369,6 +369,7 @@ impl PersistentViews {
         let edited = http
             .api()
             .update_message(channel, message, reply.into())
+            .idempotent()
             .files(&files)
             .await?;
         self.expire_later(view, channel, message).await;

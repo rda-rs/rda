@@ -607,7 +607,8 @@ impl IntoFuture for EditWelcomeScreen {
             let mut request = self
                 .http
                 .api()
-                .update_guild_welcome_screen(self.guild, body);
+                .update_guild_welcome_screen(self.guild, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

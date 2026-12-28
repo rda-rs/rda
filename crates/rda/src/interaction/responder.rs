@@ -720,9 +720,13 @@ impl Responder {
                 // the handler promised it, and an answer meant for one user
                 // must not become public.
                 if ephemeral || !wanted {
+                    // Discord takes a poll only for a placeholder, which it
+                    // may no longer be the second time.
+                    let repeatable = !reply.has_poll();
                     let message = http
                         .api()
                         .update_original_interaction_response(application, token, reply.into())
+                        .idempotent_if(repeatable)
                         .files(&files)
                         .await
                         .map_err(ResponseError::Http)?;
@@ -882,6 +886,7 @@ impl Responder {
                     .http
                     .api()
                     .update_original_interaction_response(application, token, reply.into())
+                    .idempotent()
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;
@@ -895,6 +900,7 @@ impl Responder {
                     .http
                     .api()
                     .update_followup_message(application, token, source, reply.into())
+                    .idempotent()
                     .files(&files)
                     .await
                     .map_err(ResponseError::Http)?;

@@ -160,6 +160,7 @@ impl IntoFuture for EditOccurrence {
                     api.update_guild_scheduled_event_exception(
                         self.guild, self.event, exception, body,
                     )
+                    .idempotent()
                     .await?
                 }
             })

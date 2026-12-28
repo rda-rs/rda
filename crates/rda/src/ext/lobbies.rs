@@ -181,6 +181,7 @@ impl IntoFuture for SaveLobby {
                 None => api.create_lobby(fill!(CreateLobbyRequest::new())).await?,
                 Some(lobby) => {
                     api.update_lobby(lobby, fill!(UpdateLobbyRequest::new()))
+                        .idempotent()
                         .await?
                 }
             })

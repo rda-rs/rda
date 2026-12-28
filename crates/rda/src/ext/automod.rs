@@ -847,7 +847,8 @@ impl IntoFuture for EditAutoModRule {
             let mut request = self
                 .http
                 .api()
-                .update_auto_moderation_rule(self.guild, self.rule, body);
+                .update_auto_moderation_rule(self.guild, self.rule, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

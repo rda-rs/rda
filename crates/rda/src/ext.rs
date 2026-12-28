@@ -2145,6 +2145,7 @@ impl IntoFuture for SendMessage {
                 To::User(user) => dm_channel(&self.http, user).await?,
             };
             let files = reply.take_files();
+            let reply = repeatable(&self.http, reply);
             let safe_to_repeat = reply.has_nonce();
             let reference = self
                 .answers
@@ -2170,6 +2171,16 @@ impl IntoFuture for SendMessage {
                 sent => Ok(sent?),
             }
         })
+    }
+}
+
+/// The new channel message `reply` with a nonce, unless the client makes
+/// none, so that sending it twice posts it once.
+pub(crate) fn repeatable(http: &Http, reply: Reply) -> Reply {
+    if http.message_nonces() {
+        reply.random_nonce()
+    } else {
+        reply
     }
 }
 
@@ -2883,7 +2894,11 @@ impl<T: AsMessage + ?Sized> MessageExt for T {
             if let Some(author) = message.author_id {
                 gate.others_message(channel, author, Permissions::MANAGE_MESSAGES)?;
             }
-            Ok(http.api().update_message(channel, message.id, body).await?)
+            Ok(http
+                .api()
+                .update_message(channel, message.id, body)
+                .idempotent()
+                .await?)
         })
     }
 
@@ -2989,6 +3004,7 @@ pub(crate) fn edit_message(
         Ok(http
             .api()
             .update_message(channel, message, reply.into())
+            .idempotent()
             .files(&files)
             .await?)
     })
@@ -5907,7 +5923,7 @@ impl IntoFuture for Moderation {
                         Some(nick) => body.nick(nick),
                         None => body.clear_nick(),
                     };
-                    let mut request = http.api().update_my_guild_member(guild, body);
+                    let mut request = http.api().update_my_guild_member(guild, body).idempotent();
                     if let Some(reason) = reason {
                         request = request.reason(reason);
                     }

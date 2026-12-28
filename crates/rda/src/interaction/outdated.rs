@@ -23,6 +23,7 @@ pub(crate) async fn retire(
     let removed = http
         .api()
         .update_message(channel, message, Reply::new().clear_components().into())
+        .idempotent()
         .await;
     // discord: developers/resources/message.mdx, "Edit Message": a message
     // cannot be left empty, which one made of components alone would be.
@@ -37,6 +38,7 @@ pub(crate) async fn retire(
     };
     http.api()
         .update_message(channel, message, reply.into())
+        .idempotent()
         .await?;
     Ok(())
 }

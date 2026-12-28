@@ -520,8 +520,10 @@ impl Reply {
     /// be sent, whatever its text.
     ///
     /// The message helpers of RDA also try such a message again after a
-    /// network error or a server error, which they do not do without a
-    /// nonce because the first try may have arrived.
+    /// network error or a server error. For that they give a message without
+    /// a nonce a [random one](Self::random_nonce), which does nothing for
+    /// work that runs again (see
+    /// [`HttpBuilder::message_nonces`](crate::client::HttpBuilder::message_nonces)).
     ///
     /// Discord remembers a nonce only for a few minutes. Work that runs
     /// again after an hour sends its message again, so save what was sent
@@ -553,6 +555,39 @@ impl Reply {
     /// twice creates it once.
     pub fn has_nonce(&self) -> bool {
         self.nonce.is_some()
+    }
+
+    /// Gives the message a random [`nonce`](Self::nonce) unless it has one,
+    /// so that this one send can be repeated after a network error without
+    /// posting the message twice.
+    ///
+    /// The message helpers of RDA do this themselves. Use it with
+    /// [`create_message`](crate::client::Api::create_message) and
+    /// [`idempotent`](crate::request::Request::idempotent). Sending a clone
+    /// of the result as another message does not work: Discord takes it for
+    /// the same one.
+    ///
+    /// Does nothing on wasm32, which has no source of random numbers of its
+    /// own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    ///
+    /// let first = Reply::new().content("Hello!").random_nonce();
+    /// let second = Reply::new().content("Hello!").random_nonce();
+    /// assert!(first.has_nonce());
+    /// assert_ne!(first, second);
+    /// ```
+    pub fn random_nonce(self) -> Self {
+        if self.has_nonce() || cfg!(target_arch = "wasm32") {
+            return self;
+        }
+        use std::hash::BuildHasher as _;
+        // Every `RandomState` has keys of its own.
+        let random = std::hash::RandomState::new().hash_one(0x6e6f_6e63_u64);
+        self.nonce(format!("{random:016x}"))
     }
 
     /// Makes the message a voice message playing `voice`: attaches the

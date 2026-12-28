@@ -41,7 +41,6 @@ async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
 }
 ```
 
-A message with a nonce is also sent again by itself after a network error.
 A long job can
 save its progress with `ctx.checkpoint(&progress)` and read it back on
 the next attempt with `ctx.saved()`.

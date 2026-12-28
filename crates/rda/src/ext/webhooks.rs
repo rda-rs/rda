@@ -327,7 +327,11 @@ impl IntoFuture for EditWebhook {
             if let Some(image) = &self.avatar {
                 body = body.avatar(image_data(image, AVATAR_MAX, "webhook avatar")?);
             }
-            let mut request = self.http.api().update_webhook(self.webhook, body);
+            let mut request = self
+                .http
+                .api()
+                .update_webhook(self.webhook, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

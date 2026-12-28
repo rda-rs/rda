@@ -651,6 +651,7 @@ impl ReplyHandle {
                     .http()
                     .api()
                     .update_original_interaction_response(application, token, reply.into())
+                    .idempotent()
                     .files(&files)
                     .await?
             }
@@ -659,12 +660,14 @@ impl ReplyHandle {
                     .http()
                     .api()
                     .update_followup_message(application, token, id, reply.into())
+                    .idempotent()
                     .files(&files)
                     .await?
             }
             Route::Bot(http, channel, id) => {
                 http.api()
                     .update_message(channel, id, reply.into())
+                    .idempotent()
                     .files(&files)
                     .await?
             }

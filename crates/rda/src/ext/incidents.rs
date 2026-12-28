@@ -146,10 +146,11 @@ impl IntoFuture for EditIncidentActions {
                     dms.unwrap_or_else(|| kept(now?.dms_disabled_until)),
                 ),
             ]);
-            let request = self.http.api().update_guild_incident_actions(
-                self.guild,
-                UpdateGuildIncidentActionsRequest::new(),
-            );
+            let request = self
+                .http
+                .api()
+                .update_guild_incident_actions(self.guild, UpdateGuildIncidentActionsRequest::new())
+                .idempotent();
             Ok(request.json(&body).await?)
         })
     }

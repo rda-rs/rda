@@ -589,11 +589,15 @@ impl<'a, T> Request<'a, T> {
     /// usually creates something new each time, and a `PATCH` may undo what
     /// somebody changed in between, so the client does not repeat them on
     /// its own. Set this on one that is safe to repeat, such as an edit of
-    /// one of the bot's own messages, or [`create_message`](crate::client::Api::create_message) with
-    /// a [`nonce`](crate::api::CreateMessageRequest::nonce) and
+    /// one of the bot's own messages, or
+    /// [`create_message`](crate::client::Api::create_message) with a
+    /// [`nonce`](crate::api::CreateMessageRequest::nonce) and
     /// [`enforce_nonce`](crate::api::CreateMessageRequest::enforce_nonce)
     /// (what [`Reply::nonce`](crate::builders::Reply::nonce) sets). On any
     /// other `POST` the action may happen twice.
+    ///
+    /// The helpers of the `rda` crate set it for their edits and for new
+    /// channel messages, which get a nonce.
     ///
     /// # Examples
     ///

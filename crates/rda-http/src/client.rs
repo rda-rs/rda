@@ -523,6 +523,7 @@ pub struct HttpBuilder {
     invalid_request_limit: u32,
     coalesce_gets: bool,
     strict_accessibility: bool,
+    message_nonces: bool,
     rest_proxy: Option<RestProxy>,
     metrics: Option<Arc<dyn MetricsSink>>,
     dry_run: Option<DryRun>,
@@ -779,6 +780,24 @@ impl HttpBuilder {
         self
     }
 
+    /// Whether RDA's message helpers give each new channel message a random
+    /// [`nonce`](crate::builders::Reply::nonce) when it has none. On by
+    /// default.
+    ///
+    /// With a nonce a message can be sent again after a network error or a
+    /// server error of Discord: when the first try had arrived after all,
+    /// Discord does not post it twice. Without one the message is lost, or
+    /// at least the helper returns the error.
+    ///
+    /// The nonce is part of the message that Discord returns and sends to
+    /// bots; people do not see it. Turn this off when another program relies
+    /// on messages without a nonce. On wasm32, which has no source of random
+    /// numbers of its own, no nonce is made.
+    pub fn message_nonces(mut self, enabled: bool) -> Self {
+        self.message_nonces = enabled;
+        self
+    }
+
     /// Whether identical `GET` requests in flight at the same time share one
     /// request to Discord. On by default.
     ///
@@ -982,6 +1001,7 @@ impl HttpBuilder {
             flights: Flights::default(),
             coalesce_gets: self.coalesce_gets,
             strict_accessibility: self.strict_accessibility,
+            message_nonces: self.message_nonces,
             own_changes: crate::own_changes::OwnChanges::default(),
             deprecations: crate::deprecation::Warned::default(),
             local: crate::local::LocalTokens::default(),
@@ -1147,6 +1167,7 @@ struct Inner {
     flights: Flights,
     coalesce_gets: bool,
     strict_accessibility: bool,
+    message_nonces: bool,
     /// The permissions this client changed lately.
     own_changes: crate::own_changes::OwnChanges,
     /// The deprecated items this client has warned about.
@@ -1372,6 +1393,12 @@ impl Http {
         self.0.strict_accessibility
     }
 
+    /// Whether new channel messages get a random nonce; see
+    /// [`HttpBuilder::message_nonces`].
+    pub fn message_nonces(&self) -> bool {
+        self.0.message_nonces
+    }
+
     /// Not part of the public API: the changes to roles and permissions this
     /// client made in the last seconds, which a cache may not know yet.
     #[doc(hidden)]
@@ -1540,6 +1567,7 @@ impl Http {
             invalid_request_limit: INVALID_REQUEST_LIMIT,
             coalesce_gets: true,
             strict_accessibility: false,
+            message_nonces: true,
             rest_proxy: None,
             metrics: None,
             dry_run: None,

@@ -1050,6 +1050,7 @@ impl MessageSource {
                 .http
                 .api()
                 .update_message(channel, previous, body)
+                .idempotent()
                 .files(&files)
                 .await
             {
@@ -1063,6 +1064,7 @@ impl MessageSource {
                 }
             }
         }
+        let reply = crate::ext::repeatable(&self.http, reply);
         let safe_to_repeat = reply.has_nonce();
         let body = reply.into_message(reference, false);
         let message = self

@@ -438,7 +438,8 @@ impl IntoFuture for EditRole {
             let mut request = self
                 .http
                 .api()
-                .update_guild_role(self.guild, self.role, body);
+                .update_guild_role(self.guild, self.role, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

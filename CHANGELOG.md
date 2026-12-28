@@ -1426,6 +1426,13 @@ need none of it.
 
 ### Changed
 
+- **Edits and new messages survive a short failure at Discord.** The helpers
+  of `rda::ext`, replies and followup edits send an edit again after a network
+  error or a server error, up to three times. New channel messages are sent
+  again too: each gets a random `nonce`, with which Discord posts it once.
+  `ClientBuilder::message_nonces(false)` and
+  `HttpBuilder::message_nonces(false)` turn the nonces off, and
+  `Reply::random_nonce()` makes one for requests of your own.
 - A command that arrives with a subcommand, option or choice the running
   build does not have, as during a rolling deploy, tells the user "This
   command was changed. Please try again in a moment." (`rda-command-changed`)
@@ -1676,6 +1683,12 @@ need none of it.
 
 ### Fixed
 
+- **A request right after the bot changed its own permissions is sent.** The
+  permission preflight used the cache, which had not heard of a role or an
+  overwrite the bot had just changed, and refused the next request with
+  `MissingPermissions`. For five seconds after such a change Discord decides.
+  `add_roles` and `remove_roles` do not build on a cached role list that the
+  bot has just changed either.
 - `create_channel(..).require_tag(true)` works: Discord ignores the flags of
   a new channel, so they are set with a second request.
 - Permissions in a voice channel that the bot or a member is connected to
@@ -1683,12 +1696,6 @@ need none of it.
 - A bot without `persist_sessions` ends its gateway sessions when it stops,
   so Discord shows it offline at once.
 - `check_target` asks Discord for the server when a member has a role that
-- **A request right after the bot changed its own permissions is sent.** The
-  permission preflight used the cache, which had not heard of a role or an
-  overwrite the bot had just changed, and refused the next request with
-  `MissingPermissions`. For five seconds after such a change Discord decides.
-  `add_roles` and `remove_roles` do not build on a cached role list that the
-  bot has just changed either.
   is newer than the copy at hand. In HTTP mode, a moderator could act on
   somebody above them for up to ten seconds.
 - With `CachePolicy::thread_members`, the cache knows the permissions of

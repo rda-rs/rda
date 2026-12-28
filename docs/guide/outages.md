@@ -37,7 +37,9 @@ and Discord (proxies, firewalls, DNS) and at Discord's status page.
 
 When part of Discord's API has an outage, requests fail slowly: each
 waits for a timeout or a server error, and reads are tried up to three
-times. Retries are capped for the whole client: within ten seconds at
+times. So are edits and new messages sent with RDA's helpers; a random
+[nonce](messages.md) on each message keeps Discord from posting it
+twice. Retries are capped for the whole client: within ten seconds at
 most a tenth of the requests sent, and at least five per second, so
 they never multiply the load on a struggling API. To keep a bot
 responsive, the REST client has circuit breakers

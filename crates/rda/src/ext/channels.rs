@@ -1153,7 +1153,11 @@ impl IntoFuture for EditThread {
             if let Some(after) = self.auto_archive {
                 body = body.auto_archive_duration(after);
             }
-            let mut request = self.http.api().update_channel(self.thread, body.into());
+            let mut request = self
+                .http
+                .api()
+                .update_channel(self.thread, body.into())
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -1569,7 +1573,10 @@ pub(super) async fn with_flags(
         return channel;
     }
     let body = UpdateGuildChannelRequest::new().flags(channel.flags | flags);
-    let mut request = http.api().update_channel(channel.id, body.into());
+    let mut request = http
+        .api()
+        .update_channel(channel.id, body.into())
+        .idempotent();
     if let Some(reason) = reason {
         request = request.reason(reason);
     }
@@ -2020,7 +2027,11 @@ impl IntoFuture for EditChannel {
             if let Some(position) = position {
                 body = body.position(position.into());
             }
-            let mut request = self.http.api().update_channel(self.channel, body.into());
+            let mut request = self
+                .http
+                .api()
+                .update_channel(self.channel, body.into())
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

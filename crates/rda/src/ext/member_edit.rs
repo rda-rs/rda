@@ -328,7 +328,10 @@ impl EditMember {
             };
         }
 
-        let mut request = http.api().update_guild_member(guild, user, body);
+        let mut request = http
+            .api()
+            .update_guild_member(guild, user, body)
+            .idempotent();
         if let Some(reason) = &reason {
             request = request.reason(reason);
         }
@@ -495,7 +498,10 @@ impl AddRoles {
             let mut all = current;
             all.extend(missing);
             let body = UpdateGuildMemberRequest::new().roles(all);
-            let mut request = http.api().update_guild_member(guild, user, body);
+            let mut request = http
+                .api()
+                .update_guild_member(guild, user, body)
+                .idempotent();
             if let Some(reason) = &reason {
                 request = request.reason(reason);
             }
@@ -609,7 +615,9 @@ impl ChangeRoles {
             self.gate.role(self.guild, role, RoleAction::Assign)?;
         }
         let body = UpdateGuildMemberRequest::new().roles(roles);
-        let mut request = api.update_guild_member(self.guild, self.user, body);
+        let mut request = api
+            .update_guild_member(self.guild, self.user, body)
+            .idempotent();
         if let Some(reason) = &self.reason {
             request = request.reason(reason);
         }
@@ -715,7 +723,10 @@ impl RemoveRoles {
         if let Some(current) = current {
             let left = current.into_iter().filter(|role| !roles.contains(role));
             let body = UpdateGuildMemberRequest::new().roles(left);
-            let mut request = http.api().update_guild_member(guild, user, body);
+            let mut request = http
+                .api()
+                .update_guild_member(guild, user, body)
+                .idempotent();
             if let Some(reason) = &reason {
                 request = request.reason(reason);
             }

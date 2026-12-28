@@ -283,7 +283,8 @@ impl IntoFuture for EditSoundboardSound {
             let mut request = self
                 .http
                 .api()
-                .update_guild_soundboard_sound(self.guild, self.sound, body);
+                .update_guild_soundboard_sound(self.guild, self.sound, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

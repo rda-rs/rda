@@ -223,7 +223,8 @@ impl IntoFuture for EditEmoji {
             let mut request = self
                 .http
                 .api()
-                .update_guild_emoji(self.guild, self.emoji, body);
+                .update_guild_emoji(self.guild, self.emoji, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -330,5 +331,6 @@ pub(crate) async fn rename_application_emoji(
     Ok(http
         .api()
         .update_application_emoji(application, emoji, body)
+        .idempotent()
         .await?)
 }

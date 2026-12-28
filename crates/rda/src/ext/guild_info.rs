@@ -171,7 +171,8 @@ impl IntoFuture for EditWidget {
             let mut request = self
                 .http
                 .api()
-                .update_guild_widget_settings(self.guild, body);
+                .update_guild_widget_settings(self.guild, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

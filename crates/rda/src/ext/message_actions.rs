@@ -396,7 +396,7 @@ impl IntoFuture for SwitchInvites {
                 features.push(GuildFeature::InvitesDisabled);
             }
             let body = UpdateGuildRequest::new().features(features);
-            let mut request = api.update_guild(self.guild, body);
+            let mut request = api.update_guild(self.guild, body).idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }

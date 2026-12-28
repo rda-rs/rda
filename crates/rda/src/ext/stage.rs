@@ -206,7 +206,11 @@ impl IntoFuture for EditStageInstance {
             }
             self.gate
                 .channel(self.channel, ChannelAction::Require(MODERATOR))?;
-            let mut request = self.http.api().update_stage_instance(self.channel, body);
+            let mut request = self
+                .http
+                .api()
+                .update_stage_instance(self.channel, body)
+                .idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
@@ -288,7 +292,11 @@ pub(super) fn set_speaker(
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
         let body = UpdateVoiceStateRequest::new().suppress(!speaker);
-        Ok(http.api().update_voice_state(guild, user, body).await?)
+        Ok(http
+            .api()
+            .update_voice_state(guild, user, body)
+            .idempotent()
+            .await?)
     })
 }
 
@@ -300,7 +308,11 @@ pub(super) fn set_my_speaker(
 ) -> BoxFuture<'static, Result> {
     Box::pin(async move {
         let body = UpdateMyVoiceStateRequest::new().suppress(!speaker);
-        Ok(http.api().update_my_voice_state(guild, body).await?)
+        Ok(http
+            .api()
+            .update_my_voice_state(guild, body)
+            .idempotent()
+            .await?)
     })
 }
 
@@ -320,6 +332,10 @@ pub(super) fn request_to_speak(
         } else {
             body.clear_request_to_speak_timestamp()
         };
-        Ok(http.api().update_my_voice_state(guild, body).await?)
+        Ok(http
+            .api()
+            .update_my_voice_state(guild, body)
+            .idempotent()
+            .await?)
     })
 }

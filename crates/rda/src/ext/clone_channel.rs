@@ -269,7 +269,7 @@ impl IntoFuture for SyncOverwrites {
             };
             let body =
                 UpdateGuildChannelRequest::new().permission_overwrites(overwrites_of(&category));
-            let mut request = api.update_channel(self.channel, body.into());
+            let mut request = api.update_channel(self.channel, body.into()).idempotent();
             if let Some(reason) = &self.reason {
                 request = request.reason(reason);
             }
