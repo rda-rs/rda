@@ -175,6 +175,30 @@ async fn replies_read_as_typed_messages() {
     );
 }
 
+/// Pins a message, for which the test sets no answer.
+#[rda::command]
+async fn pin(ctx: rda::interaction::ctx::Ctx) -> Result {
+    let path = "/channels/20/messages/pins/5";
+    ctx.http().raw(rda_http::route::Method::Put, path).await?;
+    ctx.reply("Pinned.").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_missing_answer_is_named_when_a_check_fails() {
+    let bot = TestBot::new(|router| router.register(pin));
+    let out = bot.slash("pin").send().await;
+    let route = "PUT /channels/{channel_id}/messages/pins/{message_id}";
+    assert_eq!(bot.discord().unanswered(), [route]);
+    let failed = std::panic::catch_unwind(|| {
+        out.assert_replied_with("Pinned.");
+    })
+    .unwrap_err();
+    let message = failed.downcast_ref::<String>().unwrap();
+    assert!(message.contains("`discord().respond(..)`"), "{message}");
+    assert!(message.ends_with(route), "{message}");
+}
+
 /// Tells what it knows about an interaction.
 async fn describe(interaction: IncomingInteraction) -> Result {
     let text = |path: &[&str]| {

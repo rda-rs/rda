@@ -59,7 +59,7 @@ use tokio::sync::mpsc;
 use crate::answers::{Answers, answer_interactions};
 use crate::client::Waiting;
 use crate::form::Form;
-use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
+use crate::mock::{MockCall, MockDiscord, MockResponse, api_path, unanswered};
 use crate::sent::{SentMessage, read_body};
 use crate::servers::number;
 
@@ -473,6 +473,7 @@ impl TestBot {
         let _ = done.recv().await;
         let calls = self.discord.calls().split_off(before);
         TestOutcome {
+            unanswered: unanswered(&calls),
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
             origin: Value::Null,
         }
@@ -1612,6 +1613,8 @@ interactions!(crate::client::TestClient);
 #[derive(Clone, Debug)]
 pub struct TestOutcome {
     responses: Vec<Response>,
+    /// The requests to which the mock knew no answer.
+    unanswered: Vec<String>,
     /// The interaction it answers.
     origin: Value,
 }
@@ -1620,13 +1623,16 @@ impl TestOutcome {
     /// What the bot sent for the interaction `id` so far.
     pub(crate) fn of(discord: &MockDiscord, id: &str) -> Self {
         let token = format!("/token-{id}");
-        let sent = discord.calls().into_iter().filter(|call| {
+        let calls = discord.calls();
+        let unanswered = unanswered(&calls);
+        let sent = calls.into_iter().filter(|call| {
             let path = call.path_and_query.split('?').next().unwrap_or_default();
             path.split_once(&token)
                 .is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with('/'))
         });
         Self {
             responses: sent.filter_map(Response::from_call).collect(),
+            unanswered,
             origin: Value::Null,
         }
     }
@@ -1666,7 +1672,8 @@ impl TestOutcome {
     /// # Panics
     ///
     /// When no response carries that text, with a message listing what
-    /// was sent instead.
+    /// was sent instead, and the requests of the bot that the
+    /// [`MockDiscord`] had no answer for.
     #[track_caller]
     pub fn assert_replied_with(&self, content: &str) -> SentMessage {
         if let Some(reply) = self
@@ -1691,8 +1698,18 @@ impl TestOutcome {
                 },
             )
             .collect();
+        // Often the reason: the handler took the 404 for an error.
+        let hint = if self.unanswered.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nThese requests got a 404, because the test does not say what Discord answers; \
+                 set it with `discord().respond(..)`:\n  {}",
+                self.unanswered.join("\n  ")
+            )
+        };
         panic!(
-            "expected a reply with the text {content:?}, but the bot sent {}",
+            "expected a reply with the text {content:?}, but the bot sent {}{hint}",
             if sent.is_empty() {
                 "nothing".to_owned()
             } else {

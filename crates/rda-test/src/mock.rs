@@ -33,6 +33,7 @@ const CREATE_MESSAGE: &str = "/channels/{channel_id}/messages";
 /// - A request with no response answers `404` with Discord's error shape
 ///   (code `0`), and a path no operation matches as well, so a missing setup
 ///   shows up as an error in the test instead of a hang.
+///   [`unanswered`](Self::unanswered) lists these requests.
 /// - [`calls`](Self::calls) lists what was sent, for assertions;
 ///   [`routes`](Self::routes) lists it as `"POST /channels/{channel_id}/messages"`
 ///   lines, and [`sent_messages`](Self::sent_messages) reads the messages
@@ -206,6 +207,29 @@ impl MockDiscord {
         self.lock().calls.iter().map(MockCall::route).collect()
     }
 
+    /// The requests the mock had no response for, which got a `404`: the
+    /// same lines as [`routes`](Self::routes), each of them once. Say what
+    /// Discord answers with [`respond`](Self::respond) or
+    /// [`respond_always`](Self::respond_always), or
+    /// [`respond_file`](Self::respond_file) for a download.
+    ///
+    /// Look here first when a handler fails in a test only. A `404` that you
+    /// have set up, or that the test bots give for something they know not to
+    /// exist, is not in it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_test::mock::MockDiscord;
+    ///
+    /// let discord = MockDiscord::new();
+    /// // ... run the code under test with `discord.transport()` ...
+    /// assert_eq!(discord.unanswered(), Vec::<String>::new());
+    /// ```
+    pub fn unanswered(&self) -> Vec<String> {
+        unanswered(&self.lock().calls)
+    }
+
     /// The messages sent to channels so far
     /// (`POST /channels/{channel_id}/messages`, such as `ChannelId::send`
     /// or `Api::create_message`), in order, with their channel and their
@@ -278,6 +302,7 @@ impl MockDiscord {
             headers: request.headers().clone(),
             body: request.body().clone(),
             answer: Bytes::new(),
+            answered: false,
         };
         let mut state = self.lock();
         let index = state.calls.len();
@@ -300,13 +325,31 @@ impl MockDiscord {
         drop(state);
         // Outside the lock: a responder may look at the mock.
         let response = response.or_else(|| responder.map(|responder| responder(&call)));
+        let answered = response.is_some();
         let response = response.unwrap_or_else(|| {
             MockResponse::error(404, 0, "404: Not Found (no MockDiscord response)")
         });
-        self.lock().calls[index].answer = response.body.clone();
+        {
+            let mut state = self.lock();
+            let call = &mut state.calls[index];
+            call.answer = response.body.clone();
+            call.answered = answered;
+        }
         self.called.notify_waiters();
         (response.delay, response.build())
     }
+}
+
+/// The routes of the requests among `calls` that had no response, each once.
+pub(crate) fn unanswered(calls: &[MockCall]) -> Vec<String> {
+    let mut routes = Vec::new();
+    for call in calls.iter().filter(|call| !call.answered) {
+        let route = call.route();
+        if !routes.contains(&route) {
+            routes.push(route);
+        }
+    }
+    routes
 }
 
 /// What a file is kept under: the host and path of its link.
@@ -398,6 +441,8 @@ pub struct MockCall {
     pub body: Bytes,
     /// The body of the answer.
     answer: Bytes,
+    /// Whether the mock knew what to answer.
+    answered: bool,
 }
 
 impl MockCall {
