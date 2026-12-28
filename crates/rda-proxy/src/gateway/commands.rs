@@ -23,8 +23,9 @@ use rda_gateway::source::command::{self, CommandKind, ShardCommand};
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use tokio::sync::mpsc;
 
-use super::bus::Reader;
+use super::bus::{Bus, Reader};
 use super::health::GatewayStats;
+use super::presence::Presences;
 
 /// How old a member request or voice state may be when its shard gets it;
 /// older ones are dropped, as their sender stopped waiting. Presence updates
@@ -143,20 +144,89 @@ impl Routes {
     }
 }
 
-/// Reads the commands for the shards in `handles` (by shard number) and
-/// sends them, until `cancel` fires. `first` is sent before anything read.
-pub(crate) async fn run(
-    mut reader: Reader,
-    mut first: Vec<ShardCommand>,
-    handles: HashMap<u32, ShardHandle>,
+/// The handles of the shards that serve, by shard number. A shard that was
+/// started again gets a new one, which the commands that wait use too.
+#[derive(Clone)]
+pub(super) struct Handles(Arc<Mutex<Current>>);
+
+struct Current {
+    shards: HashMap<u32, ShardHandle>,
+    /// The shards started again since [`Handles::take_replaced`].
+    replaced: Vec<u32>,
+}
+
+impl Handles {
+    pub(super) fn new(shards: HashMap<u32, ShardHandle>) -> Self {
+        Self(Arc::new(Mutex::new(Current {
+            shards,
+            replaced: Vec::new(),
+        })))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Current> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Shard `shard` was started again, as `handle`.
+    pub(super) fn replace(&self, shard: u32, handle: ShardHandle) {
+        let mut current = self.lock();
+        current.shards.insert(shard, handle);
+        if !current.replaced.contains(&shard) {
+            current.replaced.push(shard);
+        }
+    }
+
+    fn get(&self, shard: u32) -> Option<ShardHandle> {
+        self.lock().shards.get(&shard).cloned()
+    }
+
+    /// A shard started again that this was not told of yet.
+    fn take_replaced(&self) -> Option<u32> {
+        self.lock().replaced.pop()
+    }
+}
+
+/// Where the commands come from.
+pub(super) struct Sources {
+    pub(super) reader: Reader,
+    /// Sent before anything read.
+    pub(super) first: Vec<ShardCommand>,
+    pub(super) broker: Bus,
+    /// The presences the shards identified with.
+    pub(super) presences: Presences,
+}
+
+/// Reads the commands for the shards in `handles` and sends them, until
+/// `cancel` fires.
+pub(super) async fn run(
+    sources: Sources,
+    handles: Handles,
     routes: Arc<Routes>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
     cancel: Cancellation,
 ) {
+    let Sources {
+        mut reader,
+        mut first,
+        broker,
+        presences,
+    } = sources;
     let tracker = TaskTracker::new();
     let mut lines: HashMap<u32, Lines> = HashMap::new();
     loop {
+        // A shard that is back identified with the presence it had at first,
+        // and did not take one that came while it was away.
+        while let Some(shard) = handles.take_replaced() {
+            match super::presence::missed(&broker, shard..shard + 1, &presences).await {
+                Ok(missed) => first.extend(missed),
+                Err(error) => tracing::warn!(
+                    %error,
+                    shard,
+                    "cannot read the presence of a shard that is back; it keeps its first one"
+                ),
+            }
+        }
         let read = if first.is_empty() {
             tokio::select! {
                 () = cancel.cancelled() => break,
@@ -191,16 +261,16 @@ pub(crate) async fn run(
                     clock.mono().saturating_add(ROUTE_TTL),
                 );
             }
-            let Some(handle) = handles.get(&command.shard) else {
-                continue;
-            };
             let shard = command.shard;
+            if handles.get(shard).is_none() {
+                continue;
+            }
             let line = lines.entry(shard).or_insert_with(|| {
                 let (urgent, first) = mpsc::unbounded_channel();
                 let (paced, rest) = mpsc::channel(WAITING);
                 let sender = |received| {
-                    let (handle, clock) = (handle.clone(), Arc::clone(&clock));
-                    send_in_order(shard, handle, received, clock, Arc::clone(&stats))
+                    let (handles, clock) = (handles.clone(), Arc::clone(&clock));
+                    send_in_order(shard, handles, received, clock, Arc::clone(&stats))
                 };
                 let _ = tracker.spawn(sender(Received::Urgent(first)));
                 let _ = tracker.spawn(sender(Received::Paced(rest)));
@@ -278,7 +348,7 @@ impl Received {
 /// Sends the commands of one of a shard's lines in the order they were read.
 async fn send_in_order(
     shard: u32,
-    handle: ShardHandle,
+    handles: Handles,
     mut commands: Received,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
@@ -295,6 +365,9 @@ async fn send_in_order(
             );
             continue;
         }
+        let Some(handle) = handles.get(shard) else {
+            continue;
+        };
         match command::deliver(&handle, command).await {
             Ok(()) => {
                 stats.commands.count("sent");

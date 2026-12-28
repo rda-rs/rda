@@ -373,9 +373,11 @@ async fn serve(
         let _ = shard_tasks.spawn(async move { gate.run_refresh(stop.cancelled()).await });
     }
     let mut forwarding = cancel.child();
+    let serving = current.serving();
+    let mut handles = serving.handles.clone();
     let _ = shard_tasks.spawn(forward_commands(
         broker.clone(),
-        current.serving(),
+        serving,
         Arc::clone(&routes),
         Arc::clone(&clock),
         Arc::clone(&stats),
@@ -418,9 +420,11 @@ async fn serve(
             // Workers route their commands by the new count from now on.
             forwarding.cancel();
             forwarding = cancel.child();
+            let serving = new.serving();
+            handles = serving.handles.clone();
             let _ = shard_tasks.spawn(forward_commands(
                 broker.clone(),
-                new.serving(),
+                serving,
                 Arc::clone(&routes),
                 Arc::clone(&clock),
                 Arc::clone(&stats),
@@ -455,6 +459,9 @@ async fn serve(
         // What the coordinator decided about what happened, if anything.
         let mut action = Action::None;
         tokio::select! {
+            // In this order: the exit of a shard that lost its lease is sent
+            // before the shard is reported back.
+            biased;
             () = &mut signal => break Stopped::Clean,
             error = &mut counting => break Stopped::Failed(partitions_failed(&error)),
             exit = exited.recv() => match exit {
@@ -519,8 +526,23 @@ async fn serve(
                 let slot = current.taken.slots.get(back.index).map(|(shard, _, park)| (*shard, park.clone()));
                 if back.number == current.number
                     && let Some((shard, park)) = slot
-                    && suspended.remove(&shard.number())
+                    && suspended.contains(&shard.number())
                 {
+                    if current.taken.leases.get(back.index).is_none() {
+                        // Lost once more after it was back. The shard has
+                        // not run since, so its last epoch is known.
+                        let (epoch, known) = oneshot::channel();
+                        let _ = epoch.send(back.epoch);
+                        let bringing_back = leasing.take_back(&current, back.index, Some(known));
+                        let returning = returning.clone();
+                        let _ = shard_tasks.spawn(async move {
+                            if let Some(back) = bringing_back.await {
+                                let _ = returning.send(back);
+                            }
+                        });
+                        continue;
+                    }
+                    suspended.remove(&shard.number());
                     let presence = current.presences.get(&shard.number()).cloned();
                     let started = launcher.start(
                         current.number,
@@ -533,18 +555,9 @@ async fn serve(
                         None,
                         &current.cancel,
                     );
-                    current.running.insert(shard.number(), started);
                     // The commands go to the new task from now on.
-                    forwarding.cancel();
-                    forwarding = cancel.child();
-                    let _ = shard_tasks.spawn(forward_commands(
-                        broker.clone(),
-                        current.serving(),
-                        Arc::clone(&routes),
-                        Arc::clone(&clock),
-                        Arc::clone(&stats),
-                        forwarding.clone(),
-                    ));
+                    handles.replace(shard.number(), started.handle.clone());
+                    current.running.insert(shard.number(), started);
                 }
             }
             () = async { prepared.as_ref().expect("guarded").taken.leases.lost().await },
@@ -604,8 +617,7 @@ async fn serve(
                         generation_cancel.clone(),
                     );
                     let _ = shard_tasks.spawn(async move {
-                        let reporting =
-                            report_ready(
+                        let reporting = report_ready(
                             &store,
                             (number, slice.total),
                             slice.start,
@@ -749,13 +761,10 @@ struct RunningShard {
     published: Option<oneshot::Receiver<u64>>,
 }
 
-/// The handles of a generation's shards, by shard number.
-type Handles = std::collections::HashMap<u32, control::ShardHandle>;
-
 /// The shards that send the workers' commands.
 struct Serving {
     shards: Shards,
-    handles: Handles,
+    handles: commands::Handles,
     /// The presences the shards identified with.
     presences: presence::Presences,
 }
@@ -779,11 +788,12 @@ impl Running {
     fn serving(&self) -> Serving {
         Serving {
             shards: self.taken.shards,
-            handles: self
-                .running
-                .iter()
-                .map(|(shard, running)| (*shard, running.handle.clone()))
-                .collect(),
+            handles: commands::Handles::new(
+                self.running
+                    .iter()
+                    .map(|(shard, running)| (*shard, running.handle.clone()))
+                    .collect(),
+            ),
             presences: self.presences.clone(),
         }
     }
@@ -1387,7 +1397,13 @@ async fn forward_commands(
             () = clock.sleep(Duration::from_secs(1)) => {}
         }
     };
-    commands::run(reader, missed, handles, routes, clock, stats, cancel).await;
+    let sources = commands::Sources {
+        reader,
+        first: missed,
+        broker,
+        presences,
+    };
+    commands::run(sources, handles, routes, clock, stats, cancel).await;
 }
 
 /// The saved session of `shard`, if it can be resumed; its cache snapshot
