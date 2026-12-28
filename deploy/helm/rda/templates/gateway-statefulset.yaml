@@ -110,10 +110,8 @@ spec:
               value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
             {{- end }}
             {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
-            - name: RDA_PROXY_NATS_STREAM
-              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
-            - name: RDA_PROXY_NATS_SUBJECT
-              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            - name: RDA_PROXY_NATS_PREFIX
+              value: {{ .Values.gatewayProxy.broker.natsPrefix | quote }}
             {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: RDA_PROXY_MAC_KEY_FILE

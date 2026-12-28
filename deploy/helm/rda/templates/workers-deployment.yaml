@@ -78,10 +78,8 @@ spec:
               value: {{ .Values.gatewayProxy.broker.kafkaSasl | quote }}
             {{- end }}
             {{- if eq .Values.gatewayProxy.broker.kind "nats" }}
-            - name: BOT_NATS_STREAM
-              value: {{ .Values.gatewayProxy.broker.natsStream | quote }}
-            - name: BOT_NATS_SUBJECT
-              value: {{ .Values.gatewayProxy.broker.natsSubject | quote }}
+            - name: BOT_NATS_PREFIX
+              value: {{ .Values.gatewayProxy.broker.natsPrefix | quote }}
             {{- end }}
             {{- if .Values.gatewayProxy.signEnvelopes }}
             - name: BOT_MAC_KEY_FILE

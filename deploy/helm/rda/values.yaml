@@ -261,10 +261,9 @@ gatewayProxy:
     # -- Read the URL from the Secret (`secrets.brokerUrlKey`) instead, for
     # `nats://user:password@...` or `kafka://user:password@...`.
     urlFromSecret: false
-    # -- JetStream stream name prefix; the workers use the same.
-    natsStream: RDA
-    # -- NATS subject prefix; the workers use the same.
-    natsSubject: rda
+    # -- Prefix of the NATS streams (in capitals) and subjects; the workers use
+    # the same.
+    natsPrefix: rda
     # -- Kafka topic prefix; the workers use the same.
     kafkaPrefix: rda
     # -- SASL mechanism for the user in a Kafka URL: `scram-sha-256`,
@@ -336,8 +335,8 @@ gatewayProxy:
 #       -> Broker::redis(url).prefix(..).partitions(..)
 #   with gatewayProxy.broker.kind `nats` or `kafka` also BOT_BROKER (the
 #   kind), BOT_BROKER_URL or BOT_BROKER_URL_FILE, and
-#   BOT_NATS_STREAM, BOT_NATS_SUBJECT
-#       -> Broker::nats_with(NatsLog::builder(url).stream(..).subject(..),
+#   BOT_NATS_PREFIX
+#       -> Broker::nats_with(NatsLog::builder(url).prefix(..),
 #          &Store::redis(..)).partitions(..)
 #   or BOT_KAFKA_PREFIX, BOT_KAFKA_SASL
 #       -> Broker::kafka_with(KafkaLog::builder(brokers).prefix(..)
