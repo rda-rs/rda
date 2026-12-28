@@ -351,7 +351,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
 
             fn options(&self) -> #private::TaskOptions {
                 #[allow(unused_imports)]
-                use #private::{hours, ms, mins, secs};
+                use #private::{days, hours, mins, ms, secs};
                 #options
             }
 
@@ -528,6 +528,32 @@ mod tests {
             hooked.contains(". count (3) . before (warm_up) . after (report :: done)"),
             "{hooked}"
         );
+    }
+
+    #[test]
+    fn a_process_task_can_be_retried() {
+        let item = quote!(
+            async fn import(ctx: TaskCtx) -> Result {
+                Ok(())
+            }
+        );
+        let output = expand(
+            quote!(every = days(1), scope = process, retry(3, secs(5))),
+            item.clone(),
+        )
+        .to_string();
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains(". retry (3 , secs (5))"), "{output}");
+        // `process` is the default, so there is nothing to set.
+        assert!(!output.contains("TaskScope"), "{output}");
+        // The helpers a key may use.
+        assert!(
+            output.contains("{days , hours , mins , ms , secs}"),
+            "{output}"
+        );
+
+        let output = expand(quote!(every = days(1), retry(3, secs(5), 2)), item).to_string();
+        assert!(output.contains("retry(times, delay)"), "{output}");
     }
 
     #[test]

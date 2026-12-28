@@ -504,7 +504,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         quote! {
             fn timeout(&self) -> ::core::option::Option<::core::time::Duration> {
                 #[allow(unused_imports)]
-                use #private::{hours, ms, mins, secs};
+                use #private::{days, hours, mins, ms, secs};
                 ::core::option::Option::Some(#timeout)
             }
         }

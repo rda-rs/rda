@@ -263,7 +263,7 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
 
             fn options(&self) -> #private::JobOptions {
                 #[allow(unused_imports)]
-                use #private::{hours, ms, mins, secs};
+                use #private::{days, hours, mins, ms, secs};
                 #options
             }
 

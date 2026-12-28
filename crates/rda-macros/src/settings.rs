@@ -397,7 +397,7 @@ impl TopLevel {
                     ::core::any::type_name::<Self>(),
                     || {
                     #[allow(unused_imports)]
-                    use #private::{hours, ms, mins, secs};
+                    use #private::{days, hours, mins, ms, secs};
                     ::std::vec![#( #private::Cooldown::#exprs ),*]
                 })
                 .await?;
