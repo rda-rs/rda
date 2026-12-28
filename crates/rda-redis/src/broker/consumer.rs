@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Boot, Clock, Mono};
 use rda_base::trace::{TRACEPARENT, TraceContext};
 use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::source::command::CommandSink;
@@ -19,7 +19,7 @@ use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Hold, Lease, LeaseStore, Renewal, StoreError};
 use redis::{Script, Value};
 use tokio::sync::{Notify, mpsc};
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
 
 use super::command::{Owned, RedisCommands};
 use super::{EntryId, FIELD, RedisBroker};
@@ -84,6 +84,8 @@ const RETRY: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(20);
 /// Acknowledgements sent in one round trip at most.
 const ACK_BATCH: usize = 256;
+/// How many leases are renewed at once.
+const RENEWALS: usize = 32;
 /// The longest a read waits for new events (the upper bound of
 /// [`RedisConsumer::poll`]).
 const MAX_POLL: Duration = Duration::from_secs(5);
@@ -730,6 +732,41 @@ struct Run {
     failed: Mutex<Option<StoreError>>,
 }
 
+/// What the rounds of [`Run::assign`] pass on to the next one.
+struct Round {
+    /// When the next renewals are due.
+    next: Mono,
+    /// When the consumer last joined the group.
+    joined: Boot,
+    /// The partition to look for free ones from.
+    from: u32,
+}
+
+/// Waits for the store call `call`, at most until `until`.
+///
+/// The connection waits two seconds for a reply as it is, but a call also waits
+/// for a lost connection to be opened again, which can take longer than a lease
+/// lasts.
+///
+/// # Errors
+///
+/// Its error, or that the store is unavailable when it did not answer in time.
+async fn within<T>(
+    clock: &dyn Clock,
+    until: Mono,
+    call: impl Future<Output = Result<T, StoreError>>,
+) -> Result<T, StoreError> {
+    // Biased towards the store, so an answer that is there when the time is up
+    // still counts.
+    tokio::select! {
+        biased;
+        result = call => result,
+        () = clock.sleep_until(until) => Err(StoreError::unavailable(
+            "redis: no answer in time",
+        )),
+    }
+}
+
 impl Run {
     /// Names the consumer, creates the group on every partition and opens
     /// the reading connection, retrying until Redis answers; `None` when
@@ -829,8 +866,18 @@ impl Run {
     /// The membership and lease loop.
     async fn assign(&self, cancel: &Cancellation) {
         let every = self.config.lease_ttl / 3;
+        let mut round = Round {
+            next: self.clock.mono(),
+            joined: self.clock.boot(),
+            from: 0,
+        };
         while !cancel.is_cancelled() {
-            if let Err(error) = self.rebalance().await {
+            // Renewals are due every third of the TTL, however long the rest
+            // of a round takes.
+            round.next = self.clock.mono().saturating_add(every);
+            let assigned = self.rebalance(&mut round).await;
+            self.publish_owned();
+            if let Err(error) = assigned {
                 let Some(error) = self.passing(error) else {
                     return;
                 };
@@ -838,129 +885,72 @@ impl Run {
             }
             tokio::select! {
                 () = cancel.cancelled() => return,
-                () = self.clock.sleep(every) => {}
+                () = self.clock.sleep_until(round.next) => {}
             }
         }
     }
 
-    /// Renews the membership and the leases, and moves partitions towards
+    /// Renews the leases and the membership, and moves partitions towards
     /// this consumer's share.
-    async fn rebalance(&self) -> Result<(), StoreError> {
-        // A gateway process may have started, or been set up anew, since.
-        self.config.broker.check_partitions().await?;
+    ///
+    /// Nothing here takes longer than until the next renewals are due: each
+    /// call is given up in time, so one that waits for a connection does not
+    /// cost this consumer the leases it could renew.
+    async fn rebalance(&self, round: &mut Round) -> Result<(), StoreError> {
+        let next = round.next;
         let store = &self.config.broker.store;
         let ttl = self.config.lease_ttl;
-        let members: Value = HEARTBEAT
-            .key(self.members_key())
-            .arg(store.now_arg())
-            .arg(&self.name)
-            .arg(script_ttl(ttl))
-            .invoke_async(&mut store.connection())
-            .await
-            .map_err(unavailable)?;
-        let mut members = reply::array(members, "members")?
-            .into_iter()
-            .map(|member| reply::text(member, "members"))
-            .collect::<Result<Vec<_>, _>>()?;
-        members.sort_unstable();
+        // Once its membership ran out, the others share this consumer's
+        // partitions among them: it lets them have the leases.
+        let failed = if self.clock.boot().saturating_duration_since(round.joined) < ttl {
+            self.renew_leases().await
+        } else {
+            None
+        };
+        let asked = self.clock.boot();
+        let members = async {
+            // A gateway process may have started, or been set up anew, since.
+            self.config.broker.check_partitions().await?;
+            self.heartbeat().await
+        };
+        let members = within(&*self.clock, next, members).await?;
+        round.joined = asked;
         let Some(index) = members.iter().position(|member| *member == self.name) else {
             return Ok(());
         };
         let count = u32::try_from(members.len()).unwrap_or(u32::MAX);
         let index = u32::try_from(index).unwrap_or(0);
         let mine = |partition: u32| partition % count == index;
-        let (now, asked) = (self.clock.mono(), self.clock.boot());
-        let partitions: Vec<u32> = self.held().keys().copied().collect();
-        let mut renewing = JoinSet::new();
-        for partition in partitions {
-            // Decided under the lock the reading loop marks its reads
-            // with, so a read cannot start listing the partition between
-            // the check and the release.
-            let (lease, release) = {
-                let mut held = self.held();
-                let Some(entry) = held.get_mut(&partition) else {
-                    continue;
-                };
-                if entry.leaving.is_none() && !mine(partition) {
-                    // Stop reading and handing out its entries at once,
-                    // even in the middle of a batch, and give it up once
-                    // its events are handled (or after half a TTL).
-                    entry.leaving = Some(now.saturating_add(ttl / 2));
-                    self.leaving.notify_waiters();
-                }
-                // Never while a read lists it or its entries are being
-                // handed out, deadline or not: Redis may still hand that
-                // read entries of the partition, which the next owner
-                // would then read past, and an entry handed out after the
-                // release would be delivered by two consumers at once.
-                // The delivering loop stops at the notification above,
-                // also while it waits for room in a full pipeline, so this
-                // does not wait for a slow handler.
-                let release = entry.leaving.is_some_and(|deadline| {
-                    !entry.reading
-                        && (entry.in_flight.load(Ordering::Acquire) == 0 || now >= deadline)
-                });
-                let lease = entry.hold.lease().clone();
-                if release {
-                    held.remove(&partition);
-                }
-                (lease, release)
-            };
-            if release {
-                self.released(partition);
-                store.release(&lease).await?;
-                continue;
-            }
-            #[cfg(test)]
-            if self.config.fail_renewals.load(Ordering::Acquire) {
-                return Err(StoreError::unavailable("redis: injected failure"));
-            }
-            // Side by side: one after another, the renewals of many
-            // partitions could take longer than the leases last.
-            let store = store.clone();
-            let _ = renewing.spawn(async move { (partition, store.renew(&lease, ttl).await) });
-        }
-        let mut failed = None;
-        while let Some(done) = renewing.join_next().await {
-            let Ok((partition, answer)) = done else {
-                continue;
-            };
-            let renewal = match self.held().get_mut(&partition) {
-                Some(held) => held.hold.renewed(asked, ttl, answer),
-                None => continue,
-            };
-            match renewal {
-                Renewal::Held => {}
-                Renewal::Lost(_) => {
-                    tracing::warn!(partition, "lost a broker partition's lease; stopping there");
-                    self.held().remove(&partition);
-                    self.leaving.notify_waiters();
-                    self.released(partition);
-                }
-                Renewal::Failed(error) => {
-                    failed.get_or_insert(error);
-                }
-            }
-        }
-        if let Some(error) = failed {
-            return Err(error);
-        }
-        for partition in (0..self.config.broker.partitions).filter(|&p| mine(p)) {
+        self.give_up_others(mine, next).await;
+        let partitions = self.config.broker.partitions;
+        let from = round.from;
+        for partition in (from..partitions).chain(0..from).filter(|&p| mine(p)) {
             if self.held().contains_key(&partition) {
                 continue;
+            }
+            // The renewals come first; the rest is taken after them.
+            if self.clock.mono() >= next {
+                break;
             }
             // Before the call, like a renewal: the lease runs from some time
             // before the answer, which can take long.
             let asked = self.clock.boot();
-            let lease = store
-                .acquire(&self.lease_key(partition), &self.name, ttl)
-                .await?;
-            #[cfg(test)]
-            self.clock
-                .sleep(Duration::from_millis(
-                    self.config.late_leases.load(Ordering::Acquire),
-                ))
-                .await;
+            let key = self.lease_key(partition);
+            let lease = async {
+                let lease = store.acquire(&key, &self.name, ttl).await?;
+                #[cfg(test)]
+                self.clock
+                    .sleep(Duration::from_millis(
+                        self.config.late_leases.load(Ordering::Acquire),
+                    ))
+                    .await;
+                Ok::<_, StoreError>(lease)
+            };
+            // One whose lease cannot be taken does not keep the ones after it
+            // from this consumer for good: the next round starts there.
+            let lease = within(&*self.clock, next, lease)
+                .await
+                .inspect_err(|_| round.from = (partition + 1) % partitions)?;
             if let Some(lease) = lease {
                 tracing::debug!(partition, fence = lease.fence, "took a broker partition");
                 let now = self.clock.mono();
@@ -982,8 +972,143 @@ impl Run {
                 );
             }
         }
-        self.publish_owned();
-        Ok(())
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Marks this consumer alive and returns the live members, sorted.
+    async fn heartbeat(&self) -> Result<Vec<String>, StoreError> {
+        let store = &self.config.broker.store;
+        let members: Value = HEARTBEAT
+            .key(self.members_key())
+            .arg(store.now_arg())
+            .arg(&self.name)
+            .arg(script_ttl(self.config.lease_ttl))
+            .invoke_async(&mut store.connection())
+            .await
+            .map_err(unavailable)?;
+        let mut members = reply::array(members, "members")?
+            .into_iter()
+            .map(|member| reply::text(member, "members"))
+            .collect::<Result<Vec<_>, _>>()?;
+        members.sort_unstable();
+        Ok(members)
+    }
+
+    /// Renews the leases held now and stops reading the partitions that were
+    /// lost; the first failure, if one could not be renewed.
+    ///
+    /// Each renewal has half the time between two rounds, which leaves the
+    /// other half for the rest of the round.
+    async fn renew_leases(&self) -> Option<StoreError> {
+        let ttl = self.config.lease_ttl;
+        let leases: Vec<(u32, Lease)> = self
+            .held()
+            .iter()
+            .map(|(&partition, held)| (partition, held.hold.lease().clone()))
+            .collect();
+        #[cfg(test)]
+        if self.config.fail_renewals.load(Ordering::Acquire) && !leases.is_empty() {
+            return Some(StoreError::unavailable("redis: injected failure"));
+        }
+        let mut renewing = JoinSet::new();
+        let mut failed = None;
+        for (partition, lease) in leases {
+            // Side by side: one after another, the renewals of many
+            // partitions could take longer than the leases last.
+            while renewing.len() >= RENEWALS {
+                self.renewed(renewing.join_next().await, &mut failed);
+            }
+            let store = self.config.broker.store.clone();
+            let clock = Arc::clone(&self.clock);
+            let _ = renewing.spawn(async move {
+                let asked = clock.boot();
+                let until = clock.mono().saturating_add(ttl / 6);
+                let answer = within(&*clock, until, store.renew(&lease, ttl)).await;
+                (partition, asked, answer)
+            });
+        }
+        while !renewing.is_empty() {
+            self.renewed(renewing.join_next().await, &mut failed);
+        }
+        failed
+    }
+
+    /// Takes note of what a renewal said about the lease of a partition, and
+    /// keeps the first failure in `failed`: one partition that cannot be
+    /// renewed does not keep the others from it.
+    fn renewed(
+        &self,
+        done: Option<Result<(u32, Boot, Result<Lease, StoreError>), JoinError>>,
+        failed: &mut Option<StoreError>,
+    ) {
+        let Some(Ok((partition, asked, answer))) = done else {
+            return;
+        };
+        let renewal = match self.held().get_mut(&partition) {
+            Some(held) => held.hold.renewed(asked, self.config.lease_ttl, answer),
+            None => return,
+        };
+        match renewal {
+            Renewal::Held => {}
+            Renewal::Lost(_) => {
+                tracing::warn!(partition, "lost a broker partition's lease; stopping there");
+                self.held().remove(&partition);
+                self.leaving.notify_waiters();
+                self.released(partition);
+            }
+            Renewal::Failed(error) => {
+                failed.get_or_insert(error);
+            }
+        }
+    }
+
+    /// Stops reading the partitions held that are not `mine` any more, and
+    /// gives up those whose events are handled, waiting for Redis until
+    /// `next`.
+    async fn give_up_others(&self, mine: impl Fn(u32) -> bool, next: Mono) {
+        let now = self.clock.mono();
+        let partitions: Vec<u32> = self.held().keys().copied().collect();
+        for partition in partitions {
+            // Decided under the lock the reading loop marks its reads
+            // with, so a read cannot start listing the partition between
+            // the check and the release.
+            let lease = {
+                let mut held = self.held();
+                let Some(entry) = held.get_mut(&partition) else {
+                    continue;
+                };
+                if entry.leaving.is_none() && !mine(partition) {
+                    // Stop reading and handing out its entries at once,
+                    // even in the middle of a batch, and give it up once
+                    // its events are handled (or after half a TTL).
+                    entry.leaving = Some(now.saturating_add(self.config.lease_ttl / 2));
+                    self.leaving.notify_waiters();
+                }
+                // Never while a read lists it or its entries are being
+                // handed out, deadline or not: Redis may still hand that
+                // read entries of the partition, which the next owner
+                // would then read past, and an entry handed out after the
+                // release would be delivered by two consumers at once.
+                // The delivering loop stops at the notification above,
+                // also while it waits for room in a full pipeline, so this
+                // does not wait for a slow handler.
+                let release = entry.leaving.is_some_and(|deadline| {
+                    !entry.reading
+                        && (entry.in_flight.load(Ordering::Acquire) == 0 || now >= deadline)
+                });
+                if !release {
+                    continue;
+                }
+                let lease = entry.hold.lease().clone();
+                held.remove(&partition);
+                lease
+            };
+            self.released(partition);
+            let release = self.config.broker.store.release(&lease);
+            if let Err(error) = within(&*self.clock, next, release).await {
+                tracing::warn!(%error, partition, "cannot release a broker partition; it moves after its TTL");
+            }
+        }
     }
 
     /// How long after taking a partition reads look for entries a late
@@ -2272,6 +2397,41 @@ mod tests {
         delete(&store, &prefix).await;
     }
 
+    /// A partition that cannot be taken in time does not cost the consumer the
+    /// one it holds.
+    #[tokio::test]
+    async fn a_lease_that_is_not_answered_does_not_stop_the_renewals() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let (store, prefix) = connect(&url, "broker-stuck-lease").await;
+        let broker = RedisBroker::new(store.clone()).partitions(2);
+        let other = store
+            .acquire("broker:bot:partition:1", "other", Duration::from_secs(60))
+            .await
+            .unwrap()
+            .expect("nobody has it");
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let late = Arc::clone(&consumer.late_leases);
+        let mut running = start(consumer);
+        eventually(|| stats.partitions() == 1).await;
+        // From now on every try to take the other partition hangs.
+        late.store(60_000, Ordering::Release);
+        RealClock::new().sleep(Duration::from_secs(4)).await;
+        assert_eq!((stats.partitions(), stats.fenced()), (1, 0));
+        broker.publish(&[event(1, 0)]).await.unwrap();
+        let delivery = timeout(LIMIT, running.received.recv()).await.unwrap();
+        assert_eq!(delivery.unwrap().envelope.seq, 1);
+        running.stop().await;
+        store.release(&other).await.unwrap();
+        delete(&store, &prefix).await;
+    }
+
     /// A lease whose answer took long counts from the request: most of it
     /// is over when the consumer learns of it.
     #[tokio::test]
@@ -2296,28 +2456,28 @@ mod tests {
         let consumer = broker
             .consumer("bot")
             .name("a")
-            .lease_ttl(Duration::from_secs(3))
+            .lease_ttl(Duration::from_secs(6))
             .poll(Duration::from_millis(50));
         let stats = consumer.stats();
         let fail = Arc::clone(&consumer.fail_renewals);
         let late = Arc::clone(&consumer.late_leases);
-        // Known at 2 s, past the 1.8 s the lease may be relied on.
+        // Known at 1.6 s, and not to be relied on after 3.6 s.
         fail.store(true, Ordering::Release);
-        late.store(2_000, Ordering::Release);
+        late.store(1_600, Ordering::Release);
         let (deliveries, mut received) = Deliveries::channel(8);
         let cancel = Cancellation::new();
         let task = tokio::spawn({
             let cancel = cancel.clone();
             async move { Box::new(consumer).run(deliveries, cancel).await }
         });
-        eventually(|| stats.fenced() == 1).await;
-        assert_eq!(stats.delivered(), 0, "nothing is read on a late lease");
-        // Renewed or taken anew: reading starts.
-        late.store(0, Ordering::Release);
-        fail.store(false, Ordering::Release);
         let delivery = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
         assert_eq!(delivery.envelope.seq, 1);
         drop(delivery);
+        let known = clock.mono();
+        eventually(|| stats.fenced() == 1).await;
+        // 2 s; counted from the answer, it would be 3.6 s.
+        let relied_on = clock.mono().saturating_duration_since(known);
+        assert!(relied_on < Duration::from_secs(3), "{relied_on:?}");
         eventually(|| stats.acknowledged() == 1).await;
         cancel.cancel();
         task.await.unwrap().unwrap();
