@@ -141,9 +141,9 @@ impl JobHandler for TaskOccurrences {
             // Inside the occurrence's `job.run` span, a root trace: the
             // scheduler enqueued it outside any trace.
             let span = tracing::info_span!("task.run", task = &*entry.name);
-            let outcome = entry
-                .handler
-                .run(task_ctx.clone())
+            let work = entry.handler.run(task_ctx.clone());
+            let clock = ctx.jobs().store().clock();
+            let outcome = super::runner::limited(work, entry.options.timeout, clock)
                 .instrument(span.clone())
                 .await;
             let Err(error) = outcome else { return Ok(()) };

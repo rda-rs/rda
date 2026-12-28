@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rda_base::time::{Clock, Wall, secs};
+use rda_base::time::{Clock, Mono, Wall, secs};
 use rda_rt::test::TestClock;
 use tokio::sync::oneshot;
 
@@ -212,6 +212,48 @@ async fn failed_runs_are_repeated_and_then_reported() {
     clock.sleep(secs(190)).await;
     assert_eq!(seconds(&log), [0, 5, 15, 100, 105]);
     assert_eq!(*reported.lock().unwrap(), ["sync: no answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_past_its_timeout_fails_and_the_task_goes_on() {
+    let clock = clock();
+    let log = Log::default();
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&reported);
+    let hangs = probe(&clock, &log, secs(100_000));
+    let options = TaskOptions::every(secs(10))
+        .timeout(secs(25))
+        .retry(1, secs(1));
+    let tasks = Tasks::new()
+        .add("fetch", options, hangs)
+        .on_error(move |failed: TaskErrorCtx| {
+            let limit = match failed.error().kind() {
+                crate::error::ErrorKind::HandlerTimeout { limit } => Some(*limit),
+                _ => None,
+            };
+            noted.lock().unwrap().push(limit);
+            async { Ok(()) }
+        });
+    let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
+    clock.sleep(secs(65)).await;
+    // 25 s, a pause of 1 s, 25 s again: the next tick after 51 s is at 60 s.
+    assert_eq!(seconds(&log), [0, 26, 60]);
+    assert_eq!(*reported.lock().unwrap(), [Some(secs(25))]);
+}
+
+#[test]
+fn a_long_run_is_warned_about_less_and_less_often() {
+    let mut long = super::runner::LongRun::default();
+    let at = |seconds: u64| Mono::from_nanos(seconds * 1_000_000_000);
+    assert_eq!(long.next(None, at(0), secs(10)), None, "nothing runs");
+    assert_eq!(long.next(Some(1), at(5), secs(10)), Some(at(15)));
+    assert_eq!(long.next(Some(1), at(9), secs(10)), Some(at(15)));
+    assert_eq!(long.warned(at(15)), secs(10));
+    assert_eq!(long.next(Some(1), at(15), secs(10)), Some(at(25)));
+    assert_eq!(long.warned(at(25)), secs(20));
+    assert_eq!(long.next(Some(1), at(25), secs(10)), Some(at(45)));
+    // Another run started.
+    assert_eq!(long.next(Some(2), at(50), secs(10)), Some(at(60)));
 }
 
 #[test]

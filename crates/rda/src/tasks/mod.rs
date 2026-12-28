@@ -354,6 +354,10 @@ pub struct TaskOptions {
     /// How long after a failed run the first repetition comes; the time
     /// doubles after each one. Default none.
     pub retry_delay: Duration,
+    /// How long one run may take; see [`timeout`](Self::timeout). Default
+    /// `None`: no limit (one hour for a [cluster](TaskScope::Cluster)
+    /// task).
+    pub timeout: Option<Duration>,
     /// What runs once before the task's first run in this process; see
     /// [`before`](Self::before).
     pub before: Option<TaskHook>,
@@ -406,6 +410,7 @@ impl TaskOptions {
             count: None,
             retries: 0,
             retry_delay: Duration::ZERO,
+            timeout: None,
             before: None,
             after: None,
         }
@@ -528,6 +533,35 @@ impl TaskOptions {
     pub const fn retry(mut self, retries: u32, delay: Duration) -> Self {
         self.retries = retries;
         self.retry_delay = delay;
+        self
+    }
+
+    /// Ends a run that takes longer than `limit`: it is dropped at its next
+    /// `.await` and counts as failed with
+    /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout),
+    /// so [`retry`](Self::retry) and [`Tasks::on_error`] apply. Each
+    /// repetition has the whole time again.
+    ///
+    /// Without a limit, a run that hangs, for example on a request to a
+    /// service that never answers, stops the task: with the default
+    /// [`overlap`](Self::overlap) no later run starts. RDA only warns in the
+    /// log then, as it cannot know how long a run is meant to take.
+    ///
+    /// An occurrence of a [cluster](TaskScope::Cluster) task never runs
+    /// longer than an hour, also with a longer limit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda::tasks::TaskOptions;
+    ///
+    /// let options = TaskOptions::every(mins(5)).timeout(mins(2));
+    /// assert_eq!(options.timeout, Some(mins(2)));
+    /// ```
+    #[must_use]
+    pub const fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
         self
     }
 
@@ -878,8 +912,9 @@ impl Tasks {
     /// when its job failed for good: the last attempt failed, or the run
     /// returned a [`GiveUp`](crate::jobs::GiveUp). For a cluster task the
     /// handler gets an internal error with the text of the run's error, and
-    /// it is not told about a panic or a timeout, which end the job outside
-    /// the task.
+    /// it is not told about a run that panicked or was still going after an
+    /// hour, which end the job outside the task. It is told about one that
+    /// took longer than its own [`timeout`](TaskOptions::timeout).
     ///
     /// The failure is logged in any case, and so is an error of `handler`
     /// itself. A second call replaces the handler; when two sets are

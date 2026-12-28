@@ -658,6 +658,9 @@ need none of it.
 
 ### Added
 
+- `#[task(timeout = mins(2))]` and `TaskOptions::timeout` end a run that takes
+  too long and count it as failed. A run without a limit that keeps its task
+  from running again is in the log as a warning.
 - The feature `redis` of `rda` includes the rate limits that several processes
   share, `rda::redis::RedisRateLimits` and `rda::redis::RedisSharedCounters`.
   They needed a dependency on `rda-redis` with its feature `ratelimit`.

@@ -29,6 +29,8 @@ struct Args {
     count: Option<Expr>,
     /// `retry(n, delay)`: how often a failed run is repeated.
     retry: Option<(Expr, Expr)>,
+    /// `timeout = limit`: how long one run may take.
+    timeout: Option<Expr>,
     /// `before = path` and `after = path`: the hooks.
     before: Option<Path>,
     after: Option<Path>,
@@ -36,7 +38,7 @@ struct Args {
 }
 
 const KEYS: &str = "every, fixed_delay, cron, tz, start_after, jitter, overlap, scope, lease_ttl, \
-                    misfire, count, retry, before, after, name or crate";
+                    misfire, count, retry, timeout, before, after, name or crate";
 
 const OVERLAPS: [&str; 3] = ["Skip", "Queue1", "Allow"];
 
@@ -55,6 +57,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
         misfire: None,
         count: None,
         retry: None,
+        timeout: None,
         before: None,
         after: None,
         krate: syn::parse_quote!(::rda),
@@ -120,6 +123,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
                 args.retry = Some((retries, delay));
             }
+            "timeout" => args.timeout = Some(meta.value()?.parse()?),
             "before" => args.before = Some(meta.value()?.parse()?),
             "after" => args.after = Some(meta.value()?.parse()?),
             "crate" => args.krate = meta.value()?.parse()?,
@@ -300,6 +304,9 @@ fn generate(args: &Args, mut function: ItemFn, errors: &mut Errors) -> TokenStre
     if let Some((retries, delay)) = &args.retry {
         options = quote!(#options.retry(#retries, #delay));
     }
+    if let Some(limit) = &args.timeout {
+        options = quote!(#options.timeout(#limit));
+    }
     for (key, hook) in [("before", &args.before), ("after", &args.after)] {
         let Some(hook) = hook else { continue };
         let method = format_ident!("{key}");
@@ -448,7 +455,12 @@ mod tests {
             }
         );
         let output = expand(
-            quote!(every = hours(1), jitter = secs(5), overlap = Queue1),
+            quote!(
+                every = hours(1),
+                jitter = secs(5),
+                overlap = Queue1,
+                timeout = mins(9)
+            ),
             item,
         )
         .to_string();
@@ -458,6 +470,7 @@ mod tests {
         );
         assert!(output.contains(". jitter (secs (5))"), "{output}");
         assert!(output.contains("Overlap :: Queue1"), "{output}");
+        assert!(output.contains(". timeout (mins (9))"), "{output}");
         assert!(
             output.contains(
                 "< State < Db > as :: rda :: __private :: ContextParam > :: context_param"

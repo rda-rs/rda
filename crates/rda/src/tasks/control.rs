@@ -73,6 +73,12 @@ impl Control {
         Running(Arc::clone(self))
     }
 
+    /// How many runs started in this process, so also the number of the last
+    /// one.
+    pub(super) fn started(&self) -> u64 {
+        self.runs.load(Ordering::Acquire)
+    }
+
     /// Whether the task made the runs `options` allow in this process.
     pub(super) fn is_spent(&self, options: &TaskOptions) -> bool {
         options

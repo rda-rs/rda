@@ -1371,7 +1371,9 @@ pub use rda_macros::job;
 /// `skip` or `fire_all(max)` (see [`TaskOptions`](crate::tasks::TaskOptions));
 /// `count = n` (stop after `n` runs in this process); `retry(times, delay)`
 /// (repeat a failed run, see
-/// [`TaskOptions::retry`](crate::tasks::TaskOptions::retry)); `before = path` and
+/// [`TaskOptions::retry`](crate::tasks::TaskOptions::retry)); `timeout = limit`
+/// (end a run that takes longer, see
+/// [`TaskOptions::timeout`](crate::tasks::TaskOptions::timeout)); `before = path` and
 /// `after = path`, each an `async fn(TaskCtx) -> Result` run once before
 /// the first run and after the last one (see
 /// [`TaskOptions::before`](crate::tasks::TaskOptions::before));

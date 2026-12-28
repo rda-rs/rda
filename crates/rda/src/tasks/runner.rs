@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::metrics;
+use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, JumpKind, Mono, Wall};
 use rda_http::client::{Http, Priority};
 use rda_rt::tokio::Cancellation;
@@ -24,6 +25,14 @@ use crate::unwind::CatchPanic;
 
 /// The longest time between two repetitions of a failed run.
 const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
+
+/// How long a run takes at least before the log warns that it keeps the
+/// task from running again; a schedule with a period gets three of them.
+const LONG_RUN: Duration = Duration::from_secs(10 * 60);
+
+/// The same for a task that follows the clock (cron), whose runs may be
+/// long.
+const LONG_WALL_RUN: Duration = Duration::from_secs(60 * 60);
 
 /// Runs the tasks of a [`Tasks`] on their schedules until it is stopped.
 ///
@@ -278,6 +287,7 @@ pub(super) async fn schedule(
         let name = Arc::clone(&entry.name);
         let (http, tasks) = (common.http.clone(), common.tasks.clone());
         let (mut retries, mut delay) = (entry.options.retries, entry.options.retry_delay);
+        let timeout = entry.options.timeout;
         runs.spawn(async move {
             let _running = running;
             if !jitter.is_zero() {
@@ -300,7 +310,11 @@ pub(super) async fn schedule(
             // handlers under contention unless they set a priority.
             let work = async {
                 loop {
-                    let (outcome, error) = match CatchPanic::call(|| handler.run(ctx.clone())).await {
+                    let (outcome, error) = match CatchPanic::call(|| {
+                        limited(handler.run(ctx.clone()), timeout, &clock)
+                    })
+                    .await
+                    {
                         Ok(Ok(())) => return "ok",
                         Ok(Err(error)) => ("error", error),
                         Err(panic) => (
@@ -331,6 +345,7 @@ pub(super) async fn schedule(
             record_run(Some(&http), &name, outcome);
         });
     };
+    let mut long = LongRun::default();
     loop {
         if runs.is_empty() && control.is_spent(&entry.options) {
             tracing::debug!(task = %entry.name, "the task made its count of runs");
@@ -340,6 +355,17 @@ pub(super) async fn schedule(
         control.publish(&**clock, next, wall_next);
         let wake = next;
         let (period, fixed_delay) = shape(&trigger);
+        // Runs beside each other do not wait for a long one.
+        let alone = !runs.is_empty() && entry.options.overlap != Overlap::Allow;
+        let long_at = long.next(
+            alone.then(|| control.started()),
+            clock.mono(),
+            if is_wall(&trigger) {
+                LONG_WALL_RUN
+            } else {
+                LONG_RUN.max(period.saturating_mul(3))
+            },
+        );
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
@@ -394,6 +420,15 @@ pub(super) async fn schedule(
                     wall_next = wall_after(&trigger, now);
                 }
                 next = wall_next.map(to_mono);
+            }
+            () = sleep_until(clock, long_at), if long_at.is_some() => {
+                let running_for = long.warned(clock.mono());
+                tracing::warn!(
+                    task = %entry.name,
+                    ?running_for,
+                    "a run of the task is still going, and no other starts before it ends; if it \
+                     can hang, give the task a `timeout`"
+                );
             }
             () = sleep_until(clock, wake), if wake.is_some() => {
                 if let Some(at) = wall_next.filter(|at| clock.wall() < *at) {
@@ -457,6 +492,56 @@ pub(super) async fn schedule(
         if let Some(Err(error)) = outcome {
             tracing::error!(task = %entry.name, %error, "the task's `after` hook failed");
         }
+    }
+}
+
+/// `work`, which is dropped and fails once it took longer than `limit`.
+pub(super) fn limited(
+    work: BoxFuture<'static, crate::error::Result>,
+    limit: Option<Duration>,
+    clock: &Arc<dyn Clock>,
+) -> BoxFuture<'static, crate::error::Result> {
+    let Some(limit) = limit else {
+        return work;
+    };
+    let clock = Arc::clone(clock);
+    Box::pin(async move {
+        tokio::select! {
+            biased;
+            outcome = work => outcome,
+            () = clock.sleep(limit) => Err(Error::timeout(limit)),
+        }
+    })
+}
+
+/// Watches for a run that keeps its task from running again.
+#[derive(Default)]
+pub(super) struct LongRun {
+    /// The number of the run, when it was first seen, and after how long
+    /// the next warning comes.
+    watched: Option<(u64, Mono, Duration)>,
+}
+
+impl LongRun {
+    /// When to warn about `run`, the run that is going (`None`: none is).
+    /// The first warning comes after `patience`.
+    pub(super) fn next(&mut self, run: Option<u64>, now: Mono, patience: Duration) -> Option<Mono> {
+        let run = run?;
+        let (_, since, after) = match self.watched {
+            Some(watched) if watched.0 == run => watched,
+            _ => *self.watched.insert((run, now, patience)),
+        };
+        Some(since.saturating_add(after))
+    }
+
+    /// How long the watched run has been going; the next warning comes
+    /// after twice that time.
+    pub(super) fn warned(&mut self, now: Mono) -> Duration {
+        let Some((_, since, after)) = &mut self.watched else {
+            return Duration::ZERO;
+        };
+        *after = after.saturating_mul(2);
+        now.saturating_duration_since(*since)
     }
 }
 

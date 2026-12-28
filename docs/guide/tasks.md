@@ -58,11 +58,10 @@ with `app.tasks(..)`. A closure works too, through a `Tasks` registry:
   runs never overlap.
 - `cron = "0 9 * * MON-FRI", tz = "Europe/Berlin"` runs at the times a
   cron pattern matches, in an IANA time zone (feature `cron`). The
-  pattern may start with a seconds field. The zone is required: a
-  schedule for "9 o'clock" means nothing without one. Daylight saving
-  time works as people expect: a time that does not exist on the day
-  clocks go forward runs once right after the gap, and a time that
-  happens twice when they go back runs once.
+  pattern may start with a seconds field. Daylight saving time works as
+  people expect: a time that does not exist on the day clocks go forward
+  runs once right after the gap, and a time that happens twice when they
+  go back runs once.
 - `jitter = secs(10)` delays each run by a random time up to ten
   seconds, so many processes do not all hit an API at the same moment.
 
@@ -86,6 +85,10 @@ finish.
 An error returned by a run, or a panic, is logged with the task's name,
 and the task runs again at its next tick. `retry(3, secs(5))` repeats a
 failed run sooner: here up to three times, after 5, 10 and 20 seconds.
+
+A run that hangs, on a service that never answers, would keep the task
+from running again. `timeout = mins(2)` ends such a run and counts it as
+failed.
 
 To hear about failures in Discord, give the tasks an error handler. It
 runs when a run and its repetitions failed:
@@ -148,11 +151,10 @@ async fn status_updates(ctx: Ctx, on: bool) -> Result {
   not scheduled here) and `runs()` (how many runs started in this
   process) tell how the task is doing.
 
-All of this is **local to the process** and lasts until it ends; nothing
-is saved. A paused singleton keeps its lease, so it stays paused for the
-whole bot while that process holds it. A cluster task follows a schedule
-all processes share, so it cannot be paused, run now or rescheduled from
-one of them: those calls return an error.
+All of this is **local to the process** and lasts until it ends. A paused
+singleton keeps its lease, so it stays paused for the whole bot while that
+process holds it. A cluster task follows a schedule all processes share, so
+these calls return an error for it.
 
 ## A limited number of runs, and hooks
 
