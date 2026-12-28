@@ -1721,6 +1721,8 @@ pub mod __private {
     pub use crate::interaction::worker::{
         InteractionHandler, InteractionWorker, WorkerConfig, WorkerStats,
     };
+    #[cfg(feature = "test-util")]
+    pub use crate::interaction::router::ErrorWatch;
     pub use rda_base::rt::BoxFuture;
 
     #[cfg(any(feature = "test-util", not(target_arch = "wasm32")))]

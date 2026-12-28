@@ -2584,6 +2584,34 @@ fn command_type(core: &InteractionCore) -> i64 {
     core.command_type.map_or(1, ApplicationCommandType::value)
 }
 
+/// Told the error of every interaction whose handler or middleware failed,
+/// before the error handlers get it: a shared value of a bot under test, so
+/// that `rda-test` can show the error. Not a public API.
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub struct ErrorWatch(Failed);
+
+/// What an [`ErrorWatch`] calls.
+#[cfg(feature = "test-util")]
+type Failed = Box<dyn Fn(rda_model::id::InteractionId, &Error) + Send + Sync>;
+
+#[cfg(feature = "test-util")]
+impl ErrorWatch {
+    /// Calls `failed` with the interaction and the error.
+    pub fn new(
+        failed: impl Fn(rda_model::id::InteractionId, &Error) + Send + Sync + 'static,
+    ) -> Self {
+        Self(Box::new(failed))
+    }
+}
+
+#[cfg(feature = "test-util")]
+impl fmt::Debug for ErrorWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ErrorWatch")
+    }
+}
+
 /// Passes `error` along `handlers` until one handles it; the error none
 /// handled, for the default presentation.
 pub(crate) async fn run_error_handlers(
@@ -2592,6 +2620,12 @@ pub(crate) async fn run_error_handlers(
     source: &ErrorSource,
     translator: &Translator,
 ) -> Option<Error> {
+    #[cfg(feature = "test-util")]
+    if let ErrorSource::Interaction { core, states, .. } = source
+        && let Some(watch) = states.peek::<ErrorWatch>()
+    {
+        (watch.0)(core.id, &error);
+    }
     for handler in handlers {
         let returned = Arc::new(Mutex::new(None));
         let ctx = ErrorCtx {

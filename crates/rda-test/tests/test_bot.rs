@@ -195,8 +195,45 @@ async fn a_missing_answer_is_named_when_a_check_fails() {
     })
     .unwrap_err();
     let message = failed.downcast_ref::<String>().unwrap();
+    assert!(
+        message.contains("The handler ended with an error: "),
+        "{message}"
+    );
     assert!(message.contains("`discord().respond(..)`"), "{message}");
     assert!(message.ends_with(route), "{message}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outcome_has_the_error_of_its_handler() {
+    use rda::error::ResultExt as _;
+    use rda::interaction::router::ErrorCtx;
+
+    let bot = TestBot::new(|router| {
+        router
+            .command("roll", roll)
+            .command("import", async |_: IncomingInteraction| -> Result {
+                "x".parse::<u8>().user_context("That is no number.")?;
+                Ok(())
+            })
+            .command("crash", async |_: IncomingInteraction| -> Result {
+                panic!("out of dice")
+            })
+            .on_error(async |ctx: ErrorCtx| -> Result {
+                ctx.reply(Reply::new().content("Sorry!")).await?;
+                Ok(())
+            })
+    });
+    let failed = bot.slash("import").send().await;
+    // Also when the bot's own error handler has answered.
+    failed.assert_replied_with("Sorry!");
+    assert_eq!(
+        failed.error(),
+        Some("That is no number.\n  caused by: invalid digit found in string")
+    );
+    let crashed = bot.slash("crash").answered().await;
+    assert!(crashed.error().unwrap().contains("out of dice"));
+    let fine = bot.slash("roll").option("sides", 2).send().await;
+    assert_eq!(fine.error(), None);
 }
 
 /// Tells what it knows about an interaction.

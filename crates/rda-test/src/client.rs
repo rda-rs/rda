@@ -59,7 +59,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::answers::{self, Answers, accept_commands, accept_messages, answer_interactions};
-use crate::bot::{APPLICATION_ID, DEFAULT_CHANNEL_ID, TestOutcome};
+use crate::bot::{APPLICATION_ID, DEFAULT_CHANNEL_ID, HandlerErrors, TestOutcome};
 use crate::gateway::{Connection, FakeGateway, Received};
 use crate::known::answer_from_known;
 use crate::mock::{MockDiscord, MockResponse};
@@ -150,6 +150,7 @@ pub struct TestClient {
     pub(crate) next_id: AtomicU64,
     servers: Servers,
     answers: Answers,
+    errors: HandlerErrors,
     /// What the bot asked for when it connected.
     intents: Intents,
     // Refuses new connections once dropped.
@@ -284,7 +285,9 @@ impl TestClient {
         // Its wall time moves with a paused clock, as that of a store in
         // memory then does.
         let clock = TestClock::new(RealClock::new().wall());
-        let client = build(Client::builder(token).clock(Arc::new(clock)))
+        let errors = HandlerErrors::default();
+        let builder = Client::builder(token).clock(Arc::new(clock));
+        let client = build(builder.state(errors.watch()))
             .build()
             .unwrap_or_else(|error| panic!("the bot cannot be built: {error}"));
         let interactions = Arc::<Mutex<Interactions>>::default();
@@ -359,6 +362,7 @@ impl TestClient {
             next_id: AtomicU64::new(1000),
             servers,
             answers,
+            errors,
             intents,
             _gateway: gateway,
         };
@@ -378,6 +382,10 @@ impl TestClient {
     /// The mock Discord, to add responses or look at every request.
     pub fn discord(&self) -> &MockDiscord {
         &self.discord
+    }
+
+    pub(crate) fn errors(&self) -> &HandlerErrors {
+        &self.errors
     }
 
     /// Sends the event `name` with `data`, as the gateway would, and waits
@@ -883,7 +891,7 @@ impl TestClient {
             self.check();
             waiting.turn("the interaction's handler to end").await;
         };
-        let outcome = || TestOutcome::of(&self.discord, &id.to_string());
+        let outcome = || TestOutcome::of(&self.discord, &self.errors, &id.to_string());
         if claimed {
             let answer = async {
                 while outcome().responses().is_empty() {

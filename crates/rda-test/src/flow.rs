@@ -209,8 +209,8 @@ impl FlowHarness {
             .find(|component| component.action == button)
             .or_else(|| buttons().find(|component| component.label.as_deref() == Some(button)));
         let Some(found) = found else {
-            let shown = shown(&components);
-            panic!("the prompt has no flow button {button:?}; it shows {shown}");
+            let (shown, hint) = (shown(&components), prompt.hint());
+            panic!("the prompt has no flow button {button:?}; it shows {shown}{hint}");
         };
         self.bot.click(&found.custom_id, PROMPT_MESSAGE)
     }
@@ -231,8 +231,8 @@ impl FlowHarness {
             .iter()
             .find(|component| component.select && component.action == select)
         else {
-            let shown = shown(&components);
-            panic!("the prompt has no flow select {select:?}; it shows {shown}");
+            let (shown, hint) = (shown(&components), prompt.hint());
+            panic!("the prompt has no flow select {select:?}; it shows {shown}{hint}");
         };
         self.bot.select(&found.custom_id, PROMPT_MESSAGE, values)
     }
@@ -253,8 +253,8 @@ impl FlowHarness {
     #[track_caller]
     pub fn submit(&self, prompt: &TestOutcome, fields: &[(&str, &str)]) -> Invocation<'_> {
         let Some(custom_id) = modal_id(prompt) else {
-            let sent = prompt.responses();
-            panic!("the bot opened no flow modal; it sent {sent:?}");
+            let (sent, hint) = (prompt.responses(), prompt.hint());
+            panic!("the bot opened no flow modal; it sent {sent:?}{hint}");
         };
         self.bot.submit(&custom_id, fields)
     }

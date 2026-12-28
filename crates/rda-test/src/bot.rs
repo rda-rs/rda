@@ -27,12 +27,12 @@
 //! # }
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
-use rda::__private::Onward;
+use rda::__private::{ErrorWatch, Onward};
 use rda::__private::{InteractionHandler, InteractionWorker, WorkerConfig};
 use rda::interaction::IncomingInteraction;
 use rda::interaction::command::ResponseSettings;
@@ -104,6 +104,7 @@ pub struct TestBot {
     /// would list them; shared with the mock's entitlement routes.
     entitlements: Granted,
     answers: Answers,
+    errors: HandlerErrors,
     killed: Cancellation,
     /// The handlers and what they spawned.
     tracker: TaskTracker,
@@ -111,6 +112,43 @@ pub struct TestBot {
 
 /// Entitlements granted to test users, in the order granted (so by ID).
 type Granted = Arc<Mutex<Vec<Value>>>;
+
+/// The errors that handlers ended with, by the ID of the interaction.
+#[derive(Clone, Default)]
+pub(crate) struct HandlerErrors(Arc<Mutex<BTreeMap<u64, String>>>);
+
+impl HandlerErrors {
+    /// What a bot needs among its shared values to note its errors here.
+    pub(crate) fn watch(&self) -> ErrorWatch {
+        let errors = Arc::clone(&self.0);
+        ErrorWatch::new(move |id, error| {
+            let mut errors = errors.lock().unwrap_or_else(PoisonError::into_inner);
+            errors.insert(id.get(), describe(error));
+        })
+    }
+
+    /// The error of the interaction `id`.
+    fn of(&self, id: &str) -> Option<String> {
+        let errors = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        errors.get(&id.parse().ok()?).cloned()
+    }
+}
+
+/// The text of `error`, and a line for each cause that it leaves out.
+fn describe(error: &rda::Error) -> String {
+    let mut text = error.to_string();
+    let first = error.source();
+    let mut next = first.map(|source| source as &(dyn std::error::Error + 'static));
+    while let Some(cause) = next {
+        let cause_text = cause.to_string();
+        if !text.contains(&cause_text) {
+            text.push_str("\n  caused by: ");
+            text.push_str(&cause_text);
+        }
+        next = cause.source();
+    }
+    text
+}
 
 impl std::fmt::Debug for TestBot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -235,8 +273,9 @@ impl TestBot {
         let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
         let (sender, receiver) = mpsc::unbounded_channel();
         let killed = Cancellation::new();
+        let errors = HandlerErrors::default();
         let handler = Tracked {
-            router: routes(Router::new(Arc::clone(&clock))),
+            router: routes(Router::new(Arc::clone(&clock)).state(errors.watch())),
             done: sender,
             killed: killed.clone(),
         };
@@ -263,6 +302,7 @@ impl TestBot {
             next_id: AtomicU64::new(1000),
             entitlements,
             answers,
+            errors,
             killed,
             tracker,
         }
@@ -473,6 +513,7 @@ impl TestBot {
         let _ = done.recv().await;
         let calls = self.discord.calls().split_off(before);
         TestOutcome {
+            error: self.errors.of(payload["id"].as_str().unwrap_or_default()),
             unanswered: unanswered(&calls),
             responses: calls.into_iter().filter_map(Response::from_call).collect(),
             origin: Value::Null,
@@ -970,7 +1011,7 @@ impl<'a> Invocation<'a> {
     fn submitting(bot: impl Into<Target<'a>>, opened: &TestOutcome) -> Self {
         let modal = opened.modal().unwrap_or_else(|| {
             let sent = opened.responses();
-            panic!("the bot opened no form; it sent {sent:?}")
+            panic!("the bot opened no form; it sent {sent:?}{}", opened.hint())
         });
         let data = json!({"custom_id": modal["custom_id"], "resolved": {}});
         let mut invocation = Self::new(bot, 5, data);
@@ -1369,15 +1410,15 @@ impl<'a> Invocation<'a> {
     /// ```
     pub async fn answered(self) -> TestOutcome {
         let id = self.payload["id"].as_str().unwrap_or_default().to_owned();
-        let discord = match self.bot {
-            Target::Bot(bot) => &bot.discord,
-            Target::Client(client) => client.discord(),
-        }
-        .clone();
+        let (discord, errors) = match self.bot {
+            Target::Bot(bot) => (&bot.discord, &bot.errors),
+            Target::Client(client) => (client.discord(), client.errors()),
+        };
+        let (discord, errors) = (discord.clone(), errors.clone());
         let origin = self.hand_over();
         let mut waiting = Waiting::new();
         loop {
-            let outcome = TestOutcome::of(&discord, &id);
+            let outcome = TestOutcome::of(&discord, &errors, &id);
             if !outcome.responses.is_empty() {
                 return TestOutcome { origin, ..outcome };
             }
@@ -1613,6 +1654,8 @@ interactions!(crate::client::TestClient);
 #[derive(Clone, Debug)]
 pub struct TestOutcome {
     responses: Vec<Response>,
+    /// The error the handler ended with.
+    error: Option<String>,
     /// The requests to which the mock knew no answer.
     unanswered: Vec<String>,
     /// The interaction it answers.
@@ -1621,7 +1664,7 @@ pub struct TestOutcome {
 
 impl TestOutcome {
     /// What the bot sent for the interaction `id` so far.
-    pub(crate) fn of(discord: &MockDiscord, id: &str) -> Self {
+    pub(crate) fn of(discord: &MockDiscord, errors: &HandlerErrors, id: &str) -> Self {
         let token = format!("/token-{id}");
         let calls = discord.calls();
         let unanswered = unanswered(&calls);
@@ -1632,6 +1675,7 @@ impl TestOutcome {
         });
         Self {
             responses: sent.filter_map(Response::from_call).collect(),
+            error: errors.of(id),
             unanswered,
             origin: Value::Null,
         }
@@ -1640,6 +1684,62 @@ impl TestOutcome {
     /// Every response request, in order.
     pub fn responses(&self) -> &[Response] {
         &self.responses
+    }
+
+    /// The error the handler ended with, as the log shows it: its text, and
+    /// a line for each cause. `None` when all went well.
+    ///
+    /// The user only reads "Something went wrong" for most errors. This also
+    /// has the errors meant for the user, the ones of checks and middleware, a
+    /// panic, and an error that the bot's own error handler took care of.
+    ///
+    /// It is the state when the outcome was taken: an error that comes after
+    /// [`answered`](Invocation::answered) has returned is not in it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    /// use rda_test::bot::TestBot;
+    ///
+    /// /// Adds a number of coins
+    /// #[command]
+    /// async fn coins(ctx: Ctx, amount: String) -> Result {
+    ///     let amount: u32 = amount.parse()?;
+    ///     ctx.reply(format!("{amount} coins")).await?;
+    ///     Ok(())
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let bot = TestBot::new(|router| router.register(coins));
+    /// let out = bot.slash("coins").option("amount", "5").send().await;
+    /// assert_eq!(out.error(), None);
+    /// let out = bot.slash("coins").option("amount", "many").send().await;
+    /// assert_eq!(out.error(), Some("invalid digit found in string"));
+    /// # }
+    /// ```
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Why the bot may not have done what a test expects, as lines for the
+    /// message of a failed check: the error of the handler, and the requests
+    /// without an answer, which are often its reason.
+    pub(crate) fn hint(&self) -> String {
+        let mut hint = String::new();
+        if let Some(error) = &self.error {
+            hint.push_str("\nThe handler ended with an error: ");
+            hint.push_str(error);
+        }
+        if !self.unanswered.is_empty() {
+            hint.push_str(
+                "\nThese requests got a 404, because the test does not say what Discord answers; \
+                 set it with `discord().respond(..)`:\n  ",
+            );
+            hint.push_str(&self.unanswered.join("\n  "));
+        }
+        hint
     }
 
     /// The first response that carries a message (a reply, update,
@@ -1672,8 +1772,8 @@ impl TestOutcome {
     /// # Panics
     ///
     /// When no response carries that text, with a message listing what
-    /// was sent instead, and the requests of the bot that the
-    /// [`MockDiscord`] had no answer for.
+    /// was sent instead, the [error](Self::error) of the handler, and the
+    /// requests of the bot that the [`MockDiscord`] had no answer for.
     #[track_caller]
     pub fn assert_replied_with(&self, content: &str) -> SentMessage {
         if let Some(reply) = self
@@ -1698,16 +1798,7 @@ impl TestOutcome {
                 },
             )
             .collect();
-        // Often the reason: the handler took the 404 for an error.
-        let hint = if self.unanswered.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "\nThese requests got a 404, because the test does not say what Discord answers; \
-                 set it with `discord().respond(..)`:\n  {}",
-                self.unanswered.join("\n  ")
-            )
-        };
+        let hint = self.hint();
         panic!(
             "expected a reply with the text {content:?}, but the bot sent {}{hint}",
             if sent.is_empty() {
