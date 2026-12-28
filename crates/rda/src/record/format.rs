@@ -15,7 +15,7 @@ use rda_http::transport::TransportErrorKind;
 use rda_model::timestamp::Timestamp;
 use serde_json::{Map, Value, json};
 
-use super::redact::{REDACTED, Redactor};
+use super::redact::Redactor;
 
 /// The `format` value of the header line.
 const FORMAT: &str = "rda-recording";
@@ -192,23 +192,57 @@ impl Writer {
         }
     }
 
-    /// The query string with secrets redacted and IDs remapped.
+    /// The query string with secrets and searched texts redacted and IDs
+    /// remapped.
     fn query(&self, query: &str) -> String {
         query
             .split('&')
             .map(|pair| {
                 let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-                if name.contains("token") || name.contains("secret") || name == "code" {
-                    format!("{name}={REDACTED}")
-                } else if let Some(id) = self.redactor.remap_id(value) {
-                    format!("{name}={id}")
-                } else {
-                    pair.to_owned()
+                match self.redactor.query_value(name, &decoded(value)) {
+                    Some(new) => format!("{name}={}", encoded(&new)),
+                    None => pair.to_owned(),
                 }
             })
             .collect::<Vec<_>>()
             .join("&")
     }
+}
+
+/// The text of the query value `value`.
+fn decoded(value: &str) -> String {
+    let mut bytes = Vec::with_capacity(value.len());
+    let mut rest = value.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let hex = tail
+            .get(..2)
+            .filter(|_| *first == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        let (byte, next) = match hex {
+            Some(byte) => (byte, &tail[2..]),
+            None if *first == b'+' => (b' ', tail),
+            None => (*first, tail),
+        };
+        bytes.push(byte);
+        rest = next;
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// `text` as the value of a query parameter.
+fn encoded(text: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -651,5 +685,20 @@ fn body(value: Option<&Value>) -> Body {
                 Body::Bytes(usize::try_from(bytes).unwrap_or(usize::MAX))
             }),
         _ => Body::Empty,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_values_are_read_and_written_as_urls_have_them() {
+        assert_eq!(decoded("some%40mail.example+%C3%9C"), "some@mail.example Ü");
+        assert_eq!(decoded("100%"), "100%");
+        assert_eq!(decoded("%zz1"), "%zz1");
+        let text = "a b&c=Ü~1";
+        assert_eq!(encoded(text), "a%20b%26c%3D%C3%9C~1");
+        assert_eq!(decoded(&encoded(text)), text);
     }
 }

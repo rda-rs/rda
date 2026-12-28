@@ -79,10 +79,10 @@ before it is written:
 |---|---|
 | The bot token, `Authorization` headers | never seen: request headers are not recorded |
 | Interaction and webhook tokens in paths | only the route template is recorded (`/webhooks/{webhook_id}/{webhook_token}`) |
-| `token`, `*_token`, `*secret*` fields, token-shaped words | `redacted` |
+| `token`, `*_token`, `*secret*` fields with all they hold, token-shaped words | `redacted` |
 | IDs (snowflakes) | remapped with a random key that is never stored; the same ID maps to the same new ID throughout the file; the creation timestamp is kept |
 | `username`, `global_name`, `nick` | `user_1`, `user_2`, … |
-| Message content, embed texts, attachment names, texts typed into a modal, polls, reasons, what a member's activity says | a placeholder of the same length: letters become `x`, digits `0`, Markdown and punctuation stay |
+| Message content, what a search asks for, embed texts, attachment names, texts typed into a modal, polls, reasons, what a member's activity says | a placeholder of the same length: letters become `x`, digits `0`, Markdown and punctuation stay |
 | `email`, `phone`, email addresses, IPv4 addresses, phone numbers in any text | `redacted` |
 | Signed CDN links | the `ex`, `is` and `hm` parameters are stripped |
 | Response headers | only the rate limit headers and the content type are kept |

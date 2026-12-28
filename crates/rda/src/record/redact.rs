@@ -18,8 +18,8 @@ const LOW_BITS: u64 = (1 << 22) - 1;
 /// What it changes, in every object at any depth:
 ///
 /// - **Secrets**: the value of every key named `token`, ending in
-///   `_token` or containing `secret` becomes `"redacted"`, and so does
-///   any word in any string that looks like a bot token (three dot
+///   `_token` or containing `secret` becomes `"redacted"` (in a list or an
+///   object under it, every string does), and so does any word in any string that looks like a bot token (three dot
 ///   separated base64url parts).
 /// - **IDs**: every snowflake (a string of 17 to 20 digits, as a value,
 ///   an array element or an object key) is remapped with a keyed hash:
@@ -133,6 +133,7 @@ impl Redactor {
     }
 
     fn object(&mut self, map: &mut Map<String, Value>, context: Context<'_>) {
+        let in_secret = matches!(context, Context::Secret);
         let in_embed = matches!(context, Context::Key("embeds"));
         let in_attachment = matches!(context, Context::Key("attachments"));
         let in_activity = matches!(context, Context::Key("activities"));
@@ -145,7 +146,11 @@ impl Redactor {
         let entries = std::mem::take(map);
         for (key, mut value) in entries {
             let key = self.remap_id(&key).unwrap_or(key);
-            let context = if in_embed && EMBED_TEXT.contains(&key.as_str())
+            // discord: developers/events/gateway-events.mdx, "Activity
+            // Secrets": an object whose own keys do not say what they hold.
+            let context = if in_secret || is_secret_key(&key) {
+                Context::Secret
+            } else if in_embed && EMBED_TEXT.contains(&key.as_str())
                 || in_attachment && matches!(key.as_str(), "filename" | "description")
                 || in_activity && matches!(key.as_str(), "state" | "details")
                 || in_poll && key == "text"
@@ -167,11 +172,12 @@ impl Redactor {
     /// changes.
     fn string(&mut self, text: &str, context: Context<'_>) -> Option<String> {
         let key = match context {
+            Context::Secret => return (text != REDACTED).then(|| REDACTED.to_owned()),
             Context::Content => return self.content(text),
             Context::Key(key) => key,
             Context::None => "",
         };
-        if is_secret_key(key) || matches!(key, "email" | "phone") {
+        if matches!(key, "email" | "phone") {
             return (text != REDACTED).then(|| REDACTED.to_owned());
         }
         if is_bit_set_key(key) {
@@ -192,6 +198,24 @@ impl Redactor {
             "content" | "matched_content" | "reason" => self.content(text),
             _ => scrub(text),
         }
+    }
+
+    /// The replacement for `value`, percent-decoded, of the parameter `name`
+    /// of a query, if it changes.
+    // discord: developers/resources/message.mdx, "Search Guild Messages"
+    // (`content`), and developers/resources/guild.mdx, "Search Guild
+    // Members" (`query`): what somebody searched for.
+    pub(super) fn query_value(&self, name: &str, value: &str) -> Option<String> {
+        if is_secret_key(name) || name.contains("token") || name == "code" {
+            return Some(REDACTED.to_owned());
+        }
+        if let Some(id) = self.remap_id(value) {
+            return Some(id);
+        }
+        if matches!(name, "content" | "query") {
+            return self.content(value);
+        }
+        scrub(value)
     }
 
     fn content(&self, text: &str) -> Option<String> {
@@ -215,6 +239,8 @@ enum Context<'a> {
     Key(&'a str),
     /// A content string, replaced unless content is kept.
     Content,
+    /// Under a key that holds a secret, at any depth.
+    Secret,
 }
 
 /// The text keys of embeds and their parts.
@@ -268,6 +294,9 @@ fn scrub(text: &str) -> Option<String> {
         if is_token(word) || is_email(word) || is_ipv4(word) || is_phone(word) {
             out.push_str(REDACTED);
             changed = true;
+        } else if let Some(rest) = strip_named_token(word) {
+            out.push_str(&rest);
+            changed = true;
         } else if let Some(url) = strip_webhook_token(word) {
             out.push_str(&url);
             changed = true;
@@ -275,6 +304,28 @@ fn scrub(text: &str) -> Option<String> {
             out.push_str(word);
         }
         rest = &rest[end..];
+    }
+    changed.then_some(out)
+}
+
+/// `word` with the bot tokens after a `=`, `:` or `/` replaced, as in
+/// `TOKEN=..`; `None` when it holds none. These characters do not separate
+/// words, since links and addresses with a port have them too.
+fn strip_named_token(word: &str) -> Option<String> {
+    let mut changed = false;
+    let marks = ['=', ':', '/', '&', '?', '#', '@'];
+    let mut out = String::with_capacity(word.len());
+    for part in word.split_inclusive(marks) {
+        // The mark, one byte long, ends its part.
+        let inner = part.strip_suffix(marks).unwrap_or(part);
+        let mark = &part[inner.len()..];
+        if is_token(inner) {
+            out.push_str(REDACTED);
+            changed = true;
+        } else {
+            out.push_str(inner);
+        }
+        out.push_str(mark);
     }
     changed.then_some(out)
 }
@@ -305,7 +356,24 @@ fn strip_webhook_token(word: &str) -> Option<String> {
 }
 
 fn is_separator(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')' | ',' | ';' | '`')
+    c.is_whitespace()
+        || matches!(
+            c,
+            '"' | '\''
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | ','
+                | ';'
+                | '`'
+                | '|'
+                | '*'
+        )
 }
 
 fn is_base64url(part: &str) -> bool {
@@ -410,6 +478,49 @@ mod tests {
         assert_eq!(value["d"]["client_secret"], REDACTED);
         assert_eq!(value["d"]["topic"], "mine: redacted");
         assert!(!value.to_string().contains("GaBcDe"));
+    }
+
+    #[test]
+    fn everything_in_an_object_of_secrets_goes() {
+        let value = redacted(json!({"activities": [{"name": "Chess", "secrets":
+            {"join": "join-me", "spectate": "watch-me", "match": "me"}}], "client_secret": null}));
+        // Still an object, so a replay can read the event.
+        let secrets = json!({"join": REDACTED, "spectate": REDACTED, "match": REDACTED});
+        assert_eq!(value["activities"][0]["secrets"], secrets);
+        assert_eq!(value["client_secret"], Value::Null);
+    }
+
+    #[test]
+    fn what_somebody_searched_for_is_content() {
+        let of = |name, value| Redactor::new(false).query_value(name, value);
+        assert_eq!(of("content", "bad word 1").as_deref(), Some("xxx xxxx 0"));
+        assert_eq!(of("query", "mia").as_deref(), Some("xxx"));
+        assert_eq!(of("code", "abc").as_deref(), Some(REDACTED));
+        assert_eq!(of("wait", "true"), None);
+        assert_eq!(of("author", "a@b.example").as_deref(), Some(REDACTED));
+        let kept = Redactor::new(true).query_value("query", "mia");
+        assert_eq!(kept, None);
+    }
+
+    #[test]
+    fn a_token_is_found_next_to_what_people_write_around_it() {
+        let token = "MTA0MzQ1Njc4OTAxMjM0NTY3OA.GaBcDe.abcdefghijklmnopqrstuvwxyz0123";
+        for around in [
+            "DISCORD_TOKEN={}",
+            "token:{}",
+            "**{}**",
+            "||{}||",
+            "[{}]",
+            "{{}}",
+            "?t={}&a=1",
+            "Bot {}",
+        ] {
+            let text = around.replacen("{}", token, 1);
+            let value = redacted(json!({"options": [{"value": text}]}));
+            let value = value["options"][0]["value"].as_str().unwrap().to_owned();
+            assert_eq!(value, around.replacen("{}", REDACTED, 1));
+        }
+        assert_eq!(strip_named_token("https://example.com/a?b=c"), None);
     }
 
     #[test]

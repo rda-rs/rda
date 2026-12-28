@@ -1724,6 +1724,10 @@ need none of it.
 
 ### Fixed
 
+- Recordings no longer keep the join secrets of an activity, a bot token
+  written as `TOKEN=...` or inside Markdown, and the texts of member and
+  message searches, which stayed in although the docs said that secrets and
+  content are removed. Share an older recording only after looking for them.
 - `ctx.audit_for(&update)` with a `ChannelUpdate` finds who changed the
   channel's permissions. Discord logs that as an action of its own, which was
   not looked for, so the answer was "no entry" after five seconds.
