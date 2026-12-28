@@ -59,12 +59,13 @@ thread of its own: see
 [Slow code and waiting](troubleshooting.md#slow-code-and-waiting).
 
 ```rust
+# async fn build_report() -> Result<String> { Ok(String::new()) }
 /// Builds a long report
-#[command(defer = ephemeral, cooldown = per_guild(mins(1)).uses(3), concurrency = per_guild(1))]
+#[command(ephemeral)]
 async fn report(ctx: Ctx) -> Result {
-    ctx.defer_ephemeral().await?;
-    ctx.reply("Report ready.").await?;
-    ctx.followup("One more thing.").await?;
+    let text = build_report().await?; // after 2.5 seconds: "thinking..."
+    ctx.reply(text).await?;
+    ctx.followup("Run it again tomorrow for new numbers.").await?;
     Ok(())
 }
 ```

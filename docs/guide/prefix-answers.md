@@ -83,9 +83,10 @@ Outside a command, `channel.typing_guard(&ctx)?` (from the prelude's
 stops showing the indicator when the bot sends a message, and some
 clients keep it a few seconds after the guard is dropped.
 
-A prefix command runs like an event handler: in its channel's turn and
-with the event handler time limit: after 60 seconds it is stopped, and the log
-says so. Start work that takes longer with `ctx.spawn(..)`, as below.
+A prefix command runs like an event handler: in its channel's turn, and for
+at most 60 seconds. Then it is stopped, and the log says so. Start work that
+takes longer with `ctx.spawn(..)`, as an
+[event handler](events.md#order-and-parallelism) does.
 
 Waiting does not count: while the command waits for a click
 (`ctx.confirm(..)`, `ctx.paginate(..)`, `ctx.wait_for_component(..)`) or
