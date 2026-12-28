@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -73,7 +74,8 @@ struct Gate<E> {
     state: State<E>,
     /// Admitted ordinary events that have not finished.
     active: usize,
-    /// Bumped when a stuck event is detached, so its late finish is ignored.
+    /// Replaced when a stuck event is detached, so its late finish is
+    /// ignored. No other gate ever has the same (see [`Gates::next`]).
     generation: u64,
     /// Events that arrived while a barrier was pending, in order.
     parked: VecDeque<(E, bool)>,
@@ -84,13 +86,23 @@ struct Gate<E> {
 /// The barrier gates of all guilds.
 pub(crate) struct Gates<G, E> {
     gates: Mutex<HashMap<G, Gate<E>>>,
+    /// The next generation of a gate. It counts for all gates together: an
+    /// idle gate is removed, and an event detached from it may finish when
+    /// the guild has a new one.
+    next: AtomicU64,
 }
 
 impl<G: Hash + Eq + Clone, E: Weigh> Gates<G, E> {
     pub(crate) fn new() -> Self {
         Self {
             gates: Mutex::default(),
+            next: AtomicU64::new(0),
         }
+    }
+
+    /// A generation no gate had before.
+    fn generation(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Admits `event` of `guild`; `barrier` marks a guild-wide event.
@@ -108,7 +120,7 @@ impl<G: Hash + Eq + Clone, E: Weigh> Gates<G, E> {
         let gate = gates.entry(guild).or_insert_with(|| Gate {
             state: State::Open,
             active: 0,
-            generation: 0,
+            generation: self.generation(),
             parked: VecDeque::new(),
             parked_bytes: 0,
         });
@@ -162,7 +174,7 @@ impl<G: Hash + Eq + Clone, E: Weigh> Gates<G, E> {
             && let State::Draining(_) = gate.state
             && let State::Draining(barrier) = std::mem::replace(&mut gate.state, State::Running)
         {
-            gate.generation += 1;
+            gate.generation = self.generation();
             gate.active = 0;
             released.run.push((barrier, gate.pass(true)));
         }
@@ -355,5 +367,23 @@ mod tests {
         assert!(gates.finish(&1, stuck.run[0].1, NOW).run.is_empty());
         let _ = gates.finish(&1, expired.run[0].1, NOW);
         assert_eq!(gates.len(), 0);
+    }
+
+    #[test]
+    fn a_detached_event_does_not_end_one_of_a_later_gate() {
+        let gates = Gates::new();
+        let stuck = gates.admit(1, "stuck", false, NOW, usize::MAX);
+        let delete = gates.admit(1, "delete", true, NOW, usize::MAX);
+        let expired = gates.expire(&1, delete.waiting.unwrap().0);
+        let _ = gates.finish(&1, expired.run[0].1, NOW);
+        assert_eq!(gates.len(), 0, "the idle gate is gone");
+
+        // The bot is back in the guild, and the event is still running.
+        let running = gates.admit(1, "message", false, NOW, usize::MAX);
+        let next = gates.admit(1, "next delete", true, NOW, usize::MAX);
+        assert!(next.run.is_empty(), "it waits for the message");
+        assert!(gates.finish(&1, stuck.run[0].1, NOW).run.is_empty());
+        let released = gates.finish(&1, running.run[0].1, NOW);
+        assert_eq!(names(&released), ["next delete"]);
     }
 }

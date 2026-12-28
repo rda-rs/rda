@@ -1606,6 +1606,8 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- An event of a guild whose handler outlived its `GUILD_DELETE` no longer
+  disturbs the order of the guild's events when the bot is back in it.
 - An error handler that returns `Ok` without an answer, such as one that only
   logs, no longer leaves the user on "thinking…". They get a short note, and
   the log says once which command it was.
