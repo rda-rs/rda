@@ -7,7 +7,8 @@ with RDA's argument reader (`rda::model::utils::args`):
 
 - Words are separated by spaces; quotes group them: `!tag "release notes"`.
 - `Option<T>` options may be left out; when the next word does not parse
-  as `T`, it is left for the next option.
+  as `T`, it is left for the next option. So is a quote that is never
+  closed, as in `'tis the season`.
 - `#[option(rest)]` on the last option takes the rest of the text as typed:
 
   ```rust

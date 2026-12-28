@@ -194,6 +194,34 @@ impl<'a> Args<'a> {
         Ok(token)
     }
 
+    /// Reads the next argument like [`token`](Self::token), but returns
+    /// `None` and leaves the text when it starts with a quote that is never
+    /// closed. For an argument that may be left out: the text can still be
+    /// read with [`rest`](Self::rest), which takes quotes as they are.
+    ///
+    /// # Errors
+    ///
+    /// [`ArgErrorKind::TooManyArguments`] if [`MAX_ARGUMENTS`] arguments were
+    /// read already.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::utils::args::Args;
+    ///
+    /// let mut args = Args::new("'tis the season")?;
+    /// assert!(args.token().is_err());
+    /// assert!(args.token_if_closed()?.is_none());
+    /// assert_eq!(args.rest(), "'tis the season");
+    /// # Ok::<(), rda_model::utils::args::ArgError>(())
+    /// ```
+    pub fn token_if_closed(&mut self) -> Result<Option<ArgToken<'a>>, ArgError> {
+        match self.token() {
+            Err(error) if matches!(error.kind(), ArgErrorKind::UnclosedQuote { .. }) => Ok(None),
+            read => read,
+        }
+    }
+
     /// The next argument, without moving the cursor.
     ///
     /// # Errors
@@ -264,8 +292,10 @@ impl<'a> Args<'a> {
     ///
     /// # Errors
     ///
-    /// Only the errors of [`token`](Self::token): an unclosed quote or too
-    /// many arguments.
+    /// [`ArgErrorKind::TooManyArguments`] if [`MAX_ARGUMENTS`] arguments were
+    /// read already. A quote that is never closed is no error here: the text
+    /// after it may belong to [`rest`](Self::rest), so it is left like any
+    /// argument that does not parse.
     ///
     /// # Examples
     ///
@@ -280,7 +310,7 @@ impl<'a> Args<'a> {
     /// ```
     pub fn optional<T: FromArg>(&mut self) -> Result<Option<T>, ArgError> {
         let saved = self.clone();
-        let Some(token) = self.token()? else {
+        let Some(token) = self.token_if_closed()? else {
             return Ok(None);
         };
         match T::from_arg(token.text()) {
@@ -298,7 +328,7 @@ impl<'a> Args<'a> {
     ///
     /// # Errors
     ///
-    /// Only the errors of [`token`](Self::token).
+    /// The same as [`optional`](Self::optional).
     ///
     /// # Examples
     ///

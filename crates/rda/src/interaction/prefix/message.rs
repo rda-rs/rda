@@ -130,7 +130,13 @@ async fn read_message_arg(
     const EXPECTED: &str = "a message link or ID";
     let saved = args.clone();
     let number = args.arguments_read() + 1;
-    let Some(token) = args.token().map_err(arg_error)? else {
+    // For an optional one, a quote that is never closed starts other text.
+    let token = if optional {
+        args.token_if_closed()
+    } else {
+        args.token()
+    };
+    let Some(token) = token.map_err(arg_error)? else {
         if optional {
             return Ok(None);
         }

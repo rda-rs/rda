@@ -1683,6 +1683,17 @@ need none of it.
 
 ### Fixed
 
+- **Prefix commands take ordinary text.** A command with a flag refused more
+  than 64 words and any quote that is never closed (`'tis the season`), and an
+  `Option<T>` or `greedy` option before a free text did the same with the
+  quote. Such text now goes to the `rest` option as typed.
+  `Args::token_if_closed` reads an argument that may be left out.
+- A `prefix_only` command is no longer refused because a server denied some
+  other command under Server Settings > Integrations. Where the whole bot is
+  denied, the answer does not point to a slash command that does not exist
+  (`rda-command-denied`).
+- A click that `View::check` refuses does not keep the View open: it closes
+  when it would have without the click.
 - **A request right after the bot changed its own permissions is sent.** The
   permission preflight used the cache, which had not heard of a role or an
   overwrite the bot had just changed, and refused the next request with

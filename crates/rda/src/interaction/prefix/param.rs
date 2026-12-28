@@ -194,27 +194,59 @@ where
 /// Only unquoted arguments count, ignoring case; a quoted `"--name"` stays
 /// text. `—name` counts too: phone keyboards turn `--` into an em dash.
 ///
+/// The text around the flags is only looked through, since an option may
+/// take it as typed: it can have any number of words, and a quote in it that
+/// is never closed is a character like any other.
+///
 /// # Errors
 ///
-/// A user error when the text is too long or has an unclosed quote, and
-/// for a flag that has no value or, with a value, comes twice.
+/// A user error when the text is too long, and for a flag that has no value
+/// or, with a value, one with an unclosed quote or comes twice.
 pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<Option<String>>)> {
     let mut found = vec![None; flags.len()];
     let mut kept = String::with_capacity(text.len());
     let mut copied = 0;
-    // `args` reads `text` from `base` on.
+    // The text from `base` on is left. A reader for each argument, so that
+    // their number has no limit.
     let mut base = 0;
-    let mut args = Args::new(text).map_err(arg_error)?;
-    while let Some(token) = args.token().map_err(arg_error)? {
+    // The quotes that are never closed: no later one of the kind is either,
+    // so the text is searched once for each kind.
+    let mut unclosed: Vec<char> = Vec::new();
+    loop {
+        let left = text[base..].trim_start();
+        let start = text.len() - left.len();
+        let Some(first) = left.chars().next() else {
+            break;
+        };
+        let read = if unclosed.contains(&first) {
+            None
+        } else {
+            match Args::new(left).and_then(|mut args| args.token()) {
+                Ok(token) => token,
+                Err(error) => {
+                    let ArgErrorKind::UnclosedQuote { open, .. } = error.kind() else {
+                        return Err(arg_error(error));
+                    };
+                    unclosed.push(*open);
+                    None
+                }
+            }
+        };
+        let Some(token) = read else {
+            // The quote belongs to an ordinary word.
+            base = start + left.find(char::is_whitespace).unwrap_or(left.len());
+            continue;
+        };
+        let end = start + token.span().end;
+        base = end;
         let Some((index, inline)) = find_flag(&token, flags) else {
             continue;
         };
         let (name, takes_value) = flags[index];
-        kept.push_str(&text[copied..base + token.span().start]);
-        let end = base + token.span().end;
+        kept.push_str(&text[copied..start]);
+        copied = end;
         if !takes_value {
             found[index] = Some(String::new());
-            copied = end;
             continue;
         }
         if found[index].is_some() {
@@ -228,15 +260,13 @@ pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<O
         // value may be quoted: read it again from after the `=`.
         if let Some(inline) = inline {
             base = end - inline.len();
-            args = Args::new(&text[base..]).map_err(arg_error)?;
         }
         let value = match inline {
             Some("") => None,
-            Some(_) => args.token().map_err(arg_error)?,
-            None => args
-                .token()
-                .map_err(arg_error)?
-                .filter(|value| find_flag(value, flags).is_none()),
+            _ => Args::new(&text[base..])
+                .and_then(|mut args| args.token())
+                .map_err(|error| flag_value_error(name, arg_error(error)))?
+                .filter(|value| inline.is_some() || find_flag(value, flags).is_none()),
         };
         let Some(value) = value else {
             return Err(flag_error(
@@ -246,7 +276,8 @@ pub fn prefix_flags(text: &str, flags: &[(&str, bool)]) -> Result<(String, Vec<O
             ));
         };
         found[index] = Some(value.raw().to_owned());
-        copied = base + value.span().end;
+        base += value.span().end;
+        copied = base;
     }
     kept.push_str(&text[copied..]);
     Ok((kept, found))
@@ -290,16 +321,19 @@ pub async fn prefix_flag_value<T: PrefixParam<M>, M>(
     let mut args = Args::new(value).map_err(arg_error)?;
     match T::prefix_read(ctx, &mut args).await {
         Ok(value) => Ok(Some(value)),
-        // The reader counts arguments; the value is the only one it saw.
-        Err(error) => Err(
-            match error
-                .user_message()
-                .and_then(|text| text.strip_prefix("Argument 1"))
-            {
-                Some(rest) => flag_error(texts::FLAG_INVALID, name, &format!("`--{name}`{rest}")),
-                None => error,
-            },
-        ),
+        Err(error) => Err(flag_value_error(name, error)),
+    }
+}
+
+/// `error` about the value of the flag `name`, naming the flag. The reader
+/// counts arguments, and the value is the only one it saw.
+fn flag_value_error(name: &str, error: Error) -> Error {
+    match error
+        .user_message()
+        .and_then(|text| text.strip_prefix("Argument 1"))
+    {
+        Some(rest) => flag_error(texts::FLAG_INVALID, name, &format!("`--{name}`{rest}")),
+        None => error,
     }
 }
 

@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use super::*;
+use crate::id::UserId;
 
 #[test]
 fn input_limit() {
@@ -214,4 +217,16 @@ fn key_value_pairs_take_quoted_values() {
     let mut args = Args::new("a=\"open").unwrap();
     let error = args.key_value().unwrap_err();
     assert!(matches!(error.kind(), ArgErrorKind::UnclosedQuote { .. }));
+}
+
+#[test]
+fn an_optional_read_leaves_an_unclosed_quote_to_the_rest() {
+    let mut args = Args::new("41771983423143937 \"free nitro\", scam").unwrap();
+    assert_eq!(args.greedy::<UserId>().unwrap().len(), 1);
+    assert_eq!(args.optional::<Duration>().unwrap(), None);
+    assert_eq!(args.arguments_read(), 1);
+    // A required argument still says what is wrong.
+    let error = args.string().unwrap_err();
+    assert!(matches!(error.kind(), ArgErrorKind::UnclosedQuote { .. }));
+    assert_eq!(args.rest(), "\"free nitro\", scam");
 }

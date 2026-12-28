@@ -836,6 +836,45 @@ async fn command_permission_overwrites_refuse_prefix_uses() {
 }
 
 #[tokio::test]
+async fn overwrites_of_other_commands_leave_a_prefix_only_command_alone() {
+    for (denied, answer) in [
+        ("77", "1 users, silent false: hi"),
+        (
+            "1",
+            "❌ This server does not let you use this command here.",
+        ),
+    ] {
+        let client = builder(PrefixConfig::new().prefix("!"))
+            .commands(tag)
+            .build()
+            .unwrap();
+        let mut running = start_client(client).await;
+        running.discord.respond_always(
+            Method::Get,
+            OVERWRITES,
+            MockResponse::json(
+                200,
+                format!(
+                    r#"[{{"id": "{denied}", "application_id": "1", "guild_id": "{GUILD}",
+                    "permissions": [{{"id": "{GUILD}", "type": 1, "permission": false}}]}}]"#
+                ),
+            ),
+        );
+        send(
+            &mut running,
+            100,
+            40,
+            "!tag 41771983423143937 hi",
+            &in_guild(&[]),
+        )
+        .await;
+        let bodies = posted(&running, 1).await;
+        assert_eq!(reply_to(&bodies, "100"), answer);
+        running.stop_within(LIMIT).await;
+    }
+}
+
+#[tokio::test]
 async fn channel_overwrites_refuse_where_the_channel_may_be_denied() {
     let mut running = start(PrefixConfig::new().prefix("!")).await;
     // Another channel denied; the cache knows the text channel (not a
@@ -2024,6 +2063,62 @@ async fn greedy_lists_and_flags_are_read_from_the_text() {
     running.interaction(interaction).await;
     let callbacks = running.callbacks(1).await;
     assert!(callbacks[0].contains("pong, loud true"), "{}", callbacks[0]);
+    running.stop_within(LIMIT).await;
+}
+
+/// Warns somebody
+#[command(prefix_only)]
+async fn warn(
+    ctx: Ctx,
+    user: UserId,
+    points: Option<u8>,
+    #[option(flag)] kind: Option<String>,
+    #[option(flag)] silent: bool,
+    #[option(rest)] reason: String,
+) -> Result {
+    ctx.reply(format!("{user} {points:?} {kind:?} {silent}: {reason}"))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn free_text_may_have_any_quotes_and_any_number_of_words() {
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands((tag, warn))
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    let long = "word ".repeat(100);
+    let long = long.trim_end();
+    let script = [
+        format!("!warn 41771983423143937 {long} --silent"),
+        r#"!warn 41771983423143937 \"free nitro\", scam --silent link"#.to_owned(),
+        "!warn 41771983423143937 2 'tis --kind=spam the 'last time".to_owned(),
+        "!tag 41771983423143937 80351110224678912 'cause of spam".to_owned(),
+        r#"!warn 41771983423143937 --kind \"open text"#.to_owned(),
+    ];
+    for (offset, content) in script.iter().enumerate() {
+        send(&mut running, 100 + offset as u64, 40, content, "").await;
+    }
+    let bodies = posted(&running, script.len()).await;
+    assert_eq!(
+        reply_to(&bodies, "100"),
+        format!("41771983423143937 None None true: {long}")
+    );
+    assert_eq!(
+        reply_to(&bodies, "101"),
+        "41771983423143937 None None true: \"free nitro\", scam  link"
+    );
+    assert_eq!(
+        reply_to(&bodies, "102"),
+        "41771983423143937 Some(2) Some(\"spam\") false: 'tis  the 'last time"
+    );
+    assert_eq!(
+        reply_to(&bodies, "103"),
+        "2 users, silent false: 'cause of spam"
+    );
+    let error = reply_to(&bodies, "104");
+    assert!(error.starts_with("❌ `--kind`"), "{error}");
     running.stop_within(LIMIT).await;
 }
 
