@@ -503,7 +503,7 @@ impl Resolver {
 
     /// The guild from Discord, whoever else has it, remembered in the memo.
     async fn fetch_guild(&self, guild: GuildId) -> Result<Arc<Guild>> {
-        let ticket = self.memo.start();
+        let ticket = self.memo.start(memo::Fetching::Guild(guild));
         let fetched = self.http.api().get_guild(guild).await?;
         // `GET /guilds/{id}` answers with the guild and optional counts; the
         // guild's fields are the same.
@@ -515,7 +515,7 @@ impl Resolver {
         })?;
         let found = Arc::new(found);
         self.memo
-            .remember_guild(ticket, Arc::clone(&found), self.now());
+            .remember_guild(&ticket, Arc::clone(&found), self.now());
         Ok(found)
     }
 
@@ -1344,7 +1344,7 @@ impl Resolver {
         if let Some(found) = self.memo.place(channel, self.now()) {
             return Ok(found);
         }
-        let ticket = self.memo.start();
+        let ticket = self.memo.start(memo::Fetching::Place(channel));
         let found = match self.http.api().get_channel(channel).await? {
             Channel::Guild(found) => {
                 self.fill(CacheEntity::Channel(Box::new(found.clone())));
@@ -1361,7 +1361,7 @@ impl Resolver {
             }
         };
         self.memo
-            .remember_place(ticket, channel, found.clone(), self.now());
+            .remember_place(&ticket, channel, found.clone(), self.now());
         Ok(found)
     }
 
@@ -2272,6 +2272,65 @@ mod tests {
         resolver.guild(guild()).await.unwrap();
         resolver.guild(guild()).await.unwrap();
         assert_eq!(requests(&discord, "/guilds/{guild_id}"), 2);
+    }
+
+    /// Discord with answers that wait until the gate opens.
+    struct Held {
+        routes: Routes,
+        gate: Arc<tokio::sync::Semaphore>,
+    }
+
+    impl Transport for Held {
+        fn send(
+            &self,
+            request: http::Request<Bytes>,
+        ) -> BoxFuture<'static, std::result::Result<http::Response<Bytes>, TransportError>>
+        {
+            let answer = self.routes.send(request);
+            let gate = Arc::clone(&self.gate);
+            Box::pin(async move {
+                gate.acquire().await.unwrap().forget();
+                answer.await
+            })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_shared_with_a_request_from_before_a_change_is_not_kept() {
+        let discord = Arc::new(Held {
+            routes: Routes::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+        });
+        discord
+            .routes
+            .answer(&format!("/guilds/{GUILD}"), guild_json());
+        let resolver = Resolver::new(http_with(discord.clone()));
+
+        let before = resolver.guild(guild());
+        let after = async {
+            while discord.routes.asked().is_empty() {
+                tokio::task::yield_now().await;
+            }
+            // A role changes while the first request is on its way.
+            resolver.memo.forget_guild_structure(guild());
+            let lookup = resolver.guild(guild());
+            let open = async {
+                for _ in 0..50 {
+                    tokio::task::yield_now().await;
+                }
+                discord.gate.add_permits(10);
+            };
+            tokio::join!(lookup, open).0
+        };
+        let (before, after) = tokio::join!(before, after);
+        before.unwrap();
+        after.unwrap();
+        assert_eq!(discord.routes.asked().len(), 1, "one request for both");
+
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(discord.routes.asked().len(), 2, "the old answer is gone");
+        resolver.guild(guild()).await.unwrap();
+        assert_eq!(discord.routes.asked().len(), 2, "the new one is kept");
     }
 
     #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]

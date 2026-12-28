@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::hash::Hash;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use rda_base::time::Mono;
@@ -100,6 +100,15 @@ enum Forgotten {
     Place(ChannelId),
 }
 
+/// What a REST fetch asks for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Fetching {
+    /// A guild with its roles, emojis and stickers.
+    Guild(GuildId),
+    /// A channel or thread.
+    Place(ChannelId),
+}
+
 /// The remembered values, and what was forgotten lately, so that a fetch
 /// can tell whether its answer may be older than a change of the same
 /// thing.
@@ -111,6 +120,9 @@ struct Inner {
     recent: VecDeque<(u64, Forgotten)>,
     /// Up to this generation, `recent` does not tell what was forgotten.
     unknown_until: u64,
+    /// The fetches on their way, each with the generation at the start of
+    /// the oldest one.
+    fetching: HashMap<Fetching, Weak<u64>>,
     guilds: HashMap<GuildId, Entry<Arc<Guild>>>,
     places: HashMap<ChannelId, Entry<AnyChannel>>,
     /// The bot's own user ID, which never changes.
@@ -131,13 +143,13 @@ impl Inner {
 
     /// Whether something that `concerns` a value was forgotten since
     /// `ticket`.
-    fn forgotten_since(&self, ticket: Ticket, concerns: impl Fn(Forgotten) -> bool) -> bool {
-        ticket.0 < self.unknown_until
+    fn forgotten_since(&self, ticket: &Ticket, concerns: impl Fn(Forgotten) -> bool) -> bool {
+        *ticket.0 < self.unknown_until
             || self
                 .recent
                 .iter()
                 .rev()
-                .take_while(|(generation, _)| *generation > ticket.0)
+                .take_while(|(generation, _)| *generation > *ticket.0)
                 .any(|(_, what)| concerns(*what))
     }
 }
@@ -147,10 +159,11 @@ struct Entry<T> {
     expires: Mono,
 }
 
-/// When a REST fetch started, from [`RestMemo::start`]: the generation of
-/// the memo then.
-#[derive(Clone, Copy)]
-pub(super) struct Ticket(u64);
+/// How old the answer to a REST fetch can be, from [`RestMemo::start`]: the
+/// generation of the memo when the fetch started, or when an older one for
+/// the same thing did that was still on its way. Hold it until the answer is
+/// remembered.
+pub(super) struct Ticket(Arc<u64>);
 
 impl RestMemo {
     /// The default time a value is kept.
@@ -243,14 +256,27 @@ impl RestMemo {
         self.lock().bot = Some(bot);
     }
 
-    /// Marks the start of a REST fetch whose answer may be remembered.
-    pub(super) fn start(&self) -> Ticket {
-        Ticket(self.lock().generation)
+    /// Marks the start of a REST fetch of `what`, whose answer may be
+    /// remembered.
+    ///
+    /// The REST client answers identical requests with one: a fetch that
+    /// starts while another is on its way gets the answer to the older
+    /// request, which can predate a change that the new fetch came after. So
+    /// it gets the older one's ticket.
+    pub(super) fn start(&self, what: Fetching) -> Ticket {
+        let mut inner = self.lock();
+        if let Some(older) = inner.fetching.get(&what).and_then(Weak::upgrade) {
+            return Ticket(older);
+        }
+        let started = Arc::new(inner.generation);
+        inner.fetching.retain(|_, fetch| fetch.strong_count() > 0);
+        inner.fetching.insert(what, Arc::downgrade(&started));
+        Ticket(started)
     }
 
     /// Remembers `found`, fetched since `ticket`, unless the guild was
     /// forgotten in the meantime.
-    pub(super) fn remember_guild(&self, ticket: Ticket, found: Arc<Guild>, now: Mono) {
+    pub(super) fn remember_guild(&self, ticket: &Ticket, found: Arc<Guild>, now: Mono) {
         let id = found.id;
         let concerns =
             |what: Forgotten| what == Forgotten::Guild(id) || what == Forgotten::WholeGuild(id);
@@ -261,7 +287,7 @@ impl RestMemo {
     /// its whole guild was forgotten in the meantime.
     pub(super) fn remember_place(
         &self,
-        ticket: Ticket,
+        ticket: &Ticket,
         channel: ChannelId,
         found: AnyChannel,
         now: Mono,
@@ -282,7 +308,7 @@ impl RestMemo {
 
     fn remember<K: Eq + Hash + Copy, T>(
         &self,
-        ticket: Ticket,
+        ticket: &Ticket,
         concerns: impl Fn(Forgotten) -> bool,
         now: Mono,
         map: impl FnOnce(&mut Inner) -> &mut HashMap<K, Entry<T>>,
@@ -439,36 +465,66 @@ mod tests {
     #[test]
     fn an_answer_fetched_across_an_invalidation_is_not_kept() {
         let memo = RestMemo::default();
-        let ticket = memo.start();
+        let ticket = memo.start(Fetching::Guild(id(1)));
         memo.forget_guild_structure(id(1));
-        memo.remember_guild(ticket, guild(1), at(0));
+        memo.remember_guild(&ticket, guild(1), at(0));
         assert!(memo.guild(id(1), at(0)).is_none());
 
-        let ticket = memo.start();
-        memo.remember_guild(ticket, guild(1), at(0));
+        drop(ticket);
+        let ticket = memo.start(Fetching::Guild(id(1)));
+        memo.remember_guild(&ticket, guild(1), at(0));
         assert!(memo.guild(id(1), at(9)).is_some());
         assert!(memo.guild(id(1), at(10)).is_none(), "expired");
     }
 
     #[test]
+    fn a_fetch_that_joins_an_older_one_counts_as_old() {
+        let memo = RestMemo::default();
+        let first = memo.start(Fetching::Guild(id(1)));
+        memo.forget_guild_structure(id(1));
+        // The answer to the first request, sent before the change, is the
+        // second fetch's answer too.
+        let second = memo.start(Fetching::Guild(id(1)));
+        memo.remember_guild(&first, guild(1), at(0));
+        drop(first);
+        memo.remember_guild(&second, guild(1), at(0));
+        assert!(memo.guild(id(1), at(0)).is_none());
+        drop(second);
+
+        let third = memo.start(Fetching::Guild(id(1)));
+        memo.remember_guild(&third, guild(1), at(0));
+        assert!(memo.guild(id(1), at(0)).is_some());
+    }
+
+    #[test]
+    fn a_fetch_does_not_age_one_of_something_else() {
+        let memo = RestMemo::default();
+        let _other = memo.start(Fetching::Guild(id(2)));
+        memo.forget_guild_structure(id(1));
+        let ticket = memo.start(Fetching::Guild(id(1)));
+        memo.remember_guild(&ticket, guild(1), at(0));
+        assert!(memo.guild(id(1), at(0)).is_some());
+    }
+
+    #[test]
     fn an_answer_is_kept_when_events_change_other_guilds_and_channels() {
         let memo = RestMemo::default();
-        let ticket = memo.start();
+        let ticket = memo.start(Fetching::Guild(id(1)));
         // What a large bot sees while one request is on its way.
         for other in 2..100 {
             memo.forget_guild_structure(id(other));
             memo.forget_guild(id(other));
             memo.forget_channel(ChannelId::new(other).unwrap());
         }
-        memo.remember_guild(ticket, guild(1), at(0));
+        memo.remember_guild(&ticket, guild(1), at(0));
         assert!(memo.guild(id(1), at(0)).is_some());
 
         let channel = ChannelId::new(41_771_983_423_143_937).unwrap();
-        let ticket = memo.start();
+        let ticket = memo.start(Fetching::Place(channel));
         memo.forget_channel(ChannelId::new(2).unwrap());
         // The guild's name or roles say nothing about the channel.
         memo.forget_guild_structure(place(1).guild_id());
-        memo.remember_place(ticket, channel, place(1), at(0));
+        memo.remember_place(&ticket, channel, place(1), at(0));
         assert!(memo.place(channel, at(0)).is_some());
     }
 
@@ -482,10 +538,10 @@ mod tests {
             |memo, _| memo.clear(),
         ];
         for forget in forget {
-            let ticket = memo.start();
+            let ticket = memo.start(Fetching::Place(channel));
             forget(&memo, channel);
             memo.forget_channel(ChannelId::new(2).unwrap());
-            memo.remember_place(ticket, channel, place(1), at(0));
+            memo.remember_place(&ticket, channel, place(1), at(0));
             assert!(memo.place(channel, at(0)).is_none());
         }
     }
@@ -493,21 +549,21 @@ mod tests {
     #[test]
     fn an_answer_older_than_the_record_of_changes_is_refused() {
         let memo = RestMemo::default();
-        let ticket = memo.start();
+        let ticket = memo.start(Fetching::Guild(id(1)));
         memo.forget_guild_structure(id(1));
         for other in 2..5000 {
             memo.forget_guild_structure(id(other));
         }
-        memo.remember_guild(ticket, guild(1), at(0));
+        memo.remember_guild(&ticket, guild(1), at(0));
         assert!(memo.guild(id(1), at(0)).is_none());
     }
 
     #[test]
     fn a_full_memo_drops_the_value_closest_to_expiring() {
         let memo = RestMemo::new(Duration::from_secs(10), 2);
-        memo.remember_guild(memo.start(), guild(1), at(0));
-        memo.remember_guild(memo.start(), guild(2), at(1));
-        memo.remember_guild(memo.start(), guild(3), at(2));
+        memo.remember_guild(&memo.start(Fetching::Guild(id(1))), guild(1), at(0));
+        memo.remember_guild(&memo.start(Fetching::Guild(id(2))), guild(2), at(1));
+        memo.remember_guild(&memo.start(Fetching::Guild(id(3))), guild(3), at(2));
         assert!(memo.guild(id(1), at(2)).is_none());
         assert!(memo.guild(id(2), at(2)).is_some());
         assert!(memo.guild(id(3), at(2)).is_some());
