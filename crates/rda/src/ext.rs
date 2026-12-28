@@ -505,6 +505,17 @@ impl Gate {
         crate::helpers::preflight::enforce(answer)
     }
 
+    /// The type of `channel`, when the cache has it.
+    pub(crate) fn kind_of(&self, channel: ChannelId) -> Option<ChannelType> {
+        #[cfg(feature = "cache")]
+        if let Some((preflighter, _)) = &self.preflighter {
+            let cached = preflighter.cache().channel(channel)?;
+            return cached.visible().map(|channel| channel.kind);
+        }
+        let _ = channel;
+        None
+    }
+
     /// Fails with a `MissingPermissions` user error when the bot is known
     /// to be unable to do `action` in `channel`.
     pub(crate) fn channel(&self, channel: ChannelId, action: ChannelAction) -> Result {
@@ -1166,7 +1177,8 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
 
     /// Creates a thread named `name` (1 to 100 characters) in the channel,
     /// without a starter message: a public thread unless set
-    /// [`private`](CreateThread::private). Set its options and an audit
+    /// [`private`](CreateThread::private), and in an announcement channel an
+    /// [announcement thread](CreateThread::announcement). Set its options and an audit
     /// log reason on the returned [`CreateThread`], then await it for the
     /// thread. Needs the Create Public Threads permission (Create Private
     /// Threads for a private thread).

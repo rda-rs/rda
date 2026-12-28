@@ -463,7 +463,8 @@ pub struct CreateThread {
     gate: Gate,
     channel: ChannelId,
     name: String,
-    kind: ChannelType,
+    /// Unset: a public thread of the kind the channel has.
+    kind: Option<ChannelType>,
     invitable: Option<bool>,
     auto_archive: Option<ThreadAutoArchiveDuration>,
     slowmode: Option<Duration>,
@@ -477,7 +478,7 @@ impl CreateThread {
             gate,
             channel,
             name,
-            kind: ChannelType::PublicThread,
+            kind: None,
             invitable: None,
             auto_archive: None,
             slowmode: None,
@@ -489,14 +490,16 @@ impl CreateThread {
     /// and to those with the Manage Threads permission. Needs the Create
     /// Private Threads permission instead of Create Public Threads.
     pub fn private(mut self) -> Self {
-        self.kind = ChannelType::PrivateThread;
+        self.kind = Some(ChannelType::PrivateThread);
         self
     }
 
     /// Makes it an announcement thread, the kind of public thread an
-    /// announcement channel has.
+    /// announcement channel has. Needed only when the bot does not know that
+    /// the channel is one: a bot with the `cache` feature that receives the
+    /// `GUILDS` events chooses it by itself.
     pub fn announcement(mut self) -> Self {
-        self.kind = ChannelType::AnnouncementThread;
+        self.kind = Some(ChannelType::AnnouncementThread);
         self
     }
 
@@ -564,7 +567,15 @@ impl IntoFuture for CreateThread {
             check_name(&self.name)?;
             // discord: developers/topics/permissions.mdx, "Bitwise
             // Permission Flags" (CREATE_PUBLIC_THREADS, CREATE_PRIVATE_THREADS)
-            let required = if self.kind == ChannelType::PrivateThread {
+            let kind = self.kind.unwrap_or_else(|| {
+                // discord: developers/resources/channel.mdx, "Channel Types":
+                // an announcement channel has threads of a type of their own.
+                match self.gate.kind_of(self.channel) {
+                    Some(ChannelType::GuildAnnouncement) => ChannelType::AnnouncementThread,
+                    _ => ChannelType::PublicThread,
+                }
+            });
+            let required = if kind == ChannelType::PrivateThread {
                 Permissions::CREATE_PRIVATE_THREADS
             } else {
                 Permissions::CREATE_PUBLIC_THREADS
@@ -572,7 +583,7 @@ impl IntoFuture for CreateThread {
             // discord: developers/resources/channel.mdx, "Start Thread
             // without Message": `type` defaults to PRIVATE_THREAD, so it is
             // always sent.
-            let mut body = CreateTextThreadRequest::new(self.name).kind(self.kind);
+            let mut body = CreateTextThreadRequest::new(self.name).kind(kind);
             if let Some(slowmode) = self.slowmode {
                 body = body.rate_limit_per_user(slowmode_seconds(slowmode)?);
             }

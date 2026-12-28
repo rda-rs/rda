@@ -1745,6 +1745,8 @@ need none of it.
 
 ### Fixed
 
+- `create_thread` in an announcement channel asks for an announcement thread,
+  the only kind of public thread there, when the cache knows the channel.
 - `Store::in_memory()` follows the clock given to `ClientBuilder::clock`, so
   cooldowns, saved timers and leases end when a test moves its clock. -
   `TestClient` uses the bot's own HTTP settings: strict accessibility, a dry
