@@ -167,11 +167,13 @@ Plan around these limits:
   limit), and the client runs with that REST client through
   `Client::run_with_http`. The split is static: an idle process's share
   stays unused, which a REST proxy avoids.
-- **Interactions over HTTP are basic.** The `http-mode` feature receives
-  interactions on an Interactions Endpoint URL (see
-  [HTTP interactions and webhook events](http-interactions.md)), but
-  replay protection is per process (per request on Cloudflare Workers;
-  see [Serverless and Cloudflare Workers](workers.md)).
+- **A bot over HTTP has no gateway.** With `http-mode` alone there are no
+  events, no cache and no waiting for a click or a message (see
+  [HTTP interactions](http-interactions.md#what-is-not-available)). Replayed
+  requests are refused per process, and per request on Cloudflare Workers,
+  until you give the bot
+  [a shared store](http-interactions.md#several-replicas) or
+  [a D1 replay store](workers-limits.md#refusing-replays-across-requests).
 - **Voice plays audio, it does not find it.** The `voice` feature plays
   files, links, radio stations and HLS streams with Discord's end-to-end
   encryption (see [Voice without Lavalink](voice.md#what-works-and-what-does-not)),

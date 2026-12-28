@@ -3,9 +3,8 @@
 A bot acts with its own token. OAuth2 lets your application act on behalf
 of a *user*, within the permissions (scopes) the user grants: read who
 they are, list their servers, or store values for
-[linked roles](linked-roles.md). This
-chapter walks through the authorization code grant, using the user's
-token, and linked roles. Turn on the feature `oauth`.
+[linked roles](linked-roles.md). This page logs a user in on your website
+and uses their token. Turn on the feature `oauth`.
 
 You need the application's **client ID** and **client secret** (the OAuth2
 page of the Developer Portal) and at least one **redirect URI** registered
