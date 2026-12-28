@@ -65,7 +65,7 @@ pub use blob::DirectoryBlobs;
 pub use blob::{BlobStore, Blobs, MemoryBlobs};
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};
-pub use lease::{Lease, LeaseStore};
+pub use lease::{Hold, Lease, LeaseStore, Renewal};
 #[cfg(all(feature = "local", not(target_arch = "wasm32")))]
 pub use local::LocalStore;
 pub use memory::Memory;

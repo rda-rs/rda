@@ -88,7 +88,7 @@ pub use rda_store::conformance;
 #[doc(inline)]
 pub use rda_store::identify;
 pub use rda_store::kv::{Expect, Kv, KvEntry};
-pub use rda_store::lease::{Lease, LeaseStore};
+pub use rda_store::lease::{Hold, Lease, LeaseStore, Renewal};
 /// The types of the queue role, for a [`QueueStore`] of your own.
 #[doc(inline)]
 pub use rda_store::queue;
