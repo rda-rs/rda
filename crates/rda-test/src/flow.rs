@@ -200,27 +200,17 @@ impl FlowHarness {
     /// # Panics
     ///
     /// When `prompt` shows no flow button with that action or label; the
-    /// message lists the buttons it has.
+    /// message lists the buttons and selects it has.
     #[track_caller]
     pub fn click(&self, prompt: &TestOutcome, button: &str) -> Invocation<'_> {
         let components = flow_components(prompt);
-        let found = components
-            .iter()
+        let buttons = || components.iter().filter(|component| !component.select);
+        let found = buttons()
             .find(|component| component.action == button)
-            .or_else(|| {
-                components
-                    .iter()
-                    .find(|component| component.label.as_deref() == Some(button))
-            });
+            .or_else(|| buttons().find(|component| component.label.as_deref() == Some(button)));
         let Some(found) = found else {
-            let shown: Vec<String> = components
-                .iter()
-                .map(|component| match &component.label {
-                    Some(label) => format!("{label:?} ({})", component.action),
-                    None => component.action.clone(),
-                })
-                .collect();
-            panic!("the prompt has no flow button {button:?}; it shows {shown:?}");
+            let shown = shown(&components);
+            panic!("the prompt has no flow button {button:?}; it shows {shown}");
         };
         self.bot.click(&found.custom_id, PROMPT_MESSAGE)
     }
@@ -232,7 +222,8 @@ impl FlowHarness {
     ///
     /// # Panics
     ///
-    /// When `prompt` shows no flow select with that action.
+    /// When `prompt` shows no flow select with that action; the message
+    /// lists the buttons and selects it has.
     #[track_caller]
     pub fn select(&self, prompt: &TestOutcome, select: &str, values: &[&str]) -> Invocation<'_> {
         let components = flow_components(prompt);
@@ -240,7 +231,8 @@ impl FlowHarness {
             .iter()
             .find(|component| component.select && component.action == select)
         else {
-            panic!("the prompt has no flow select {select:?}");
+            let shown = shown(&components);
+            panic!("the prompt has no flow select {select:?}; it shows {shown}");
         };
         self.bot.select(&found.custom_id, PROMPT_MESSAGE, values)
     }
@@ -256,11 +248,13 @@ impl FlowHarness {
     ///
     /// # Panics
     ///
-    /// When `prompt` shows no flow modal.
+    /// When `prompt` shows no flow modal; the message says what the bot
+    /// sent instead.
     #[track_caller]
     pub fn submit(&self, prompt: &TestOutcome, fields: &[(&str, &str)]) -> Invocation<'_> {
         let Some(custom_id) = modal_id(prompt) else {
-            panic!("the outcome shows no flow modal");
+            let sent = prompt.responses();
+            panic!("the bot opened no flow modal; it sent {sent:?}");
         };
         self.bot.submit(&custom_id, fields)
     }
@@ -405,6 +399,21 @@ fn flow_components(outcome: &TestOutcome) -> Vec<FlowComponent> {
         .filter(|found| !found.is_empty())
         .last()
         .unwrap_or_default()
+}
+
+/// The buttons and selects of a prompt, for the message of a failed test.
+fn shown(components: &[FlowComponent]) -> String {
+    if components.is_empty() {
+        return "no flow buttons or selects".to_owned();
+    }
+    let names = components.iter().map(|component| {
+        let kind = if component.select { "select" } else { "button" };
+        match &component.label {
+            Some(label) => format!("the {kind} {:?} ({label:?})", component.action),
+            None => format!("the {kind} {:?}", component.action),
+        }
+    });
+    names.collect::<Vec<_>>().join(", ")
 }
 
 /// Adds the flow components in `value` (nested rows and containers) to

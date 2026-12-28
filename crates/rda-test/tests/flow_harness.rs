@@ -406,3 +406,27 @@ async fn a_timeout_job_after_a_restart_ends_the_flow() {
     let state = harness.instance(&started).await.unwrap();
     assert_eq!(state.status, FlowStatus::TimedOut);
 }
+
+/// The message `check` fails the test with.
+fn failure(check: impl FnOnce()) -> String {
+    let check = std::panic::AssertUnwindSafe(check);
+    let failed = std::panic::catch_unwind(check).unwrap_err();
+    *failed.downcast::<String>().unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wrong_answer_says_what_the_prompt_shows() {
+    let (harness, _) = harness();
+    let started = harness.start("start_order").send().await;
+    // It is there, but nobody can click a select.
+    let message = failure(|| drop(harness.click(&started, "size")));
+    assert_eq!(
+        message,
+        r#"the prompt has no flow button "size"; it shows the select "size""#
+    );
+    let message = failure(|| drop(harness.submit(&started, &[])));
+    assert!(message.contains("Which size?"), "{message}");
+    let sized = harness.select(&started, "size", &["s"]).send().await;
+    let message = failure(|| drop(harness.select(&sized, "size", &["l"])));
+    assert!(message.contains(r#"the button "yes" ("Yes")"#), "{message}");
+}
