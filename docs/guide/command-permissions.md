@@ -49,8 +49,10 @@ async fn ban(ctx: Ctx, member: UserId) -> Result {
 }
 ```
 
-Most commands need the same permission on all three sides, so
-`permissions = ..` sets them together; this is the same command:
+When the bot does itself what the member asks for, all three sides need the
+same permission, and `permissions = ..` sets them together. (A command that
+only changes your bot's own data needs the first two.) This is the same
+command:
 
 ```rust
 /// Bans a member

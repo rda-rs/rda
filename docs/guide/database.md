@@ -74,7 +74,7 @@ async fn points(ctx: Ctx, State(db): State<PgPool>) -> Result {
 }
 
 /// Gives a member points
-#[command(guild_only, permissions = MANAGE_GUILD)]
+#[command(guild_only, default_permissions = MANAGE_GUILD, user_permissions = MANAGE_GUILD)]
 async fn give(
     ctx: Ctx,
     State(db): State<PgPool>,
@@ -116,6 +116,17 @@ async fn main() -> Result {
         .await
 }
 ```
+
+On a server, [store the URL like the token](put-online.md#another-secret),
+and copy `migrations` and `build.rs` with the bot.
+
+## With SQLite
+
+A small bot needs no database server; a file is enough. Add sqlx with
+`sqlite` instead of `postgres` and set
+`DATABASE_URL=sqlite://bot.db?mode=rwc`, which creates the file. Take a
+`SqlitePool` instead of a `PgPool`. The queries above work as they are. Only
+a `Timestamp` cannot be bound: store `as_unix_millis()`.
 
 ## Notes
 

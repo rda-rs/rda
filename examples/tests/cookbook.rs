@@ -89,6 +89,12 @@ fn the_tutorial_shows_the_finished_bot() {
 }
 
 #[test]
+fn the_test_on_the_testing_page_runs() {
+    let snippets = checked_snippets("testing.md");
+    assert_eq!(snippets[0].0, "examples/tests/suggestion_box/tutorial.rs");
+}
+
+#[test]
 fn cookbook_snippets_match_the_examples() {
     let mut snippets = Vec::new();
     for page in std::fs::read_dir(root().join("docs/guide")).expect("guide folder") {

@@ -153,4 +153,5 @@ out.assert_replied_with("Thanks, Ada!");
 
 `#[rda::test]` pauses the clock: whenever the bot waits, the time jumps to the
 next thing that is due. That makes cooldowns quick, but a real database looks
-infinitely slow. Use `#[tokio::test]` for those tests.
+infinitely slow. Use `#[tokio::test]` for those tests, after
+`cargo add --dev tokio --features macros,rt`.

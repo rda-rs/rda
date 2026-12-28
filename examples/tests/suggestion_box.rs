@@ -6,6 +6,8 @@ include!(concat!(env!("OUT_DIR"), "/suggestion_box.rs"));
 
 use rda_test::bot::TestBot;
 
+include!(concat!(env!("OUT_DIR"), "/tutorial.rs"));
+
 fn suggestion_box() -> TestBot {
     TestBot::new(|router| {
         router

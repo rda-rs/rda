@@ -126,8 +126,8 @@ async fn set_welcome(ctx: Ctx, mut welcome: GuildConfig<Welcome>, text: String) 
 
 `update` saves with a compare-and-set: if two admins change the settings
 at the same moment, neither change is lost. The closure runs on the
-newest stored value and may run again when somebody else saves first, so it should only change what it is given. `reset`
-deletes the server's settings.
+newest stored value and may run again when somebody else saves first.
+`reset` deletes the server's settings.
 
 ## Using it in event handlers
 
@@ -140,27 +140,31 @@ for the event's server with `ctx.guild_config`, which every context has:
 # struct Welcome { enabled: bool, text: String, channel: Option<ChannelId> }
 # impl ConfigSection for Welcome { const NAME: &'static str = "welcome"; }
 # let client: ClientBuilder = any();
+use rda::model::format::fill;
+
 client.on(async |member: GuildMemberAdd, ctx: EventCtx| {
     let welcome = ctx.guild_config::<Welcome>(member.guild_id).await?;
     if welcome.enabled
         && let Some(channel) = welcome.channel
     {
-        channel.send(&ctx, welcome.text.clone()).await?;
+        let text = fill(&welcome.text, |name| match name {
+            "member" => Some(member.user.mention().to_string()),
+            _ => None,
+        });
+        channel.send(&ctx, text).await?;
     }
     Ok(())
 })
 ```
 
-A `GuildMemberAdd` handler needs the Server Members intent, which you switch
-on in the Developer Portal: see [Intents](intents.md).
+`fill` puts the member in for `{member}`. The handler needs the Server Members
+intent: see [Intents](intents.md).
 
 Without a context, `GuildConfig::<Welcome>::load(&store, guild_id)`
 reads them from a `Store` you hold.
 
-Reads are cached for 30 seconds (`Store::cache_for` changes it). Changes
-made through the same process are seen at once; with several processes
-on one shared backend, another process's change can take up to that long
-to show.
+Reads are cached for 30 seconds (`Store::cache_for` changes it), so a change
+made by another process can take that long to show.
 
 ## All settings of a server at once
 

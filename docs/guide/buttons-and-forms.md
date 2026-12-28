@@ -129,4 +129,6 @@ Everyone in the channel sees the buttons, so both handlers say who may click:
 `user_permissions = MANAGE_GUILD`. Commands have the same key and more, see
 [Who can use a command](command-permissions.md).
 
+You can [test all of this](testing.md) without clicking through Discord.
+
 **Next:** [Put it online](put-online.md)

@@ -6,7 +6,7 @@ answer; a question nobody answers in time counts as "no":
 
 ```rust
 /// Deletes the last 50 messages
-#[command]
+#[command(guild_only, permissions = MANAGE_MESSAGES)]
 async fn purge(ctx: Ctx) -> Result {
     if !ctx.confirm("Delete the last 50 messages?").yes("Delete").danger().await? {
         return Ok(());

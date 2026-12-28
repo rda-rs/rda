@@ -18,6 +18,9 @@ ssh you@your-server "mkdir -p suggestion-box"
 scp -r Cargo.toml Cargo.lock src you@your-server:suggestion-box/
 ```
 
+Copy everything else the build reads too, if your project has it: `build.rs`,
+`migrations`, `locales`. Leave out `target` and `.env`.
+
 Then log in with `ssh you@your-server` and install Rust and a C compiler,
 here on Debian or Ubuntu:
 
@@ -90,6 +93,19 @@ means that the setup is wrong, for example a rejected token; restarting
 does not help then, so systemd leaves the bot stopped. `%d` needs systemd
 250 or newer.
 
+### Another secret
+
+A database URL or a `VIEW_SECRET` goes the same way as the token: a file in
+`/etc/suggestion-box`, and two more lines in the service:
+
+```ini
+LoadCredential=database-url:/etc/suggestion-box/database-url
+Environment=DATABASE_URL_FILE=%d/database-url
+```
+
+`Secret::from_env("DATABASE_URL")` reads the file that `DATABASE_URL_FILE`
+names. Afterwards run `sudo systemctl daemon-reload` and restart the service.
+
 ## 5. Read the log
 
 ```sh
@@ -102,8 +118,7 @@ more or less.
 
 ## Update it
 
-Copy `src`, `Cargo.toml` and `Cargo.lock` to the server again. Then, on the
-server, in `suggestion-box`:
+Copy the same files to the server again. Then, on the server, in `suggestion-box`:
 
 ```sh
 cargo build --release

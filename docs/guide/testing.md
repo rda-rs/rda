@@ -1,6 +1,60 @@
 # Test your commands
 
-`rda-test` (run `cargo add --dev rda-test`) runs commands without Discord: `TestBot`
+A test clicks through your bot faster than you can. This one is for the bot
+of the [tutorial](buttons-and-forms.md). Run `cargo add --dev rda-test`, put
+the code at the end of `src/main.rs`, below everything else, and run
+`cargo test`:
+
+<!-- file: examples/tests/suggestion_box/tutorial.rs -->
+```rust,ignore
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rda_test::bot::TestBot;
+
+    #[rda::test]
+    async fn a_moderator_approves_an_idea() -> Result {
+        let bot = TestBot::new(|router| {
+            router
+                .register(suggest)
+                .register_component(approve)
+                .register_component(reject)
+                .register_modal(rejected)
+        });
+        // User 7 sends an idea in the server 1.
+        let out = bot
+            .slash("suggest")
+            .guild(1)
+            .user(7)
+            .option("idea", "A pet channel")
+            .send()
+            .await;
+        let idea = out.reply().unwrap().sent().unwrap();
+        assert_eq!(idea.button_labels(), ["Approve", "Reject"]);
+
+        // User 8, a moderator, clicks on "Approve".
+        let out = bot
+            .click("approve:7", 900)
+            .guild(1)
+            .user(8)
+            .member_permissions(Permissions::MANAGE_GUILD)
+            .send()
+            .await;
+        let text = out.responses()[0].message().unwrap()["content"].to_string();
+        assert!(text.contains("approved the idea of <@7>"), "{text}");
+        Ok(())
+    }
+}
+```
+
+What the client gets with `.commands(..)`, `.components(..)` and
+`.modals(..)` is registered here one by one with `register`,
+`register_component` and `register_modal`. A click on something that is not
+registered is answered with "This isn't available right now."
+
+## Commands
+
+`rda-test` runs commands without Discord: `TestBot`
 sends a fake interaction through the same router and records what the
 bot answered. `#[rda::test]` runs an async test on a paused clock, so
 cooldowns and timeouts finish at once:
