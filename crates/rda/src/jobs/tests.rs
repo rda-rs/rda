@@ -128,6 +128,8 @@ fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
         heartbeat_fails: std::sync::atomic::AtomicBool::new(false),
         heartbeat_hangs: std::sync::atomic::AtomicBool::new(false),
         claim_hangs: std::sync::atomic::AtomicBool::new(false),
+        complete_fails: std::sync::atomic::AtomicBool::new(false),
+        completes_unanswered: std::sync::atomic::AtomicBool::new(false),
     });
     let store = store.with_queues(Arc::clone(&faulty) as Arc<dyn rda_store::QueueStore>);
     (setup_on(store, clock, act, options), faulty)
@@ -147,7 +149,8 @@ fn setup_on(store: Store, clock: TestClock, act: Act, options: JobOptions) -> Se
 
 /// A queue that passes every call to `inner`, except that heartbeats can
 /// be made slow (on the clock), fail as if the store were unreachable, or
-/// never answer, as over a stalled connection.
+/// never answer, as over a stalled connection, and that completing a job
+/// can fail before or after the store did it.
 struct Faulty {
     inner: Arc<dyn rda_store::QueueStore>,
     clock: TestClock,
@@ -155,6 +158,8 @@ struct Faulty {
     heartbeat_fails: std::sync::atomic::AtomicBool,
     heartbeat_hangs: std::sync::atomic::AtomicBool,
     claim_hangs: std::sync::atomic::AtomicBool,
+    complete_fails: std::sync::atomic::AtomicBool,
+    completes_unanswered: std::sync::atomic::AtomicBool,
 }
 
 mod faulty {
@@ -221,7 +226,16 @@ mod faulty {
         }
 
         fn complete<'a>(&'a self, job: &'a ClaimedJob) -> BoxFuture<'a, Result<(), StoreError>> {
-            self.inner.complete(job)
+            Box::pin(async move {
+                if self.complete_fails.load(Ordering::Relaxed) {
+                    return Err(StoreError::unavailable("the store is unreachable"));
+                }
+                self.inner.complete(job).await?;
+                if self.completes_unanswered.swap(false, Ordering::Relaxed) {
+                    return Err(StoreError::unavailable("the connection broke"));
+                }
+                Ok(())
+            })
         }
 
         fn release<'a>(
@@ -1004,6 +1018,55 @@ async fn a_job_whose_claim_cannot_be_renewed_is_stopped_before_it_lapses() {
     let runs = s.runs();
     assert_eq!(runs.len(), 2, "{runs:?}");
     assert_eq!(runs[1].0, 2, "{runs:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_result_the_store_failed_to_record_is_recorded_later() {
+    use std::sync::atomic::Ordering::Relaxed;
+    // For less, and for longer than the claim lasts.
+    for down in [secs(3), secs(60)] {
+        let (s, faulty) = setup_faulty(Act::Succeed, fast());
+        let (_stop, _worker) = spawn(s.jobs.worker(test_http()).visibility(secs(9)));
+        faulty.complete_fails.store(true, Relaxed);
+        s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+        s.clock.sleep(down).await;
+        assert_eq!(s.jobs.counters().done, 0);
+        faulty.complete_fails.store(false, Relaxed);
+        s.clock.sleep(secs(60)).await;
+        assert_eq!(s.runs(), [(1, 0)], "not again after {down:?}");
+        assert!(s.queued().await.is_empty());
+        let counters = s.jobs.counters();
+        assert_eq!((counters.done, counters.lost), (1, 0));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_result_recorded_without_an_answer_counts_once() {
+    let (s, faulty) = setup_faulty(Act::Succeed, fast());
+    let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
+    faulty
+        .completes_unanswered
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(secs(5)).await;
+    assert_eq!(s.runs(), [(1, 0)]);
+    let counters = s.jobs.counters();
+    assert_eq!((counters.done, counters.lost), (1, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_result_is_recorded_when_the_worker_stops() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (s, faulty) = setup_faulty(Act::Succeed, fast());
+    let (stop, worker) = spawn(s.jobs.worker(test_http()));
+    faulty.complete_fails.store(true, Relaxed);
+    s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+    s.clock.sleep(Duration::from_millis(500)).await;
+    assert_eq!(s.runs(), [(1, 0)]);
+    faulty.complete_fails.store(false, Relaxed);
+    stop.send(()).unwrap();
+    worker.await.unwrap();
+    assert!(s.queued().await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]

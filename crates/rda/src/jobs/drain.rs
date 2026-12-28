@@ -18,7 +18,7 @@ use rda_rt::wasm::Cancellation;
 use rda_store::queue::ClaimedJob;
 use tracing::Instrument as _;
 
-use super::settle::{self, Finished, Outcome, Start};
+use super::settle::{self, Finished, Outcome, RECORD_RETRY, Start, Write};
 use super::{JobCtx, Jobs, cap, random, span, store_time};
 use crate::context::timestamp;
 use crate::error::{Error, Result};
@@ -272,6 +272,21 @@ impl Drain {
         self.jobs.runner_sink(Some(&self.http))
     }
 
+    /// Records `write` for `claim`, with a second try after a short wait
+    /// when the store fails: a job whose result is lost runs again.
+    async fn write(&self, claim: &ClaimedJob, write: &Write) {
+        let store = self.jobs.store();
+        for again in [false, true] {
+            if again {
+                store.clock().sleep(RECORD_RETRY).await;
+            }
+            let queues = &**store.queues();
+            if settle::apply(&self.jobs, queues, self.sink(), claim, write, again).await {
+                return;
+            }
+        }
+    }
+
     /// Runs or settles one claimed job.
     async fn handle(&self, mut claim: ClaimedJob, slot: Option<&mut cap::Slots>) {
         let jobs = &self.jobs;
@@ -285,11 +300,11 @@ impl Drain {
         let ready = match settle::start(jobs, &claim, &mut payload, claimed_at) {
             Start::Run(ready) => ready,
             Start::Settle(write) => {
-                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+                return self.write(&claim, &write).await;
             }
             Start::Unknown(name) => {
                 let write = settle::unknown(&claim, &name, claimed_at);
-                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+                return self.write(&claim, &write).await;
             }
         };
         let (name, options) = (ready.name, ready.options);
@@ -336,7 +351,7 @@ impl Drain {
             Err(error) => {
                 let write = span.in_scope(|| settle::undecodable(&claim, name, &error));
                 span::record_write(&span, &write);
-                return settle::apply(jobs, queues, self.sink(), &claim, write).await;
+                return self.write(&claim, &write).await;
             }
         };
         let run = CatchPanic(Box::pin(trace.scope(run).instrument(span.clone())));
@@ -365,7 +380,7 @@ impl Drain {
         span::record_write(&span, &write);
         let took = clock.mono().saturating_duration_since(started);
         settle::observe_run(self.sink(), name, claim.attempt, took, &write);
-        settle::apply(jobs, queues, self.sink(), &claim, write).await;
+        self.write(&claim, &write).await;
     }
 }
 

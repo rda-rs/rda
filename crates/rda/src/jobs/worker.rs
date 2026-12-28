@@ -1,6 +1,6 @@
 //! [`Worker`]: claims due jobs from the store and runs them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use tracing::Instrument as _;
 use super::catch_up::{Change, Governor};
 use super::fair::{Ready, Waiting};
 use super::runs::RunMark;
-use super::settle::{self, Finished, Outcome, Start, Write};
+use super::settle::{self, Finished, Outcome, RECORD_RETRY, Start, Write};
 use super::{
     CatchUp, DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
 };
@@ -44,6 +44,10 @@ const FENCE_FIFTHS: u32 = 3;
 
 /// The least time a worker without jobs gives its store calls.
 const IDLE_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long the worker tries to record the result of a run before it lets
+/// the job run again.
+const RECORD_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// How long dead jobs are kept by default ([`Worker::dead_retention`]).
 const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -78,6 +82,11 @@ const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
 /// and the run is dropped. It does so before the claim can lapse, so a
 /// worker that claims the job afterwards does not run it alongside;
 /// the job runs again once its claim lapses.
+///
+/// When the store fails to record the result of a run that ended, the
+/// worker tries again every second for ten minutes, so a job that is done
+/// does not run again because of a short outage. It does if another worker
+/// claims it before that, or if this one stops.
 ///
 /// # Catch-up and fairness
 ///
@@ -307,6 +316,8 @@ impl Worker {
             runs: 0,
             stopping: false,
             limit: clock.mono() + IDLE_LIMIT,
+            unrecorded: VecDeque::new(),
+            record_at: clock.mono(),
             slots: self.jobs.global_limit_of(&self.queue).map(|limit| {
                 cap::Slots::new(
                     Arc::clone(self.jobs.store().leases()),
@@ -354,6 +365,8 @@ impl Worker {
                 }
                 next_purge = clock.mono() + PURGE_INTERVAL;
             }
+            // Before claiming, which could hand out one of these again.
+            pool.record_again().await;
             let now = clock.mono();
             let mut wake = now + self.poll_interval;
             if pool.running.len() < self.concurrency {
@@ -377,6 +390,9 @@ impl Worker {
             // Claims of running and of waiting jobs need renewing.
             if !pool.running.is_empty() || !pool.ready.is_empty() {
                 wake = wake.min(next_beat);
+            }
+            if !pool.unrecorded.is_empty() {
+                wake = wake.min(pool.record_at);
             }
             wake = wake.min(next_purge);
             tokio::select! {
@@ -439,6 +455,14 @@ impl fmt::Debug for Worker {
     }
 }
 
+/// The result of a run that the store failed to record.
+struct Unrecorded {
+    claim: ClaimedJob,
+    write: Write,
+    /// When the worker gives it up.
+    until: Mono,
+}
+
 /// The running state of [`Worker::run`].
 struct Pool<'a> {
     worker: &'a Worker,
@@ -461,6 +485,10 @@ struct Pool<'a> {
     /// Until when the store calls between two renewals may take; see
     /// [`bounded`](Pool::bounded).
     limit: Mono,
+    /// The results the store has failed to record so far.
+    unrecorded: VecDeque<Unrecorded>,
+    /// When to try to record them again.
+    record_at: Mono,
     /// The slots held under the queue's global limit, if it has one.
     slots: Option<cap::Slots>,
 }
@@ -719,6 +747,23 @@ impl Pool<'_> {
             run.claim = claim;
             run.adopted = true;
             run.renewed = sent;
+            return;
+        }
+        if let Some(index) = self
+            .unrecorded
+            .iter()
+            .position(|result| result.claim.id == claim.id)
+            && let Some(mut result) = self.unrecorded.remove(index)
+        {
+            // It ran here already; only its result is missing. This claim
+            // counted an attempt that is no run.
+            result.claim = claim;
+            if let Write::Fail(retry, _) = &mut result.write {
+                *retry = retry.refund();
+            }
+            if !self.record(&result.claim, &result.write, true).await {
+                self.unrecorded.push_back(result);
+            }
             return;
         }
         // Through a copy of the worker reference, so the decision does not
@@ -1059,18 +1104,70 @@ impl Pool<'_> {
             self.write(&run.claim, Write::Release(Retry::at(now).refund()))
                 .await;
         }
+        // The last try for results that are not recorded yet.
+        self.record_at = self.clock.mono();
+        self.record_again().await;
         self.trim_slots().await;
     }
 
-    /// Records `write` for `claim`, logging failures: the job then runs
-    /// again once its claim lapses.
-    async fn write(&self, claim: &ClaimedJob, write: Write) {
-        let apply = async {
-            settle::apply(&self.worker.jobs, &*self.queues, self.sink(), claim, write).await;
-            Ok(())
-        };
-        if let Err(error) = self.bounded(apply).await {
-            tracing::warn!(job = %claim.id, %error, "could not record a job's result; it runs again once its claim lapses");
+    /// Records `write` for `claim`. When the store fails to, the worker
+    /// [tries again](Self::record_again) for a while; the job runs again
+    /// only when that does not help before its claim lapses.
+    async fn write(&mut self, claim: &ClaimedJob, write: Write) {
+        if self.record(claim, &write, false).await {
+            return;
         }
+        let now = self.clock.mono();
+        if self.unrecorded.is_empty() {
+            self.record_at = now + RECORD_RETRY;
+        }
+        self.unrecorded.push_back(Unrecorded {
+            claim: claim.clone(),
+            write,
+            until: now + RECORD_FOR,
+        });
+    }
+
+    /// Tries to record `write` for `claim` within the time of a store call
+    /// ([`bounded`](Self::bounded)); `false` when the store failed.
+    async fn record(&self, claim: &ClaimedJob, write: &Write, again: bool) -> bool {
+        let (jobs, queues) = (&self.worker.jobs, &*self.queues);
+        let apply =
+            async { Ok(settle::apply(jobs, queues, self.sink(), claim, write, again).await) };
+        match self.bounded(apply).await {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                if !again {
+                    tracing::warn!(job = %claim.id, %error, "could not record a job's result; unless another try does, it runs again once its claim lapses");
+                }
+                false
+            }
+        }
+    }
+
+    /// Records the results the store failed to record before, when it is
+    /// time to ([`record_at`](Self::record_at)). Also after a claim lapsed:
+    /// the store refuses the write if somebody else has the job by then.
+    async fn record_again(&mut self) {
+        let now = self.clock.mono();
+        if self.unrecorded.is_empty() || now < self.record_at {
+            return;
+        }
+        self.unrecorded.retain(|result| {
+            let keep = now < result.until;
+            if !keep {
+                tracing::warn!(job = %result.claim.id, "giving up on recording a job's result; the job runs again");
+            }
+            keep
+        });
+        while let Some(result) = self.unrecorded.pop_front() {
+            if !self.record(&result.claim, &result.write, true).await {
+                // The store is most likely still down: one try is enough,
+                // and the next begins with another result.
+                self.unrecorded.push_back(result);
+                break;
+            }
+        }
+        self.record_at = self.clock.mono() + RECORD_RETRY;
     }
 }

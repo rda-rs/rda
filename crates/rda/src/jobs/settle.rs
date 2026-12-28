@@ -28,6 +28,10 @@ pub(super) const UNKNOWN_DELAY: Duration = Duration::from_secs(60);
 /// set.
 pub(super) const UNKNOWN_LIMIT: Duration = Duration::from_secs(24 * 3600);
 
+/// How long a runner waits before it tries again to record a job's result
+/// after the store failed to.
+pub(super) const RECORD_RETRY: Duration = Duration::from_secs(1);
+
 /// How a run ended.
 pub(super) enum Outcome {
     Done,
@@ -426,49 +430,48 @@ pub(super) fn kind_of(jobs: &Jobs, claim: &ClaimedJob) -> &'static str {
 }
 
 /// Records `write` for `claim` in `queues`, counting it in the counters
-/// of `jobs` and in `sink`, and logging failures: the job then runs again
-/// once its claim lapses.
+/// of `jobs` and in `sink`. Returns `false` when the store failed, after
+/// logging it: unless another try records it, the job runs again once its
+/// claim lapses. A claim that is gone leaves nothing to record.
+///
+/// `again` says that an earlier try failed. That one may have reached the
+/// store nevertheless, so a claim that is gone then counts as recorded.
 pub(super) async fn apply(
     jobs: &Jobs,
     queues: &dyn QueueStore,
     sink: Option<&Arc<dyn MetricsSink>>,
     claim: &ClaimedJob,
-    write: Write,
-) {
+    write: &Write,
+    again: bool,
+) -> bool {
     let counters = &jobs.shared.counters;
     let (result, counter, outcome) = match write {
         Write::Complete => (queues.complete(claim).await, &counters.done, "done"),
         Write::Expire => (queues.complete(claim).await, &counters.expired, "expired"),
         Write::Release(retry) => (
-            queues.release(claim, retry).await,
+            queues.release(claim, *retry).await,
             &counters.snoozed,
             "snooze",
         ),
         Write::Fail(retry, error) => (
-            queues.fail(claim, retry, &error).await,
+            queues.fail(claim, *retry, error).await,
             &counters.retried,
             "retry",
         ),
         Write::Note(retry, note) => (
-            queues.fail(claim, retry, &note).await,
+            queues.fail(claim, *retry, note).await,
             &counters.snoozed,
             "snooze",
         ),
         Write::Bury(reason, error) => (
-            queues.bury(claim, reason.as_str(), Some(&error)).await,
+            queues.bury(claim, reason.as_str(), Some(error)).await,
             &counters.dead,
             "dead",
         ),
     };
     let kind = kind_of(jobs, claim);
     match result {
-        Ok(()) => {
-            super::counters::bump(counter, 1);
-            if let Some(sink) = sink {
-                sink.increment(metrics::JOBS_FINISHED_TOTAL, &[kind, outcome]);
-            }
-        }
-        Err(error) if error.is_conflict() => {
+        Err(error) if error.is_conflict() && !again => {
             super::counters::bump(&counters.lost, 1);
             if let Some(sink) = sink {
                 sink.increment(metrics::JOBS_FINISHED_TOTAL, &[kind, "fenced"]);
@@ -476,8 +479,20 @@ pub(super) async fn apply(
             }
             tracing::debug!(job = %claim.id, "the job was cancelled or taken over while it ran");
         }
-        Err(error) => {
-            tracing::warn!(job = %claim.id, %error, "could not record a job's result; it runs again when its claim lapses");
+        Err(error) if !error.is_conflict() && again => {
+            tracing::debug!(job = %claim.id, %error, "still could not record a job's result");
+            return false;
+        }
+        Err(error) if !error.is_conflict() => {
+            tracing::warn!(job = %claim.id, %error, "could not record a job's result; unless another try does, it runs again when its claim lapses");
+            return false;
+        }
+        _ => {
+            super::counters::bump(counter, 1);
+            if let Some(sink) = sink {
+                sink.increment(metrics::JOBS_FINISHED_TOTAL, &[kind, outcome]);
+            }
         }
     }
+    true
 }
