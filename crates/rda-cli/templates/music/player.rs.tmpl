@@ -1,5 +1,6 @@
 //! The music commands. Songs come from the `music` folder next to the bot,
-//! from files members upload, and from radio stations.
+//! from files members upload, and from radio stations. While somebody
+//! listens, only members in the same voice channel can change what plays.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -67,7 +68,14 @@ pub fn plugin(app: &mut App<'_>) -> Result {
 async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
     let guild = ctx.guild_id()?;
     let channel = ctx.voice_channel().await?;
-    let call = voice.join(guild, channel).await?;
+    if let Some(call) = voice.call(guild) {
+        check_place(ctx, &call)?;
+    }
+    check_permissions(ctx, guild, channel).await?;
+    let call = voice.join(guild, channel).await.user_context(
+        "I could not join your voice channel. Check that I may connect to it and that it is \
+         not full.",
+    )?;
     let State(announced) = ctx.state::<Announced>()?;
     // Two members may start the music at the same moment.
     if announced.0.lock().unwrap().insert(guild) {
@@ -92,9 +100,52 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
     Ok(call)
 }
 
-/// The call of this server, or a message for the member.
+/// Names what the bot lacks to play in `channel`: Discord does not answer a
+/// bot that may not join, and nobody hears one that may not speak.
+async fn check_permissions(ctx: &Ctx, guild: GuildId, channel: ChannelId) -> Result {
+    let mut needed = Permissions::VIEW_CHANNEL | Permissions::CONNECT;
+    // Stages have no Speak permission.
+    if ctx.resolve().channel(channel).await?.kind == ChannelType::GuildVoice {
+        needed |= Permissions::SPEAK;
+    }
+    let cache = ctx.cache()?;
+    let may = cache.current_permissions_in(guild, channel, ctx.now());
+    // Unknown while the server is still loading; joining shows it then.
+    let missing = needed - may.known().unwrap_or(needed);
+    ensure!(
+        missing.is_empty(),
+        "I am missing permissions in {}: {}.",
+        channel.mention(),
+        missing.names()
+    );
+    Ok(())
+}
+
+/// Refuses a member who is not in the voice channel of `call` while others
+/// listen to a song there.
+fn check_place(ctx: &Ctx, call: &Call) -> Result {
+    let cache = ctx.cache()?;
+    let (Some(place), Some(server)) = (call.channel_id(), cache.guild(call.guild_id())) else {
+        return Ok(());
+    };
+    let inside = server.voice_channel_of(ctx.user_id()) == Some(place);
+    let bot = cache.current_user_id();
+    let mut there = server.voice_channel_states(place).into_iter();
+    let listened = call.queue().current().is_some() && there.any(|one| Some(one.user_id) != bot);
+    ensure!(
+        inside || !listened,
+        "I am playing for others in {}. Join me there first.",
+        place.mention()
+    );
+    Ok(())
+}
+
+/// The call of this server for a member who may change what plays, or a
+/// message for them.
 fn playing(ctx: &Ctx, voice: &Voice) -> Result<Call> {
-    voice.call(ctx.guild_id()?).or_user("Nothing is playing.")
+    let call = voice.call(ctx.guild_id()?).or_user("Nothing is playing.")?;
+    check_place(ctx, &call)?;
+    Ok(call)
 }
 
 /// Adds `song` to the queue and answers.
@@ -208,7 +259,8 @@ async fn skip(ctx: Ctx, State(voice): State<Voice>) -> Result {
 /// Shows what plays and what comes next
 #[command(name = "queue", guild_only)]
 async fn show_queue(ctx: Ctx, State(voice): State<Voice>) -> Result {
-    let queue = playing(&ctx, &voice)?.queue();
+    let call = voice.call(ctx.guild_id()?).or_user("Nothing is playing.")?;
+    let queue = call.queue();
     let now = queue.current().or_user("Nothing is playing.")?;
     let mut text = format!("Now: {}", name(&now));
     let next = queue.upcoming();
@@ -321,7 +373,7 @@ mod tests {
     #[test]
     fn songs_are_listed_by_name() {
         // A folder that has files in every project.
-        assert!(songs(Path::new("src")).contains(&"player.rs".to_owned()));
+        assert!(songs(Path::new(".")).contains(&"Cargo.toml".to_owned()));
         assert!(songs(Path::new("no such folder")).is_empty());
     }
 }
