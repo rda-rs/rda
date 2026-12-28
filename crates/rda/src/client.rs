@@ -3900,6 +3900,12 @@ impl Client {
     /// Ctrl-Break and closing the console window on Windows; see
     /// [`shutdown_signal`](crate::shutdown_signal).
     ///
+    /// A second Ctrl-C (or SIGTERM) ends the process at once: running
+    /// handlers are cut off, sessions are not saved, and nothing after `run`
+    /// is reached. On Linux and macOS the exit code is then 130 for Ctrl-C
+    /// and 143 for SIGTERM, and a signal within half a second of the first
+    /// is ignored, because process managers may deliver one twice.
+    ///
     /// It reads the application, checks the intents against what the
     /// developer portal allows, syncs the commands (to the dev guild in
     /// debug builds if one is set, otherwise globally), and runs the
@@ -3965,9 +3971,28 @@ impl Client {
             }
             std::future::pending::<()>().await;
         };
+        let (ask, asked) = tokio::sync::oneshot::channel::<()>();
+        // Beside the run, not as its signal, which is no longer polled once
+        // a shutdown has begun.
+        let stops = async {
+            crate::signals::shutdown_signal().await;
+            tracing::info!(
+                "asked to stop, waiting for running handlers; {}",
+                crate::signals::SECOND_SIGNAL
+            );
+            let _ = ask.send(());
+            crate::signals::asked_again(&*self.inner.clock).await
+        };
+        let signal = async {
+            let _ = asked.await;
+        };
         tokio::select! {
-            result = self.run_until(crate::signals::shutdown_signal()) => result,
+            result = self.run_until(signal) => result,
             () = reloads => Ok(()),
+            code = stops => {
+                tracing::warn!("asked to stop again: the program ends without waiting");
+                std::process::exit(code)
+            }
         }
     }
 
