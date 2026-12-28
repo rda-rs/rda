@@ -961,6 +961,11 @@ impl MessageReply {
         self.with(|reply| reply.poll(poll))
     }
 
+    /// Shares a client theme; see [`Reply::shared_client_theme`].
+    pub fn shared_client_theme(self, theme: rda_http::api::CustomClientThemeShareRequest) -> Self {
+        self.with(|reply| reply.shared_client_theme(theme))
+    }
+
     /// Lets the message ping `target`; see [`Reply::ping`].
     pub fn ping(self, target: rda_model::format::Mention) -> Self {
         self.with(|reply| reply.ping(target))

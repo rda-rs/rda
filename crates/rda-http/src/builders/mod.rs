@@ -37,8 +37,8 @@ use rda_model::str::Str;
 
 use crate::api::{
     CreateMessageInteractionCallbackData, CreateWebhookMessageRequest,
-    MessageAllowedMentionsRequest, MessageAttachmentRequest, RichEmbed,
-    UpdateMessageInteractionCallbackData, UpdateWebhookMessageRequest,
+    CustomClientThemeShareRequest, MessageAllowedMentionsRequest, MessageAttachmentRequest,
+    RichEmbed, UpdateMessageInteractionCallbackData, UpdateWebhookMessageRequest,
 };
 
 // discord: developers/interactions/receiving-and-responding.mdx and
@@ -311,6 +311,7 @@ pub struct Reply {
     kept_files: Option<Vec<KeptFile>>,
     poll: Option<poll::Poll>,
     stickers: Vec<StickerId>,
+    theme: Option<Box<CustomClientThemeShareRequest>>,
     nonce: Option<Str>,
 }
 
@@ -462,6 +463,33 @@ impl Reply {
     /// Whether the message carries a poll.
     pub fn has_poll(&self) -> bool {
         self.poll.is_some()
+    }
+
+    /// Shares a client theme: people who see the message can try it and take it
+    /// over. A message can consist of the theme alone.
+    ///
+    /// Only new channel messages carry a theme. Answers to interactions,
+    /// webhook messages and forum posts leave it out, an edit cannot add one
+    /// ([`validate_edit`](Self::validate_edit) reports it), and neither can a
+    /// Components V2 message have one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::api::CustomClientThemeShareRequest;
+    /// use rda_http::builders::Reply;
+    /// use rda_model::color::Color;
+    ///
+    /// let colors = [Color::new(0x58_65F2), Color::new(0xE5_58F2)];
+    /// let sunset = CustomClientThemeShareRequest::new(58, colors, 0);
+    /// let reply = Reply::new().shared_client_theme(sunset);
+    /// assert!(reply.validate_new().is_ok());
+    /// ```
+    // discord: developers/resources/message.mdx, "Create Message" and "Shared
+    // Client Theme Object".
+    pub fn shared_client_theme(mut self, theme: CustomClientThemeShareRequest) -> Self {
+        self.theme = Some(Box::new(theme));
+        self
     }
 
     /// Adds a sticker to the message: a guild sticker the bot can use (one
@@ -662,6 +690,7 @@ impl Reply {
             ("components", !self.components.is_empty()),
             ("poll", self.poll.is_some()),
             ("sticker_ids", !self.stickers.is_empty()),
+            ("shared_client_theme", self.theme.is_some()),
         ];
         if let Some((path, _)) = extra.into_iter().find(|(_, present)| *present) {
             return Err(ValidationError::invalid(
@@ -698,8 +727,8 @@ impl Reply {
     }
 
     /// Whether the message has nothing to show: no text (or only empty
-    /// text), no embeds, no components, no files, no poll and no
-    /// stickers. Discord
+    /// text), no embeds, no components, no files, no poll, no stickers and no
+    /// theme. Discord
     /// refuses to send such a message, so builders that need a message,
     /// such as a forum post's first message, check this before sending.
     ///
@@ -721,6 +750,7 @@ impl Reply {
             && self.files.is_empty()
             && self.poll.is_none()
             && self.stickers.is_empty()
+            && self.theme.is_none()
     }
 
     /// Attaches every file of `files`, in order; see [`file`](Self::file).
@@ -1154,6 +1184,14 @@ impl Reply {
                     1,
                 ));
             }
+            if self.theme.is_some() {
+                return Err(ValidationError::new(
+                    "shared_client_theme",
+                    "theme in a Components V2 message",
+                    0,
+                    1,
+                ));
+            }
         }
         if let Some(poll) = &self.poll {
             poll.validate()?;
@@ -1229,7 +1267,7 @@ impl Reply {
     /// What [`validate`](Self::validate) finds, and a poll: Discord does
     /// not allow adding a poll to, or changing the poll of, a sent message.
     /// Send the poll as a new message instead.
-    /// Stickers too: an edit cannot add them; and a voice message, which
+    /// Stickers and a theme too: an edit cannot add them; and a voice message, which
     /// cannot be edited.
     pub fn validate_edit(&self) -> Result<(), ValidationError> {
         // discord: developers/resources/poll.mdx, "Poll Endpoints": a poll
@@ -1244,7 +1282,15 @@ impl Reply {
             ));
         }
         // discord: developers/resources/message.mdx, "Edit Message": the
-        // edit body has no `sticker_ids`.
+        // edit body has no `shared_client_theme` and no `sticker_ids`.
+        if self.theme.is_some() {
+            return Err(ValidationError::new(
+                "shared_client_theme",
+                "theme in an edit of a sent message (send it as a new message)",
+                0,
+                1,
+            ));
+        }
         if !self.stickers.is_empty() {
             return Err(ValidationError::new(
                 "sticker_ids",
@@ -1677,6 +1723,7 @@ impl Reply {
         let mentions = self.allowed_mentions();
         let poll = self.poll.take();
         let stickers = std::mem::take(&mut self.stickers);
+        let theme = self.theme.take();
         let nonce = self.nonce.take();
         let mut body = fill!(crate::api::CreateMessageRequest::new(), self);
         if let Some(nonce) = nonce {
@@ -1687,6 +1734,9 @@ impl Reply {
         }
         if !stickers.is_empty() {
             body = body.sticker_ids(stickers);
+        }
+        if let Some(theme) = theme {
+            body = body.shared_client_theme(*theme);
         }
         if ping_reply {
             body = body.allowed_mentions(mentions.replied_user(true));
@@ -2282,6 +2332,20 @@ mod tests {
         assert!(reply().validate().is_ok());
         assert_eq!(reply().validate_edit().unwrap_err().path, "poll");
         assert!(Reply::new().content("hi").validate_edit().is_ok());
+    }
+
+    #[test]
+    fn a_theme_goes_into_new_channel_messages_only() {
+        let theme = CustomClientThemeShareRequest::new(58, [rda_model::color::Color::new(1)], 0);
+        let reply = Reply::new().shared_client_theme(theme);
+        assert!(!reply.is_empty());
+        assert!(reply.validate_new().is_ok());
+        let sent = json(&reply.clone().into_message(None, false));
+        assert!(sent.contains(r#""shared_client_theme":{"#), "{sent}");
+        let path = "shared_client_theme";
+        assert_eq!(reply.validate_edit().unwrap_err().path, path);
+        let v2 = reply.component(Component::text("hi"));
+        assert_eq!(v2.validate().unwrap_err().path, path);
     }
 
     #[test]
