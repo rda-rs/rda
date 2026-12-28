@@ -6,7 +6,7 @@
 //! When an Interactions Endpoint URL is set on the app's *General
 //! Information* page in the Developer Portal, Discord sends every
 //! interaction to that URL as a signed `POST` request **instead of** over
-//! the gateway. [`HttpBot`] serves that URL:
+//! the gateway. [`HttpBot`] serves that URL.
 //!
 //! The example uses the built-in server, which exists on native targets.
 //! On wasm32 (a serverless platform such as Cloudflare Workers) there is

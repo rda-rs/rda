@@ -16,8 +16,8 @@ use super::{Event, EventImpl};
 /// embed of that message, which Discord hides without the privileged
 /// Message Content intent: without it, only the ends of the bot's own polls
 /// and of polls in DMs arrive here. The full per-answer
-/// counts are on the poll message itself: fetch it with
-/// `http.api().get_message(event.channel_id, event.poll_message_id)`.
+/// counts are on the poll message itself: get it with
+/// [`fetch_poll`](Self::fetch_poll).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PollEnded {
