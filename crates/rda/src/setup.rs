@@ -1,6 +1,6 @@
 //! Registration shared by the gateway client builder and the HTTP-mode
-//! bot builder: the [`IntoCommands`] and [`IntoComponents`] conversions,
-//! [`BuildError`] and the setup checks both builders run.
+//! bot builder: the [`IntoCommands`], [`IntoComponents`] and [`IntoModals`]
+//! conversions, [`BuildError`] and the setup checks both builders run.
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
@@ -14,6 +14,7 @@ use rda_model::permissions::Permissions;
 
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
+use crate::interaction::modal::ModalHandler;
 use crate::interaction::router::Router;
 use crate::interaction::view::VIEW_PREFIX;
 
@@ -50,14 +51,13 @@ impl<C: Command> IntoCommands for C {
     }
 }
 
-/// Component handlers (or modal handlers) to register: one `#[component]`
-/// / `#[modal]` or a tuple of up to 64. Tuples nest, so `((a, b), c)` works
-/// too, for larger sets.
+/// Button and menu handlers to register: one `#[component]` or a tuple of up
+/// to 64. Tuples nest, so `((a, b), c)` works too, for larger sets.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a button, menu or form handler",
-    label = "expected a `#[component]` or `#[modal]` function",
-    note = "put `#[component(\"..\")]` or `#[modal(\"..\")]` on the function; several handlers go in as a \
-            tuple of up to 64, and tuples nest. Commands belong in `.commands(..)`"
+    message = "`{Self}` is not a button or menu handler",
+    label = "expected a `#[component]` function",
+    note = "put `#[component(\"..\")]` on the function; several handlers go in as a tuple of up to 64, and \
+            tuples nest. `#[modal]` functions belong in `.modals(..)`, commands in `.commands(..)`"
 )]
 pub trait IntoComponents {
     /// Each handler, in order.
@@ -70,26 +70,77 @@ impl<C: Component> IntoComponents for C {
     }
 }
 
-impl Component for Box<dyn Component> {
-    fn prefix(&self) -> &'static str {
-        (**self).prefix()
-    }
+/// Form handlers to register: one `#[modal]` or a tuple of up to 64. Tuples
+/// nest, so `((a, b), c)` works too, for larger sets.
+///
+/// Only form handlers fit; a button handler here would never run, so it does
+/// not compile:
+///
+/// ```compile_fail,E0277
+/// use rda::prelude::*;
+///
+/// #[component("vote")]
+/// async fn vote(ctx: ComponentCtx) -> Result {
+///     ctx.reply("Counted.").await?;
+///     Ok(())
+/// }
+///
+/// # #[cfg(feature = "http-mode")]
+/// # use rda::http_mode::IntoModals;
+/// # #[cfg(feature = "gateway")]
+/// # use rda::client::IntoModals;
+/// fn modals(handlers: impl IntoModals) {}
+/// modals(vote);
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a form handler",
+    label = "expected a `#[modal]` function",
+    note = "put `#[modal(\"..\")]` on the function that gets the submitted form; several handlers go in as \
+            a tuple of up to 64, and tuples nest. `#[component]` functions belong in `.components(..)`, \
+            commands in `.commands(..)`"
+)]
+pub trait IntoModals {
+    /// Each handler, in order.
+    fn into_modals(self) -> Vec<Box<dyn ModalHandler>>;
+}
 
-    fn call(
-        &self,
-        interaction: crate::interaction::IncomingInteraction,
-    ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
-        (**self).call(interaction)
-    }
-
-    fn settings(&self) -> crate::interaction::command::ResponseSettings {
-        (**self).settings()
-    }
-
-    fn needs_states(&self, needs: &mut crate::interaction::needs::StateNeeds) {
-        (**self).needs_states(needs);
+impl<H: ModalHandler> IntoModals for H {
+    fn into_modals(self) -> Vec<Box<dyn ModalHandler>> {
+        vec![Box::new(self)]
     }
 }
+
+macro_rules! boxed {
+    ($handler:ident) => {
+        impl $handler for Box<dyn $handler> {
+            fn prefix(&self) -> &'static str {
+                (**self).prefix()
+            }
+
+            fn call(
+                &self,
+                interaction: crate::interaction::IncomingInteraction,
+            ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+                (**self).call(interaction)
+            }
+
+            fn settings(&self) -> crate::interaction::command::ResponseSettings {
+                (**self).settings()
+            }
+
+            fn scope(&self) -> crate::interaction::scope::Scope {
+                (**self).scope()
+            }
+
+            fn needs_states(&self, needs: &mut crate::interaction::needs::StateNeeds) {
+                (**self).needs_states(needs);
+            }
+        }
+    };
+}
+
+boxed!(Component);
+boxed!(ModalHandler);
 
 macro_rules! tuples {
     ($first:ident $($rest:ident)*) => {
@@ -117,6 +168,17 @@ macro_rules! tuples {
                 let mut components = $first.into_components();
                 $(components.extend($rest.into_components());)*
                 components
+            }
+        }
+
+        impl<$first: IntoModals, $($rest: IntoModals),*> IntoModals for ($first, $($rest,)*) {
+            #[allow(non_snake_case)]
+            fn into_modals(self) -> Vec<Box<dyn ModalHandler>> {
+                let ($first, $($rest,)*) = self;
+                #[allow(unused_mut)]
+                let mut modals = $first.into_modals();
+                $(modals.extend($rest.into_modals());)*
+                modals
             }
         }
 

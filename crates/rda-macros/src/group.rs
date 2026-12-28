@@ -38,7 +38,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
             .unwrap_or_default();
         match key.as_str() {
             "name" => name = Some(meta.value()?.parse()?),
-            "desc" => desc = Some(meta.value()?.parse()?),
+            "desc" | "description" => desc = Some(meta.value()?.parse()?),
             "subcommands" => {
                 let content;
                 syn::parenthesized!(content in meta.input);

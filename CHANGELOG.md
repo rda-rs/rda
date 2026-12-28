@@ -601,9 +601,14 @@ need none of it.
 - `ClientBuilder::unknown_autocomplete` (also on `HttpBotBuilder` and
   `Router`) suggests values for commands without a handler of their own, and
   `AutocompleteCtx::command_name` says which command it is.
-- `BuiltComponent` has the limits of `#[component]`: `defer`,
-  `user_permissions`, `bot_permissions`, `owners_only`, `check`,
-  `requires_role`, `any_role`, `cooldown` and `concurrency`.
+- `ComponentBuilder` has the keys of `#[component]`: `defer`, `ephemeral`,
+  `guild_only`, `permissions`, `user_permissions`, `bot_permissions`,
+  `owners_only`, `requires_sku`, `check`, `requires_role`, `any_role`,
+  `cooldown`, `concurrency`, `on_error` and `middleware`. They come before
+  `handler(..)`, as on `CommandBuilder`.
+- `ephemeral`, `on_error` and `middleware` for `#[component]` and `#[modal]`:
+  only the user sees the replies, and a handler has its own error handler and
+  middleware, as commands do.
 - `CommandInfo::contexts` says where a command can be used, and
   `localized_name` what the user's client calls it.
 - `GuildCommands::refusing` refuses the names of the bot's own commands
@@ -931,8 +936,6 @@ need none of it.
   several choices (checkboxes, or a menu for more than ten).
 - `Flow` has `user()`, `member()`, `guild_id()`, `channel_id()`, `locale()`
   and `guild_locale()`. Flows go in as a tuple of up to 16, and tuples nest.
-- Handlers made with `ComponentBuilder` take `guild_only()`,
-  `permissions(..)` and `requires_sku(..)`, like the macros.
 - `App::guild_commands` and `App::unknown_autocomplete` for plugins.
 - `CommandOption::choice_localized` gives a choice its translations in code.
   Translated names that clash within a language, which Discord refuses, are
@@ -1693,7 +1696,7 @@ need none of it.
 - The documentation of `Confirm::ephemeral` says what happens to a deferred
   answer of the other visibility.
 - The `defer` setting of `#[component]` and `#[modal]` (and of
-  `BuiltComponent`) works for handlers added with `.components(..)` and
+  `ComponentBuilder`) works for handlers added with `.components(..)` and
   `.modals(..)`. It was ignored, so a click could be acknowledged before its
   handler opened a modal.
 - After the gateway proxy reshards to more shards, the new shards show the

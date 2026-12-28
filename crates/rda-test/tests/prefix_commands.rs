@@ -13,7 +13,7 @@ use rda::interaction::CleanContent;
 use rda::interaction::prefix::{EphemeralFallback, PrefixConfig, Prefixes, UnknownCommand};
 use rda::prelude::*;
 use rda_base::time::Clock as _;
-use rda_http::builders::modal::{Modal as ModalForm, TextInput};
+use rda_http::builders::modal::{Form, TextInput};
 use rda_http::route::Method;
 use rda_model::message::Attachment;
 use rda_model::secret::Token;
@@ -72,7 +72,7 @@ async fn slow(ctx: Ctx) -> Result {
 /// Opens a form
 #[command(prefix)]
 async fn form(ctx: Ctx) -> Result {
-    let modal = ModalForm::new("form-1", "Form").label("Name", TextInput::short("name"));
+    let modal = Form::new("form-1", "Form").label("Name", TextInput::short("name"));
     ctx.show_modal(modal).await?;
     Ok(())
 }

@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::api::RichEmbed;
-use rda_http::builders::component::Component;
+use rda_http::builders::component::{Button, Component, Select};
 use rda_http::builders::poll::Poll;
 use rda_http::builders::upload::Upload;
 use rda_http::builders::{AllowedMentions, Reply};
@@ -217,6 +217,21 @@ impl<'a> ReplyBuilder<'a> {
     /// Adds a top-level component; see [`Reply::component`].
     pub fn component(self, component: impl Into<Component>) -> Self {
         self.with(|reply| reply.component(component))
+    }
+
+    /// Adds a button, next to the one before it; see [`Reply::button`].
+    pub fn button(self, button: Button) -> Self {
+        self.with(|reply| reply.button(button))
+    }
+
+    /// Adds buttons in a row of their own; see [`Reply::buttons`].
+    pub fn buttons(self, buttons: impl IntoIterator<Item = Button>) -> Self {
+        self.with(|reply| reply.buttons(buttons))
+    }
+
+    /// Adds a select menu; see [`Reply::select`].
+    pub fn select(self, select: Select) -> Self {
+        self.with(|reply| reply.select(select))
     }
 
     /// Adds every component of `components`, in order; see

@@ -57,7 +57,8 @@ async fn vote(ctx: ComponentCtx, number: u64, yes: bool) -> Result {
 - The template starts with a fixed prefix (`vote:`) that routes the click.
   Each `{name}` placeholder is a parameter of the same name, parsed back
   from the custom ID. Integers, `bool`, IDs (`UserId`, `MessageId`,
-  ...) and enums with `#[derive(Choice)]` work as placeholders.
+  ...), enums with `#[derive(Choice)]` and an `Option` of these work as
+  placeholders.
 - The macro generates `vote::id(number, yes)`, which builds the matching
   custom ID with the right types, so building and parsing cannot drift
   apart.
@@ -192,7 +193,7 @@ and its `min`/`max` range.
 
 ## Without macros
 
-`ComponentBuilder` from `rda::interaction::builder` registers a handler
-for a fixed custom ID with a closure; see the
+`ComponentBuilder` (for clicks) and `ModalHandlerBuilder` (for submitted
+forms) from `rda::interaction::builder` make a handler from a closure; see the
 [`basic_without_macros`](../../examples/examples/basic_without_macros.rs)
 example.

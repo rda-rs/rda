@@ -139,6 +139,10 @@ durations take `min` and `max` (`max = hours(48)`). Discord checks neither, so
 a wrong value is answered with a message that names the field. On a `Vec` they
 say how many to choose; with `min = 1` the field must be filled in.
 
+Texts that only the running bot knows are set when the form opens:
+`ctx.modal::<Report>().form(|form| form.title(title).relabel("user", "Wer?"))`,
+where `"user"` is the name of the struct's field.
+
 For more control, build the form by hand with
 `rda::builders::modal`. A label can hold a file picker
 (`FileUpload::new("shots").max(3).file_types(["image"])`), a radio

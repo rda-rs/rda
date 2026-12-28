@@ -14,7 +14,7 @@ their own.
 <!-- file: examples/examples/cookbook_role_menu.rs -->
 ```rust
 use rda::helpers::roles::check_role_choice;
-use rda::interaction::component::IdSegment;
+use rda::interaction::component::IdList;
 use rda::prelude::*;
 
 /// The roles of one menu, carried in the menu's custom ID, so a click
@@ -126,12 +126,12 @@ async fn main() -> Result {
 Notes:
 
 - The handler is routed by the custom ID template `roles:{offered}`, and
-  the menu's roles travel in the custom ID itself through a small
-  `IdSegment` type. Nothing lives in memory, so a restart changes nothing.
-  Discord's custom IDs hold up to 100 characters, which fits four role IDs;
-  the macro checks the bound at compile time from `MAX_LEN`. For more
-  roles, post several menus, or keep the list in a
-  [store](settings.md#a-store) and put only its key in the custom ID.
+  the menu's roles travel in the custom ID itself as an `IdList`. Nothing
+  lives in memory, so a restart changes nothing. Discord's custom IDs hold
+  up to 100 characters, which fits eight role IDs here; the macro checks
+  that at compile time. For more roles, post several menus, or keep the
+  list in a [store](settings.md#a-store) and put only its key in the
+  custom ID.
 - `check_role_choice` refuses roles that nobody can give, that are not
   below the bot's highest role, or that the member who runs the command
   could not give. Without it, a moderator could post a menu with a role

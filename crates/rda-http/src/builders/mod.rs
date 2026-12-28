@@ -29,7 +29,7 @@ pub use self::mentions::AllowedMentions;
 
 pub use self::embed::Embed;
 
-use self::component::Component;
+use self::component::{Button, Component, Select};
 use rda_model::format::Mention;
 use rda_model::id::{AttachmentId, StickerId};
 use rda_model::message::{MessageFlags, Nonce};
@@ -747,13 +747,50 @@ impl Reply {
         self
     }
 
-    /// Adds a top-level component: an action row, or with Components V2 a
+    /// Adds a top-level component: an action row (for buttons and menus,
+    /// [`button`](Self::button), [`buttons`](Self::buttons) and
+    /// [`select`](Self::select) make it), or with Components V2 a
     /// layout component such as a [`Container`](component::Container).
     /// Adding a Components V2 component makes the whole message V2, which
     /// rules out content and embeds.
     pub fn component(mut self, component: impl Into<Component>) -> Self {
         self.components.push(component.into());
         self
+    }
+
+    /// Adds a button to the message: in the row of buttons added just before it
+    /// while that has room (a row holds five), else in a new row. A button
+    /// that is on its own in a [`component`](Self::component) call has no row
+    /// around it, and Discord rejects the message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::Reply;
+    /// use rda_http::builders::component::{Button, Select, SelectOption};
+    ///
+    /// let reply = Reply::new()
+    ///     .content("Join the event?")
+    ///     .button(Button::success("Join", "join"))
+    ///     .button(Button::danger("Leave", "leave")) // next to the first
+    ///     .select(Select::string("team").options([SelectOption::new("Red", "red")]));
+    /// # let _ = reply;
+    /// ```
+    pub fn button(mut self, button: Button) -> Self {
+        component::push_button(&mut self.components, button);
+        self
+    }
+
+    /// Adds `buttons` in a row of their own, or in several when there are more
+    /// than five.
+    pub fn buttons(mut self, buttons: impl IntoIterator<Item = Button>) -> Self {
+        component::push_buttons(&mut self.components, buttons);
+        self
+    }
+
+    /// Adds a select menu, which has a row of its own.
+    pub fn select(self, select: Select) -> Self {
+        self.component(Component::row([select]))
     }
 
     /// Removes every component from the message: drops the components

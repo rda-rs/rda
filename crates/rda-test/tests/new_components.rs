@@ -3,7 +3,7 @@
 #![cfg(feature = "gateway")]
 
 use rda::builders::component::{MenuItem, OverflowMenu};
-use rda::builders::modal::{ColorPicker, Modal};
+use rda::builders::modal::{ColorPicker, Form};
 use rda::interaction::modal::ModalCtx;
 use rda::prelude::*;
 use rda_model::message::MessageFlags;
@@ -54,7 +54,7 @@ async fn choosing_a_menu_item_reaches_the_component_handler() {
 
 #[tokio::test(start_paused = true)]
 async fn a_chosen_color_is_read_from_the_submission() {
-    let form = Modal::new("team", "Team")
+    let form = Form::new("team", "Team")
         .label("Accent", ColorPicker::new("accent").initial(Color::BLURPLE))
         .label("Banner", ColorPicker::new("banner").optional());
     form.validate().unwrap();

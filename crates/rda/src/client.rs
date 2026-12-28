@@ -100,7 +100,7 @@ pub use rda_gateway::shard::command::{BotActivity, BotPresence};
 pub use rda_gateway::shard::control::Reconnect;
 pub use rda_gateway::shard::outbound::GatewayCommandError;
 
-pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
+pub use crate::setup::{BuildError, IntoCommands, IntoComponents, IntoModals};
 use crate::setup::{
     Prefix, Registered, What, check_commands, check_guild_commands, check_prefixes,
     check_view_prefixes,
@@ -453,7 +453,7 @@ impl ClientBuilder {
     }
 
     /// Registers `#[modal]` submission handlers: one or a tuple of them.
-    pub fn modals(mut self, modals: impl IntoComponents) -> Self {
+    pub fn modals(mut self, modals: impl IntoModals) -> Self {
         self.add_modals(modals);
         self
     }
@@ -2793,8 +2793,8 @@ impl ClientBuilder {
         }
     }
 
-    pub(crate) fn add_modals(&mut self, modals: impl IntoComponents) {
-        for modal in modals.into_components() {
+    pub(crate) fn add_modals(&mut self, modals: impl IntoModals) {
+        for modal in modals.into_modals() {
             self.modals.push(Prefix {
                 text: modal.prefix(),
                 owner: self.router.owner(),
@@ -6377,6 +6377,19 @@ mod tests {
     struct Route(&'static str);
 
     impl Component for Route {
+        fn prefix(&self) -> &'static str {
+            self.0
+        }
+
+        fn call(
+            &self,
+            _: crate::interaction::IncomingInteraction,
+        ) -> rda_base::rt::BoxFuture<'static, crate::error::Result> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl crate::interaction::modal::ModalHandler for Route {
         fn prefix(&self) -> &'static str {
             self.0
         }

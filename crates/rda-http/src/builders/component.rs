@@ -61,6 +61,11 @@ pub enum Component {
 }
 
 impl Component {
+    /// Whether it shares a row with buttons.
+    fn fits_with_buttons(&self) -> bool {
+        matches!(self, Self::Button(_) | Self::OverflowMenu(_))
+    }
+
     /// A row of components: up to five buttons and overflow menus, or one
     /// select menu.
     pub fn row(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
@@ -809,6 +814,39 @@ impl ActionRow {
     pub fn component(mut self, component: impl Into<Component>) -> Self {
         self.components.push(component.into());
         self
+    }
+}
+
+/// How many buttons a row holds.
+// discord: developers/components/reference.mdx, "Action Row": up to five
+// buttons.
+const ROW_BUTTONS: usize = 5;
+
+/// Adds `button` to the last row of `components` if that holds only buttons
+/// and has room, else in a new row.
+pub(super) fn push_button(components: &mut Vec<Component>, button: Button) {
+    if let Some(Component::ActionRow(row)) = components.last_mut()
+        && row.components.len() < ROW_BUTTONS
+        && row.components.iter().all(Component::fits_with_buttons)
+    {
+        row.components.push(button.into());
+    } else {
+        components.push(Component::row([button]));
+    }
+}
+
+/// Adds `buttons` to `components`, starting a new row.
+pub(super) fn push_buttons(
+    components: &mut Vec<Component>,
+    buttons: impl IntoIterator<Item = Button>,
+) {
+    let mut buttons = buttons.into_iter();
+    loop {
+        let row: Vec<_> = buttons.by_ref().take(ROW_BUTTONS).collect();
+        if row.is_empty() {
+            break;
+        }
+        components.push(Component::row(row));
     }
 }
 
@@ -1561,9 +1599,49 @@ impl Container {
         self
     }
 
+    /// Adds a button to the container: in the row of buttons added just before it
+    /// while that has room (a row holds five), else in a new row. A button
+    /// that is on its own in a [`component`](Self::component) call has no row
+    /// around it, and Discord rejects the message.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::component::{Button, Container};
+    ///
+    /// let card = Container::empty()
+    ///     .text("## Rules")
+    ///     .text("Be nice.")
+    ///     .button(Button::primary("Accept", "accept"));
+    /// # let _ = card;
+    /// ```
+    pub fn button(mut self, button: Button) -> Self {
+        push_button(&mut self.children, button);
+        self
+    }
+
+    /// Adds `buttons` in a row of their own, or in several when there are more
+    /// than five.
+    pub fn buttons(mut self, buttons: impl IntoIterator<Item = Button>) -> Self {
+        push_buttons(&mut self.children, buttons);
+        self
+    }
+
+    /// Adds a select menu, which has a row of its own.
+    pub fn select(self, select: Select) -> Self {
+        self.component(Component::row([select]))
+    }
+
     /// Adds a text at the end of the container; Markdown works in it.
     pub fn text(self, text: impl Into<Str>) -> Self {
         self.component(Component::text(text))
+    }
+
+    /// A container without components, to add them one by one with
+    /// [`text`](Self::text), [`button`](Self::button) and
+    /// [`component`](Self::component). Discord needs at least one in it.
+    pub fn empty() -> Self {
+        Self::new(std::iter::empty::<Component>())
     }
 
     /// A container of `children`; add more with
@@ -2048,6 +2126,39 @@ mod tests {
 
     fn json(value: &impl serde_core::Serialize) -> String {
         serde_json::to_string(value).unwrap()
+    }
+
+    #[test]
+    fn buttons_share_a_row_of_five() {
+        let button = |number: usize| Button::primary(number.to_string(), number.to_string());
+        let rows = |reply: &Reply| -> Vec<usize> {
+            let rows = serde_json::to_value(&reply.components).unwrap();
+            let rows = rows.as_array().unwrap().iter();
+            rows.map(|row| row["components"].as_array().unwrap().len())
+                .collect()
+        };
+        let six = (0..6).fold(Reply::new(), |reply, n| reply.button(button(n)));
+        assert_eq!(rows(&six), [5, 1]);
+        let seven = Reply::new().button(button(9)).buttons((0..7).map(button));
+        assert_eq!(rows(&seven), [1, 5, 2], "a row of their own");
+        let menu = Select::string("menu").options([SelectOption::new("A", "a")]);
+        let mixed = Reply::new().select(menu).button(button(1));
+        assert_eq!(rows(&mixed), [1, 1], "a menu fills its row");
+        assert!(validate(&mixed.components).is_ok());
+        assert_eq!(rows(&Reply::new().buttons([])), [0; 0]);
+
+        let card = Container::empty()
+            .text("Hi")
+            .button(button(1))
+            .button(button(2));
+        let card = serde_json::to_value(Component::from(card)).unwrap();
+        assert_eq!(
+            card["components"][1]["components"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]

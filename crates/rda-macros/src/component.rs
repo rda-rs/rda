@@ -97,10 +97,27 @@ impl Routed {
             Self::Modal => "ModalCtx",
         }
     }
+
+    /// The trait its handlers implement.
+    fn handler(self) -> Ident {
+        format_ident!(
+            "{}",
+            match self {
+                Self::Component => "Component",
+                Self::Modal => "ModalHandler",
+            }
+        )
+    }
+
+    /// What makes middleware of a `middleware = function`.
+    fn middleware(self) -> Ident {
+        format_ident!("{}_middleware", self.name())
+    }
 }
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> TokenStream {
     let what = routed.name();
+    let handler = routed.handler();
     let mut errors = Errors::default();
     let mut template: Option<LitStr> = None;
     let mut unbounded = false;
@@ -124,7 +141,11 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             if !["update", "reply", "off"].contains(&mode.to_string().as_str()) {
                 return Err(syn::Error::new(
                     mode.span(),
-                    "expected `defer = update`, `defer = reply` or `defer = off`",
+                    if mode == "ephemeral" {
+                        "write `defer = reply, ephemeral`: a new message that only the user sees"
+                    } else {
+                        "expected `defer = update`, `defer = reply` or `defer = off`"
+                    },
                 ));
             }
             defer = Some(mode);
@@ -167,7 +188,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
         let imp = quote! {
             #id
 
-            impl #private::Component for #ident {
+            impl #private::#handler for #ident {
                 fn prefix(&self) -> &'static str {
                     ::core::unimplemented!()
                 }
@@ -300,19 +321,24 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
 
     let literals = &template.literals;
     let prefix = &template.literals[0];
-    let settings_fn = defer.as_ref().map(|mode| {
+    let defer = defer.as_ref().map(|mode| {
         let variant = match mode.to_string().as_str() {
             "reply" => quote!(Reply),
             "off" => quote!(Off),
             // On a component, `Auto` acknowledges the click (`defer_update`).
             _ => quote!(Auto),
         };
+        quote!(.defer(#private::Defer::#variant))
+    });
+    let ephemeral = top.is_ephemeral().then(|| quote!(.ephemeral(true)));
+    let settings_fn = (defer.is_some() || ephemeral.is_some()).then(|| {
         quote! {
             fn settings(&self) -> #private::ResponseSettings {
-                #private::ResponseSettings::new().defer(#private::Defer::#variant)
+                #private::ResponseSettings::new() #defer #ephemeral
             }
         }
     });
+    let scope_fn = top.scope_of(&private, &routed.middleware());
     // id(): the placeholders in template order.
     let id_params = slots.iter().map(|(_, ident, ty)| quote!(#ident: #ty));
     let id_body = template
@@ -412,12 +438,14 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream, routed: Routed) -> To
             }
         };
 
-        impl #private::Component for #ident {
+        impl #private::#handler for #ident {
             fn prefix(&self) -> &'static str {
                 #prefix
             }
 
             #settings_fn
+
+            #scope_fn
 
             #needs
 

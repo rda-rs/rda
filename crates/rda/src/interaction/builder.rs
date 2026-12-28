@@ -1,5 +1,6 @@
 //! Commands, groups, components and modals without macros:
-//! [`CommandBuilder`], [`GroupBuilder`] and [`ComponentBuilder`].
+//! [`CommandBuilder`], [`GroupBuilder`], [`ComponentBuilder`] and
+//! [`ModalHandlerBuilder`].
 //!
 //! `#[command]` covers most bots. The builder is for commands decided at
 //! run time (from a config file, per server) and for code that avoids
@@ -46,6 +47,7 @@ use super::component::Component;
 use super::concurrency::{Concurrency, ConcurrencyPermit};
 use super::cooldown::Cooldown;
 use super::ctx::{Ctx, Entry, Extract, take_interaction};
+use super::modal::ModalHandler;
 use super::needs::StateNeeds;
 use super::router::ErrorHandler;
 use super::scope::Scope;
@@ -556,8 +558,8 @@ impl Command for BuiltCommand {
     }
 }
 
-/// An async function usable as a [`CommandBuilder`] or
-/// [`ComponentBuilder`] handler: a context ([`Ctx`], or
+/// An async function usable as a [`CommandBuilder`], [`ComponentBuilder`] or
+/// [`ModalHandlerBuilder`] handler: a context ([`Ctx`], or
 /// [`ComponentCtx`](super::component::ComponentCtx) /
 /// [`ModalCtx`](super::modal::ModalCtx) for components and modals)
 /// followed by up to four [`Extract`] types. `Marker` tells the forms
@@ -608,235 +610,24 @@ ctx_handler!(A, B);
 ctx_handler!(A, B, C);
 ctx_handler!(A, B, C, D);
 
-/// Builds a component or modal handler without macros: the handler gets
-/// every interaction whose custom ID starts with the prefix. Register the
-/// result with
-/// [`ClientBuilder::components`]
-/// or [`modals`], like a
-/// `#[component]` or `#[modal]`.
-///
-/// The handler reads the rest of the ID itself, from
-/// [`ComponentCtx::custom_id`](super::component::ComponentCtx::custom_id),
-/// and a modal's fields with
-/// [`ModalCtx::form`](super::modal::ModalCtx::form).
-///
-/// ```
-/// use rda::interaction::builder::ComponentBuilder;
-/// use rda::interaction::component::ComponentCtx;
-///
-/// let vote = ComponentBuilder::new("vote:").handler(async |ctx: ComponentCtx| {
-///     let answer = ctx.custom_id().trim_start_matches("vote:").to_owned();
-///     ctx.reply(format!("You voted {answer}")).await?;
-///     Ok(())
-/// });
-/// # let _ = vote;
-/// ```
-///
-#[cfg_attr(
-    feature = "gateway",
-    doc = "[`ClientBuilder::components`]: crate::client::ClientBuilder::components"
-)]
-#[cfg_attr(
-    not(feature = "gateway"),
-    doc = "[`ClientBuilder::components`]: crate#feature-flags"
-)]
-#[cfg_attr(
-    feature = "gateway",
-    doc = "[`modals`]: crate::client::ClientBuilder::modals"
-)]
-///
-#[cfg_attr(not(feature = "gateway"), doc = "[`modals`]: crate#feature-flags")]
-#[derive(Clone, Copy, Debug)]
-#[must_use]
-pub struct ComponentBuilder {
-    prefix: &'static str,
-}
-
-impl ComponentBuilder {
-    /// Handles custom IDs starting with `prefix`. Give each handler a
-    /// distinct prefix that no other prefix starts with, ending with a
-    /// separator such as `:`; the client's `build` checks for overlaps.
-    pub fn new(prefix: &'static str) -> Self {
-        Self { prefix }
-    }
-
-    /// Finishes the handler. What limits its use is set on the result, such
-    /// as [`BuiltComponent::cooldown`].
-    pub fn handler<M: 'static>(self, handler: impl CtxHandler<M>) -> BuiltComponent {
-        BuiltComponent {
-            prefix: self.prefix,
-            handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
-            settings: ResponseSettings::new(),
-            permissions: RequiredPermissions::new(),
-            guild_only: false,
-            guards: Guards::default(),
-        }
-    }
-}
-
-/// A component or modal handler made by [`ComponentBuilder::handler`].
-///
-/// Its methods say who may use it and how often, like the keys of
-/// `#[component]` and `#[modal]`. They run in the same order: permissions,
-/// checks, concurrency, cooldown, then the handler.
-///
-/// ```
-/// use rda::interaction::builder::ComponentBuilder;
-/// use rda::interaction::component::ComponentCtx;
-/// use rda::interaction::cooldown::Cooldown;
-/// use rda::model::permissions::Permissions;
-/// use std::time::Duration;
-///
-/// let close = ComponentBuilder::new("ticket-close:")
-///     .handler(async |ctx: ComponentCtx| {
-///         ctx.update("Closed.").await?;
-///         Ok(())
-///     })
-///     .user_permissions(Permissions::MANAGE_THREADS)
-///     .cooldown(Cooldown::per_user(Duration::from_secs(10)));
-/// # let _ = close;
-/// ```
-#[derive(Clone)]
-pub struct BuiltComponent {
-    prefix: &'static str,
-    handler: Arc<dyn Run>,
+/// What the builders of component and form handlers set.
+#[derive(Clone, Default)]
+struct RoutedSettings {
     settings: ResponseSettings,
     permissions: RequiredPermissions,
     guild_only: bool,
     guards: Guards,
+    scope: Scope,
 }
 
-impl BuiltComponent {
-    /// Sets when an unanswered use is deferred (the `defer` key). A handler
-    /// that opens a modal after slow work needs [`Defer::Off`]: a deferred
-    /// use can no longer open one.
-    #[must_use]
-    pub fn defer(mut self, defer: Defer) -> Self {
-        self.settings = self.settings.defer(defer);
-        self
-    }
-
-    /// Refuses a use outside a server (the `guild_only` key), with the text
-    /// "This only works in a server.". Discord does this for commands, but a
-    /// button in a direct message can be clicked there.
-    #[must_use]
-    pub fn guild_only(mut self) -> Self {
-        self.guild_only = true;
-        self
-    }
-
-    /// Requires `permissions` of the user and of the bot (the `permissions`
-    /// key): [`user_permissions`](Self::user_permissions) and
-    /// [`bot_permissions`](Self::bot_permissions) in one.
-    #[must_use]
-    pub fn permissions(self, permissions: Permissions) -> Self {
-        self.user_permissions(permissions)
-            .bot_permissions(permissions)
-    }
-
-    /// Requires an entitlement to `sku` (the `requires_sku` key): users
-    /// without one get a premium button for it instead.
-    ///
-    /// # Panics
-    ///
-    /// When more than 8 distinct SKUs would be required.
-    #[must_use]
-    pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
-        self.permissions = self.permissions.requires_sku(sku);
-        self
-    }
-
-    /// Requires the invoking user to have `permissions` in the channel (the
-    /// `user_permissions` key); a use by anyone else is refused with a text
-    /// that names what is missing. Skipped outside servers. Calling it again
-    /// adds to the set. See [`RequiredPermissions::check`].
-    #[must_use]
-    pub fn user_permissions(mut self, permissions: Permissions) -> Self {
-        self.permissions = self.permissions.user(permissions);
-        self
-    }
-
-    /// Requires the bot to have `permissions` in the channel (the
-    /// `bot_permissions` key). Calling it again adds to the set.
-    #[must_use]
-    pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
-        self.permissions = self.permissions.bot(permissions);
-        self
-    }
-
-    /// Allows only the application's owners (the `owners_only` key); see
-    /// [`Owners`](super::command::Owners).
-    #[must_use]
-    pub fn owners_only(mut self) -> Self {
-        self.permissions = self.permissions.owners_only_if(true);
-        self
-    }
-
-    /// Adds a check: an `async fn(Ctx) -> Result` that must pass before the
-    /// handler runs (the `check` key). Checks run in the order added; the
-    /// first rejection is shown to the user.
-    #[must_use]
-    pub fn check<F, Fut>(mut self, check: F) -> Self
-    where
-        F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
-        Fut: Future<Output = Result> + MaybeSend + 'static,
-    {
-        self.guards
-            .checks
-            .push(Arc::new(move |ctx: Ctx| -> BoxFuture<'static, Result> {
-                Box::pin(check(ctx))
-            }));
-        self
-    }
-
-    /// Lets only members with the role `role` use it (the
-    /// `check = requires_role(..)` key); see [`checks`](super::checks).
-    #[must_use]
-    pub fn requires_role(self, role: rda_model::id::RoleId) -> Self {
-        self.check(super::checks::requires_role(role).into_fn())
-    }
-
-    /// Lets only members with at least one of `roles` use it (the
-    /// `check = any_role(..)` key); see [`checks`](super::checks).
-    #[must_use]
-    pub fn any_role(self, roles: impl IntoIterator<Item = rda_model::id::RoleId>) -> Self {
-        self.check(super::checks::any_role(roles).into_fn())
-    }
-
-    /// Limits how often it may be used (the `cooldown` key).
-    #[must_use]
-    pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
-        self.guards.cooldown = Some(Arc::new(cooldown));
-        self
-    }
-
-    /// Limits how many uses run at once (the `concurrency` key).
-    #[must_use]
-    pub fn concurrency(mut self, limit: Concurrency) -> Self {
-        self.guards.concurrency = Some(Arc::new(limit));
-        self
-    }
-}
-
-impl fmt::Debug for BuiltComponent {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BuiltComponent")
-            .field("prefix", &self.prefix)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Component for BuiltComponent {
-    fn prefix(&self) -> &'static str {
-        self.prefix
-    }
-
-    fn needs_states(&self, needs: &mut StateNeeds) {
-        self.handler.needs_states(needs);
-    }
-
-    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
-        let handler = Arc::clone(&self.handler);
+impl RoutedSettings {
+    /// The checks and limits, then `handler`.
+    fn call(
+        &self,
+        handler: &Arc<dyn Run>,
+        interaction: IncomingInteraction,
+    ) -> BoxFuture<'static, Result> {
+        let handler = Arc::clone(handler);
         let permissions = self.permissions;
         let guild_only = self.guild_only;
         let guards = self.guards.clone();
@@ -850,10 +641,311 @@ impl Component for BuiltComponent {
             handler.run(ctx).await
         })
     }
+}
 
-    fn settings(&self) -> ResponseSettings {
-        self.settings
-    }
+/// The builder of a handler routed by custom ID, and what it builds: for
+/// components and for forms, which differ in the trait and the middleware.
+macro_rules! routed_builder {
+    (
+        $(#[$builder_doc:meta])*
+        $builder:ident => $(#[$built_doc:meta])* $built:ident: $handler:ident, $point:ident, $middleware:literal
+    ) => {
+        $(#[$builder_doc])*
+        #[derive(Clone)]
+        #[must_use]
+        pub struct $builder {
+            prefix: &'static str,
+            routed: RoutedSettings,
+        }
+
+        impl $builder {
+            /// Handles custom IDs starting with `prefix`. Give each handler a
+            /// distinct prefix that no other prefix starts with, ending with a
+            /// separator such as `:`; the client's `build` checks for overlaps.
+            pub fn new(prefix: &'static str) -> Self {
+                Self {
+                    prefix,
+                    routed: RoutedSettings::default(),
+                }
+            }
+
+            /// Sets when an unanswered use is deferred (the `defer` key). A
+            /// handler that opens a modal after slow work needs [`Defer::Off`]:
+            /// a deferred use can no longer open one.
+            pub fn defer(mut self, defer: Defer) -> Self {
+                self.routed.settings = self.routed.settings.defer(defer);
+                self
+            }
+
+            /// Makes its replies ephemeral by default: only the user sees them
+            /// (the `ephemeral` key).
+            pub fn ephemeral(self) -> Self {
+                self.ephemeral_if(true)
+            }
+
+            /// [`ephemeral`](Self::ephemeral) if `condition` is `true`, public
+            /// answers otherwise.
+            pub fn ephemeral_if(mut self, condition: bool) -> Self {
+                self.routed.settings = self.routed.settings.ephemeral(condition);
+                self
+            }
+
+            /// Refuses a use outside a server (the `guild_only` key), with the
+            /// text "This only works in a server.". Discord does this for
+            /// commands, but a button in a direct message can be clicked there.
+            pub fn guild_only(mut self) -> Self {
+                self.routed.guild_only = true;
+                self
+            }
+
+            /// Requires `permissions` of the user and of the bot (the
+            /// `permissions` key): [`user_permissions`](Self::user_permissions)
+            /// and [`bot_permissions`](Self::bot_permissions) in one.
+            pub fn permissions(self, permissions: Permissions) -> Self {
+                self.user_permissions(permissions)
+                    .bot_permissions(permissions)
+            }
+
+            /// Requires the invoking user to have `permissions` in the channel
+            /// (the `user_permissions` key); a use by anyone else is refused
+            /// with a text that names what is missing. Skipped outside servers.
+            /// Calling it again adds to the set. See
+            /// [`RequiredPermissions::check`].
+            pub fn user_permissions(mut self, permissions: Permissions) -> Self {
+                self.routed.permissions = self.routed.permissions.user(permissions);
+                self
+            }
+
+            /// Requires the bot to have `permissions` in the channel (the
+            /// `bot_permissions` key). Calling it again adds to the set.
+            pub fn bot_permissions(mut self, permissions: Permissions) -> Self {
+                self.routed.permissions = self.routed.permissions.bot(permissions);
+                self
+            }
+
+            /// Allows only the application's owners (the `owners_only` key);
+            /// see [`Owners`](super::command::Owners).
+            pub fn owners_only(self) -> Self {
+                self.owners_only_if(true)
+            }
+
+            /// [`owners_only`](Self::owners_only) if `condition` is `true`.
+            pub fn owners_only_if(mut self, condition: bool) -> Self {
+                self.routed.permissions = self.routed.permissions.owners_only_if(condition);
+                self
+            }
+
+            /// Requires an entitlement to `sku` (the `requires_sku` key): users
+            /// without one get a premium button for it instead.
+            ///
+            /// # Panics
+            ///
+            /// When more than 8 distinct SKUs would be required.
+            pub fn requires_sku(mut self, sku: rda_model::id::SkuId) -> Self {
+                self.routed.permissions = self.routed.permissions.requires_sku(sku);
+                self
+            }
+
+            /// Adds a check: an `async fn(Ctx) -> Result` that must pass before
+            /// the handler runs (the `check` key). Checks run in the order
+            /// added; the first rejection is shown to the user.
+            pub fn check<F, Fut>(mut self, check: F) -> Self
+            where
+                F: Fn(Ctx) -> Fut + MaybeSend + MaybeSync + 'static,
+                Fut: Future<Output = Result> + MaybeSend + 'static,
+            {
+                self.routed.guards.checks.push(Arc::new(
+                    move |ctx: Ctx| -> BoxFuture<'static, Result> { Box::pin(check(ctx)) },
+                ));
+                self
+            }
+
+            /// Lets only members with the role `role` use it (the
+            /// `check = requires_role(..)` key); see [`checks`](super::checks).
+            pub fn requires_role(self, role: rda_model::id::RoleId) -> Self {
+                self.check(super::checks::requires_role(role).into_fn())
+            }
+
+            /// Lets only members with at least one of `roles` use it (the
+            /// `check = any_role(..)` key); see [`checks`](super::checks).
+            pub fn any_role(self, roles: impl IntoIterator<Item = rda_model::id::RoleId>) -> Self {
+                self.check(super::checks::any_role(roles).into_fn())
+            }
+
+            /// Limits how often it may be used (the `cooldown` key).
+            pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
+                self.routed.guards.cooldown = Some(Arc::new(cooldown));
+                self
+            }
+
+            /// Limits how many uses run at once (the `concurrency` key).
+            pub fn concurrency(mut self, limit: Concurrency) -> Self {
+                self.routed.guards.concurrency = Some(Arc::new(limit));
+                self
+            }
+
+            /// Sets its own error handler (the `on_error` key): it gets the
+            /// errors of this handler before the plugin's and the client's. See
+            /// [`Scope::on_error`].
+            pub fn on_error(mut self, handler: impl ErrorHandler) -> Self {
+                self.routed.scope.set_on_error(handler);
+                self
+            }
+
+            #[doc = concat!("Adds a middleware around this handler (the `middleware` key), such as one made by [`", $middleware, "`](crate::", $middleware, ").")]
+            ///
+            /// They run in the order added, inside those of the plugin and of
+            /// the client and before the checks.
+            pub fn middleware(mut self, middleware: impl Middleware<point::$point>) -> Self {
+                self.routed.scope.add_middleware(middleware);
+                self
+            }
+
+            /// Finishes the handler with the function that runs. It takes the
+            /// context first, then up to four [`Extract`] types.
+            #[must_use]
+            pub fn handler<M: 'static>(self, handler: impl CtxHandler<M>) -> $built {
+                $built {
+                    prefix: self.prefix,
+                    handler: Arc::new(Erase(Arc::new(handler), std::marker::PhantomData)),
+                    routed: self.routed,
+                }
+            }
+        }
+
+        impl fmt::Debug for $builder {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($builder))
+                    .field("prefix", &self.prefix)
+                    .finish_non_exhaustive()
+            }
+        }
+
+        $(#[$built_doc])*
+        #[derive(Clone)]
+        pub struct $built {
+            prefix: &'static str,
+            handler: Arc<dyn Run>,
+            routed: RoutedSettings,
+        }
+
+        impl fmt::Debug for $built {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($built))
+                    .field("prefix", &self.prefix)
+                    .finish_non_exhaustive()
+            }
+        }
+
+        impl $handler for $built {
+            fn prefix(&self) -> &'static str {
+                self.prefix
+            }
+
+            fn needs_states(&self, needs: &mut StateNeeds) {
+                self.handler.needs_states(needs);
+            }
+
+            fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
+                self.routed.call(&self.handler, interaction)
+            }
+
+            fn settings(&self) -> ResponseSettings {
+                self.routed.settings
+            }
+
+            fn scope(&self) -> Scope {
+                self.routed.scope.clone()
+            }
+        }
+    };
+}
+
+routed_builder! {
+    /// Builds a button or menu handler without macros: it gets every click
+    /// whose custom ID starts with the prefix. Register the result with
+    /// [`ClientBuilder::components`], like a `#[component]`.
+    ///
+    /// Its methods say who may use it, how often and who sees the answer, like
+    /// the keys of `#[component]`. They run in the same order: middleware,
+    /// permissions, checks, concurrency, cooldown, then the handler.
+    ///
+    /// The handler reads the rest of the ID itself, from
+    /// [`ComponentCtx::custom_id`](super::component::ComponentCtx::custom_id).
+    /// For submitted forms there is [`ModalHandlerBuilder`].
+    ///
+    /// ```
+    /// use rda::interaction::builder::ComponentBuilder;
+    /// use rda::interaction::component::ComponentCtx;
+    /// use rda::interaction::cooldown::Cooldown;
+    /// use rda::model::permissions::Permissions;
+    /// use std::time::Duration;
+    ///
+    /// let close = ComponentBuilder::new("ticket-close:")
+    ///     .user_permissions(Permissions::MANAGE_THREADS)
+    ///     .cooldown(Cooldown::per_user(Duration::from_secs(10)))
+    ///     .handler(async |ctx: ComponentCtx| {
+    ///         let ticket = ctx.custom_id().trim_start_matches("ticket-close:");
+    ///         ctx.update(format!("Ticket {ticket} is closed.")).await?;
+    ///         Ok(())
+    ///     });
+    /// # let _ = close;
+    /// ```
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`ClientBuilder::components`]: crate::client::ClientBuilder::components"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`ClientBuilder::components`]: crate#feature-flags"
+    )]
+    ComponentBuilder =>
+    /// A button or menu handler made by [`ComponentBuilder::handler`].
+    BuiltComponent: Component, Component, "middleware::component"
+}
+
+routed_builder! {
+    /// Builds a handler of submitted forms without macros: it gets every form
+    /// whose custom ID starts with the prefix. Register the result with
+    /// [`ClientBuilder::modals`], like a `#[modal]`.
+    ///
+    /// Its methods are those of [`ComponentBuilder`]. The handler reads the
+    /// fields with [`ModalCtx::form`](super::modal::ModalCtx::form). To build
+    /// the form that the user sees, see [`modal`](super::modal).
+    ///
+    /// ```
+    /// use rda::interaction::builder::ModalHandlerBuilder;
+    /// use rda::interaction::modal::ModalCtx;
+    ///
+    /// #[derive(rda::Modal)]
+    /// #[modal(title = "Rename")]
+    /// struct Rename {
+    ///     #[input(label = "New name", max_length = 32)]
+    ///     name: String,
+    /// }
+    ///
+    /// let rename = ModalHandlerBuilder::new("rename")
+    ///     .ephemeral()
+    ///     .handler(async |ctx: ModalCtx| {
+    ///         let form: Rename = ctx.form()?;
+    ///         ctx.reply(format!("Renamed to {}.", form.name)).await?;
+    ///         Ok(())
+    ///     });
+    /// # let _ = rename;
+    /// ```
+    ///
+    #[cfg_attr(
+        feature = "gateway",
+        doc = "[`ClientBuilder::modals`]: crate::client::ClientBuilder::modals"
+    )]
+    #[cfg_attr(
+        not(feature = "gateway"),
+        doc = "[`ClientBuilder::modals`]: crate#feature-flags"
+    )]
+    ModalHandlerBuilder =>
+    /// A form handler made by [`ModalHandlerBuilder::handler`].
+    BuiltModal: ModalHandler, Modal, "middleware::modal"
 }
 
 /// The handler with its marker erased.

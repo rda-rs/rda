@@ -7,7 +7,7 @@
 //! ```
 
 use rda::helpers::roles::check_role_choice;
-use rda::interaction::component::IdSegment;
+use rda::interaction::component::IdList;
 use rda::prelude::*;
 
 /// The roles of one menu, carried in the menu's custom ID, so a click

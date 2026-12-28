@@ -109,7 +109,7 @@ use rda_base::rt::MaybeSend;
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
 
-use crate::client::{ClientBuilder, IntoCommands, IntoComponents};
+use crate::client::{ClientBuilder, IntoCommands, IntoComponents, IntoModals};
 use crate::error::Result;
 use crate::event::{Event, EventCtx, EventFn};
 use crate::interaction::ctx::States;
@@ -463,7 +463,7 @@ impl App<'_> {
 
     /// Registers `#[modal]` submission handlers: one or a tuple of them.
     /// Works like [`ClientBuilder::modals`].
-    pub fn modals(&mut self, modals: impl IntoComponents) -> &mut Self {
+    pub fn modals(&mut self, modals: impl IntoModals) -> &mut Self {
         self.builder.add_modals(modals);
         self
     }
@@ -584,7 +584,8 @@ impl App<'_> {
         self
     }
 
-    /// Registers `flow`, like [`ClientBuilder::flow`]. The plugin's
+    /// Registers flows: one or a tuple of them, such as `#[flow]` functions,
+    /// like [`ClientBuilder::flows`]. The plugin's
     /// component and modal middleware, error handler and
     /// [toggle](Self::toggleable) apply to the answers to its prompts.
     /// Another flow with the same name is reported by
@@ -592,7 +593,7 @@ impl App<'_> {
     ///
     /// # Panics
     ///
-    /// When the flow's name is invalid or its version is 0 (see
+    /// When a flow's name is invalid or its version is 0 (see
     /// [`Router::flow`](crate::interaction::router::Router::flow)).
     #[cfg(feature = "flows")]
     pub fn flow(&mut self, flow: impl crate::flow::IntoFlow) -> &mut Self {

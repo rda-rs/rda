@@ -11,7 +11,7 @@ use rda_http::api::{
     IncomingWebhookInteractionRequest, LaunchActivityInteractionCallbackRequest,
     ModalInteractionCallbackRequest, UpdateMessageInteractionCallbackRequest,
 };
-use rda_http::builders::modal::Modal;
+use rda_http::builders::modal::Form;
 use rda_http::builders::upload::Upload;
 use rda_http::builders::{Reply, ValidationError};
 use rda_http::client::Http;
@@ -920,7 +920,7 @@ impl Responder {
     /// limits, [`ResponseError::ModalTooLate`] if something was sent
     /// already, [`ResponseError::InvalidResponse`] for a submitted modal or
     /// an autocomplete interaction; otherwise as for [`reply`](Self::reply).
-    pub async fn modal(&self, modal: Modal) -> Result<(), ResponseError> {
+    pub async fn modal(&self, modal: Form) -> Result<(), ResponseError> {
         modal.validate().map_err(ResponseError::Invalid)?;
         if matches!(
             self.inner.target.kind,
@@ -1793,7 +1793,7 @@ mod tests {
             }
         );
         // The claim is taken once, and a modal is too late now.
-        let modal = Modal::new("form", "Form");
+        let modal = Form::new("form", "Form");
         let late = responder.modal(modal).await;
         assert!(
             matches!(

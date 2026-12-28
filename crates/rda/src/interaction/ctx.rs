@@ -1971,7 +1971,7 @@ impl Ctx {
     /// the command was already answered or deferred;
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
     /// for a prefix command, since only an interaction can open a modal.
-    pub async fn show_modal(&self, form: rda_http::builders::modal::Modal) -> Result {
+    pub async fn show_modal(&self, form: rda_http::builders::modal::Form) -> Result {
         match &self.source {
             Source::Interaction(interaction) => Ok(interaction.responder.modal(form).await?),
             Source::Message(_) => Err(Error::needs_interaction()),

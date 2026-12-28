@@ -506,7 +506,7 @@ fn parse_args(attr: TokenStream, errors: &mut Errors) -> Args {
             .unwrap_or_default();
         match key.as_str() {
             "name" => args.name = Some(meta.value()?.parse()?),
-            "desc" => args.desc = Some(description(&meta)?),
+            "desc" | "description" => args.desc = Some(description(&meta)?),
             "user_menu" => args.kind = Kind::UserMenu(meta.value()?.parse()?),
             "message_menu" => args.kind = Kind::MessageMenu(meta.value()?.parse()?),
             "entry_point" => args.kind = Kind::EntryPoint,
@@ -1350,7 +1350,7 @@ pub(crate) fn parse_option_attr(attr: &Attribute, option: &mut OptionParam) -> s
             .unwrap_or_default();
         match key.as_str() {
             "name" => option.name = meta.value()?.parse::<LitStr>()?.value(),
-            "desc" => option.desc = description(&meta)?.value(),
+            "desc" | "description" => option.desc = description(&meta)?.value(),
             "min" => option.min = Some(meta.value()?.parse()?),
             "max" => option.max = Some(meta.value()?.parse()?),
             "min_length" => option.min_length = Some(meta.value()?.parse()?),
@@ -1528,7 +1528,9 @@ impl Seen {
         if ["check", "middleware", "aliases", "on_error", "subcommands"].contains(&key.as_str()) {
             return Ok(());
         }
-        if self.0.contains(&key) {
+        // Two names of one key.
+        let known = if key == "description" { "desc" } else { &key };
+        if self.0.iter().any(|seen| seen == known) {
             return Err(meta.error(format!("`{key}` is given twice")));
         }
         self.0.push(key);

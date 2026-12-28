@@ -1,12 +1,15 @@
 //! Who may click a button or send a form, and handlers that take turns.
 #![cfg(feature = "gateway")]
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use rda::interaction::component::ComponentCtx;
 use rda::interaction::ctx::{Ctx, Target};
 use rda::interaction::modal::ModalCtx;
 use rda::interaction::resolved::Member;
+use rda::interaction::router::ErrorCtx;
+use rda::middleware::{self, Next, point};
 use rda_base::time::{Clock as _, secs};
 use rda_model::permissions::Permissions;
 use rda_rt::tokio::RealClock;
@@ -213,4 +216,90 @@ async fn a_button_of_an_old_template_says_so_and_costs_nothing() {
         assert!(text.contains("This button is no longer valid."), "{text}");
     }
     assert_eq!(click("page:3").await, "Page 3");
+}
+
+/// Marks that it ran, then goes on.
+async fn counted_click(ctx: ComponentCtx, next: Next<point::Component>) -> rda::Result {
+    AROUND.lock().unwrap().push("click".to_owned());
+    next.run(ctx).await
+}
+
+async fn counted_form(ctx: ModalCtx, next: Next<point::Modal>) -> rda::Result {
+    AROUND.lock().unwrap().push("form".to_owned());
+    next.run(ctx).await
+}
+
+/// What ran around the handlers below.
+static AROUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+async fn explain(ctx: ErrorCtx) -> rda::Result {
+    ctx.reply(format!("Handled: {}", ctx.error())).await?;
+    Ok(())
+}
+
+#[rda::component("around:click", ephemeral, middleware = counted_click, on_error = explain)]
+async fn around_click(_ctx: ComponentCtx) -> rda::Result {
+    rda::bail!("no seat left")
+}
+
+#[rda::modal("around:form", ephemeral, middleware = counted_form)]
+async fn around_form(ctx: ModalCtx) -> rda::Result {
+    ctx.reply("Saved").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_routed_handler_has_its_own_middleware_errors_and_visibility() {
+    let bot = TestBot::new(|router| {
+        router
+            .register_component(around_click)
+            .register_modal(around_form)
+    });
+    let out = bot.click("around:click", 900).send().await;
+    let reply = out.reply().unwrap();
+    assert_eq!(reply.content(), Some("Handled: no seat left"));
+    assert!(reply.ephemeral());
+    let out = bot.submit("around:form", &[]).send().await;
+    let reply = out.reply().unwrap();
+    assert_eq!(reply.content(), Some("Saved"));
+    assert!(reply.ephemeral());
+    assert_eq!(*AROUND.lock().unwrap(), ["click", "form"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_built_handler_has_its_own_middleware_errors_and_visibility() {
+    use rda::interaction::builder::{ComponentBuilder, ModalHandlerBuilder};
+
+    let ran = Arc::new(AtomicU32::new(0));
+    let (clicks, forms) = (Arc::clone(&ran), Arc::clone(&ran));
+    let click = ComponentBuilder::new("built")
+        .ephemeral()
+        .on_error(explain)
+        .middleware(middleware::component(
+            move |ctx: ComponentCtx, next: Next<point::Component>| {
+                clicks.fetch_add(1, Ordering::Relaxed);
+                next.run(ctx)
+            },
+        ))
+        .handler(async |_: ComponentCtx| rda::bail!("no seat left"));
+    let form = ModalHandlerBuilder::new("built")
+        .owners_only()
+        .middleware(middleware::modal(
+            move |ctx: ModalCtx, next: Next<point::Modal>| {
+                forms.fetch_add(10, Ordering::Relaxed);
+                next.run(ctx)
+            },
+        ))
+        .handler(async |ctx: ModalCtx| {
+            ctx.reply("Saved").await?;
+            Ok(())
+        });
+    let bot = TestBot::new(|router| router.register_component(click).register_modal(form));
+    let out = bot.click("built", 900).send().await;
+    let reply = out.reply().unwrap();
+    assert_eq!(reply.content(), Some("Handled: no seat left"));
+    assert!(reply.ephemeral());
+    let out = bot.submit("built", &[]).send().await;
+    assert_ne!(out.reply().unwrap().content(), Some("Saved"));
+    assert_eq!(ran.load(Ordering::Relaxed), 11);
 }

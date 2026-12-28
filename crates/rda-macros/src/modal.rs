@@ -225,7 +225,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
                     "min" => item.min = Some(meta.value()?.parse()?),
                     "max" => item.max = Some(meta.value()?.parse()?),
                     "label" => item.label = Some(meta.value()?.parse()?),
-                    "description" => item.description = Some(meta.value()?.parse()?),
+                    "desc" | "description" => item.description = Some(meta.value()?.parse()?),
                     "placeholder" => item.placeholder = Some(meta.value()?.parse()?),
                     "paragraph" => item.paragraph = true,
                     "min_length" => item.min_length = Some(meta.value()?.parse()?),

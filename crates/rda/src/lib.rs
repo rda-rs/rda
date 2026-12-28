@@ -374,7 +374,7 @@ pub mod prelude {
     pub use rda_http::builders::component::{
         Button, Component, Container, Section, Select, SelectOption,
     };
-    pub use rda_http::builders::modal::TextInput;
+    pub use rda_http::builders::modal::{Form, TextInput};
     pub use rda_http::builders::poll::Poll;
     pub use rda_http::builders::upload::Upload;
     pub use rda_http::builders::{AllowedMentions, Embed, Reply};
@@ -1000,6 +1000,12 @@ pub use rda_macros::modal;
 /// `permissions` (both), `owners_only`, `requires_sku`, `check`,
 /// `cooldown` and `concurrency`. They are checked before the parameters are
 /// read, with the same messages as for commands.
+///
+/// `ephemeral`, `on_error` and `middleware` work as on a command as well:
+/// only the user sees the replies, an error handler of its own gets its
+/// errors first, and its [`middleware::component`] functions (of a
+/// `#[modal]`, [`middleware::modal`] ones) run around it. For a slow click whose answer only the user should see, write
+/// `defer = reply, ephemeral`.
 ///
 /// ```
 /// use rda::prelude::*;
@@ -1820,7 +1826,7 @@ pub mod __private {
         EnableTheCronFeatureOfRda
     }
     pub use crate::{Error, Result};
-    pub use rda_http::builders::modal::{Label, Modal as ModalForm, ModalInput, TextInput};
+    pub use rda_http::builders::modal::{Form as ModalForm, Label, ModalInput, TextInput};
     pub use rda_model::interaction::ModalSubmitData;
 
     // Hooks of generated code and of rda-test. They forward to

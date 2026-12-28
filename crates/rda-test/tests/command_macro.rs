@@ -893,6 +893,7 @@ async fn a_cooldown_can_depend_on_the_user() {
 async fn ask_feedback(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
     let (form, ctx) = ctx
         .modal::<Feedback>()
+        .form(|form| form.title("Your view").relabel("subject", "In short"))
         .timeout(rda_base::time::mins(1))
         .await?;
     ctx.reply(format!("Got “{}”", form.subject)).await?;
@@ -928,6 +929,11 @@ async fn a_command_can_await_its_modal() {
     assert_eq!(
         out.responses()[0].callback_type(),
         Some(InteractionCallbackType::Modal)
+    );
+    let form = String::from_utf8_lossy(&bot.discord().calls()[0].body).into_owned();
+    assert!(
+        form.contains("Your view") && form.contains("In short"),
+        "{form}"
     );
     assert_eq!(out.reply().unwrap().content(), Some("Got “Crash on start”"));
 

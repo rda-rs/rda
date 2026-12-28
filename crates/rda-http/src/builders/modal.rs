@@ -28,27 +28,29 @@ const MAX_INPUT_CHARS: usize = 4000;
 const MAX_TEXT_CHARS: usize = 4000;
 const MAX_PLACEHOLDER_CHARS: usize = 100;
 
-/// A modal: a title and up to five fields or texts.
+/// A form (Discord calls it a modal): a title and up to five fields or texts.
 ///
 /// # Examples
 ///
 /// ```
-/// use rda_http::builders::modal::{Modal, TextInput};
+/// use rda_http::builders::modal::{Form, TextInput};
 ///
-/// let modal = Modal::new("feedback", "Feedback")
+/// let modal = Form::new("feedback", "Feedback")
 ///     .label("What went well?", TextInput::paragraph("good"))
 ///     .label("Your name", TextInput::short("name").optional());
 /// assert!(modal.validate().is_ok());
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
-pub struct Modal {
+pub struct Form {
     custom_id: Str,
     title: Str,
     components: Vec<ModalComponent>,
+    /// A field that a change was meant for and that the form does not have.
+    unknown_field: Option<Str>,
 }
 
-/// One top-level component of a [`Modal`].
+/// One top-level component of a [`Form`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ModalComponent {
@@ -63,7 +65,7 @@ pub enum ModalComponent {
     Raw(RawValue),
 }
 
-/// A labelled field of a [`Modal`].
+/// A labelled field of a [`Form`].
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct Label {
@@ -437,10 +439,10 @@ impl Checkbox {
 /// # Examples
 ///
 /// ```
-/// use rda_http::builders::modal::{ColorPicker, Modal};
+/// use rda_http::builders::modal::{ColorPicker, Form};
 /// use rda_model::color::Color;
 ///
-/// let modal = Modal::new("team", "Team setup").label(
+/// let modal = Form::new("team", "Team setup").label(
 ///     "Accent color",
 ///     ColorPicker::new("accent").initial(Color::BLURPLE),
 /// );
@@ -649,14 +651,69 @@ impl TextInput {
     }
 }
 
-impl Modal {
+impl Form {
     /// An empty modal sending `custom_id` when submitted.
     pub fn new(custom_id: impl Into<Str>, title: impl Into<Str>) -> Self {
         Self {
             custom_id: custom_id.into(),
             title: title.into(),
             components: Vec::new(),
+            unknown_field: None,
         }
+    }
+
+    /// Replaces the title, such as with one in the user's language or with
+    /// the name of what is edited.
+    pub fn title(mut self, title: impl Into<Str>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// Replaces the label of the field whose input has the custom ID
+    /// `custom_id`. For a form made with `#[derive(Modal)]` that is the name
+    /// of the struct's field.
+    ///
+    /// A form without such a field does not pass [`validate`](Self::validate)
+    /// and is not sent.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::builders::modal::{Form, TextInput};
+    ///
+    /// let form = Form::new("feedback", "Feedback")
+    ///     .label("What went well?", TextInput::paragraph("good"));
+    /// let german = form
+    ///     .title("Rückmeldung")
+    ///     .relabel("good", "Was war gut?")
+    ///     .describe("good", "Ein Satz genügt.");
+    /// assert!(german.validate().is_ok());
+    /// ```
+    pub fn relabel(self, custom_id: &str, label: impl Into<Str>) -> Self {
+        self.change(custom_id, |field| field.label = label.into())
+    }
+
+    /// Replaces the description of the field whose input has the custom ID
+    /// `custom_id`; see [`relabel`](Self::relabel).
+    pub fn describe(self, custom_id: &str, description: impl Into<Str>) -> Self {
+        self.change(custom_id, |field| {
+            field.description = Some(description.into())
+        })
+    }
+
+    fn change(mut self, custom_id: &str, change: impl FnOnce(&mut Label)) -> Self {
+        let field = self
+            .components
+            .iter_mut()
+            .find_map(|component| match component {
+                ModalComponent::Label(label) if label.input.custom_id() == custom_id => Some(label),
+                _ => None,
+            });
+        match field {
+            Some(field) => change(field),
+            None => self.unknown_field = Some(Str::from(custom_id)),
+        }
+        self
     }
 
     /// Adds a field labelled `label`.
@@ -711,6 +768,14 @@ impl Modal {
                 "characters (1 to 45)",
                 MAX_TITLE_CHARS,
                 chars(&self.title),
+            ));
+        }
+        if let Some(name) = &self.unknown_field {
+            return Err(ValidationError::new(
+                format!("field `{name}`"),
+                "fields with this custom ID to change",
+                1,
+                0,
             ));
         }
         let count = self.components.len();
@@ -969,9 +1034,9 @@ impl Modal {
     }
 }
 
-impl From<Modal> for ModalInteractionCallbackRequest {
+impl From<Form> for ModalInteractionCallbackRequest {
     /// The callback that opens the modal.
-    fn from(modal: Modal) -> Self {
+    fn from(modal: Form) -> Self {
         let data = ModalInteractionCallbackRequestData::new(
             modal.components,
             modal.custom_id,
@@ -1173,20 +1238,20 @@ mod tests {
     fn a_raw_component_is_sent_as_it_is() {
         let raw = serde_json::json!({"type": 99, "label": "New"});
         let raw: RawValue = serde_json::from_value(raw).unwrap();
-        let form = Modal::new("m", "Form").raw(raw.clone());
+        let form = Form::new("m", "Form").raw(raw.clone());
         assert!(form.validate().is_ok());
         let sent = serde_json::to_value(ModalInteractionCallbackRequest::from(form)).unwrap();
         assert_eq!(
             sent["data"]["components"],
             serde_json::json!([{"type": 99, "label": "New"}])
         );
-        let many = (0..6).fold(Modal::new("m", "Form"), |form, _| form.raw(raw.clone()));
+        let many = (0..6).fold(Form::new("m", "Form"), |form, _| form.raw(raw.clone()));
         assert!(many.validate().is_err(), "it counts as a component");
     }
 
     #[test]
     fn what_discord_would_refuse_is_found_before() {
-        let form = || Modal::new("m", "Form");
+        let form = || Form::new("m", "Form");
         let options = || [ChoiceOption::new("A", "a"), ChoiceOption::new("B", "b")];
         let picker = |types: &[&'static str]| {
             form().label(
@@ -1277,14 +1342,14 @@ mod tests {
             Checkbox::new("x").checked().checked_if(false),
             Checkbox::new("x")
         );
-        let required = Modal::new("m", "t").label("a", TextInput::short("t").optional_if(false));
+        let required = Form::new("m", "t").label("a", TextInput::short("t").optional_if(false));
         let json = serde_json::to_string(&ModalInteractionCallbackRequest::from(required)).unwrap();
         assert!(!json.contains("required"), "{json}");
     }
 
     #[test]
     fn a_modal_serializes_its_labels_and_inputs() {
-        let modal = Modal::new("feedback", "Feedback").text("Tell us").label(
+        let modal = Form::new("feedback", "Feedback").text("Tell us").label(
             "Name",
             TextInput::short("name")
                 .min_length(1)
@@ -1300,7 +1365,7 @@ mod tests {
 
     #[test]
     fn newer_inputs_serialize_inside_labels() {
-        let modal = Modal::new("report", "Report")
+        let modal = Form::new("report", "Report")
             .label(
                 "Screenshots",
                 FileUpload::new("shots")
@@ -1340,7 +1405,7 @@ mod tests {
 
     #[test]
     fn modal_selects_and_text_inputs_keep_to_modal_rules() {
-        let with = |input: ModalInput| Modal::new("m", "t").label("Pick", input).validate();
+        let with = |input: ModalInput| Form::new("m", "t").label("Pick", input).validate();
         let menu =
             || Select::string("s").option(super::super::component::SelectOption::new("a", "a"));
         assert!(with(menu().into()).is_ok());
@@ -1371,7 +1436,7 @@ mod tests {
 
     #[test]
     fn a_minimum_above_the_default_maximum_is_refused() {
-        let upload = Modal::new("m", "t").label("a", FileUpload::new("f").min(3));
+        let upload = Form::new("m", "t").label("a", FileUpload::new("f").min(3));
         assert!(
             upload
                 .validate()
@@ -1379,33 +1444,32 @@ mod tests {
                 .what
                 .starts_with("min_values")
         );
-        let upload = Modal::new("m", "t").label("a", FileUpload::new("f").min(3).max(3));
+        let upload = Form::new("m", "t").label("a", FileUpload::new("f").min(3).max(3));
         assert!(upload.validate().is_ok());
 
         let options = [ChoiceOption::new("One", "1"), ChoiceOption::new("Two", "2")];
-        let group =
-            Modal::new("m", "t").label("a", CheckboxGroup::new("c", options.clone()).min(3));
+        let group = Form::new("m", "t").label("a", CheckboxGroup::new("c", options.clone()).min(3));
         assert!(group.validate().unwrap_err().what.starts_with("min_values"));
-        let group = Modal::new("m", "t").label("a", CheckboxGroup::new("c", options).min(2));
+        let group = Form::new("m", "t").label("a", CheckboxGroup::new("c", options).min(2));
         assert!(group.validate().is_ok());
     }
 
     #[test]
     fn newer_input_limits_are_checked() {
         let lonely =
-            Modal::new("m", "t").label("a", RadioGroup::new("r", [ChoiceOption::new("One", "1")]));
+            Form::new("m", "t").label("a", RadioGroup::new("r", [ChoiceOption::new("One", "1")]));
         assert_eq!(
             lonely.validate().unwrap_err().what,
             "radio options (2 to 10)"
         );
-        let files = Modal::new("m", "t").label("a", FileUpload::new("f").min(1).max(11));
+        let files = Form::new("m", "t").label("a", FileUpload::new("f").min(1).max(11));
         assert_eq!(files.validate().unwrap_err().what, "files");
-        let wide = Modal::new("m", "t").label(
+        let wide = Form::new("m", "t").label(
             "a",
             CheckboxGroup::new("c", [ChoiceOption::new("One", "1")]).max(2),
         );
         assert!(wide.validate().is_err());
-        let twice = Modal::new("m", "t")
+        let twice = Form::new("m", "t")
             .label("a", Checkbox::new("x"))
             .label("b", TextInput::short("x"));
         assert_eq!(
@@ -1417,14 +1481,16 @@ mod tests {
     #[test]
     fn modal_limits_are_checked() {
         assert!(
-            Modal::new("m", "t").validate().is_err(),
+            Form::new("m", "t").validate().is_err(),
             "at least one component"
         );
-        let long_title = Modal::new("m", "x".repeat(46)).text("a");
+        let lost = Form::new("m", "t").text("a").relabel("name", "Name");
+        assert!(lost.validate().is_err(), "no field `name`");
+        let long_title = Form::new("m", "x".repeat(46)).text("a");
         assert_eq!(long_title.validate().unwrap_err().path, "title");
-        let six = (0..6).fold(Modal::new("m", "t"), |modal, i| modal.text(format!("{i}")));
+        let six = (0..6).fold(Form::new("m", "t"), |modal, i| modal.text(format!("{i}")));
         assert!(six.validate().is_err());
-        let twice = Modal::new("m", "t")
+        let twice = Form::new("m", "t")
             .label("a", TextInput::short("x"))
             .label("b", TextInput::short("x"));
         assert_eq!(
@@ -1436,21 +1502,21 @@ mod tests {
     #[test]
     fn a_modal_is_refused_for_what_discord_refuses() {
         let long_id = || "i".repeat(101);
-        let one = |input: ModalInput| Modal::new("form", "Form").label("Label", input);
+        let one = |input: ModalInput| Form::new("form", "Form").label("Label", input);
         let options = || [ChoiceOption::new("A", "a"), ChoiceOption::new("B", "b")];
         for (modal, path) in [
-            (Modal::new("form", "").text("Hello"), "title"),
-            (Modal::new("form", "Form").text(""), "components[0]"),
+            (Form::new("form", "").text("Hello"), "title"),
+            (Form::new("form", "Form").text(""), "components[0]"),
             (
-                Modal::new("form", "Form").text("x".repeat(4001)),
+                Form::new("form", "Form").text("x".repeat(4001)),
                 "components[0]",
             ),
             (
-                Modal::new("form", "Form").label("", TextInput::short("a")),
+                Form::new("form", "Form").label("", TextInput::short("a")),
                 "components[0]",
             ),
             (
-                Modal::new("form", "Form")
+                Form::new("form", "Form")
                     .field(Label::new("Label", TextInput::short("a")).description("")),
                 "components[0]",
             ),
@@ -1471,7 +1537,7 @@ mod tests {
             let error = modal.validate().expect_err(path);
             assert_eq!(error.path, path, "{error}");
         }
-        Modal::new("form", "Form")
+        Form::new("form", "Form")
             .text("x".repeat(4000))
             .label("Label", TextInput::short("i".repeat(100)))
             .validate()
@@ -1480,7 +1546,7 @@ mod tests {
 
     #[test]
     fn components_carry_their_ids() {
-        let modal = Modal::new("form", "Form")
+        let modal = Form::new("form", "Form")
             .text(TextDisplay::new("Read this").id(1))
             .field(Label::new("Name", TextInput::short("name").id(3)).id(2))
             .field(Label::new("Agree", Checkbox::new("agree")));

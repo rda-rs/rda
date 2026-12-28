@@ -42,8 +42,8 @@ use rda_model::permissions::Permissions;
 use super::autocomplete::AutocompleteCtx;
 use super::command::{Command, ResponseSettings};
 use super::component::{Component, ComponentCtx};
-use super::ctx::{Ctx, States, take_interaction};
-use super::modal::ModalCtx;
+use super::ctx::{Ctx, GUILD_ONLY, States, take_interaction};
+use super::modal::{ModalCtx, ModalHandler};
 use super::needs::{Needs, StateNeeds};
 use super::notices::{self, Notices};
 use super::reply::{ReplyBuilder, ReplyKind};
@@ -1310,7 +1310,7 @@ impl Router {
 
     /// Registers a routed modal handler (from `#[rda::modal]`): submissions
     /// whose custom ID starts with its template's static prefix reach it.
-    pub fn register_modal(mut self, handler: impl Component) -> Self {
+    pub fn register_modal(mut self, handler: impl ModalHandler) -> Self {
         let prefix = handler.prefix();
         let settings = handler.settings();
         let mut needs = StateNeeds::of(prefix);

@@ -74,7 +74,7 @@ struct Rename {
 
 #[tokio::test(start_paused = true)]
 async fn built_components_and_modals_route_by_prefix() {
-    use rda::interaction::builder::ComponentBuilder;
+    use rda::interaction::builder::{ComponentBuilder, ModalHandlerBuilder};
     use rda::interaction::component::ComponentCtx;
     use rda::interaction::modal::ModalCtx;
 
@@ -86,7 +86,7 @@ async fn built_components_and_modals_route_by_prefix() {
             Ok(())
         },
     );
-    let rename = ComponentBuilder::new("rename").handler(async |ctx: ModalCtx| {
+    let rename = ModalHandlerBuilder::new("rename").handler(async |ctx: ModalCtx| {
         let form: Rename = ctx.form()?;
         ctx.reply(format!("Renamed to {}", form.name)).await?;
         Ok(())
@@ -345,10 +345,6 @@ async fn built_components_take_the_limits_of_the_macro() {
     use rda::model::permissions::Permissions;
 
     let close = ComponentBuilder::new("close:")
-        .handler(async |ctx: ComponentCtx| {
-            ctx.reply("Closed").await?;
-            Ok(())
-        })
         .defer(Defer::Off)
         .user_permissions(Permissions::MANAGE_THREADS)
         .check(async |ctx: Ctx| {
@@ -357,7 +353,11 @@ async fn built_components_take_the_limits_of_the_macro() {
             }
             Ok(())
         })
-        .cooldown(Cooldown::per_user(mins(1)));
+        .cooldown(Cooldown::per_user(mins(1)))
+        .handler(async |ctx: ComponentCtx| {
+            ctx.reply("Closed").await?;
+            Ok(())
+        });
     let bot = TestBot::new(|router| router.register_component(close));
     let click = async |user: u64, permissions: Permissions| {
         let click = bot.click("close:1", 900).guild(5).user(user);
@@ -474,11 +474,11 @@ async fn a_built_component_can_be_for_servers_only() {
     use rda::interaction::component::ComponentCtx;
 
     let panel = ComponentBuilder::new("panel")
+        .guild_only()
         .handler(async |ctx: ComponentCtx| {
             ctx.reply("Open").await?;
             Ok(())
-        })
-        .guild_only();
+        });
     let bot = TestBot::new(|router| router.register_component(panel));
     let out = bot
         .click("panel", MessageId::new(5).unwrap())

@@ -416,7 +416,7 @@ pub trait CanOpenModal: InteractionContext {
     /// As for [`Ctx::show_modal`].
     fn show_modal(
         &self,
-        form: rda_http::builders::modal::Modal,
+        form: rda_http::builders::modal::Form,
     ) -> impl Future<Output = Result> + MaybeSend + '_;
 }
 
@@ -1082,7 +1082,7 @@ macro_rules! interaction_context {
 
             fn show_modal(
                 &self,
-                form: rda_http::builders::modal::Modal,
+                form: rda_http::builders::modal::Form,
             ) -> impl Future<Output = Result> + MaybeSend + '_ {
                 Ctx::show_modal(self, form)
             }

@@ -14,6 +14,7 @@ use crate::error::Result;
 use crate::interaction::IncomingInteraction;
 use crate::interaction::command::{Defer, ResponseSettings};
 use crate::interaction::component::Component;
+use crate::interaction::modal::ModalHandler;
 use crate::interaction::router::Router;
 use crate::store::Store;
 use crate::texts::{self, Translator};
@@ -85,6 +86,10 @@ impl Router {
 /// The route of every flow component and modal.
 struct FlowRoute;
 
+/// The flow answers with its next prompt, which may be a modal: only a fresh
+/// interaction can open one.
+const SETTINGS: ResponseSettings = ResponseSettings::new().defer(Defer::Off);
+
 impl Component for FlowRoute {
     fn prefix(&self) -> &'static str {
         FLOW_PREFIX
@@ -95,9 +100,21 @@ impl Component for FlowRoute {
     }
 
     fn settings(&self) -> ResponseSettings {
-        // The flow answers with its next prompt, which may be a modal:
-        // only a fresh interaction can open one.
-        ResponseSettings::new().defer(Defer::Off)
+        SETTINGS
+    }
+}
+
+impl ModalHandler for FlowRoute {
+    fn prefix(&self) -> &'static str {
+        FLOW_PREFIX
+    }
+
+    fn call(&self, interaction: IncomingInteraction) -> BoxFuture<'static, Result> {
+        Box::pin(answer(interaction))
+    }
+
+    fn settings(&self) -> ResponseSettings {
+        SETTINGS
     }
 }
 

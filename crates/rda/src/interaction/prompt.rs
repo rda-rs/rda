@@ -79,9 +79,8 @@ use rda_gateway::waiter::{MAX_TIMEOUT, Subscription};
 use rda_http::api::RichEmbed;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
-use rda_http::builders::modal::{MAX_TITLE_CHARS, Modal as Form, TextInput};
-use rda_model::id::marker::UserMarker;
-use rda_model::id::{ToId, UserId};
+use rda_http::builders::modal::{Form, MAX_TITLE_CHARS, TextInput};
+use rda_model::id::UserId;
 
 use super::IncomingInteraction;
 use super::collect::{ComponentStream, Watch};
@@ -213,8 +212,8 @@ impl<'a> Confirm<'a> {
     /// }
     /// # let _ = duel;
     /// ```
-    pub fn user(mut self, user: impl ToId<UserMarker>) -> Self {
-        self.user = user.to_id();
+    pub fn user(mut self, user: impl Into<UserId>) -> Self {
+        self.user = user.into();
         self
     }
 

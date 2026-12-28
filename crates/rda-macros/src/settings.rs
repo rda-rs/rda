@@ -149,7 +149,7 @@ fn required(meta: &ParseNestedMeta<'_>, key: &str) -> syn::Result<Expr> {
 
 /// The keys [`TopLevel::parse_routed`] accepts, for error messages.
 pub(crate) const ROUTED_KEYS: &str = "guild_only, permissions, user_permissions, bot_permissions, \
-     owners_only, requires_sku, check, cooldown, concurrency";
+     owners_only, requires_sku, check, cooldown, concurrency, ephemeral, on_error, middleware";
 
 fn mentions_admins_only(expr: &Expr) -> bool {
     match expr {
@@ -224,9 +224,7 @@ impl TopLevel {
             }
             "on_error" => {
                 if self.on_error.is_some() {
-                    return Err(
-                        meta.error("`on_error` is given twice; a command has one error handler")
-                    );
+                    return Err(meta.error("`on_error` is given twice; there is one error handler"));
                 }
                 self.on_error = Some(meta.value()?.parse()?);
             }
@@ -269,7 +267,8 @@ impl TopLevel {
     }
 
     /// Parses `key` if it is one of the keys a component or modal handler
-    /// shares with commands: those that say who may use it and how often.
+    /// shares with commands: those that say who may use it and how often,
+    /// who sees its answers, and what runs around it.
     pub(crate) fn parse_routed(
         &mut self,
         key: &str,
@@ -510,6 +509,12 @@ impl TopLevel {
     /// `middleware`; `None` when neither is set (the trait's default, an
     /// empty scope, then applies).
     pub(crate) fn scope(&self, private: &TokenStream) -> Option<TokenStream> {
+        self.scope_of(private, &format_ident!("command_middleware"))
+    }
+
+    /// [`scope`](Self::scope) of a handler whose middleware functions the
+    /// private item `adapter` turns into middleware.
+    pub(crate) fn scope_of(&self, private: &TokenStream, adapter: &Ident) -> Option<TokenStream> {
         if self.on_error.is_none() && self.middleware.is_empty() {
             return None;
         }
@@ -522,9 +527,14 @@ impl TopLevel {
             fn scope(&self) -> #private::Scope {
                 #private::Scope::new()
                     #on_error
-                    #( .middleware(#private::command_middleware(#middleware)) )*
+                    #( .middleware(#private::#adapter(#middleware)) )*
             }
         })
+    }
+
+    /// Whether answers are ephemeral by default.
+    pub(crate) fn is_ephemeral(&self) -> bool {
+        self.ephemeral
     }
 
     /// The builder calls that apply the keys to a `CommandSpec`.

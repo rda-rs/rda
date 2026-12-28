@@ -195,7 +195,7 @@ use crate::interaction::worker::{InteractionWorker, WorkerConfig};
 use crate::interaction::{InitialResponse, InteractionCore, Responder};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::server::Routes;
-pub use crate::setup::{BuildError, IntoCommands, IntoComponents};
+pub use crate::setup::{BuildError, IntoCommands, IntoComponents, IntoModals};
 
 mod replay;
 mod scheduled;
@@ -314,8 +314,8 @@ impl HttpBotBuilder {
     }
 
     /// Registers modal handlers (`#[modal]`), one or a tuple.
-    pub fn modals(mut self, modals: impl IntoComponents) -> Self {
-        for modal in modals.into_components() {
+    pub fn modals(mut self, modals: impl IntoModals) -> Self {
+        for modal in modals.into_modals() {
             self.modals.push(Prefix {
                 text: modal.prefix(),
                 owner: self.router.owner(),
