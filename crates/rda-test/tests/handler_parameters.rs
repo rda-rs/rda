@@ -29,7 +29,7 @@ const USER: &str = "/users/{user_id}";
 
 fn store() -> Store {
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-    Store::memory(clock)
+    Store::in_memory_with_clock(clock)
 }
 
 fn guild_id() -> GuildId {

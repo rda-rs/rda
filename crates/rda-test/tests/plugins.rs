@@ -543,7 +543,7 @@ async fn a_toggleable_plugin_can_be_turned_off_per_guild() {
     use rda::store::Store;
 
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let toggles = PluginToggles::new(&store);
     toggles
         .set("music", GuildId::new(500).unwrap(), false)
@@ -601,7 +601,7 @@ async fn help_leaves_out_the_commands_of_a_plugin_that_is_off() {
     use rda::store::Store;
 
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     PluginToggles::new(&store)
         .set("music", GuildId::new(500).unwrap(), false)
         .await

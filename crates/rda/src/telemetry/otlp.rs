@@ -301,7 +301,8 @@ mod tests {
                 let clock = Arc::new(rda_rt::test::TestClock::new(
                     rda_base::time::Wall::from_unix_millis(1_800_000_000_000),
                 ));
-                let jobs = Jobs::new(crate::store::Store::memory(clock)).register(Quick);
+                let jobs =
+                    Jobs::new(crate::store::Store::in_memory_with_clock(clock)).register(Quick);
                 let enqueue = std::future::IntoFuture::into_future(jobs.enqueue_as::<Quick>(()));
                 enqueuer.scope(enqueue).await.unwrap();
                 // Reads the context saved with the job, then puts it back.

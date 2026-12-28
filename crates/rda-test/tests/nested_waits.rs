@@ -216,7 +216,7 @@ fn panels() -> TestBot {
         );
         router
             .state(signer)
-            .state(rda::store::Store::memory(Arc::new(clock)))
+            .state(rda::store::Store::in_memory_with_clock(Arc::new(clock)))
             .flow(tour)
             .register(panel)
             .register(my_panel)

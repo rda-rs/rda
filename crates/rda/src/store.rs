@@ -34,7 +34,7 @@
 //! ```
 //!
 //! A test that runs the client on a test clock gives the store the same
-//! clock with `Store::memory(clock)`.
+//! clock with `Store::in_memory_with_clock(clock)`.
 //!
 //! # Files and other large data
 //!
@@ -206,13 +206,13 @@ impl Store {
         }
     }
 
-    /// A store in memory ([`Memory`]) timed by `clock`: fast and gone when
-    /// the process ends. For tests, with the test clock the client is
-    /// built with, so expiry and the cache follow the test's time; a bot
-    /// uses [`in_memory`](Self::in_memory), which needs no clock.
+    /// A store in memory ([`Memory`]) timed by `clock` instead of the system
+    /// clock: for tests, with the test clock the client is built with, so
+    /// expiry and the cache follow the test's time, and for wasm32, with the
+    /// runtime's clock.
     ///
     /// Its [`blobs`](Self::blobs) are in memory too.
-    pub fn memory(clock: Arc<dyn Clock>) -> Self {
+    pub fn in_memory_with_clock(clock: Arc<dyn Clock>) -> Self {
         let blobs = MemoryBlobs::new(Arc::clone(&clock));
         Self::new(Memory::new(Arc::clone(&clock)), clock)
             .named("memory")
@@ -227,11 +227,12 @@ impl Store {
     ///
     /// The store reads the real time, like the client's default clock. A
     /// test that runs the client on a test clock uses
-    /// [`memory`](Self::memory) with that clock instead, so values expire
-    /// in the test's time.
+    /// [`in_memory_with_clock`](Self::in_memory_with_clock) with that clock
+    /// instead, so values expire in the test's time.
     ///
     /// Not on wasm32, which has no system clock of this kind; use
-    /// [`memory`](Self::memory) with the runtime's clock there.
+    /// [`in_memory_with_clock`](Self::in_memory_with_clock) with the
+    /// runtime's clock there.
     ///
     /// # Examples
     ///
@@ -245,7 +246,7 @@ impl Store {
     /// ```
     #[cfg(not(target_arch = "wasm32"))]
     pub fn in_memory() -> Self {
-        Self::memory(Arc::new(rda_rt::tokio::RealClock::new()))
+        Self::in_memory_with_clock(Arc::new(rda_rt::tokio::RealClock::new()))
     }
 
     /// Opens the store file at `path` (feature `local-store`), creating it
@@ -958,7 +959,7 @@ mod tests {
     use super::Store;
 
     fn store() -> Store {
-        Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(
+        Store::in_memory_with_clock(Arc::new(TestClock::new(Wall::from_unix_millis(
             1_800_000_000_000,
         ))))
     }

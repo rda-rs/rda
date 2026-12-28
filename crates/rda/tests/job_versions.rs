@@ -69,7 +69,7 @@ async fn count(ctx: JobCtx, Job(what): Job<String>, State(prefix): State<&'stati
 
 fn setup() -> (TestClock, Jobs) {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     let jobs = Jobs::new(store).register(greet).register(count);
     (clock, jobs)
 }

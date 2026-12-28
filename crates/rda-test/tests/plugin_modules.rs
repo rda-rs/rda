@@ -38,7 +38,7 @@ fn problems(result: std::result::Result<Client, BuildError>) -> Vec<String> {
 
 fn store() -> Store {
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(1_800_000_000_000)));
-    Store::memory(clock)
+    Store::in_memory_with_clock(clock)
 }
 
 fn signer() -> CustomIdSigner {

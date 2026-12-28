@@ -338,7 +338,7 @@ impl TestBot {
     /// use rda::store::Store;
     ///
     /// let coins = bot.grant_entitlement(5, 42);
-    /// let store = Store::memory(std::sync::Arc::new(rda_rt::tokio::RealClock::new()));
+    /// let store = Store::in_memory_with_clock(std::sync::Arc::new(rda_rt::tokio::RealClock::new()));
     /// let ledger = ConsumableLedger::new(store);
     /// let outcome = ledger.redeem(bot.http(), &coins, async |_| Ok(())).await?;
     /// assert_eq!(outcome, Redemption::Credited);

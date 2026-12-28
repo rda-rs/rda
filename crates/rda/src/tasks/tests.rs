@@ -408,7 +408,7 @@ fn singleton_runner(
 #[tokio::test(start_paused = true)]
 async fn a_singleton_runs_in_one_process_and_moves_on_shutdown() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let (seen, ended) = (Seen::default(), Arc::default());
     let (stop_a, a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
     clock.sleep(secs(1)).await;
@@ -431,7 +431,7 @@ async fn a_singleton_runs_in_one_process_and_moves_on_shutdown() {
 #[tokio::test(start_paused = true)]
 async fn a_singleton_that_loses_its_lease_stops_its_run() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let (seen, ended) = (Seen::default(), Arc::<Mutex<Vec<String>>>::default());
     let (_stop, _a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
     clock.sleep(secs(1)).await;
@@ -455,7 +455,7 @@ async fn a_singleton_that_loses_its_lease_stops_its_run() {
 #[tokio::test(start_paused = true)]
 async fn a_suspended_singleton_finds_out_before_acting() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let (seen, ended) = (Seen::default(), Arc::<Mutex<Vec<String>>>::default());
     let (_stop, _a) = spawn(singleton_runner(&clock, &store, "a", &seen, &ended));
     clock.sleep(secs(2)).await;
@@ -544,7 +544,7 @@ fn cluster(every: Duration) -> TaskOptions {
 #[tokio::test(start_paused = true)]
 async fn cluster_occurrences_run_once_across_processes() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let occurred = Occurred::default();
     let a = Process::start(&clock, &store, "a", cluster(secs(60)), &occurred);
     let b = Process::start(&clock, &store, "b", cluster(secs(60)), &occurred);
@@ -564,7 +564,7 @@ async fn cluster_occurrences_run_once_across_processes() {
 #[tokio::test(start_paused = true)]
 async fn an_occurrence_whose_scheduler_died_is_not_lost() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     clock.sleep(secs(61)).await;
     // A process claimed the occurrence at 60 s and died before it enqueued
     // the job. The task's period is shorter than the time others wait
@@ -608,7 +608,7 @@ async fn occurrences_registered_twice_run_the_tasks_of_both() {
             async { Ok(()) }
         })
     };
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let (own, other) = (set("clean-up", "own"), set("clean-up", "other"));
     let more = crate::jobs::Jobs::new(store.clone())
         .register(other.occurrences())
@@ -646,7 +646,7 @@ fn a_renamed_task_keeps_the_control_the_plugin_has() {
 #[tokio::test(start_paused = true)]
 async fn an_occurrence_of_a_task_unknown_here_waits_for_a_process_that_knows_it() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let jobs = crate::jobs::Jobs::new(store).register(Tasks::new().occurrences());
     jobs.enqueue_as::<TaskOccurrences>(("newer".into(), START, 0))
         .await
@@ -673,7 +673,7 @@ async fn missed_cluster_occurrences_follow_the_misfire_policy() {
         ),
     ] {
         let clock = clock();
-        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
         let occurred = Occurred::default();
         let options = cluster(secs(60)).misfire(misfire);
         let a = Process::start(&clock, &store, "a", options.clone(), &occurred);
@@ -698,7 +698,7 @@ async fn missed_cluster_occurrences_follow_the_misfire_policy() {
 #[tokio::test(start_paused = true)]
 async fn a_changed_cluster_schedule_starts_from_now() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let occurred = Occurred::default();
     let a = Process::start(&clock, &store, "a", cluster(secs(3600)), &occurred);
     clock.sleep(secs(600)).await;
@@ -723,7 +723,7 @@ async fn cluster_tasks_without_registered_jobs_do_not_run() {
     let clock = clock();
     let log = Log::default();
     let tasks = Tasks::new().add("report", cluster(secs(10)), probe(&clock, &log, secs(1)));
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let jobs = crate::jobs::Jobs::new(store);
     let (_stop, _runner) = spawn(
         tasks
@@ -783,7 +783,7 @@ async fn a_clock_set_far_back_does_not_silence_cron_tasks() {
     let log = Log::default();
     let tasks = Tasks::new().add("cron", every_minute(), probe(&clock, &log, secs(1)));
     let (_stop, _runner) = spawn(tasks.runner(Arc::new(clock.clone()), test_http()));
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let occurred = Occurred::default();
     let options = every_minute().scope(TaskScope::Cluster);
     let a = Process::start(&clock, &store, "a", options, &occurred);
@@ -811,7 +811,7 @@ async fn a_clock_set_far_back_does_not_silence_cron_tasks() {
 #[tokio::test(start_paused = true)]
 async fn cluster_cron_occurrences_run_once() {
     let clock = clock();
-    let store = crate::store::Store::memory(Arc::new(clock.clone()));
+    let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let occurred = Occurred::default();
     let options = TaskOptions::cron(Cron::new("0 * * * * *", "Europe/Berlin").unwrap())
         .scope(TaskScope::Cluster);

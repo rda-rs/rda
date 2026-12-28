@@ -316,7 +316,7 @@ async fn webhook_entitlement_streams_get_the_bot_rest_client() {
     use rda::webhook_events::WebhookEvents;
 
     let (seen, mut received) = tokio::sync::mpsc::unbounded_channel();
-    let stream = EntitlementEvents::new(Store::memory(Arc::new(RealClock::new())))
+    let stream = EntitlementEvents::new(Store::in_memory_with_clock(Arc::new(RealClock::new())))
         .no_reconciliation()
         .on(move |event| {
             let seen = seen.clone();
@@ -538,7 +538,7 @@ impl rda::http_mode::ReplayStore for Broken {
 async fn replicas_sharing_a_replay_store_refuse_each_others_replays() {
     let signer = Signer::new();
     let discord = MockDiscord::new();
-    let store = rda::store::Store::memory(Arc::new(RealClock::new()));
+    let store = rda::store::Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let replica = || {
         HttpBot::builder(signer.public_key())
             .commands(ping)
@@ -839,7 +839,7 @@ async fn jobs_of_a_plugin_are_saved_in_the_store_of_the_bot() {
         }
     }
 
-    let store = Store::memory(Arc::new(RealClock::new()));
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let signer = Signer::new();
     let bot = HttpBot::builder(signer.public_key())
         .plugin(Reminders)

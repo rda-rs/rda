@@ -62,7 +62,7 @@ async fn eventually(cache: &Cache, check: impl Fn(&Cache) -> bool) {
 #[tokio::test]
 async fn entitlements_the_gateway_missed_reach_the_cache() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let stream = EntitlementEvents::new(Store::memory(clock)).no_reconciliation();
+    let stream = EntitlementEvents::new(Store::in_memory_with_clock(clock)).no_reconciliation();
     let client = Client::builder(Token::new("test.token").unwrap())
         .entitlement_events(stream.clone())
         .build()

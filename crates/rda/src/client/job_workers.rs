@@ -259,7 +259,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn jobs_left_in_a_former_queue_still_run() {
         let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
         let http = Http::new(rda_model::secret::Token::new("token").unwrap());
         let ran = Arc::new(Mutex::new(Vec::new()));
         let start = |jobs: Jobs| {
@@ -297,7 +297,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn part_workers_follow_the_shards_of_the_process() {
         let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
         let http = Http::new(rda_model::secret::Token::new("token").unwrap());
         let start = |range: ShardRange| {
             let (tracker, stop) = (TaskTracker::new(), Cancellation::new());

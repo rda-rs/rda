@@ -498,7 +498,7 @@ pub mod tls {
 /// use rda::time::RealClock;
 /// use std::sync::Arc;
 ///
-/// let store = Store::memory(Arc::new(RealClock::new()));
+/// let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
 /// # let _ = store;
 /// # }
 /// ```

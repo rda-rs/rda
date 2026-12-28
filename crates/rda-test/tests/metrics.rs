@@ -130,7 +130,7 @@ async fn metrics_show_what_the_bot_did() {
         MockResponse::json(200, bot_gateway),
     );
 
-    let store = Store::memory(Arc::new(RealClock::new()));
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let jobs = Jobs::new(store.clone()).register(probe);
     jobs.enqueue(probe, "now".to_owned()).await.unwrap();
     let client = Client::builder(Token::new("test.token").unwrap())

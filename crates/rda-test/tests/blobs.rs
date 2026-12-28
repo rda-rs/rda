@@ -36,7 +36,7 @@ fn clock() -> Arc<TestClock> {
 
 #[tokio::test(start_paused = true)]
 async fn handlers_share_the_blobs_of_the_store() {
-    let store = Store::memory(clock());
+    let store = Store::in_memory_with_clock(clock());
     let shared = store.clone();
     let bot = TestBot::new(move |router| router.state(shared).register(save).register(show));
     assert_eq!(shown(&bot, "notes/1.txt").await, "Nothing there.");

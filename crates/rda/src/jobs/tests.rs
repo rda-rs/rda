@@ -106,7 +106,7 @@ struct Setup {
 
 fn setup(act: Act, options: JobOptions) -> Setup {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     setup_on(store, clock, act, options)
 }
 
@@ -114,7 +114,7 @@ fn setup(act: Act, options: JobOptions) -> Setup {
 /// [`Faulty`] queue the test controls.
 fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     let faulty = Arc::new(Faulty {
         inner: Arc::clone(store.queues()),
         clock: clock.clone(),
@@ -386,7 +386,7 @@ impl JobHandler for PriorityProbe {
 async fn jobs_send_at_background_priority_by_default() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
     let seen = Arc::default();
-    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone())))
         .register(PriorityProbe(Arc::clone(&seen)));
     let (_stop, _worker) = spawn(jobs.worker(test_http()));
     jobs.enqueue_as::<PriorityProbe>(()).await.unwrap();
@@ -868,7 +868,7 @@ impl JobHandler for Chain {
 async fn a_run_that_replaces_its_own_job_works_to_its_end() {
     for fails in [false, true] {
         let clock = TestClock::new(Wall::from_unix_millis(START));
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         let ended = Arc::default();
         let chain = Chain {
             clock: clock.clone(),
@@ -1253,7 +1253,7 @@ async fn cancelled_jobs_do_not_run() {
 #[tokio::test(start_paused = true)]
 async fn unregistered_jobs_cannot_be_enqueued() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let jobs = Jobs::new(Store::memory(Arc::new(clock)));
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock)));
     let error = jobs.enqueue_as::<Probe>("x".into()).await.unwrap_err();
     assert!(error.to_string().contains("not registered"), "{error}");
 }
@@ -1935,7 +1935,7 @@ async fn a_global_limit_holds_across_workers() {
 #[tokio::test(start_paused = true)]
 async fn a_slot_whose_renewal_hangs_is_given_up_at_the_fence() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     let leases = Arc::new(HangingLeases {
         inner: Arc::clone(store.leases()),
         renew_hangs: std::sync::atomic::AtomicBool::new(false),
@@ -2123,7 +2123,7 @@ impl JobHandler for Batch {
 async fn bulk_jobs_resume_from_their_last_chunk() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
     let starts = Arc::default();
-    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone()))).register(Batch {
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone()))).register(Batch {
         clock: clock.clone(),
         starts: Arc::clone(&starts),
     });
@@ -2311,7 +2311,7 @@ fn names(jobs: &Jobs) -> Vec<&'static str> {
 #[test]
 fn jobs_come_one_by_one_in_tuples_or_as_registries() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let store = Store::memory(Arc::new(clock));
+    let store = Store::in_memory_with_clock(Arc::new(clock));
     let registry = Jobs::new(store.clone())
         .register(Noop::<2>)
         .shard_affine()
@@ -2332,7 +2332,7 @@ fn jobs_come_one_by_one_in_tuples_or_as_registries() {
 #[test]
 fn unbound_jobs_take_the_store_of_a_merged_registry() {
     let clock = Arc::new(TestClock::new(Wall::from_unix_millis(START)));
-    let store = Store::memory(clock.clone());
+    let store = Store::in_memory_with_clock(clock.clone());
     let registry = Jobs::new(store.clone()).register(Noop::<1>);
     let jobs = Noop::<0>.add_to(Jobs::unbound(clock.clone()));
     assert!(!jobs.is_bound());
@@ -2350,7 +2350,8 @@ fn unbound_jobs_take_the_store_of_a_merged_registry() {
 #[test]
 #[should_panic(expected = "two jobs are named `first`")]
 fn merging_a_taken_name_panics() {
-    let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(START))));
+    let store =
+        Store::in_memory_with_clock(Arc::new(TestClock::new(Wall::from_unix_millis(START))));
     let _ = (Noop::<0>, Jobs::new(store.clone()).register(Noop::<0>)).add_to(Jobs::new(store));
 }
 
@@ -2549,7 +2550,8 @@ mod tracing_spans {
     fn traced() -> (Jobs, Arc<Mutex<Vec<Option<TraceContext>>>>) {
         let clock = TestClock::new(Wall::from_unix_millis(START));
         let seen = Arc::default();
-        let jobs = Jobs::new(Store::memory(Arc::new(clock))).register(Traced(Arc::clone(&seen)));
+        let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock)))
+            .register(Traced(Arc::clone(&seen)));
         (jobs, seen)
     }
 
@@ -2730,7 +2732,7 @@ mod tracing_spans {
         assert_eq!(spans.last("job.enqueue")["outcome"], "existing");
         let spans = capture(async || {
             let clock = TestClock::new(Wall::from_unix_millis(START));
-            let unregistered = Jobs::new(Store::memory(Arc::new(clock)));
+            let unregistered = Jobs::new(Store::in_memory_with_clock(Arc::new(clock)));
             assert!(unregistered.enqueue_as::<Traced>(()).await.is_err());
         });
         let failed = spans.last("job.enqueue");

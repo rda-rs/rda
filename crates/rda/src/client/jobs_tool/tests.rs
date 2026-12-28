@@ -39,7 +39,7 @@ impl JobHandler for Mail {
 
 fn setup() -> (TestClock, Jobs) {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone())))
         .register(Remind)
         .register(Mail);
     (clock, jobs)
@@ -205,7 +205,7 @@ async fn bad_requests_are_explained() {
 #[tokio::test(start_paused = true)]
 async fn the_shard_count_reaches_shard_affine_queues() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
-    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone())))
         .register(Remind)
         .shard_affine();
     jobs.set_shard_total(4);

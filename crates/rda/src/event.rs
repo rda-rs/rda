@@ -4457,7 +4457,7 @@ mod tests {
         assert!(error.contains("ClientBuilder::store"), "{error}");
 
         let mut states = States::default();
-        states.insert(crate::store::Store::memory(Arc::new(clock)));
+        states.insert(crate::store::Store::in_memory_with_clock(Arc::new(clock)));
         let ctx = ctx(states);
         let mut greeting = ctx.guild_config::<Greeting>(guild).await.unwrap();
         assert_eq!(

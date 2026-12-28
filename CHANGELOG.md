@@ -311,6 +311,8 @@ need none of it.
 - `Store::from_redis(store)` and `Store::from_postgres(store)` take no clock:
   remove the second argument, and that of the Redis and Postgres identify
   queues. They use the clock of the store, which a test sets on its builder.
+- `Store::memory(clock)` is `Store::in_memory_with_clock(clock)`, next to
+  `Store::in_memory()`.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 

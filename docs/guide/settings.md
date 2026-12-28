@@ -31,7 +31,7 @@ can open the file at a time.
 
 `Store::in_memory()` needs no feature and no file, but forgets everything
 when the bot stops. A test that runs the bot on a test clock gives the store
-that clock: `Store::memory(clock)`.
+that clock: `Store::in_memory_with_clock(clock)`.
 
 This store is for settings: a few values per server. Points, tickets and
 other data that grows belong in a [database](database.md).

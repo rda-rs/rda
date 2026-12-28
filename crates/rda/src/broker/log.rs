@@ -388,7 +388,7 @@ mod tests {
     #[tokio::test]
     async fn a_worker_reads_what_the_gateway_published_and_routes_its_commands() {
         let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-        let store = Store::memory(Arc::clone(&clock));
+        let store = Store::in_memory_with_clock(Arc::clone(&clock));
         let log = Arc::new(MemoryLog::new().dedup(64));
         let publisher = LogBroker::new(
             log.clone(),
@@ -441,7 +441,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn only_errors_that_pass_are_tried_again() {
         let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(Wall::UNIX_EPOCH));
-        let store = Store::memory(Arc::clone(&clock));
+        let store = Store::in_memory_with_clock(Arc::clone(&clock));
         let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counted = Arc::clone(&tries);
         let connect: Connect = Arc::new(move |partitions| {

@@ -65,7 +65,7 @@ fn leading(store: &Store) -> ClientBuilder {
 }
 
 fn memory() -> Store {
-    Store::memory(Arc::new(RealClock::new()))
+    Store::in_memory_with_clock(Arc::new(RealClock::new()))
 }
 
 /// A REST client whose tasks belong to `tracker`.

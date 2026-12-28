@@ -218,7 +218,7 @@ async fn a_crash_between_the_steps_never_credits_twice() {
     setup
         .discord
         .respond_always(Method::Post, CONSUME, MockResponse::no_content());
-    let events = EntitlementEvents::new(Store::memory(Arc::clone(&setup.clock)))
+    let events = EntitlementEvents::new(Store::in_memory_with_clock(Arc::clone(&setup.clock)))
         .http(setup.http.clone())
         .finish_ledger(restarted.clone());
     let application = rda_model::id::ApplicationId::new(7).unwrap();
@@ -282,7 +282,7 @@ async fn refunds_and_foreign_consumes_are_not_credited() {
     assert_eq!(plain, Redemption::Credited);
 
     // A ledger on another store has no transactional variant.
-    let memory = ConsumableLedger::new(Store::memory(Arc::clone(&setup.clock)));
+    let memory = ConsumableLedger::new(Store::in_memory_with_clock(Arc::clone(&setup.clock)));
     assert!(memory.postgres().is_none());
     assert!(
         memory
@@ -290,7 +290,7 @@ async fn refunds_and_foreign_consumes_are_not_credited() {
             .await
             .is_err()
     );
-    let events = EntitlementEvents::new(Store::memory(Arc::clone(&setup.clock)))
+    let events = EntitlementEvents::new(Store::in_memory_with_clock(Arc::clone(&setup.clock)))
         .finish_ledger(memory.clone());
     let _ = events;
     assert_eq!(

@@ -467,7 +467,8 @@ mod tests {
 
     #[test]
     fn a_name_no_toggleable_plugin_has_is_noticed() {
-        let store = || Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
+        let store =
+            || Store::in_memory_with_clock(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
         let alone = store();
         assert!(!alone.is_unknown_toggle("music"), "no client is known");
         let shared = store();
@@ -484,7 +485,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_late_read_does_not_undo_a_newer_set() {
-        let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(
+        let store = Store::in_memory_with_clock(Arc::new(TestClock::new(Wall::from_unix_millis(
             1_800_000_000_000,
         ))));
         let toggles = PluginToggles::new(&store);
@@ -518,7 +519,8 @@ mod tests {
     async fn switches_of_the_released_version_are_read_and_written() {
         // What RDA 0.1.1 stored. A switch that is not read any more turns
         // a plugin back on in the servers that switched it off.
-        let store = Store::memory(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
+        let store =
+            Store::in_memory_with_clock(Arc::new(TestClock::new(Wall::from_unix_millis(0))));
         let toggles = PluginToggles::new(&store);
         for (id, on, released) in [(1, true, &b"1"[..]), (2, false, &b"0"[..])] {
             let guild = GuildId::new(id).unwrap();

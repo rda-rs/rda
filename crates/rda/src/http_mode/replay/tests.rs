@@ -30,7 +30,7 @@ fn an_interaction_keeps_its_key() {
 #[tokio::test(start_paused = true)]
 async fn the_memory_store_remembers_ids_for_the_window() {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     let (a, b) = (id(1), id(2));
     let window = secs(30);
     assert!(store.first_time(a, window).await.unwrap());

@@ -53,7 +53,7 @@ fn setup() -> Setup {
         .transport(discord.transport())
         .build(&runtime, Arc::new(clock.clone()))
         .unwrap();
-    let jobs = Jobs::new(Store::memory(Arc::new(clock.clone())))
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone())))
         .register(remind)
         .register(clean)
         .register(look)
@@ -203,7 +203,8 @@ async fn an_unreadable_answer_is_reported_by_a_cluster_task() {
             noted.lock().unwrap().push(line);
             async { Ok(()) }
         });
-    let jobs = Jobs::new(Store::memory(Arc::new(s.clock.clone()))).register(tasks.occurrences());
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(s.clock.clone())))
+        .register(tasks.occurrences());
     jobs.enqueue_as::<TaskOccurrences>(("announce".into(), START, 0))
         .await
         .unwrap();

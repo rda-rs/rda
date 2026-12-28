@@ -99,7 +99,7 @@ fn bot() -> TestBot {
         );
         router
             .state(signer)
-            .state(rda::store::Store::memory(Arc::new(clock)))
+            .state(rda::store::Store::in_memory_with_clock(Arc::new(clock)))
             .view::<Room>()
             .register(room)
             .register(lasting_room)

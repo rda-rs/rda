@@ -727,7 +727,7 @@ async fn plugin_switches_middleware_and_error_handlers_cover_prefix_uses() {
     use rda::plugin::PluginToggles;
     use rda::store::Store;
 
-    let store = Store::memory(Arc::new(RealClock::new()));
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     PluginToggles::new(&store)
         .set("music", GuildId::new(GUILD).unwrap(), false)
         .await
@@ -1654,7 +1654,9 @@ async fn a_servers_prefix_comes_from_its_settings() {
     });
     let client = builder(config)
         .commands(setprefix)
-        .store(rda::store::Store::memory(Arc::new(RealClock::new())))
+        .store(rda::store::Store::in_memory_with_clock(Arc::new(
+            RealClock::new(),
+        )))
         .build()
         .unwrap();
     let mut running = start_client(client).await;

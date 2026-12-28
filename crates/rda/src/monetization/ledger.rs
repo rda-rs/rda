@@ -133,7 +133,7 @@ pub enum Redemption {
 ///
 /// The records live in the [`Store`]'s key-value role, under
 /// `rda:ledger:{entitlement_id}`, so every process sharing the store and
-/// every restart sees them. With [`Store::memory`] they are lost on
+/// every restart sees them. With [`Store::in_memory`] they are lost on
 /// restart: use a durable backend for real purchases (a `LocalStore`
 /// for one process; `Store::redis` or `Store::postgres` for several,
 /// where the compare-and-set of step 1 is atomic across processes).

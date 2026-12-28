@@ -286,7 +286,7 @@ impl fmt::Debug for EntitlementEvents {
 }
 
 impl EntitlementEvents {
-    /// A stream keeping its merge state in `store`. A [`Store::memory`]
+    /// A stream keeping its merge state in `store`. A [`Store::in_memory`]
     /// recognizes duplicates within this process only.
     pub fn new(store: Store) -> Self {
         Self {
@@ -934,7 +934,7 @@ mod tests {
         use rda_model::json::FromJson as _;
 
         let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(0));
-        let events = EntitlementEvents::new(Store::memory(Arc::new(clock)));
+        let events = EntitlementEvents::new(Store::in_memory_with_clock(Arc::new(clock)));
         let cache = Arc::new(rda_cache::Cache::new());
         events.attach_cache(Arc::clone(&cache));
         // discord: developers/resources/entitlement.mdx, "Example
@@ -981,10 +981,11 @@ mod tests {
             .unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
-        let events = EntitlementEvents::new(Store::memory(Arc::new(clock))).on(move |event| {
-            log.lock().unwrap().push(event);
-            async { Ok(()) }
-        });
+        let events =
+            EntitlementEvents::new(Store::in_memory_with_clock(Arc::new(clock))).on(move |event| {
+                log.lock().unwrap().push(event);
+                async { Ok(()) }
+            });
         let cache = Arc::new(rda_cache::Cache::new());
         events.attach_cache(Arc::clone(&cache));
         (events, cache, http, seen)

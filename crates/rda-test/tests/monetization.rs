@@ -299,7 +299,7 @@ async fn granted_entitlements_appear_in_interactions_listings_and_the_ledger() {
 
     // A ledger credits it once and consumes it on the mock.
     let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-    let ledger = ConsumableLedger::new(Store::memory(clock));
+    let ledger = ConsumableLedger::new(Store::in_memory_with_clock(clock));
     let outcome = ledger
         .redeem(bot.http(), &bought, async |_| Ok(()))
         .await

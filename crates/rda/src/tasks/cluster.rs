@@ -573,7 +573,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn finishing_a_claim_does_not_undo_a_later_one() {
         let clock = TestClock::new(wall(1_800_000_000));
-        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
         let every = crate::tasks::TaskOptions::every(Duration::from_secs(1));
         let tasks = Tasks::new().add("quick", every, |_ctx: TaskCtx| async { Ok(()) });
         let jobs = Jobs::new(store.clone()).register(tasks.occurrences());

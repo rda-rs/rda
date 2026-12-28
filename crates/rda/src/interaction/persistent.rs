@@ -1171,7 +1171,7 @@ mod tests {
         let now = rda_base::time::Wall::from_unix_millis(1_800_000_000_000);
         let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::test::TestClock::new(now));
         let key = rda_rt::crypto::SigningKey::new('A', &[7; 32]).unwrap();
-        let store = Store::memory(Arc::clone(&clock));
+        let store = Store::in_memory_with_clock(Arc::clone(&clock));
         let signer = CustomIdSigner::new(key, clock);
         let views = PersistentViews::new(signer, ApplicationId::new(3).unwrap());
         (views.store(store.clone()), store)

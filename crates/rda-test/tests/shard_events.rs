@@ -174,7 +174,7 @@ async fn an_event_that_arrives_again_is_marked_and_its_work_done_once() {
     use rda::persist::Persistence;
 
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(Arc::clone(&clock));
+    let store = Store::in_memory_with_clock(Arc::clone(&clock));
     let (tell, mut handled) = mpsc::unbounded_channel();
     let release = Arc::new(tokio::sync::Notify::new());
     let client = || {
@@ -275,7 +275,7 @@ async fn an_event_that_arrives_again_is_marked_and_its_work_done_once() {
 #[tokio::test]
 async fn work_that_fails_runs_again_and_no_store_is_an_error() {
     let (tell, mut told) = mpsc::unbounded_channel();
-    let with_store = Store::memory(Arc::new(RealClock::new()));
+    let with_store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let bot = TestClient::start(|bot| {
         bot.store(with_store)
             .on(move |_: MessageCreate, ctx: EventCtx| {

@@ -317,7 +317,7 @@
 //! completed job is removed from the store at once; the counters keep
 //! track of how many there were.
 //!
-//! Jobs are kept by the store: with [`Store::memory`] they are lost when
+//! Jobs are kept by the store: with [`Store::in_memory`] they are lost when
 //! the process ends; a durable backend keeps them across restarts.
 //!
 //! # Tracing
@@ -1266,7 +1266,7 @@ impl Jobs {
     pub(crate) fn unbound(clock: Arc<dyn rda_base::time::Clock>) -> Self {
         Self {
             bound: false,
-            ..Self::new(Store::memory(clock))
+            ..Self::new(Store::in_memory_with_clock(clock))
         }
     }
 

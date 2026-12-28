@@ -130,7 +130,7 @@ impl FlowHarness {
     /// Outside a tokio runtime.
     pub fn new(routes: impl Fn(Router) -> Router + Send + Sync + 'static) -> Self {
         let clock = TestClock::new(START);
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         Self::with_store(clock, store, routes)
     }
 
@@ -324,7 +324,7 @@ impl FlowHarness {
         // jobs hold some. The stand-ins only live until the reopened store
         // replaces them.
         self.bot.kill();
-        let stand_in = Store::memory(Arc::new(self.clock.clone()));
+        let stand_in = Store::in_memory_with_clock(Arc::new(self.clock.clone()));
         self.bot = TestBot::new(|router| router);
         self.jobs = Jobs::new(stand_in.clone());
         self.store = stand_in;

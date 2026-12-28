@@ -69,7 +69,7 @@ async fn a_rejected_token_delays_the_next_start_with_the_same_settings() {
         "/applications/@me",
         MockResponse::error(401, 0, "401: Unauthorized"),
     );
-    let store = Store::memory(Arc::new(RealClock::new()));
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let applications = || discord.calls_to(Method::Get, "/applications/@me").len();
 
     let (_client, _stop, running) = start(&discord, &store, Intents::GUILDS);
@@ -122,7 +122,7 @@ async fn missing_privileged_intents_delay_the_next_start_like_close_4014() {
         "/applications/@me",
         MockResponse::json(200, APPLICATION),
     );
-    let store = Store::memory(Arc::new(RealClock::new()));
+    let store = Store::in_memory_with_clock(Arc::new(RealClock::new()));
     let applications = || discord.calls_to(Method::Get, "/applications/@me").len();
 
     let (_client, _stop, running) = start(&discord, &store, Intents::GUILD_MEMBERS);

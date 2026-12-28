@@ -74,7 +74,7 @@ fn setup() -> Setup {
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
     let discord = MockDiscord::new();
     Setup {
-        store: Store::memory(Arc::new(clock.clone())),
+        store: Store::in_memory_with_clock(Arc::new(clock.clone())),
         http: http(&clock, &discord),
         discord,
         clock,

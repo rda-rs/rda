@@ -752,7 +752,7 @@ async fn claim(ctx: rda::interaction::ctx::Ctx, empty: bool) -> rda::Result {
 #[tokio::test(start_paused = true)]
 async fn a_command_gives_a_use_back() {
     let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::from_unix_millis(0));
-    let store = rda::store::Store::memory(std::sync::Arc::new(clock));
+    let store = rda::store::Store::in_memory_with_clock(std::sync::Arc::new(clock));
     // Counted in the store, then in the process.
     for store in [Some(store), None] {
         let bot = TestBot::new(|router| {
@@ -854,7 +854,7 @@ async fn a_cooldown_can_depend_on_the_user() {
     use rda_rt::test::TestClock;
 
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = rda::store::Store::memory(Arc::new(clock.clone()));
+    let store = rda::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
     let owner = rda_model::id::UserId::new(9).unwrap();
     let bot = TestBot::new(|router| {
         router
@@ -1314,7 +1314,7 @@ async fn shared_cooldowns_hold_across_processes() {
     use rda_rt::test::TestClock;
 
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     // Two processes of one bot, sharing the store.
     let one = TestBot::new(|router| router.register(spin).state(store.clone()));
     let two = TestBot::new(|router| router.register(spin).state(store.clone()));
@@ -1383,7 +1383,7 @@ async fn a_user_menu_keeps_its_own_shared_cooldown() {
     use rda_rt::test::TestClock;
 
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = Store::memory(Arc::new(clock));
+    let store = Store::in_memory_with_clock(Arc::new(clock));
     let bot = TestBot::new(|router| {
         router
             .register(spin)
@@ -1430,7 +1430,7 @@ async fn a_group_and_its_subcommands_keep_their_own_shared_cooldowns() {
     use rda_rt::test::TestClock;
 
     let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-    let store = Store::memory(Arc::new(clock.clone()));
+    let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
     let bot = TestBot::new(|router| router.register(rewards).state(store.clone()));
     let content = |out: &rda_test::bot::TestOutcome| {
         out.reply()

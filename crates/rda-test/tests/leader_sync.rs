@@ -144,7 +144,7 @@ async fn start(client: Client) -> Process {
 
 fn store() -> Store {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    Store::memory(clock)
+    Store::in_memory_with_clock(clock)
 }
 
 #[tokio::test]

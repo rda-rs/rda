@@ -38,7 +38,7 @@ fn problems(result: std::result::Result<Client, BuildError>) -> Vec<String> {
 
 fn store() -> Store {
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-    Store::memory(clock)
+    Store::in_memory_with_clock(clock)
 }
 
 /// A plugin named `name` that is set up by `build`.

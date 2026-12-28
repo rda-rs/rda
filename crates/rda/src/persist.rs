@@ -871,7 +871,7 @@ mod tests {
 
     fn setup() -> (TestClock, Store, Arc<Persister>) {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         let persister = Arc::new(Persister::new(
             &store,
             Persistence::new().lease_ttl(TTL),
@@ -1052,7 +1052,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_snapshot_lives_as_long_as_its_session_may_be_resumed() {
         let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         let process = || {
             Arc::new(Persister::new(
                 &store,

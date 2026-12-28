@@ -90,7 +90,7 @@ impl Setup {
             .transport(script.clone())
             .build(&runtime, Arc::new(clock.clone()))
             .unwrap();
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         Self {
             clock,
             store,

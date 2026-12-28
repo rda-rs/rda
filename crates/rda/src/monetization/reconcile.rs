@@ -118,7 +118,7 @@ impl EntitlementEvents {
     ///
     /// An entitlement first seen already deleted or consumed is recorded
     /// without running the handlers: nothing remains to grant. On a store
-    /// that knows nothing yet (the first run, or [`Store::memory`] after a
+    /// that knows nothing yet (the first run, or [`Store::in_memory`] after a
     /// restart), every other listed entitlement is delivered once as
     /// created; handlers must be idempotent anyway.
     ///
@@ -126,7 +126,7 @@ impl EntitlementEvents {
     /// listed entitlement, so it also learns those bought before the bot
     /// connected.
     ///
-    /// [`Store::memory`]: crate::store::Store::memory
+    /// [`Store::in_memory`]: crate::store::Store::in_memory
     ///
     /// # Errors
     ///

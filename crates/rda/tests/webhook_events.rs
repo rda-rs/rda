@@ -151,7 +151,7 @@ async fn entitlement_webhook_events_join_the_entitlement_stream() {
             .build(&runtime, Arc::clone(&clock))
             .unwrap();
     let (seen, mut received) = mpsc::unbounded_channel();
-    let stream = EntitlementEvents::new(Store::memory(clock))
+    let stream = EntitlementEvents::new(Store::in_memory_with_clock(clock))
         .http(http)
         .on(move |event| {
             let seen = seen.clone();

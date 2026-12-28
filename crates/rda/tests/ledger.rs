@@ -42,7 +42,7 @@ fn setup() -> Setup {
     Setup {
         discord,
         http,
-        store: Store::memory(Arc::new(clock.clone())),
+        store: Store::in_memory_with_clock(Arc::new(clock.clone())),
         clock,
         credits: Arc::default(),
     }

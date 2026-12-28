@@ -72,7 +72,7 @@ async fn stop(running: Running) -> (FakeGateway, rda_test::gateway::Connection) 
 #[tokio::test]
 async fn a_restarted_client_resumes_and_gets_the_missed_events_once() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let (seen, mut handled) = mpsc::unbounded_channel();
 
     let first = client(&store, seen.clone());
@@ -156,7 +156,7 @@ fn persisting_sessions_needs_a_store() {
 #[tokio::test]
 async fn events_unfinished_at_shutdown_are_replayed_after_the_restart() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(Arc::clone(&clock));
+    let store = Store::in_memory_with_clock(Arc::clone(&clock));
     let (seen, mut handled) = mpsc::unbounded_channel();
     let release = Arc::new(tokio::sync::Notify::new());
     let first = {
@@ -259,7 +259,7 @@ async fn a_resumed_client_starts_with_the_cache_it_had() {
         )
     };
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let build = |seen: mpsc::UnboundedSender<u64>| {
         Client::builder(Token::new("test.token").unwrap())
             .on(move |event: ChannelCreate| {
@@ -402,7 +402,7 @@ async fn ready(running: &mut Running, session: &str, handled: &mut mpsc::Unbound
 #[tokio::test]
 async fn a_shard_whose_lease_was_taken_stops_and_saves_nothing() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let (seen, mut handled) = mpsc::unbounded_channel();
     let client = short_lease_client(&store, seen);
     let mut running = start(&client, FakeGateway::start().await.unwrap()).await;
@@ -443,7 +443,7 @@ async fn a_shard_whose_lease_was_taken_stops_and_saves_nothing() {
 #[tokio::test]
 async fn a_stopped_shard_starts_anew_once_its_lease_is_free_again() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let (seen, mut handled) = mpsc::unbounded_channel();
     let client = short_lease_client(&store, seen);
     let mut running = start(&client, FakeGateway::start().await.unwrap()).await;
@@ -569,7 +569,7 @@ async fn automatic_sharding_reshards_with_persisted_sessions_and_a_restart_resum
         )
     };
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let build = |seen: mpsc::UnboundedSender<u64>| {
         Client::builder(Token::new("test.token").unwrap())
             .on(move |event: ChannelCreate| {
@@ -712,7 +712,7 @@ async fn automatic_sharding_reshards_with_persisted_sessions_and_a_restart_resum
 #[tokio::test]
 async fn a_lease_lost_while_the_new_shards_connect_stops_the_client() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let store = Store::memory(clock);
+    let store = Store::in_memory_with_clock(clock);
     let (seen, mut handled) = mpsc::unbounded_channel();
     let client = short_lease_client(&store, seen);
     let mut running = start(&client, FakeGateway::start().await.unwrap()).await;

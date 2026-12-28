@@ -7,7 +7,7 @@ the bot runs and what you already operate:
 
 | Store | Processes | Survives a restart | Use it when |
 |---|---|---|---|
-| `Store::in_memory` (`Store::memory(clock)` in tests) | one | no | tests, and bots whose jobs and settings may be lost |
+| `Store::in_memory` (`Store::in_memory_with_clock(clock)` in tests) | one | no | tests, and bots whose jobs and settings may be lost |
 | `Store::local` (feature `local-store`) | one, on one machine | yes | a single process with a disk; no server to run |
 | `Store::redis` (feature `redis`) | several | as durable as the Redis server | you run Redis already |
 | `Store::postgres` (feature `postgres`) | several | yes | you run PostgreSQL already, or want jobs added in the same transaction as your own data |

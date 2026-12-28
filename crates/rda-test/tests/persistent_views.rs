@@ -202,7 +202,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
-        let store = Store::memory(Arc::new(clock.clone()));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
         Self { clock, store }
     }
 

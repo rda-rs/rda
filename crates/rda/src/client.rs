@@ -5999,7 +5999,7 @@ mod tests {
         use rda_store::Expect;
 
         let clock = rda_rt::test::TestClock::new(Wall::from_unix_millis(1_000_000));
-        let store = crate::store::Store::memory(Arc::new(clock.clone()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
         let client = builder().store(store.clone()).build().unwrap();
         let purged = client.store_to_purge().expect("no worker purges it");
         let task = tokio::spawn(run_purges(purged, Arc::new(clock.clone())));
@@ -6483,7 +6483,7 @@ mod tests {
 
     #[test]
     fn job_functions_are_saved_in_the_store_given_later() {
-        let store = crate::store::Store::memory(Arc::new(RealClock::new()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(RealClock::new()));
         let mut builder = builder().jobs((Remind,)).store(store.clone());
         let mut problems = Vec::new();
         builder.bind_jobs(&mut problems);
@@ -6507,7 +6507,7 @@ mod tests {
         use crate::jobs::Jobs;
         use crate::plugin::App;
 
-        let store = crate::store::Store::memory(Arc::new(RealClock::new()));
+        let store = crate::store::Store::in_memory_with_clock(Arc::new(RealClock::new()));
         let own = cluster_tasks("clean-up");
         let jobs = Jobs::new(store.clone()).register(own.occurrences());
         let plugin = |app: &mut App| {
