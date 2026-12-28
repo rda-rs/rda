@@ -1670,6 +1670,8 @@ need none of it.
 
 ### Fixed
 
+- A song from a finished HLS playlist no longer ends when one of its pieces
+  fails to load once: the piece is asked for up to three times.
 - Songs of a voice queue that repeats as a whole stay in it when
   `Call::play_only` takes over: the song that played goes to the end, as after
   a skip.

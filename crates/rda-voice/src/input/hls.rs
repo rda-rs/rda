@@ -26,6 +26,15 @@ const MISSING: u32 = 8;
 /// How long a playlist or a segment may take to arrive. A segment lasts a
 /// few seconds, so a station that needs longer cannot be listened to.
 const LOAD: Duration = Duration::from_secs(30);
+/// How often a segment of a finished stream is asked for, and the wait
+/// before the second time; it doubles after that. A live stream goes on
+/// without the segment instead. Tests ask again at once.
+const ATTEMPTS: u32 = 3;
+const RETRY: Duration = if cfg!(test) {
+    Duration::from_millis(1)
+} else {
+    Duration::from_millis(500)
+};
 /// How many segments beyond its own length a playlist may end before the
 /// place reached, and how often in a row it may end before it at all,
 /// until the station counts as having started again. Before that it is an
@@ -316,20 +325,31 @@ impl<L: Load> Stream<L> {
                     continue;
                 }
                 next = segment.number.saturating_add(1);
-                let mut data = Vec::new();
                 let start = segment.header.as_deref();
                 let start = start.map(|start| resolve(&self.media.base, start));
-                let loaded = async {
-                    if start != header
-                        && let Some(url) = &start
-                    {
-                        data = self.source.load(url, SEGMENT).await?.1;
-                    }
-                    let url = resolve(&self.media.base, &segment.url);
-                    self.source.load(&url, SEGMENT).await
+                let url = resolve(&self.media.base, &segment.url);
+                // Its header, unless the last one had the same, and itself.
+                let load = || async {
+                    let header = match &start {
+                        Some(url) if start != header => self.source.load(url, SEGMENT).await?.1,
+                        _ => Vec::new(),
+                    };
+                    let (_, audio) = self.source.load(&url, SEGMENT).await?;
+                    Ok::<_, InputError>((header, audio))
                 };
-                let audio = match loaded.await {
-                    Ok((_, audio)) => audio,
+                let mut loaded = load().await;
+                for attempt in 1..ATTEMPTS {
+                    match &loaded {
+                        Err(error) if self.media.complete => {
+                            tracing::debug!(%error, "a piece of an audio stream is asked for again");
+                        }
+                        _ => break,
+                    }
+                    clock.sleep(RETRY * (1 << (attempt - 1))).await;
+                    loaded = load().await;
+                }
+                let (mut data, audio) = match loaded {
+                    Ok(loaded) => loaded,
                     Err(error) if self.media.complete || missing == MISSING => {
                         return Err(error);
                     }
@@ -579,12 +599,16 @@ mod tests {
             };
             let answers = self.files.get(name.as_str());
             let answers = answers.ok_or_else(|| InputError::new(format!("no {name}")))?;
-            Ok((
-                url.to_owned(),
-                answers[before.min(answers.len() - 1)].clone(),
-            ))
+            let answer = answers[before.min(answers.len() - 1)].clone();
+            if answer == BUSY {
+                return Err(InputError::new("busy"));
+            }
+            Ok((url.to_owned(), answer))
         }
     }
+
+    /// A file with this content fails to load.
+    const BUSY: &[u8] = b"503";
 
     async fn collect(files: &Files, playlist: &str) -> (Vec<u8>, Option<String>) {
         let stream = Stream::open(files.clone(), BASE.to_owned(), playlist.as_bytes());
@@ -807,9 +831,24 @@ mod tests {
     #[tokio::test]
     async fn a_missing_piece_of_a_finished_stream_is_an_error() {
         let playlist = "#EXTM3U\n#EXTINF:1,\ngone.ts\n#EXT-X-ENDLIST";
-        let (audio, error) = collect(&Files::default(), playlist).await;
+        let files = Files::default();
+        let (audio, error) = collect(&files, playlist).await;
         assert!(audio.is_empty());
         assert_eq!(error.as_deref(), Some("no gone.ts"));
+        assert_eq!(files.asked(), ["gone.ts"; 3]);
+    }
+
+    #[tokio::test]
+    async fn a_piece_of_a_finished_stream_is_asked_for_again() {
+        let playlist = "#EXTM3U\n#EXTINF:1,\na.aac\n#EXTINF:1,\nb.aac\n#EXT-X-ENDLIST";
+        let files = Files::new([
+            ("a.aac", vec![vec![1; 3]]),
+            ("b.aac", vec![BUSY.to_vec(), BUSY.to_vec(), vec![2; 3]]),
+        ]);
+        let (audio, error) = collect(&files, playlist).await;
+        assert_eq!(error, None);
+        assert_eq!(audio, [1, 1, 1, 2, 2, 2]);
+        assert_eq!(files.asked(), ["a.aac", "b.aac", "b.aac", "b.aac"]);
     }
 
     #[test]
