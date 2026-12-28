@@ -117,8 +117,10 @@ It fails (exit code 1) for files that are not valid Fluent (with file and
 line), a folder that cannot be read, folders that are not Discord locales, a missing default locale
 folder, keys defined twice, keys the default locale does not have, and
 `$variables` a translation uses that the default text does not (callers
-never pass them). Keys missing from a translation are warnings, since the
-default text is shown instead; `--strict` makes them errors. Command keys
+never pass them). Two things are warnings: a key missing from a
+translation, since the default text is shown instead, and an `.ftl` file
+outside a locale folder, such as `locales/de.ftl`, which the bot does not
+read. `--strict` makes every warning an error. Command keys
 (`cmd-...`) need not be in the default locale, because the default command
 texts are in code. Exit code 2 means a wrong command line.
 
@@ -132,6 +134,7 @@ texts are in code. Exit code 2 means a wrong command line.
 `keys`, `errors` and `warnings`, the same counts per entry of `locales`,
 and `findings`, each with `severity` (`error` or `warning`), `code`
 (`parse-error`, `unknown-locale`, `missing-default-locale`,
-`duplicate-key`, `unknown-key`, `unknown-variable`, `missing-key`),
+`duplicate-key`, `unknown-key`, `unknown-variable`, `missing-key`,
+`stray-file`),
 `locale`, `file` (relative to `dir`), `line`, `key`, `variable` and a
 `message`. Fields that do not apply are `null`.
