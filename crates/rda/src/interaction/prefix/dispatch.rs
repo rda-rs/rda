@@ -30,7 +30,7 @@ use crate::interaction::scope::Scope;
 use crate::middleware::{Chain, point};
 use crate::setup::registered_by;
 use crate::sync::SharedFn;
-use crate::texts::{self, Text, Translator, Value};
+use crate::texts::{self, Translator};
 use crate::unwind::CatchPanic;
 
 type Call = Box<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
@@ -869,16 +869,7 @@ pub(crate) async fn present(ctx: &Ctx, error: &Error) {
     let translator = Translator::without_locale(ctx.states());
     let text = match error.user_message_in(&translator) {
         Some(message) => format!("❌ {message}"),
-        None => {
-            let reference = error.reference();
-            let text = Text {
-                key: texts::SOMETHING_WENT_WRONG,
-                args: vec![("reference", Value::Text(reference.clone()))],
-            };
-            translator.show(&text, || {
-                format!("Something went wrong (ref `{reference}`).")
-            })
-        }
+        None => error.failure_text(&translator),
     };
     let reply = Reply::new().content(crate::interaction::notices::fit_message(text));
     if let Err(failure) = source.post(reply, true).await {

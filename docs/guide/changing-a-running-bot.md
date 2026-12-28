@@ -20,6 +20,7 @@ RDA finds saved data by the names in your code.
 | the steps of a flow | running flows break | raise `version` |
 | a persistent View's `name` or state | open menus are invalid | keep the name; `#[serde(default)]` |
 | a cluster task's function | it counts from now again | nothing |
+| a command's subcommands or options | until the commands are synced, users read "This command was changed." | nothing |
 | the View secret | every open menu is invalid | [rotate it](persistent-views.md#rotate-the-key) |
 
 Details: [jobs](job-payloads.md),

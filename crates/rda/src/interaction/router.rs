@@ -19,7 +19,7 @@
 //! interactions are answered with "temporarily unavailable" meanwhile, so a
 //! crashing handler cannot turn every use into a silent failure.
 
-use crate::texts::{self, Text, Translator, Value};
+use crate::texts::{self, Translator};
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
@@ -419,16 +419,7 @@ pub(crate) async fn present(responder: &Responder, error: &Error, translator: &T
     }
     let text = match error.user_message_in(translator) {
         Some(message) => format!("❌ {message}"),
-        None => {
-            let reference = error.reference();
-            let text = Text {
-                key: texts::SOMETHING_WENT_WRONG,
-                args: vec![("reference", Value::Text(reference.clone()))],
-            };
-            translator.show(&text, || {
-                format!("Something went wrong (ref `{reference}`).")
-            })
-        }
+        None => error.failure_text(translator),
     };
     let mut reply = Reply::new().content(notices::fit_message(text)).ephemeral();
     if let ErrorKind::MissingSku { sku } = error.kind() {

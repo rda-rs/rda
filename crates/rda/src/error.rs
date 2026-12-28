@@ -256,6 +256,9 @@ struct Inner {
     /// as shared state, a store or the cache.
     #[cfg_attr(not(feature = "framework"), allow(dead_code))]
     not_provided: bool,
+    /// Whether a command came that the running code defines differently.
+    #[cfg_attr(not(feature = "framework"), allow(dead_code))]
+    outdated_command: bool,
 }
 
 impl Error {
@@ -581,6 +584,7 @@ impl Error {
                 text: None,
                 shown: false,
                 not_provided: false,
+                outdated_command: false,
             }),
         }
     }
@@ -616,6 +620,36 @@ impl Error {
             Some(text) => translator.show(text, || message.to_owned()),
             None => message.to_owned(),
         })
+    }
+
+    /// What the user is told of an error that is not theirs: that something
+    /// went wrong, with [`reference`](Self::reference), or what fits better
+    /// for a kind of failure they can do something about.
+    #[cfg(feature = "framework")]
+    pub(crate) fn failure_text(&self, translator: &crate::texts::Translator) -> String {
+        if self.inner.outdated_command {
+            return translator.show_key(
+                crate::texts::COMMAND_CHANGED,
+                "This command was changed. Please try again in a moment.",
+            );
+        }
+        let reference = self.reference();
+        let text = crate::texts::Text {
+            key: crate::texts::SOMETHING_WENT_WRONG,
+            args: vec![("reference", Value::Text(reference.clone()))],
+        };
+        translator.show(&text, || {
+            format!("Something went wrong (ref `{reference}`).")
+        })
+    }
+
+    /// The same internal error, marked as caused by a command whose
+    /// registered definition is not the one of the running code: during a
+    /// rolling deploy, or after going back to an older build.
+    #[cfg(feature = "framework")]
+    pub(crate) fn outdated_command(mut self) -> Self {
+        self.inner.outdated_command = true;
+        self
     }
 
     /// Whether the error is meant for the user: [`Error::user`],

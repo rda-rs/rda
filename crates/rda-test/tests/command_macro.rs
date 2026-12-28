@@ -133,12 +133,10 @@ async fn choice_enums_register_choices_and_parse_values() {
         .option("unit", "x")
         .send()
         .await;
-    assert!(
-        out.reply()
-            .unwrap()
-            .content()
-            .unwrap()
-            .starts_with("Something went wrong")
+    // The registered command and the code differ.
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("This command was changed. Please try again in a moment.")
     );
 }
 
@@ -343,7 +341,7 @@ async fn groups_nest_subcommands_and_route_down_the_path() {
             .unwrap()
             .content()
             .unwrap()
-            .starts_with("Something went wrong")
+            .starts_with("This command was changed")
     );
 
     let out = bot
@@ -1259,7 +1257,7 @@ async fn integer_and_number_choices() {
             .unwrap()
             .content()
             .unwrap()
-            .contains("Something went wrong")
+            .contains("This command was changed")
     );
 }
 

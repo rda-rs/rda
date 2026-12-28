@@ -347,7 +347,7 @@ async fn channels_are_read_by_kind() {
         .send()
         .await;
     let content = out.reply().unwrap().content().unwrap();
-    assert!(content.contains("Something went wrong"), "{content}");
+    assert!(content.contains("This command was changed"), "{content}");
 }
 
 #[tokio::test(start_paused = true)]

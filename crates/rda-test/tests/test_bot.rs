@@ -115,7 +115,7 @@ async fn registered_commands_read_typed_options() {
             .unwrap()
             .content()
             .unwrap()
-            .starts_with("Something went wrong")
+            .starts_with("This command was changed")
     );
 }
 

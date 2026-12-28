@@ -59,6 +59,7 @@
 //! | `rda-view-waits` | | This menu waits for an answer first. Try again in a moment. |
 //! | `rda-view-changed` | | This menu changed in the meantime. Please try again. |
 //! | `rda-component-invalid` | | This button is no longer valid. |
+//! | `rda-command-changed` | | This command was changed. Please try again in a moment. |
 //! | `rda-form-outdated` | | This form is out of date. Please open it again. |
 //! | `rda-not-yours` | | This menu isn't yours. |
 //! | `rda-confirm-yes` | | Yes |
@@ -264,6 +265,10 @@ pub const COMPONENT_INVALID: &str = "rda-component-invalid";
 /// The key of the text for a submitted form that was opened before one of
 /// its inputs was added.
 pub const FORM_OUTDATED: &str = "rda-form-outdated";
+/// A command that arrived with a subcommand or options the running code does
+/// not have, because its definition changed. The error is logged as one of
+/// the bot.
+pub const COMMAND_CHANGED: &str = "rda-command-changed";
 /// The key of the text for an argument a prefix command needs that is not
 /// there, with the variables `$number`, `$expected`.
 pub const ARGUMENT_MISSING: &str = "rda-argument-missing";
@@ -821,6 +826,9 @@ fn german(text: &Text) -> Option<String> {
         }
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
+        COMMAND_CHANGED => {
+            "Dieser Befehl wurde geändert. Bitte versuche es gleich noch einmal.".to_owned()
+        }
         FORM_OUTDATED => "Dieses Formular ist veraltet. Bitte öffne es noch einmal.".to_owned(),
         CONFIRM_YES => "Ja".to_owned(),
         CONFIRM_NO => "Nein".to_owned(),

@@ -752,6 +752,7 @@ pub(crate) fn subcommand_at(interaction: &IncomingInteraction, depth: usize) -> 
         .map(|name| (*name).to_owned())
         .ok_or_else(|| {
             Error::internal("no subcommand was given; is the registered command out of date?")
+                .outdated_command()
         })
 }
 
@@ -760,6 +761,7 @@ pub(crate) fn unknown_subcommand(name: &str) -> Error {
     Error::internal(format!(
         "unknown subcommand `{name}`; is the registered command out of date?"
     ))
+    .outdated_command()
 }
 
 /// The option being typed in an autocomplete request.
@@ -1058,7 +1060,8 @@ pub struct OptionError {
 #[non_exhaustive]
 pub enum OptionErrorKind {
     /// The option is missing or has an unexpected type: the registered
-    /// command and the code disagree. An internal error.
+    /// command and the code disagree. An internal error; the user reads that
+    /// the command was changed and to try again in a moment.
     Mismatch,
     /// The option needs a server and the command was used outside one,
     /// such as a [`Member`](super::resolved::Member) in a DM. A user
@@ -1145,7 +1148,7 @@ impl OptionError {
             OptionErrorKind::Unavailable | OptionErrorKind::Invalid => {
                 Error::user(self.to_string())
             }
-            OptionErrorKind::Mismatch => Error::from(self),
+            OptionErrorKind::Mismatch => Error::from(self).outdated_command(),
         }
     }
 }

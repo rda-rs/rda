@@ -1413,6 +1413,15 @@ need none of it.
 
 ### Changed
 
+- A command that arrives with a subcommand, option or choice the running
+  build does not have, as during a rolling deploy, tells the user "This
+  command was changed. Please try again in a moment." (`rda-command-changed`)
+  instead of "Something went wrong". It is still logged as an error.
+- A button that shows nothing, and one whose style does not fit what it does
+  (a link style without a URL), fail before they are sent.
+- `#[command]` finds a required option after an optional one for the newer
+  option types too, such as `Duration` and `Timestamp`, and says what is
+  wrong with an `#[option]` on a parameter such as `State(db)`.
 - `ctx.update` in a click handler with `defer = reply` is an error until the
   handler sent its new message, whatever the time. It worked in a fast handler
   and failed in one that took over 2.5 seconds. After the message it always
