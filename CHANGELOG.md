@@ -456,7 +456,7 @@ need none of it.
   back without its checkpoint, for a job whose new code cannot read the
   checkpoint of an older version. Stores have
   `QueueStore::forget_dead_checkpoint` for it (with a default that reports
-  that the store cannot do it).
+  that the store cannot do it, with the new `StoreErrorKind::Unsupported`).
 - `ConfigSection::FORMER_NAMES` and `ConfigSection::migrate`: settings saved
   under another name, or in a form that no longer parses, can still be read.
 - The text `rda-form-outdated` (`texts::FORM_OUTDATED`).

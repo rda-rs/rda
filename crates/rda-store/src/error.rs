@@ -30,6 +30,10 @@ pub enum StoreErrorKind {
     /// store was not given. Retrying does not help; the message says what to
     /// change.
     Invalid,
+    /// This store cannot do what was asked: an optional method that a store of
+    /// your own does not implement, for example. Retrying does not help; use
+    /// a store that can do it, or implement the method.
+    Unsupported,
 }
 
 /// A store operation failed.
@@ -91,6 +95,11 @@ impl StoreError {
         Self::new(StoreErrorKind::Invalid, message)
     }
 
+    /// An [`Unsupported`](StoreErrorKind::Unsupported) error.
+    pub fn unsupported(message: impl Into<Box<str>>) -> Self {
+        Self::new(StoreErrorKind::Unsupported, message)
+    }
+
     /// What kind of failure this is.
     pub fn kind(&self) -> StoreErrorKind {
         self.kind
@@ -103,25 +112,29 @@ impl StoreError {
     }
 
     /// Whether retrying makes sense: never for a conflict (the caller must
-    /// re-read first), corrupt data or a call that cannot work, with backoff
-    /// for an unavailable backend.
+    /// re-read first), corrupt data or a call that cannot work or that the
+    /// store does not support, with backoff for an unavailable backend.
     pub fn retry_class(&self) -> RetryClass {
         match self.kind {
             StoreErrorKind::Unavailable => RetryClass::Backoff,
             StoreErrorKind::Conflict
             | StoreErrorKind::Corrupt
             | StoreErrorKind::TooLarge
-            | StoreErrorKind::Invalid => RetryClass::Never,
+            | StoreErrorKind::Invalid
+            | StoreErrorKind::Unsupported => RetryClass::Never,
         }
     }
 
     /// Who is responsible: a conflict is a [`Developer`](Culprit::Developer)
     /// matter when it reaches a handler unhandled, and so is an
-    /// [invalid](StoreErrorKind::Invalid) call; everything else is
+    /// [invalid](StoreErrorKind::Invalid) call and one the store does
+    /// [not support](StoreErrorKind::Unsupported); everything else is
     /// [`Infra`](Culprit::Infra).
     pub fn culprit(&self) -> Culprit {
         match self.kind {
-            StoreErrorKind::Conflict | StoreErrorKind::Invalid => Culprit::Developer,
+            StoreErrorKind::Conflict | StoreErrorKind::Invalid | StoreErrorKind::Unsupported => {
+                Culprit::Developer
+            }
             StoreErrorKind::Unavailable | StoreErrorKind::Corrupt | StoreErrorKind::TooLarge => {
                 Culprit::Infra
             }
@@ -137,6 +150,7 @@ impl fmt::Display for StoreError {
             StoreErrorKind::Corrupt => "stored data is corrupt",
             StoreErrorKind::TooLarge => "too large for the store",
             StoreErrorKind::Invalid => "invalid use of the store",
+            StoreErrorKind::Unsupported => "not supported by the store",
         };
         write!(f, "{what}: {}", self.message)
     }

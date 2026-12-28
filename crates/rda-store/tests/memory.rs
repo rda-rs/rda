@@ -3,11 +3,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use rda_base::error::RetryClass;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Wall, secs};
 use rda_rt::test::TestClock;
 use rda_store::queue::{ClaimedJob, DeadJob, Enqueued, JobId, JobInfo, NewJob, QueueStore, Retry};
-use rda_store::{Expect, Kv, Memory, StoreError, conformance};
+use rda_store::{Expect, Kv, Memory, StoreError, StoreErrorKind, conformance};
 
 fn store() -> (Memory, TestClock) {
     let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
@@ -164,6 +165,27 @@ impl QueueStore for Minimal {
     ) -> BoxFuture<'a, Result<Vec<DeadJob>, StoreError>> {
         self.0.dead(queue, limit)
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_without_an_optional_method_says_so() {
+    let (store, _clock) = store();
+    let store = Minimal(store);
+    let missing = store.forget_dead_checkpoint("q", JobId(7)).await;
+    assert!(!missing.expect("no such dead job"));
+    store
+        .enqueue("q", NewJob::new(b"x".to_vec()))
+        .await
+        .expect("enqueued");
+    let claimed = store.claim("q", "w", 1, Duration::from_secs(60)).await;
+    let job = claimed.expect("claimed").remove(0);
+    store.bury(&job, "no use", None).await.expect("buried");
+    let error = store
+        .forget_dead_checkpoint("q", job.id)
+        .await
+        .expect_err("the default cannot do it");
+    assert_eq!(error.kind(), StoreErrorKind::Unsupported);
+    assert_eq!(error.retry_class(), RetryClass::Never);
 }
 
 #[tokio::test(start_paused = true)]

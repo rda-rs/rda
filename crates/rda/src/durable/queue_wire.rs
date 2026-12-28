@@ -160,6 +160,9 @@ pub(crate) fn encode_reply(reply: &Result<Reply, StoreError>) -> Vec<u8> {
             let kind = match error.kind() {
                 StoreErrorKind::Conflict => 1,
                 StoreErrorKind::Corrupt => 2,
+                StoreErrorKind::TooLarge => 4,
+                StoreErrorKind::Invalid => 5,
+                StoreErrorKind::Unsupported => 6,
                 _ => 3,
             };
             out.u8(kind).text(&error.to_string());
@@ -229,6 +232,9 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Reply, StoreError> {
             let kind = match kind {
                 1 => StoreErrorKind::Conflict,
                 2 => StoreErrorKind::Corrupt,
+                4 => StoreErrorKind::TooLarge,
+                5 => StoreErrorKind::Invalid,
+                6 => StoreErrorKind::Unsupported,
                 _ => StoreErrorKind::Unavailable,
             };
             return Err(StoreError::new(kind, input.text()?));
@@ -580,6 +586,9 @@ mod tests {
             StoreError::conflict("taken"),
             StoreError::corrupt("damaged"),
             StoreError::unavailable("down"),
+            StoreError::new(StoreErrorKind::TooLarge, "2 MB"),
+            StoreError::invalid("a wrong name"),
+            StoreError::unsupported("not here"),
         ] {
             let (kind, message) = (error.kind(), error.to_string());
             let decoded = decode_reply(&encode_reply(&Err(error))).unwrap_err();

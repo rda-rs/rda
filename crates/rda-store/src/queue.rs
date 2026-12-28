@@ -897,8 +897,9 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the backend fails, does not support this, or the
-    /// dead record cannot be read ([`Corrupt`](crate::StoreErrorKind::Corrupt)).
+    /// [`StoreError`] when the backend fails, when it does not support this
+    /// ([`Unsupported`](crate::StoreErrorKind::Unsupported)), or when the dead
+    /// record cannot be read ([`Corrupt`](crate::StoreErrorKind::Corrupt)).
     fn forget_dead_checkpoint<'a>(
         &'a self,
         queue: &'a str,
@@ -908,8 +909,9 @@ pub trait QueueStore: MaybeSend + MaybeSync + 'static {
         let page = self.dead_after(queue, after, 1);
         Box::pin(async move {
             if page.await?.iter().any(|job| job.id == id) {
-                return Err(StoreError::unavailable(
-                    "this store cannot remove the checkpoint of a dead job",
+                return Err(StoreError::unsupported(
+                    "this store cannot remove the checkpoint of a dead job: implement \
+                     `QueueStore::forget_dead_checkpoint` for it",
                 ));
             }
             Ok(false)
