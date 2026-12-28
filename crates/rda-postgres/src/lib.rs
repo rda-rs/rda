@@ -525,7 +525,12 @@ impl PostgresStoreBuilder {
     /// never contains the password.
     pub async fn connect(self) -> Result<PostgresStore, StoreError> {
         let mut config: tokio_postgres::Config = self.url.parse().map_err(|source| {
-            StoreError::invalid(format!("postgres: the URL is invalid: {source}"))
+            StoreError::invalid(format!(
+                "postgres: the URL is invalid{}; it has the form \
+                 `postgres://user:password@host:port/database`, with characters such as `@`, `/` \
+                 and `%` in the password percent-encoded",
+                invalid_option(&source)
+            ))
         })?;
         if config.get_connect_timeout().is_none() {
             config.connect_timeout(Duration::from_secs(5));
@@ -676,12 +681,31 @@ fn tls(config: &mut tokio_postgres::Config, own: Own<'_>) -> Result<Tls, StoreEr
     ))
 }
 
-/// What went wrong in `error`: the server's message when it sent one.
+/// What went wrong in `error`: the server's message when it sent one, else
+/// the client's with its causes, which it leaves out of its own text ("error
+/// connecting to server" alone does not say that nothing listens there).
 fn describe(error: &tokio_postgres::Error) -> String {
-    match error.as_db_error() {
-        Some(db) => format!("{} ({})", db.message(), db.code().code()),
-        None => error.to_string(),
+    if let Some(db) = error.as_db_error() {
+        return format!("{} ({})", db.message(), db.code().code());
     }
+    let mut text = error.to_string();
+    let mut cause = std::error::Error::source(error);
+    while let Some(error) = cause {
+        text = format!("{text}: {error}");
+        cause = error.source();
+    }
+    text
+}
+
+/// Which option of a URL that was refused with `error` has an invalid value,
+/// as ` (reason)`; empty when it was refused for another reason. The client's
+/// other reasons quote parts of the URL, which may be of the password.
+fn invalid_option(error: &tokio_postgres::Error) -> String {
+    std::error::Error::source(error)
+        .map(ToString::to_string)
+        .filter(|cause| cause.starts_with("invalid value for option"))
+        .map(|cause| format!(" ({cause})"))
+        .unwrap_or_default()
 }
 
 /// A Postgres error as a store error: `Invalid` for values the server
@@ -747,6 +771,33 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
         assert!(!error.to_string().contains("hunter2"), "{error}");
+        assert!(error.to_string().contains("`port`"), "{error}");
+
+        // The client names the unknown option: here a part of the password.
+        let error = PostgresStore::connect("host=localhost password=hunter1 hunter2=x")
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
+        assert!(!error.to_string().contains("hunter"), "{error}");
+        assert!(error.to_string().contains("percent-encoded"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_connection_says_why() {
+        // Bound and dropped again: nothing listens on the port.
+        let port = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let error = PostgresStore::connect(&format!("postgres://bot@127.0.0.1:{port}/db"))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+        let source = std::error::Error::source(&error).unwrap();
+        let cause = source.source().unwrap().to_string();
+        assert!(error.to_string().contains(&cause), "{error}");
     }
 
     #[test]
