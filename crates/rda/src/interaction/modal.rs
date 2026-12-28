@@ -304,7 +304,7 @@ macro_rules! number_fields {
     )*};
 }
 
-number_fields!(i8, i16, i32, i64, u8, u16, u32, u64, f64);
+number_fields!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f64);
 
 /// A text box for a time such as `10m`, `2h` or `1h30m`, as in a command's
 /// option; the user error for anything else names the field.

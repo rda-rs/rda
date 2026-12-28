@@ -186,16 +186,18 @@ impl OptionParam {
     /// order check (`Args` structs are checked when the command is
     /// validated).
     fn is_known_option(&self) -> bool {
-        const KNOWN: [&str; 36] = [
+        const KNOWN: [&str; 38] = [
             "String",
             "i8",
             "i16",
             "i32",
             "i64",
+            "isize",
             "u8",
             "u16",
             "u32",
             "u64",
+            "usize",
             "f64",
             "bool",
             "UserId",
@@ -1342,7 +1344,9 @@ pub(crate) fn duration_bounds(option: &OptionParam, private: &TokenStream) -> Op
 /// Discord takes whole numbers as an INTEGER option's bounds, and the
 /// value would otherwise only be rejected when the command is validated.
 fn check_integer_bounds(option: &OptionParam, errors: &mut Errors) {
-    const INTEGERS: [&str; 8] = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+    const INTEGERS: [&str; 10] = [
+        "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize",
+    ];
     let is_integer =
         innermost_segment(&option.ty).is_some_and(|name| INTEGERS.contains(&name.as_str()));
     if !is_integer {

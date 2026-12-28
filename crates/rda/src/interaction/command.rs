@@ -1297,7 +1297,7 @@ macro_rules! narrow_integer {
                 // values from -(2^53 - 1) to 2^53 - 1.
                 #[allow(clippy::cast_precision_loss, reason = "2^53 - 1 converts exactly")]
                 const LIMIT: f64 = rda_model::command::INTEGER_MAX as f64;
-                #[allow(clippy::cast_precision_loss, reason = "only u64 loses precision, and it is clamped to Discord's range")]
+                #[allow(clippy::cast_precision_loss, reason = "only 64-bit limits lose precision, and they are clamped to Discord's range")]
                 let range = ((<$type>::MIN as f64).max(-LIMIT), (<$type>::MAX as f64).min(LIMIT));
                 CommandOption::new(OptionKind::Integer, name, description)
                     .required()
@@ -1307,7 +1307,7 @@ macro_rules! narrow_integer {
     )*};
 }
 
-narrow_integer!(i8, i16, i32, u8, u16, u32, u64);
+narrow_integer!(i8, i16, i32, isize, u8, u16, u32, u64, usize);
 
 /// IDs arrive as strings.
 fn id<M>(value: Option<&RawValue>) -> Result<Id<M>, OptionError> {
@@ -1789,6 +1789,7 @@ mod tests {
         let options = Options::from_data(Some(&plain), None);
         assert_eq!(options.get::<i64>("sides").unwrap(), 20);
         assert_eq!(options.get::<f64>("sides").unwrap(), 20.0);
+        assert_eq!(options.get::<usize>("sides").unwrap(), 20);
         assert_eq!(options.get::<String>("label").unwrap(), "d20");
         assert_eq!(
             options.get::<UserId>("who").unwrap(),
@@ -1859,6 +1860,10 @@ mod tests {
             json.contains(r#""max_value":9007199254740991"#) && json.contains(r#""min_value":0"#),
             "{json}"
         );
+        let size = CommandSpec::slash("x", "x").option(<usize as SlashOption>::option("n", "n"));
+        assert_eq!(size.validate(), Ok(()));
+        let json = size.normalized().to_json();
+        assert!(json.contains(r#""min_value":0"#), "{json}");
     }
 
     #[test]

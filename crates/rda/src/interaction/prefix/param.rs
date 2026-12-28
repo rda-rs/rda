@@ -486,7 +486,7 @@ macro_rules! numbers {
     )*};
 }
 
-numbers!(i8, i16, i32, i64, u8, u16, u32, u64, f64);
+numbers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f64);
 
 impl PrefixBound for String {
     fn bound_length(&self) -> Option<usize> {
@@ -570,6 +570,7 @@ mod tests {
             long.unwrap_err().user_message(),
             Some("`name` must be at most 3 characters long.")
         );
+        assert!(check_bounds(&6_usize, "count", None, Some(5.0), None, None).is_err());
         assert!(check_bounds(&None::<i64>, "sides", Some(2.0), None, None, None).is_ok());
     }
 
