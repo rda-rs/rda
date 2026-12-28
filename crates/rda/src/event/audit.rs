@@ -20,7 +20,7 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Mono;
 use rda_model::audit_log::AuditLogActionType;
-use rda_model::channel::Channel;
+use rda_model::channel::{Channel, ChannelPermissionOverwrite};
 use rda_model::id::{GenericId, GuildId, Id, RoleId};
 use rda_model::timestamp::Timestamp;
 use serde_json::{Value, json};
@@ -129,7 +129,8 @@ impl AuditQuery {
 /// | [`GuildMemberRemove`] | `MemberKick` (none when the member left) |
 /// | [`GuildBanAdd`], [`GuildBanRemove`] | `MemberBanAdd`, `MemberBanRemove` |
 /// | [`GuildMemberUpdate`] | `MemberUpdate` or `MemberRoleUpdate` |
-/// | [`ChannelCreate`], [`ChannelUpdate`], [`ChannelDelete`] | `ChannelCreate`, `ChannelUpdate`, `ChannelDelete` |
+/// | [`ChannelCreate`], [`ChannelDelete`] | `ChannelCreate`, `ChannelDelete` |
+/// | [`ChannelUpdate`] | `ChannelUpdate`, or for its permissions `ChannelOverwriteCreate`, `ChannelOverwriteUpdate` or `ChannelOverwriteDelete` |
 /// | [`GuildRoleCreate`], [`GuildRoleUpdate`], [`GuildRoleDelete`] | `RoleCreate`, `RoleUpdate`, `RoleDelete` |
 ///
 /// Message deletions are not in the list: their audit log entries name
@@ -146,7 +147,9 @@ impl AuditQuery {
 ///   shows: the nickname, the role or the name of the channel is the one in
 ///   the entry. With the old value (`old`, from the cache) it must also
 ///   have changed with this event; without it, a second change within
-///   [`AUDIT_WAIT`] can still get the entry of the first.
+///   [`AUDIT_WAIT`] can still get the entry of the first. The entry of a
+///   changed permission names a role or member, whose permissions in the
+///   channel must be the ones that changed.
 pub trait AuditSubject {
     /// What to look for; `None` when the event cannot have an entry (a
     /// channel outside a guild, or a channel shape this version does not
@@ -417,12 +420,41 @@ fn update_filter(
     AuditFilter::new(move |entry| fits(entry, &new, old.as_ref()))
 }
 
+/// The permission overwrites of `channel`.
+fn overwrites(channel: &Channel) -> Vec<ChannelPermissionOverwrite> {
+    match channel {
+        Channel::Guild(channel) => channel.permission_overwrites.clone().unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the permission overwrite that `entry` tells of is one that
+/// changed from the channel's `old` ones to its `new` ones.
+fn overwrite_fits(
+    entry: &GuildAuditLogEntryCreate,
+    new: &[ChannelPermissionOverwrite],
+    old: Option<&[ChannelPermissionOverwrite]>,
+) -> bool {
+    let Some(id) = entry.overwrite_id() else {
+        return true;
+    };
+    let find = |of: &[ChannelPermissionOverwrite]| of.iter().find(|one| one.id == id).cloned();
+    let now = find(new);
+    match old {
+        Some(old) => find(old) != now,
+        None => {
+            let deleted = entry.action_type == Some(AuditLogActionType::ChannelOverwriteDelete);
+            now.is_some() != deleted
+        }
+    }
+}
+
 macro_rules! channel_subject {
-    ($($event:ident => $action:ident, $filter:expr;)*) => {$(
+    ($($event:ident => [$($action:ident),+], $filter:expr;)*) => {$(
         impl AuditSubject for $event {
             fn audit_query(&self) -> Option<AuditQuery> {
                 match &**self {
-                    Channel::Guild(channel) => Some(AuditQuery::new(channel.guild_id, &[AuditLogActionType::$action]).for_target(channel.id)),
+                    Channel::Guild(channel) => Some(AuditQuery::new(channel.guild_id, &[$(AuditLogActionType::$action),+]).for_target(channel.id)),
                     _ => None,
                 }
             }
@@ -436,14 +468,35 @@ macro_rules! channel_subject {
 }
 
 channel_subject! {
-    ChannelCreate => ChannelCreate, |_| AuditFilter::recent();
-    ChannelUpdate => ChannelUpdate, |update| {
-        update_filter(
+    ChannelCreate => [ChannelCreate], |_| AuditFilter::recent();
+    // discord: developers/resources/audit-log.mdx, "Audit Log Events": a
+    // changed permission is logged as an action of its own, not as a change
+    // of the channel. Each has the ID of the role or member in its options.
+    ChannelUpdate => [
+        ChannelUpdate,
+        ChannelOverwriteCreate,
+        ChannelOverwriteUpdate,
+        ChannelOverwriteDelete
+    ], |update| {
+        let of_channel = update_filter(
             serde_json::to_value(&*update.new),
             update.old.as_deref().map(serde_json::to_value),
-        )
+        );
+        let (new, old) = (
+            overwrites(&update.new),
+            update
+                .old
+                .as_deref()
+                .map(|old| old.permission_overwrites.clone().unwrap_or_default()),
+        );
+        AuditFilter::new(move |entry| {
+            if entry.action_type == Some(AuditLogActionType::ChannelUpdate) {
+                return of_channel.check.as_ref().is_none_or(|check| check(entry));
+            }
+            overwrite_fits(entry, &new, old.as_deref())
+        })
     };
-    ChannelDelete => ChannelDelete, |_| AuditFilter::recent();
+    ChannelDelete => [ChannelDelete], |_| AuditFilter::recent();
 }
 
 impl AuditSubject for GuildRoleCreate {
@@ -923,6 +976,47 @@ mod tests {
         assert!(fitting(json!([{"key": "tags", "new_value": [1]}])));
         assert!(fitting(json!([{"key": "icon_hash", "new_value": "abc"}])));
         assert!(fitting(json!([])));
+    }
+
+    #[test]
+    fn a_permission_entry_must_name_a_role_whose_permissions_changed() {
+        let permission = |id: u64, allow: u64| -> ChannelPermissionOverwrite {
+            let overwrite = json!({"id": id.to_string(), "type": 0,
+                "allow": allow.to_string(), "deny": "0"});
+            serde_json::from_value(overwrite).unwrap()
+        };
+        let of = |action: u8, role: u64| {
+            let entry = json!({"id": "9", "guild_id": "1", "target_id": "41", "user_id": "7",
+                "action_type": action, "options": {"id": role.to_string(), "type": "0"}});
+            let mut json = entry.to_string().into_bytes();
+            let kind = EventKind::GuildAuditLogEntryCreate;
+            let dispatch = DispatchEvent::from_json(kind, &mut json).unwrap();
+            GuildAuditLogEntryCreate::from_dispatch(&dispatch).unwrap()
+        };
+        let old = [
+            permission(5, 1024),
+            permission(6, 1024),
+            permission(8, 1024),
+        ];
+        let new = [
+            permission(5, 2048),
+            permission(6, 1024),
+            permission(7, 1024),
+        ];
+        for (action, role, fitting) in [(14, 5, true), (14, 6, false), (13, 7, true), (15, 8, true)]
+        {
+            let entry = of(action, role);
+            assert_eq!(
+                overwrite_fits(&entry, &new, Some(&old)),
+                fitting,
+                "role {role}"
+            );
+        }
+        // Without the old channel, only what is there now tells.
+        assert!(overwrite_fits(&of(14, 5), &new, None));
+        assert!(overwrite_fits(&of(15, 8), &new, None));
+        assert!(!overwrite_fits(&of(15, 5), &new, None));
+        assert!(!overwrite_fits(&of(13, 8), &new, None));
     }
 
     #[test]

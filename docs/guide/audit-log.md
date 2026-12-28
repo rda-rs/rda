@@ -39,8 +39,8 @@ same moment, each update gets its own entry. The member's old values, with
 `CachePolicy::members`, make this more exact.
 
 It works with member removals (kicks), bans and unbans, member updates
-(nickname, roles, timeouts), and channel and role creation, updates and
-deletion. For anything else, build an `AuditQuery` with the guild, the
+(nickname, roles, timeouts), and channel and role creation, updates
+(changed channel permissions too) and deletion. For anything else, build an `AuditQuery` with the guild, the
 target ID and the action types, and pass that instead.
 
 Some entries name nobody: Discord says that a moderator moved or disconnected

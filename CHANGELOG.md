@@ -1721,6 +1721,9 @@ need none of it.
 
 ### Fixed
 
+- `ctx.audit_for(&update)` with a `ChannelUpdate` finds who changed the
+  channel's permissions. Discord logs that as an action of its own, which was
+  not looked for, so the answer was "no entry" after five seconds.
 - The docs say that cooldowns, concurrency limits and in-memory Views do
   nothing useful on Cloudflare Workers, where a bot lives as long as one
   request. Opening a View there logs a warning.
