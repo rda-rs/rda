@@ -79,7 +79,10 @@
 //!   and its ledger row commit together.
 //! - A store keeps a few connections (4 by default) and replaces one that
 //!   failed on its next use. Calls made while the server is unreachable
-//!   fail with `Unavailable`.
+//!   fail with `Unavailable`. Calls the server refuses because the account
+//!   lacks a right or a table is missing fail with `Invalid`: they fail
+//!   until somebody grants the right or creates the tables, so trying again
+//!   does not help.
 //!
 //! # Requirements
 //!
@@ -160,9 +163,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::time::{Clock, Wall};
-use rda_store::StoreError;
+use rda_store::{StoreError, StoreErrorKind};
 use tokio_postgres::Row;
 use tokio_postgres::config::SslMode;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::pool::{Pool, Tls};
@@ -226,9 +230,9 @@ impl PostgresStore {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
-    /// without a TLS feature; (`Unavailable`) when the server cannot be
-    /// reached or refuses the login, or the tables cannot be created;
-    /// (`Corrupt`) when the schema was written by a newer version
+    /// without a TLS feature, or the account may not create the tables;
+    /// (`Unavailable`) when the server cannot be reached or refuses the
+    /// login; (`Corrupt`) when the schema was written by a newer version
     /// of this crate. The message never contains the password.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
@@ -518,11 +522,12 @@ impl PostgresStoreBuilder {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
-    /// without a TLS feature; (`Unavailable`) when the server cannot be
-    /// reached or refuses the login, or the tables cannot be created or do
-    /// not have the needed version; (`Corrupt`) when the
-    /// schema was written by a newer version of this crate. The message
-    /// never contains the password.
+    /// without a TLS feature, the account may not create the tables, or
+    /// they are missing or of an older version and
+    /// [`migrate`](Self::migrate) is off; (`Unavailable`) when the server
+    /// cannot be reached or refuses the login; (`Corrupt`) when the schema
+    /// was written by a newer version of this crate. The message never
+    /// contains the password.
     pub async fn connect(self) -> Result<PostgresStore, StoreError> {
         let mut config: tokio_postgres::Config = self.url.parse().map_err(|source| {
             StoreError::invalid(format!(
@@ -708,18 +713,29 @@ fn invalid_option(error: &tokio_postgres::Error) -> String {
         .unwrap_or_default()
 }
 
-/// A Postgres error as a store error: `Invalid` for values the server
-/// rejects (SQLSTATE class 22, such as a NUL character in a key),
-/// `Unavailable` otherwise.
+/// A Postgres error as a store error of the [`kind`] its code says.
 fn error(source: tokio_postgres::Error) -> StoreError {
     let message = format!("postgres: {}", describe(&source));
-    let data = source
-        .code()
-        .is_some_and(|code| code.code().starts_with("22"));
-    if data {
-        StoreError::invalid(message).with_source(source)
-    } else {
-        StoreError::unavailable(message).with_source(source)
+    StoreError::new(kind(source.code()), message).with_source(source)
+}
+
+/// What kind of failure the SQLSTATE `code` is; without one, the connection
+/// failed.
+///
+/// `Invalid` for what the server refuses however often it is asked:
+///
+/// - class 22, a value it does not take, such as a NUL character in a key;
+/// - class 42, a right the account lacks (`42501`) or a table, column or
+///   function that does not exist;
+/// - class 3F, a schema that does not exist.
+///
+/// `Unavailable` for the rest: a server that starts, stops, is overloaded or
+/// is a replica at the moment, a statement that took too long.
+fn kind(code: Option<&SqlState>) -> StoreErrorKind {
+    let class = code.and_then(|code| code.code().get(..2));
+    match class {
+        Some("22" | "42" | "3F") => StoreErrorKind::Invalid,
+        _ => StoreErrorKind::Unavailable,
     }
 }
 
@@ -759,6 +775,31 @@ mod tests {
     }
 
     #[test]
+    fn refusals_that_last_are_no_outage() {
+        for code in [
+            SqlState::INSUFFICIENT_PRIVILEGE,
+            SqlState::UNDEFINED_TABLE,
+            SqlState::UNDEFINED_COLUMN,
+            SqlState::UNDEFINED_FUNCTION,
+            SqlState::INVALID_SCHEMA_NAME,
+            SqlState::CHARACTER_NOT_IN_REPERTOIRE,
+        ] {
+            assert_eq!(kind(Some(&code)), StoreErrorKind::Invalid, "{code:?}");
+        }
+        for code in [
+            SqlState::QUERY_CANCELED,
+            SqlState::TOO_MANY_CONNECTIONS,
+            SqlState::ADMIN_SHUTDOWN,
+            SqlState::READ_ONLY_SQL_TRANSACTION,
+            SqlState::T_R_DEADLOCK_DETECTED,
+            SqlState::DISK_FULL,
+        ] {
+            assert_eq!(kind(Some(&code)), StoreErrorKind::Unavailable, "{code:?}");
+        }
+        assert_eq!(kind(None), StoreErrorKind::Unavailable);
+    }
+
+    #[test]
     fn the_builder_hides_the_url() {
         let builder = PostgresStore::builder("postgres://user:hunter2@localhost/db");
         assert!(!format!("{builder:?}").contains("hunter2"));
@@ -769,7 +810,7 @@ mod tests {
         let error = PostgresStore::connect("postgres://user:hunter2@localhost:notaport/db")
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
+        assert_eq!(error.kind(), StoreErrorKind::Invalid);
         assert!(!error.to_string().contains("hunter2"), "{error}");
         assert!(error.to_string().contains("`port`"), "{error}");
 
@@ -777,7 +818,7 @@ mod tests {
         let error = PostgresStore::connect("host=localhost password=hunter1 hunter2=x")
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), rda_store::StoreErrorKind::Invalid);
+        assert_eq!(error.kind(), StoreErrorKind::Invalid);
         assert!(!error.to_string().contains("hunter"), "{error}");
         assert!(error.to_string().contains("percent-encoded"), "{error}");
     }
@@ -794,7 +835,7 @@ mod tests {
         let error = PostgresStore::connect(&format!("postgres://bot@127.0.0.1:{port}/db"))
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
+        assert_eq!(error.kind(), StoreErrorKind::Unavailable);
         let source = std::error::Error::source(&error).unwrap();
         let cause = source.source().unwrap().to_string();
         assert!(error.to_string().contains(&cause), "{error}");
@@ -910,10 +951,7 @@ mod tests {
             .query_one("SELECT pg_sleep(3)", &[])
             .await
             .unwrap_err();
-        assert_eq!(
-            error.code(),
-            Some(&tokio_postgres::error::SqlState::QUERY_CANCELED)
-        );
+        assert_eq!(error.code(), Some(&SqlState::QUERY_CANCELED));
         assert_eq!(settings(&store, &schema).await, ["1500ms"; 4]);
 
         // Without a limit of the store's, connections have the server's.

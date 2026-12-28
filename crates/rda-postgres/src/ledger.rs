@@ -238,7 +238,8 @@ impl PostgresLedger {
     /// # Errors
     ///
     /// `Unavailable` when the server cannot be reached or a statement
-    /// fails; `Invalid` for an ID above `i64::MAX` (no snowflake is);
+    /// fails; `Invalid` for an ID above `i64::MAX` (no snowflake is), or
+    /// when the store's tables are missing or the account may not use them;
     /// `Corrupt` for a row the store did not write.
     pub async fn begin_credit(
         &self,
@@ -433,8 +434,9 @@ impl LedgerCredit {
     ///
     /// # Errors
     ///
-    /// `Invalid` for an owner or amount above `i64::MAX`, or a balance
-    /// that would exceed it; `Unavailable` when the statement fails. After
+    /// `Invalid` for an owner or amount above `i64::MAX`, a balance that
+    /// would exceed it, or an account that may not use the table;
+    /// `Unavailable` when the statement fails otherwise. After
     /// an error the transaction is aborted: [`commit`](Self::commit) then
     /// fails and nothing is credited.
     pub async fn add_balance(

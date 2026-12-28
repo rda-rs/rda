@@ -199,6 +199,7 @@ async fn migrations_run_once_and_can_be_required() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("migrations enabled"), "{error}");
+    assert_eq!(error.kind(), StoreErrorKind::Invalid);
     // Processes that start together apply the migrations once.
     let connect = || PostgresStore::builder(&url).schema(&schema).connect();
     let (one, two) = tokio::join!(connect(), connect());
@@ -718,20 +719,20 @@ async fn transactional_jobs_follow_the_transaction() {
         job("b").execute(&client).await.unwrap(),
         Enqueued::Created(_)
     ));
-    // A database without the store's schema: an error, nothing added.
-    let other = PostgresStore::builder(&url)
-        .schema(&format!("{schema}_missing"))
-        .migrate(false)
-        .connect()
-        .await;
-    if let Ok(other) = other {
-        let error = other
-            .transactional("mail", NewJob::new(vec![]))
-            .execute(&client)
-            .await
-            .unwrap_err();
-        assert_eq!(error.kind(), rda_store::StoreErrorKind::Unavailable);
-    }
+    // A database without the store's schema: an error that trying again does
+    // not change, nothing added.
+    let missing = format!("{schema}_missing");
+    let other = PostgresStore::builder(&url).schema(&missing);
+    let other = other.connect().await.unwrap();
+    drop_schema(&url, &missing).await;
+    let error = other
+        .transactional("mail", NewJob::new(vec![]))
+        .execute(&client)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
+    let error = other.get("k").await.unwrap_err();
+    assert_eq!(error.kind(), StoreErrorKind::Invalid, "{error}");
     assert!(job("c").outcome(true, -1).is_err());
     assert_eq!(
         job("c").outcome(false, 7).unwrap(),

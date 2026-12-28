@@ -94,7 +94,7 @@ pub(crate) async fn migrate(
         return transaction.commit().await.map_err(error);
     }
     if !apply {
-        return Err(StoreError::unavailable(format!(
+        return Err(StoreError::invalid(format!(
             "postgres: the schema `{name}` has version {current} but this version of \
              rda-postgres needs {VERSION}; connect once with migrations enabled or apply them \
              with an account that may create tables"

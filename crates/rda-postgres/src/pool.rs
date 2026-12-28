@@ -9,10 +9,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rda_store::StoreError;
+use rda_store::{StoreError, StoreErrorKind};
 use tokio_postgres::{Client, Config};
 
-use crate::describe;
+use crate::{describe, kind};
 
 /// How a connection is secured.
 #[derive(Clone)]
@@ -31,9 +31,17 @@ struct Slot {
     /// Held while the slot reconnects, so concurrent callers wait for one
     /// new connection instead of opening several.
     connecting: tokio::sync::Mutex<()>,
-    /// The attempts to connect that failed: how many, and what the last one
-    /// said.
-    failed: Mutex<(u64, String)>,
+    /// The attempts to connect that failed: how many, and the last error.
+    failed: Mutex<Failed>,
+}
+
+/// The failed attempts to connect of a [`Slot`].
+#[derive(Default)]
+struct Failed {
+    count: u64,
+    /// The kind and message of the last one; its cause stays with the caller
+    /// that tried.
+    last: Option<(StoreErrorKind, Box<str>)>,
 }
 
 impl Slot {
@@ -46,7 +54,8 @@ impl Slot {
     }
 
     fn failures(&self) -> u64 {
-        self.failed.lock().unwrap_or_else(PoisonError::into_inner).0
+        let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        failed.count
     }
 }
 
@@ -109,16 +118,18 @@ impl Pool {
         }
         {
             let failed = slot.failed.lock().unwrap_or_else(PoisonError::into_inner);
-            if failed.0 != failures {
-                return Err(StoreError::unavailable(failed.1.clone()));
+            if failed.count != failures
+                && let Some((kind, message)) = &failed.last
+            {
+                return Err(StoreError::new(*kind, message.clone()));
             }
         }
         let client = match connect(&self.config, &self.tls).await {
             Ok(client) => Arc::new(client),
             Err(error) => {
                 let mut failed = slot.failed.lock().unwrap_or_else(PoisonError::into_inner);
-                failed.0 += 1;
-                failed.1 = error.message().to_owned();
+                failed.count += 1;
+                failed.last = Some((error.kind(), error.message().into()));
                 return Err(error);
             }
         };
@@ -155,10 +166,11 @@ pub(crate) async fn connect(config: &Config, tls: &Tls) -> Result<Client, StoreE
     }
 }
 
-/// A failed connection attempt as a store error.
+/// A failed connection attempt as a store error; an account that may not use
+/// the database is `Invalid`, as for a statement.
 fn connect_error(source: tokio_postgres::Error) -> StoreError {
-    let message = describe(&source);
-    StoreError::unavailable(format!("postgres: cannot connect: {message}")).with_source(source)
+    let message = format!("postgres: cannot connect: {}", describe(&source));
+    StoreError::new(kind(source.code()), message).with_source(source)
 }
 
 #[cfg(test)]
