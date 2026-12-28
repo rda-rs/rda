@@ -6,7 +6,7 @@
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(rda_worker)");
-    let worker = ["BROKER", "NATS", "KAFKA", "UNSTABLE_EVENT_SOURCE"]
+    let worker = ["REDIS_BROKER", "NATS", "KAFKA", "UNSTABLE_EVENT_SOURCE"]
         .iter()
         .any(|feature| std::env::var_os(format!("CARGO_FEATURE_{feature}")).is_some());
     let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "wasm32");
