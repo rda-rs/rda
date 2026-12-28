@@ -34,6 +34,7 @@
 //! | `rda-handling-failed` | | Something went wrong while handling this. |
 //! | `rda-nothing-to-show` | | Done, but there was nothing to show. |
 //! | `rda-needs-interaction` | | This only works with the slash command. |
+//! | `rda-command-denied` | | This server does not let you use this command here. |
 //! | `rda-owners-only` | | Only the bot's owners can use this. |
 //! | `rda-missing-role` | `$count` (accepted roles) | You don't have the role needed to use this. |
 //! | `rda-premium-required` | | This is a premium feature. |
@@ -259,6 +260,9 @@ pub const COMMAND_RESERVED: &str = "rda-command-reserved";
 /// The key of the text for something only an interaction can do, asked of
 /// a prefix command.
 pub const NEEDS_INTERACTION: &str = "rda-needs-interaction";
+/// The key of the text when a server denies the bot's commands to a member
+/// or in a channel, for a command that is used from messages only.
+pub const COMMAND_DENIED: &str = "rda-command-denied";
 /// The key of the text for a click on a component whose signed custom ID
 /// does not verify (altered, made up, or signed with a retired key).
 pub const COMPONENT_INVALID: &str = "rda-component-invalid";
@@ -825,6 +829,7 @@ fn german(text: &Text) -> Option<String> {
             "Dieses Menü hat sich inzwischen geändert. Bitte versuche es noch einmal.".to_owned()
         }
         NEEDS_INTERACTION => "Das funktioniert nur mit dem Slash-Befehl.".to_owned(),
+        COMMAND_DENIED => "Dieser Server erlaubt dir den Befehl hier nicht.".to_owned(),
         COMPONENT_INVALID => "Diese Schaltfläche ist nicht mehr gültig.".to_owned(),
         COMMAND_CHANGED => {
             "Dieser Befehl wurde geändert. Bitte versuche es gleich noch einmal.".to_owned()

@@ -38,6 +38,8 @@ type Call = Box<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
 /// A registered prefix command.
 pub(crate) struct PrefixRoute {
     pub(crate) spec: PrefixSpec,
+    /// Whether the command has no slash form.
+    pub(crate) prefix_only: bool,
     /// The command's own permissions.
     pub(crate) permissions: RequiredPermissions,
     /// Whether the command answers ephemerally by default.
@@ -585,7 +587,9 @@ impl PrefixDispatch {
                         Box::pin(async move {
                             check(&spec, &permissions, &ctx)?;
                             if let Some(overwrites) = overwrites {
-                                overwrites.check(&ctx, &route.spec.name).await?;
+                                overwrites
+                                    .check(&ctx, &route.spec.name, route.prefix_only)
+                                    .await?;
                             }
                             if let Some(usage) = usage {
                                 return Err(usage);

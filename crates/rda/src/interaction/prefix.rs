@@ -819,7 +819,8 @@ impl PrefixConfig {
     /// nothing from messages, so a setup such as "`@everyone` denied, the
     /// moderators allowed" leaves even moderators to the slash command.
     /// When the overwrites cannot be read, uses in that server are refused
-    /// as temporarily unavailable.
+    /// as temporarily unavailable. For a command without a slash form
+    /// (`prefix_only`) only the overwrites of the whole application count.
     ///
     /// Turn it off only for a bot whose servers do not restrict commands
     /// there, or that restricts its prefix commands by other means

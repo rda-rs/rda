@@ -40,7 +40,8 @@ refreshed when Discord reports a change) and **refuses** a prefix use
 with "This only works with the slash command." when any overwrite of
 the command, or of the whole bot, **denies** the user, one of their
 roles, `@everyone`, the channel, a thread's parent channel or all
-channels. Members with Administrator pass, as on Discord. When the
+channels. A `prefix_only` command has no overwrites of its own, so only
+those of the whole bot count for it. Members with Administrator pass, as on Discord. When the
 overwrites cannot be read, uses in that server are refused as
 temporarily unavailable.
 

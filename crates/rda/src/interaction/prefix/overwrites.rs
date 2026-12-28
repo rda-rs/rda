@@ -16,6 +16,9 @@
 //! That can refuse a use Discord would allow (`@everyone` denied, a
 //! moderator role allowed): such users are told to use the slash
 //! command, which Discord decides for exactly.
+//!
+//! A command that is used from messages only (`prefix_only`) is not known
+//! to Discord, so only the overwrites of the whole application apply.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,6 +43,9 @@ const FRESH_FOR: Duration = Duration::from_secs(60);
 
 /// The text for overwrites that cannot be read right now.
 const UNCHECKED: &str = "This is temporarily unavailable. Please try again later.";
+
+/// The text for a command without a slash form that is denied.
+const DENIED: &str = "This server does not let you use this command here.";
 
 /// A server's overwrites and when they were fetched.
 type Known = HashMap<GuildId, (Mono, Arc<Vec<CommandPermissions>>)>;
@@ -71,15 +77,17 @@ impl Overwrites {
 
     /// Refuses the prefix use of the command `name` in `ctx` when an
     /// overwrite denies it (see the [module documentation](self)). Uses
-    /// outside servers pass.
+    /// outside servers pass. `prefix_only` says that the command has no
+    /// slash form.
     ///
     /// # Errors
     ///
     /// [`ErrorKind::NeedsInteraction`](crate::error::ErrorKind::NeedsInteraction)
-    /// when an overwrite denies the use, and a "temporarily unavailable"
+    /// when an overwrite denies the use (another user error for a command
+    /// without a slash form), and a "temporarily unavailable"
     /// user error when the overwrites cannot be read: authority is never
     /// assumed.
-    pub(crate) async fn check(&self, ctx: &Ctx, name: &str) -> Result {
+    pub(crate) async fn check(&self, ctx: &Ctx, name: &str, prefix_only: bool) -> Result {
         let Some(message) = ctx.origin().message() else {
             return Ok(());
         };
@@ -92,10 +100,11 @@ impl Overwrites {
             .ok()
             .and_then(|ids| ids.get(CommandKind::Slash, name));
         let application = self.application.load(Ordering::Relaxed);
-        // When the command's ID is unknown, any command's overwrites might
-        // be its own.
+        // When the ID of a slash command is unknown, any command's
+        // overwrites might be its own.
         let applies = |entry: &&CommandPermissions| {
-            entry.id.get() == application || command.is_none_or(|id| entry.id.get() == id.get())
+            entry.id.get() == application
+                || !prefix_only && command.is_none_or(|id| entry.id.get() == id.get())
         };
         let mut channel_denies = Vec::new();
         let mut member_denied = false;
@@ -128,7 +137,11 @@ impl Overwrites {
         }
         let denied = member_denied || channel_denied(ctx, message, guild, &channel_denies);
         if denied && !is_administrator(ctx, message) {
-            return Err(Error::needs_interaction());
+            return Err(if prefix_only {
+                Error::user_text(texts::COMMAND_DENIED, DENIED)
+            } else {
+                Error::needs_interaction()
+            });
         }
         Ok(())
     }

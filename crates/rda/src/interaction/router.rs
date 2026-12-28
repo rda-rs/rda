@@ -1153,6 +1153,7 @@ impl Router {
             self.prefix_routes
                 .push(Arc::new(super::prefix::PrefixRoute {
                     spec,
+                    prefix_only,
                     permissions: command.permissions(),
                     ephemeral: command.settings().ephemeral.unwrap_or(false),
                     scope: command.scope(),
