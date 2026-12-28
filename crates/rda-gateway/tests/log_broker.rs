@@ -4,6 +4,7 @@
 #![cfg(feature = "unstable-conformance")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -11,12 +12,12 @@ use rda_base::time::{Clock, Wall};
 use rda_gateway::source::conformance::{
     self, BrokerFactory, LogTestBroker, PARTITIONS, TestBroker,
 };
-use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
+use rda_gateway::source::log::{Append, LogBroker, LogReader, MemoryLog, PartitionLog, Topic};
 use rda_gateway::source::{Deliveries, Delivery, EventSource};
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
-use rda_store::{Expect, Kv, LeaseStore, Memory};
+use rda_store::{Expect, Kv, KvEntry, LeaseStore, Memory, StoreError};
 use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
@@ -446,4 +447,141 @@ async fn a_lease_answered_late_is_not_relied_on() {
     cancel.cancel();
     drop(receiver);
     let _ = task.await;
+}
+
+/// A log and a key-value store that work like the ones in it until `stuck`:
+/// from then on the log never says where a partition ends, and the store never
+/// answers a write of progress.
+struct Stuck<T> {
+    inner: T,
+    stuck: Arc<AtomicBool>,
+}
+
+impl<T> Stuck<T> {
+    async fn pass(&self) {
+        if self.stuck.load(Ordering::Acquire) {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+impl PartitionLog for Stuck<MemoryLog> {
+    fn append<'a>(
+        &'a self,
+        topic: Topic,
+        records: &'a [Append<'a>],
+    ) -> BoxFuture<'a, Result<Vec<u64>, StoreError>> {
+        self.inner.append(topic, records)
+    }
+
+    fn open(
+        &self,
+        topic: Topic,
+        partition: u32,
+        from: Option<u64>,
+    ) -> BoxFuture<'_, Result<Box<dyn LogReader>, StoreError>> {
+        self.inner.open(topic, partition, from)
+    }
+
+    fn next_offset(
+        &self,
+        topic: Topic,
+        partition: u32,
+    ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
+        Box::pin(async move {
+            self.pass().await;
+            self.inner.next_offset(topic, partition).await
+        })
+    }
+}
+
+impl Kv for Stuck<Memory> {
+    fn now(&self) -> BoxFuture<'_, Result<Wall, StoreError>> {
+        Kv::now(&self.inner)
+    }
+
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<KvEntry>, StoreError>> {
+        self.inner.get(key)
+    }
+
+    fn put<'a>(
+        &'a self,
+        key: &'a str,
+        value: Vec<u8>,
+        ttl: Option<Duration>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            if key.contains(":commit:") {
+                self.pass().await;
+            }
+            self.inner.put(key, value, ttl, expect).await
+        })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        key: &'a str,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        self.inner.delete(key, expect)
+    }
+}
+
+/// Stops a consumer of one partition whose log (`log`) or store got stuck,
+/// and checks that it gave the partition up in time.
+async fn leaves_although_stuck(log: bool) {
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let store = Memory::new(Arc::clone(&clock));
+    let never = Arc::new(AtomicBool::new(false));
+    let stuck = Arc::new(AtomicBool::new(log));
+    let broker = LogBroker::new(
+        Arc::new(Stuck {
+            inner: MemoryLog::new(),
+            stuck: Arc::clone(if log { &stuck } else { &never }),
+        }),
+        Arc::new(Stuck {
+            inner: store.clone(),
+            stuck: Arc::clone(if log { &never } else { &stuck }),
+        }),
+        Arc::new(store.clone()),
+    )
+    .partitions(1)
+    .clock(Arc::clone(&clock));
+    let mut event = conformance::envelope(1, 1);
+    event.partition = 0;
+    broker.publish(&[event]).await.expect("published");
+    let consumer = broker.consumer("bot").name("a");
+    let (sender, mut receiver) = Deliveries::channel(8);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+    if log {
+        // The reader asks for the end of the partition when it takes it over.
+        clock.sleep(Duration::from_secs(1)).await;
+    } else {
+        // The progress is written once the event is handled.
+        let delivery = next(&mut receiver, &clock).await;
+        stuck.store(true, Ordering::Release);
+        drop(delivery);
+        clock.sleep(Duration::from_secs(12)).await;
+    }
+    let key = "broker:bot:partition:0";
+    assert!(store.current(key).await.unwrap().is_some(), "still held");
+    cancel.cancel();
+    tokio::select! {
+        ended = task => ended.expect("no panic").expect("stopped, not failed"),
+        () = clock.sleep(Duration::from_secs(10)) => panic!("the consumer waits for the stuck call"),
+    }
+    let lease = store.current(key).await.unwrap();
+    assert!(lease.is_none(), "the next owner need not wait for the TTL");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_consumer_leaves_although_a_reader_is_stuck_in_the_log() {
+    leaves_although_stuck(true).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_consumer_leaves_although_its_progress_cannot_be_written() {
+    leaves_although_stuck(false).await;
 }

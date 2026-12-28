@@ -14,7 +14,7 @@ use rda_base::trace::TraceContext;
 use rda_rt::tokio::Cancellation;
 use rda_store::{Expect, Hold, Lease, Renewal, StoreError};
 use tokio::sync::mpsc;
-use tokio::task::{JoinError, JoinSet};
+use tokio::task::{JoinError, JoinHandle, JoinSet};
 
 use super::broker::{LogBroker, LogCommands, Owned};
 use super::record::{Commit, decode_members, encode_members};
@@ -26,8 +26,18 @@ use crate::source::{
     is_passing,
 };
 
+/// What a task that renews a partition's lease returns: the answer of the
+/// store, the partition, and when it asked.
+type Renewed = (Result<Lease, StoreError>, Arc<Part>, Boot);
+
 /// How long a stopping consumer waits for events still being handled.
 const ACK_GRACE: Duration = Duration::from_secs(10);
+/// How long a stopping consumer waits for one call of the log or the store.
+const STORE_GRACE: Duration = Duration::from_secs(2);
+/// How long a stopping consumer takes at most to give up its partitions, once
+/// their readers ended. Together with the waits before it, that normally fits
+/// into the 10 seconds a client gives its shutdown.
+const LEAVE_GRACE: Duration = Duration::from_secs(5);
 /// How long to wait before retrying after the log or the store failed.
 const RETRY: Duration = Duration::from_secs(1);
 /// How often a paused reader looks whether it may read again.
@@ -143,8 +153,10 @@ impl LogConsumerStats {
 /// case in which a partition's events are handled in two places at once.
 ///
 /// When stopped, it waits up to 10 seconds for the events still being
-/// handled, commits, gives up its partitions and leaves the group. The
-/// partitions of a consumer that crashed move after one lease TTL.
+/// handled, commits, gives up its partitions and leaves the group. A log or
+/// store that does not answer meanwhile holds it up for a few seconds only;
+/// partitions it could not give up, like those of a consumer that crashed,
+/// move after one lease TTL.
 ///
 /// Clones share their counters; each clone joins as a member of its own
 /// when run.
@@ -488,9 +500,9 @@ struct Run {
     acks: mpsc::UnboundedSender<Ack>,
     /// Tokens not yet dropped, over all partitions.
     outstanding: Arc<AtomicUsize>,
-    readers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    readers: Mutex<Vec<JoinHandle<()>>>,
     /// The task writing progress again; see [`commit_all`](Self::commit_all).
-    committing: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    committing: Mutex<Option<JoinHandle<()>>>,
     /// Stops the run: the client stopping it, or [`passing`](Self::passing).
     stop: Cancellation,
     /// The error that ended the run, when trying again could not help.
@@ -642,6 +654,10 @@ impl Run {
                 };
                 tracing::warn!(%error, "assigning the broker's partitions failed; retrying");
             }
+            if cancel.is_cancelled() {
+                // Leaving writes the progress.
+                return;
+            }
             self.commit_all();
             tokio::select! {
                 () = cancel.cancelled() => return,
@@ -672,7 +688,8 @@ impl Run {
         }));
     }
 
-    /// Waits for the store call `call`, at most until `until`.
+    /// Waits for the store call `call`, at most until `until`, and once the
+    /// run stops for at most [`STORE_GRACE`].
     ///
     /// # Errors
     ///
@@ -691,6 +708,34 @@ impl Run {
             () = self.clock.sleep_until(until) => Err(StoreError::unavailable(
                 "the store did not answer in time",
             )),
+            () = self.overdue() => Err(StoreError::unavailable(
+                "the store did not answer in time while the consumer stopped",
+            )),
+        }
+    }
+
+    /// Completes when a call made now has had its time while the run stops:
+    /// [`STORE_GRACE`] after the stop, or from now when it is stopping
+    /// already.
+    async fn overdue(&self) {
+        self.stop.cancelled().await;
+        self.clock.sleep(STORE_GRACE).await;
+    }
+
+    /// Waits for `tasks`, at most until `until`, and aborts those still
+    /// running then: stuck in a call that never answers, or they would have
+    /// seen that the run stops.
+    async fn end(&self, tasks: Vec<JoinHandle<()>>, until: Mono) {
+        for mut task in tasks {
+            tokio::select! {
+                biased;
+                _ = &mut task => {}
+                () = self.clock.sleep_until(until) => {
+                    tracing::warn!("the broker's log or store does not answer; stopping without it");
+                    task.abort();
+                    let _ = task.await;
+                }
+            }
         }
     }
 
@@ -699,7 +744,7 @@ impl Run {
     /// renewed does not keep the others from it.
     async fn renewed(
         &self,
-        done: Option<Result<(Result<Lease, StoreError>, Arc<Part>, Boot), JoinError>>,
+        done: Option<Result<Renewed, JoinError>>,
         failed: &mut Option<StoreError>,
     ) {
         let Some(Ok((answer, part, asked))) = done else {
@@ -766,7 +811,7 @@ impl Run {
                 continue;
             }
             // The renewals come first; the rest is taken after them.
-            if self.clock.mono() >= next {
+            if self.clock.mono() >= next || cancel.is_cancelled() {
                 break;
             }
             // Before the call, like a renewal: the lease runs from some time
@@ -847,6 +892,10 @@ impl Run {
         let now = self.clock.mono();
         let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
         for part in held {
+            if self.stop.is_cancelled() {
+                // Leaving gives them all up.
+                return;
+            }
             let leaving = {
                 let mut leaving = part.leaving.lock().unwrap_or_else(PoisonError::into_inner);
                 if leaving.is_none() && !mine(part.partition) {
@@ -1467,6 +1516,8 @@ impl Run {
     /// token was dropped, for at most [`ACK_GRACE`].
     async fn acknowledge(&self, mut received: mpsc::UnboundedReceiver<Ack>, cancel: &Cancellation) {
         let mut deadline: Option<Mono> = None;
+        // Whether a write of progress never returned while the run stopped.
+        let mut stuck = false;
         loop {
             if deadline.is_none() && cancel.is_cancelled() {
                 deadline = Some(self.clock.mono().saturating_add(ACK_GRACE));
@@ -1516,27 +1567,56 @@ impl Run {
                 touched.insert(ack.partition, part);
             }
             for part in touched.values() {
+                if stuck {
+                    break;
+                }
                 // A failed write is retried by the assignment loop.
-                self.commit(part).await;
+                tokio::select! {
+                    biased;
+                    _ = self.commit(part) => {}
+                    // Giving the partitions up writes it once more.
+                    () = self.overdue() => stuck = true,
+                }
             }
         }
     }
 
     /// Stops the readers, commits, gives up every partition and leaves the
     /// group.
-    async fn leave(&self) {
-        let readers =
+    ///
+    /// The readers were told to stop with the run. One that did not is stuck
+    /// in a call of the log or the store: it gets [`STORE_GRACE`] and is
+    /// aborted then, after which it hands nothing out any more, so its
+    /// partition can be given up like the others.
+    async fn leave(self: &Arc<Self>) {
+        let mut tasks =
             std::mem::take(&mut *self.readers.lock().unwrap_or_else(PoisonError::into_inner));
-        for reader in readers {
-            let _ = reader.await;
-        }
-        // The leases are over by then anyway.
-        let until = self.clock.mono().saturating_add(self.config.lease_ttl);
+        // It keeps the commits below from writing while it is at work.
+        tasks.extend(
+            self.committing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
+        self.end(tasks, self.clock.mono().saturating_add(STORE_GRACE))
+            .await;
+        // The leases are over after their TTL anyway.
+        let grace = self.config.lease_ttl.min(LEAVE_GRACE);
+        let until = self.clock.mono().saturating_add(grace);
         let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        // Side by side: one that hangs does not use up the time of the others.
+        let mut leaving = JoinSet::new();
         for part in held {
-            let graceful = !part.lost.load(Ordering::Acquire);
-            self.drop_part(&part, graceful.then_some(until)).await;
+            while leaving.len() >= RENEWALS {
+                let _ = leaving.join_next().await;
+            }
+            let run = Arc::clone(self);
+            let _ = leaving.spawn(async move {
+                let graceful = !part.lost.load(Ordering::Acquire);
+                run.drop_part(&part, graceful.then_some(until)).await;
+            });
         }
+        while leaving.join_next().await.is_some() {}
         if let Err(error) = self.within(until, self.heartbeat(true)).await {
             tracing::warn!(%error, "cannot leave the broker's member list; it expires by itself");
         }
