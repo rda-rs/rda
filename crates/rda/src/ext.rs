@@ -1113,6 +1113,10 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// [`CreatePost`], then await it for the post's thread. The message
     /// is required. Needs the Send Messages permission in the channel.
     ///
+    /// Created through a context, the message passes the client's outgoing
+    /// middleware first (as [`OutgoingKind::ChannelMessage`]), so also its
+    /// default for mentions.
+    ///
     /// To change the tags of an existing post, use
     /// [`edit_thread`](Self::edit_thread) and
     /// [`EditThread::tags`].
@@ -1783,7 +1787,7 @@ impl ChannelIdExt for ChannelId {
     }
 
     fn create_post(self, via: &impl AsHttp, name: impl Into<String>) -> CreatePost {
-        CreatePost::new(via.as_http().clone(), Gate::of(via), self, name.into())
+        CreatePost::new(via, self, name.into())
     }
 
     fn archive(self, via: &impl AsHttp) -> EditThread {

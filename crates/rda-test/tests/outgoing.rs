@@ -121,6 +121,40 @@ async fn channel_sends_and_edits_through_a_context_pass_outgoing_middleware() {
     );
 }
 
+/// Opens a forum post
+#[rda::command]
+async fn question(ctx: Ctx) -> Result {
+    channel()
+        .create_post(&ctx, "How?")
+        .content("<@7> knows")
+        .await?;
+    ctx.reply("Asked").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_message_of_a_forum_post_passes_outgoing_middleware() {
+    const THREADS: &str = "/channels/{channel_id}/threads";
+    let kinds = Kinds::default();
+    let bot = TestBot::new(|router| router.middleware(footer(&kinds)).register(question));
+    let post = serde_json::json!({
+        "id": "30", "type": 11, "guild_id": "9", "parent_id": "20", "owner_id": "2",
+        "name": "How?", "flags": 0, "member_count": 0, "message_count": 0,
+        "total_message_sent": 0, "rate_limit_per_user": 0,
+        "thread_metadata": {"archived": false, "auto_archive_duration": 1440,
+            "archive_timestamp": "2026-05-31T00:00:00+00:00", "locked": false}
+    });
+    let post = MockResponse::json(201, post.to_string());
+    bot.discord().respond_always(Method::Post, THREADS, post);
+
+    let out = bot.slash("question").send().await;
+    assert_eq!(out.reply().unwrap().content(), Some("Asked"));
+    let created = bodies(bot.discord(), Method::Post, THREADS);
+    assert_eq!(created[0]["message"]["content"], "<@7> knows");
+    assert_eq!(created[0]["message"]["embeds"][0]["footer"]["text"], FOOTER);
+    assert_eq!(kinds.lock().unwrap()[0], OutgoingKind::ChannelMessage);
+}
+
 /// Posts a secret
 #[rda::command]
 async fn leak(ctx: Ctx) -> Result {

@@ -32,9 +32,14 @@ use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
 
-use super::{BULK_DELETE_MAX, ForumTagDraft, Gate, bulk_delete_cutoff, whole_seconds};
+use super::{
+    BULK_DELETE_MAX, ForumTagDraft, Gate, bulk_delete_cutoff, outgoing_of, run_outgoing,
+    whole_seconds,
+};
 use crate::error::{Error, Result};
+use crate::ext::AsHttp;
 use crate::helpers::overwrites::{OverwriteEdit, OverwriteTarget};
+use crate::middleware::{Chain, OutgoingKind, point};
 
 // discord: developers/resources/channel.mdx, "Modify Channel" and "Start
 // Thread without Message": names of 1 to 100 characters, a slowmode
@@ -705,6 +710,7 @@ impl IntoFuture for CreateMessageThread {
 #[must_use = "no post is created until it is awaited"]
 pub struct CreatePost {
     http: Http,
+    outgoing: Option<Chain<point::Outgoing>>,
     gate: Gate,
     channel: ChannelId,
     name: String,
@@ -716,10 +722,11 @@ pub struct CreatePost {
 }
 
 impl CreatePost {
-    pub(super) fn new(http: Http, gate: Gate, channel: ChannelId, name: String) -> Self {
+    pub(super) fn new(via: &impl AsHttp, channel: ChannelId, name: String) -> Self {
         Self {
-            http,
-            gate,
+            http: via.as_http().clone(),
+            outgoing: outgoing_of(via),
+            gate: Gate::of(via),
             channel,
             name,
             message: Reply::new(),
@@ -814,11 +821,13 @@ impl IntoFuture for CreatePost {
     type Output = Result<Thread>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
-    /// Creates the post with its first message.
+    /// Creates the post with its first message, which passes the client's
+    /// outgoing middleware before it is checked.
     ///
     /// # Errors
     ///
-    /// A user error, before anything is sent, for a name that is empty or
+    /// The middleware's error when an outgoing middleware stopped the
+    /// message (nothing is created then); a user error, before anything is sent, for a name that is empty or
     /// longer than 100 characters, a first message with nothing in it
     /// (no text, embed, component or file) or with a poll, more than 5
     /// tags or a slowmode of more than 6 hours; a validation error when
@@ -831,16 +840,19 @@ impl IntoFuture for CreatePost {
         Box::pin(async move {
             let Self {
                 http,
+                outgoing,
                 gate,
                 channel,
                 name,
-                mut message,
+                message,
                 tags,
                 auto_archive,
                 slowmode,
                 reason,
             } = self;
             check_name(&name)?;
+            let mut message =
+                run_outgoing(outgoing.as_ref(), OutgoingKind::ChannelMessage, message).await?;
             // discord: developers/resources/channel.mdx, "Start Thread in
             // Forum or Media Channel": the message needs content, embeds,
             // sticker IDs, components or files; its params have no poll.

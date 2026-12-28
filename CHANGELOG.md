@@ -1613,6 +1613,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- The first message of a forum post (`create_post`) passes the outgoing
+  middleware, and with it the client's default for mentions, like every other
+  message sent through a context.
 - `check_channel_choice` checks Send Messages In Threads for a thread instead
   of Send Messages, which does not count there. It accepted threads the bot
   could not write in and refused others it could.

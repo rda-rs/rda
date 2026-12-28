@@ -303,8 +303,9 @@ pub mod point {
     ///   [`Ctx`](crate::interaction::ctx::Ctx) and the other interaction
     ///   contexts) or through the context of a task or job the client
     ///   runs: [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
-    ///   [`UserIdExt::send`](crate::ext::UserIdExt::send) and
-    ///   [`MessageExt::edit`](crate::ext::MessageExt::edit);
+    ///   [`UserIdExt::send`](crate::ext::UserIdExt::send),
+    ///   [`ChannelIdExt::create_post`](crate::ext::ChannelIdExt::create_post)
+    ///   and [`MessageExt::edit`](crate::ext::MessageExt::edit);
     /// - replies to gateway messages with
     ///   [`MessageCreate::reply`].
     ///
@@ -398,8 +399,9 @@ pub enum OutgoingKind {
     InteractionUpdate,
     /// A new message in a channel or a DM:
     /// [`ChannelIdExt::send`](crate::ext::ChannelIdExt::send),
-    /// [`UserIdExt::send`](crate::ext::UserIdExt::send) or
-    /// [`MessageCreate::reply`].
+    /// [`UserIdExt::send`](crate::ext::UserIdExt::send),
+    /// [`MessageCreate::reply`] or the first message of a forum post
+    /// ([`ChannelIdExt::create_post`](crate::ext::ChannelIdExt::create_post)).
     ///
     #[cfg_attr(
         feature = "gateway",
