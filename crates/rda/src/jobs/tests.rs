@@ -1232,7 +1232,11 @@ async fn the_worker_purges_expired_store_entries() {
         .unwrap();
     let (_stop, _worker) = spawn(jobs.worker(test_http()));
     clock.sleep(secs(3601)).await;
-    assert_eq!(memory.purge_expired(), 0, "the worker purged it already");
+    assert_eq!(
+        memory.purge_expired().await.unwrap(),
+        0,
+        "the worker purged it already"
+    );
 }
 
 #[tokio::test(start_paused = true)]

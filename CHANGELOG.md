@@ -336,6 +336,9 @@ need none of it.
   too: use `default-features = false` with `tls-ring`. Only Kafka asks for
   one more, `kafka-tls`, since its client then compiles ring as well. Nothing
   changes for bots that depend on `rda` alone.
+- `Memory::purge_expired` and `LocalStore::purge_expired` are only the method
+  of `Kv`, as on every store: `store.purge_expired().await?` with `Kv` in
+  scope. `Memory` had one that returned a number at once.
 
 ### Added
 

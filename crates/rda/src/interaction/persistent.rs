@@ -1128,7 +1128,11 @@ mod tests {
         assert!(error.to_string().contains("action name"), "{error}");
         // Past the record's lifetime, purging finds nothing it wrote.
         tokio::time::advance(Duration::from_secs(2 * 60 * 60)).await;
-        assert_eq!(memory.purge_expired(), 0, "no record was written");
+        assert_eq!(
+            rda_store::Kv::purge_expired(&memory).await.unwrap(),
+            0,
+            "no record was written"
+        );
     }
 
     #[test]

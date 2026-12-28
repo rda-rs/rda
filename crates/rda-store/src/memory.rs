@@ -71,16 +71,6 @@ impl Memory {
         }))
     }
 
-    /// Removes every expired [`Kv`] entry now and returns how many there were.
-    ///
-    /// Expired entries are invisible to reads either way; purging only frees
-    /// their memory. Call it periodically if you write many entries with a
-    /// TTL that are never read or overwritten again.
-    pub fn purge_expired(&self) -> usize {
-        let removed = self.run(engine::kv_purge_expired).unwrap_or(0);
-        usize::try_from(removed).unwrap_or(usize::MAX)
-    }
-
     /// Runs one operation under the lock with the current store time.
     fn run<T>(
         &self,

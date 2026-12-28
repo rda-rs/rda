@@ -147,19 +147,6 @@ impl LocalStore {
         &self.0.path
     }
 
-    /// Removes every expired [`Kv`] entry and returns how many there were.
-    ///
-    /// Expired entries are invisible to reads either way; purging frees their
-    /// space in the file. Call it periodically if you write many entries with
-    /// a TTL that are never read or overwritten again.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError`] when the file cannot be read or written.
-    pub fn purge_expired(&self) -> BoxFuture<'static, Result<u64, StoreError>> {
-        self.run(engine::kv_purge_expired)
-    }
-
     /// Runs one operation in its own write transaction on the blocking pool.
     /// The transaction is committed (with fsync) only if the operation wrote
     /// something and succeeded; otherwise it is aborted.

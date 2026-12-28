@@ -1003,7 +1003,7 @@ mod tests {
             .unwrap();
         clock.advance(Duration::from_secs(2)).await;
         let started = start_shards(&persister, ShardRange::full(1).unwrap()).await;
-        assert_eq!(memory.purge_expired(), 0, "already purged");
+        assert_eq!(memory.purge_expired().await.unwrap(), 0, "already purged");
         persister.finish(started, false).await;
     }
 

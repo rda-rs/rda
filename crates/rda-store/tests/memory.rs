@@ -34,9 +34,9 @@ async fn purges_expired_entries() {
         .await
         .unwrap();
     store.put("b", vec![2], None, Expect::Any).await.unwrap();
-    assert_eq!(store.purge_expired(), 0);
+    assert_eq!(store.purge_expired().await.unwrap(), 0);
     clock.advance(secs(5)).await;
-    assert_eq!(store.purge_expired(), 1);
+    assert_eq!(store.purge_expired().await.unwrap(), 1);
     assert!(store.get("b").await.unwrap().is_some());
 }
 
