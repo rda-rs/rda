@@ -285,7 +285,7 @@ fn integration_create_reads_an_external_integration_without_its_user() {
         panic!("expected an external connection integration");
     };
     assert_eq!(integration.guild_id.get(), 1);
-    assert_eq!(&*integration.id, "12345");
+    assert_eq!(integration.id.get(), 12345);
 }
 
 #[test]

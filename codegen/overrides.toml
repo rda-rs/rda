@@ -855,6 +855,7 @@ GuildChannelResponse = [16]
 # discord: discord-api-docs developers/resources/guild.mdx, "Integration
 # Structure" (`id`: snowflake, for every kind of integration).
 "ExternalConnectionIntegrationResponse.id" = "id::IntegrationId"
+"GatewayExternalConnectionIntegrationResponse.id" = "id::IntegrationId"
 "ConnectedAccountIntegrationResponse.id" = "id::IntegrationId"
 # discord: discord-api-docs developers/interactions/receiving-and-responding.mdx
 # (a server installation used in a DM with the bot is "0", not an ID).
@@ -4727,8 +4728,8 @@ channel ([`Guild`](Self::Guild)) or to a group DM
 CreateThreadRequest = """
 The body of a request that starts a thread without an existing message: a
 post in a forum or media channel with its first message
-([`ForumThread`](Self::ForumThread)), or a thread in a text or
-announcement channel ([`TextThreadWithoutMessage`](Self::TextThreadWithoutMessage))."""
+([`Forum`](Self::Forum)), or a thread in a text or announcement channel
+([`Text`](Self::Text))."""
 # discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
 # "Create Guild Scheduled Event" and "Modify Guild Scheduled Event"; the
 # entity type decides which fields are required.
@@ -4747,8 +4748,8 @@ channel ([`Voice`](Self::Voice)) or a location outside Discord
 ExecuteWebhookRequest = """
 The body of a request that sends a message through a webhook: a full
 message with the webhook's name, avatar and thread options
-([`IncomingWebhook`](Self::IncomingWebhook)), or only the message content
-fields ([`IncomingWebhookUpdate`](Self::IncomingWebhookUpdate))."""
+([`Create`](Self::Create)), or only the message content fields
+([`Update`](Self::Update))."""
 # discord: discord-api-docs developers/components/reference.mdx, "Label".
 LabelInputForModalRequest = """
 The input component a label wraps in a modal: a text input, a string,

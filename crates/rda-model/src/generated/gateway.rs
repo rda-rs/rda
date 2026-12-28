@@ -3304,7 +3304,7 @@ pub struct GatewayExternalConnectionIntegration {
     /// ends: 1, 3, 7, 14 or 30.
     pub expire_grace_period: Option<crate::guild::IntegrationExpireGracePeriodType>,
     /// The ID of the integration.
-    pub id: crate::str::Str,
+    pub id: crate::id::IntegrationId,
     /// The name of the integration; `None` when Discord sends `null`.
     pub name: Option<crate::str::Str>,
     /// Whether the integration was revoked.
@@ -3449,7 +3449,7 @@ impl GatewayExternalConnectionIntegration {
                 let mut field_4: Option<
                     crate::guild::IntegrationExpireGracePeriodType,
                 > = None;
-                let mut field_5: Option<crate::str::Str> = None;
+                let mut field_5: Option<crate::id::IntegrationId> = None;
                 let mut field_6: Option<crate::str::Str> = None;
                 let mut field_7: Option<bool> = None;
                 let mut field_8: Option<crate::id::Id<crate::id::marker::RoleMarker>> = None;
@@ -11586,7 +11586,7 @@ impl GatewayIntegration {
                 let mut field_3_0: Option<
                     crate::id::Id<crate::id::marker::IntegrationMarker>,
                 > = None;
-                let mut field_3_1: Option<crate::str::Str> = None;
+                let mut field_3_1: Option<crate::id::IntegrationId> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut field_5: Option<Vec<crate::application::OAuth2Scope>> = None;
                 let mut field_6: Option<crate::guild::IntegrationType> = None;
@@ -11734,7 +11734,7 @@ impl GatewayIntegration {
                                         Some(value) => Some(value),
                                         None => {
                                             crate::de::from_raw_in::<
-                                                crate::str::Str,
+                                                crate::id::IntegrationId,
                                                 A::Error,
                                             >(field_3, cx)?
                                         }

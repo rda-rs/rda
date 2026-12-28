@@ -399,7 +399,7 @@ fn gateway_integration() {
     round_trip::<
         rda_model::gateway::GatewayIntegration,
     >(
-        "{\"account\":{\"id\":\"text\",\"name\":\"text\"},\"enable_emoticons\":true,\"enabled\":true,\"expire_behavior\":0,\"expire_grace_period\":1,\"guild_id\":\"175928847299117063\",\"id\":\"text\",\"name\":\"text\",\"revoked\":true,\"role_id\":\"175928847299117063\",\"subscriber_count\":1,\"synced_at\":\"2026-01-02T03:04:05.678+00:00\",\"syncing\":true,\"type\":\"twitch\"}",
+        "{\"account\":{\"id\":\"text\",\"name\":\"text\"},\"enable_emoticons\":true,\"enabled\":true,\"expire_behavior\":0,\"expire_grace_period\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"name\":\"text\",\"revoked\":true,\"role_id\":\"175928847299117063\",\"subscriber_count\":1,\"synced_at\":\"2026-01-02T03:04:05.678+00:00\",\"syncing\":true,\"type\":\"twitch\"}",
     );
     round_trip::<
         rda_model::gateway::GatewayIntegration,

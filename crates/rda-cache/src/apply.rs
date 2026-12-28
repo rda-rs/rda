@@ -1554,13 +1554,9 @@ pub(crate) fn integration_ids(
         GatewayIntegration::GuildSubscription(integration) => {
             (integration.guild_id, integration.id)
         }
-        // discord: developers/resources/guild.mdx, "Integration Object":
-        // the ID is a snowflake, though the API description types it as a
-        // string for Twitch and YouTube connections.
-        GatewayIntegration::ExternalConnection(integration) => (
-            integration.guild_id,
-            IntegrationId::new(integration.id.parse().ok()?)?,
-        ),
+        GatewayIntegration::ExternalConnection(integration) => {
+            (integration.guild_id, integration.id)
+        }
         _ => return None,
     })
 }

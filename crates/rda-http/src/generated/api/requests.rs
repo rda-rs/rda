@@ -17029,8 +17029,8 @@ impl serde_core::Serialize for AutoModerationActionRequest {
 }
 /// The body of a request that starts a thread without an existing message: a
 /// post in a forum or media channel with its first message
-/// ([`ForumThread`](Self::ForumThread)), or a thread in a text or
-/// announcement channel ([`TextThreadWithoutMessage`](Self::TextThreadWithoutMessage)).
+/// ([`Forum`](Self::Forum)), or a thread in a text or announcement channel
+/// ([`Text`](Self::Text)).
 ///
 /// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
@@ -17375,8 +17375,8 @@ impl serde_core::Serialize for UpdateGuildScheduledEventRequest {
 }
 /// The body of a request that sends a message through a webhook: a full
 /// message with the webhook's name, avatar and thread options
-/// ([`IncomingWebhook`](Self::IncomingWebhook)), or only the message content
-/// fields ([`IncomingWebhookUpdate`](Self::IncomingWebhookUpdate)).
+/// ([`Create`](Self::Create)), or only the message content fields
+/// ([`Update`](Self::Update)).
 ///
 /// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
