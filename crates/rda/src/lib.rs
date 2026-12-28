@@ -334,7 +334,7 @@ pub mod prelude {
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prompt::Paginator;
     pub use crate::interaction::resolved::{
-        CategoryChannel, ForumChannel, Member, Mentionable, ResolvedChannel, TextChannel,
+        CategoryChannel, ForumChannel, Member, Mentionable, ResolvedChannel, TextChannel, Thread,
         UserOrMember, VoiceChannel,
     };
     pub use crate::interaction::router::ErrorCtx;

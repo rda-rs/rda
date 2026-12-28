@@ -28,8 +28,7 @@ what a user can enter, and `Option<T>` makes it optional:
 | `MessageLink` (`rda::model::utils::args`) | Text holding a message link ("Copy Message Link"), read as the server, channel and message IDs |
 | a `#[derive(Choice)]` enum | A fixed list of choices |
 
-The prelude has all of these except `Thread`
-(`use rda::interaction::resolved::Thread;`) and those shown with their path.
+The prelude has all of these except those shown with their path.
 
 Discord sends the users, members, roles, channels and files an option names
 together with the command, so reading them makes no request and needs no

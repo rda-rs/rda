@@ -864,6 +864,24 @@ channel_kind! {
     VoiceChannel: "a voice channel" => [GuildVoice, GuildStageVoice];
     /// A thread named by a CHANNEL option: a public, private or
     /// announcement thread.
+    ///
+    /// The thread that handlers get from the cache, an event or a request is
+    /// another type, [`rda_model::channel::Thread`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// Closes a thread
+    /// #[command(guild_only, permissions = MANAGE_THREADS)]
+    /// async fn close(ctx: Ctx, #[option(desc = "Which one")] thread: Thread) -> Result {
+    ///     thread.id.archive(&ctx).await?;
+    ///     ctx.reply(format!("Closed {}.", thread.id.mention())).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = close;
+    /// ```
     Thread: "a thread" => [PublicThread, PrivateThread, AnnouncementThread];
     /// A forum named by a CHANNEL option: a forum or media channel, whose
     /// posts are threads.
