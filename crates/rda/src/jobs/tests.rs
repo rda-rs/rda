@@ -4,11 +4,14 @@ use std::time::Duration;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, JumpKind, Wall, hours, mins, secs};
 use rda_http::client::Priority;
+use rda_model::timestamp::Timestamp;
 use rda_rt::test::TestClock;
 use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 use tokio::sync::oneshot;
 
 use super::*;
+use crate::context::timestamp;
+use crate::error::Error;
 use crate::store::Store;
 
 /// The first page of the dead jobs.
