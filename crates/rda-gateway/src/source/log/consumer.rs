@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -117,7 +118,9 @@ impl LogConsumerStats {
 ///    acknowledgements.
 ///
 /// A partition whose lease was not renewed within 60% of the TTL is not
-/// read until a renewal succeeds (self-fencing). Progress is written with
+/// read until a renewal succeeds (self-fencing). A store call of these steps
+/// that does not answer is given up before the next renewals are due, so it
+/// does not hold them up. Progress is written with
 /// compare-and-set: once another member took a partition over, this one's
 /// writes fail and it stops reading there.
 ///
@@ -290,7 +293,7 @@ impl EventSource for LogConsumer {
 }
 
 /// Aborts the partition readers of a run that is dropped before it left
-/// the group.
+/// the group, and a write of progress that never returned.
 struct AbortReaders(Arc<Run>);
 
 impl Drop for AbortReaders {
@@ -302,6 +305,14 @@ impl Drop for AbortReaders {
             .unwrap_or_else(PoisonError::into_inner);
         for reader in readers.iter() {
             reader.abort();
+        }
+        let committing = self
+            .0
+            .committing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(committing) = &*committing {
+            committing.abort();
         }
     }
 }
@@ -458,6 +469,16 @@ impl Part {
     }
 }
 
+/// What the rounds of [`Run::assign`] pass on to the next one.
+struct Round {
+    /// When the next renewals are due.
+    next: Mono,
+    /// When the member entry was last written.
+    joined: Boot,
+    /// The partition to look for free ones from.
+    from: u32,
+}
+
 /// A running consumer.
 struct Run {
     config: LogConsumer,
@@ -468,6 +489,8 @@ struct Run {
     /// Tokens not yet dropped, over all partitions.
     outstanding: Arc<AtomicUsize>,
     readers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The task writing progress again; see [`commit_all`](Self::commit_all).
+    committing: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Stops the run: the client stopping it, or [`passing`](Self::passing).
     stop: Cancellation,
     /// The error that ended the run, when trying again could not help.
@@ -508,6 +531,7 @@ impl Run {
                         acks,
                         outstanding: Arc::default(),
                         readers: Mutex::default(),
+                        committing: Mutex::default(),
                         stop: cancel.child(),
                         failed: Mutex::default(),
                     };
@@ -601,21 +625,72 @@ impl Run {
     /// The membership and lease loop; spawns a reader per partition taken.
     async fn assign(self: Arc<Self>, deliveries: Deliveries, cancel: &Cancellation) {
         let every = self.config.lease_ttl / 3;
+        let mut round = Round {
+            next: self.clock.mono(),
+            joined: self.clock.boot(),
+            from: 0,
+        };
         while !cancel.is_cancelled() && !deliveries.is_closed() {
-            if let Err(error) = self.rebalance(&deliveries, cancel).await {
+            // Renewals are due every third of the TTL, however long the rest
+            // of a round takes.
+            round.next = self.clock.mono().saturating_add(every);
+            let assigned = self.rebalance(&deliveries, cancel, &mut round).await;
+            self.publish_owned();
+            if let Err(error) = assigned {
                 let Some(error) = self.passing(error) else {
                     return;
                 };
                 tracing::warn!(%error, "assigning the broker's partitions failed; retrying");
             }
-            let dirty: Vec<Arc<Part>> = self.held().values().cloned().collect();
-            for part in dirty {
-                self.commit(&part).await;
-            }
+            self.commit_all();
             tokio::select! {
                 () = cancel.cancelled() => return,
-                () = self.clock.sleep(every) => {}
+                () = self.clock.sleep_until(round.next) => {}
             }
+        }
+    }
+
+    /// Writes the progress of every partition again whose last write failed,
+    /// in a task of its own: the renewals do not wait for it. Cut off
+    /// instead, a write could reach the store all the same, and the next one
+    /// would then look like another member's. One that never returns keeps
+    /// later ones from starting.
+    fn commit_all(self: &Arc<Self>) {
+        let mut committing = self
+            .committing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if committing.as_ref().is_some_and(|task| !task.is_finished()) {
+            return;
+        }
+        let run = Arc::clone(self);
+        *committing = Some(tokio::spawn(async move {
+            let parts: Vec<Arc<Part>> = run.held().values().cloned().collect();
+            for part in parts {
+                run.commit(&part).await;
+            }
+        }));
+    }
+
+    /// Waits for the store call `call`, at most until `until`.
+    ///
+    /// # Errors
+    ///
+    /// Its error, or that the store is unavailable when it did not answer in
+    /// time.
+    async fn within<T>(
+        &self,
+        until: Mono,
+        call: impl Future<Output = Result<T, StoreError>>,
+    ) -> Result<T, StoreError> {
+        // Biased towards the store, so an answer that is there when the time
+        // is up still counts.
+        tokio::select! {
+            biased;
+            result = call => result,
+            () = self.clock.sleep_until(until) => Err(StoreError::unavailable(
+                "the store did not answer in time",
+            )),
         }
     }
 
@@ -639,7 +714,7 @@ impl Run {
                     "lost a broker partition's lease; stopping there"
                 );
                 part.lost.store(true, Ordering::Release);
-                self.drop_part(&part, false).await;
+                self.drop_part(&part, None).await;
             }
             Renewal::Failed(error) => {
                 failed.get_or_insert(error);
@@ -647,85 +722,63 @@ impl Run {
         }
     }
 
-    /// Renews the member entry and the leases, and moves partitions
-    /// towards this consumer's share.
+    /// Renews the leases and the member entry, and moves partitions towards
+    /// this consumer's share.
+    ///
+    /// Nothing here takes longer than until the next renewals are due: each
+    /// store call is given up in time, so one that never answers (a stalled
+    /// connection) costs its own partition the round, not the leases of the
+    /// others.
     async fn rebalance(
         self: &Arc<Self>,
         deliveries: &Deliveries,
         cancel: &Cancellation,
+        round: &mut Round,
     ) -> Result<(), StoreError> {
-        // A gateway process may have started, or been set up anew, since.
-        self.broker().check_partitions().await?;
-        let members = self.heartbeat(false).await?;
+        let next = round.next;
+        let ttl = self.config.lease_ttl;
+        // Without a member entry of this consumer the others share its
+        // partitions among them: it lets them have the leases.
+        let failed = if self.clock.boot().saturating_duration_since(round.joined) < ttl {
+            self.renew_leases().await
+        } else {
+            None
+        };
+        let asked = self.clock.boot();
+        let members = async {
+            // A gateway process may have started, or been set up anew, since.
+            self.broker().check_partitions().await?;
+            self.heartbeat(false).await
+        };
+        let members = self.within(next, members).await?;
+        round.joined = asked;
         let Some(index) = members.iter().position(|member| *member == self.name) else {
             return Ok(());
         };
         let count = u32::try_from(members.len()).unwrap_or(u32::MAX);
         let index = u32::try_from(index).unwrap_or(0);
         let mine = |partition: u32| partition % count == index;
-        let ttl = self.config.lease_ttl;
-        let (now, asked) = (self.clock.mono(), self.clock.boot());
-        let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
-        let mut renewing = JoinSet::new();
-        let mut failed = None;
-        for part in held {
-            let partition = part.partition;
-            let leaving = {
-                let mut leaving = part.leaving.lock().unwrap_or_else(PoisonError::into_inner);
-                if leaving.is_none() && !mine(partition) {
-                    // Stop the reader at once, even in the middle of a
-                    // batch, and give the partition up once its events
-                    // are handled (or after half a TTL).
-                    *leaving = Some(now.saturating_add(ttl / 2));
-                    part.cancel.cancel();
-                }
-                *leaving
-            };
-            if part.lost.load(Ordering::Acquire) {
-                self.drop_part(&part, false).await;
-                continue;
-            }
-            // Never before the reader stopped, deadline or not: until then
-            // it may still hand out events, and the lease (renewed below
-            // meanwhile) is what keeps the next owner from delivering the
-            // same ones. The reader sets `stopped` before it returns, so
-            // once it is seen no event can be added to `in_flight`.
-            let stopped = part.stopped.load(Ordering::Acquire);
-            let idle = part.in_flight.load(Ordering::Acquire) == 0;
-            if let Some(deadline) = leaving
-                && stopped
-                && (idle || now >= deadline)
-            {
-                self.drop_part(&part, true).await;
-                continue;
-            }
-            let lease = part.hold().lease().clone();
-            // Side by side: one after another, the renewals of many
-            // partitions could take longer than the leases last.
-            while renewing.len() >= RENEWALS {
-                self.renewed(renewing.join_next().await, &mut failed).await;
-            }
-            let leases = Arc::clone(&self.broker().leases);
-            let _ = renewing.spawn(async move { (leases.renew(&lease, ttl).await, part, asked) });
-        }
-        while !renewing.is_empty() {
-            self.renewed(renewing.join_next().await, &mut failed).await;
-        }
-        if let Some(error) = failed {
-            return Err(error);
-        }
-        for partition in (0..self.broker().partitions).filter(|&p| mine(p)) {
+        self.give_up_others(mine, next).await;
+        let partitions = self.broker().partitions;
+        let from = round.from;
+        for partition in (from..partitions).chain(0..from).filter(|&p| mine(p)) {
             if self.held().contains_key(&partition) {
                 continue;
+            }
+            // The renewals come first; the rest is taken after them.
+            if self.clock.mono() >= next {
+                break;
             }
             // Before the call, like a renewal: the lease runs from some time
             // before the answer, which can take long.
             let asked = self.clock.boot();
-            let lease = self
-                .broker()
-                .leases
-                .acquire(&self.lease_key(partition), &self.name, ttl)
-                .await?;
+            let key = self.lease_key(partition);
+            let lease = self.broker().leases.acquire(&key, &self.name, ttl);
+            // One whose lease cannot be taken does not keep the ones after it
+            // from this consumer for good: the next round starts there.
+            let lease = self.within(next, lease).await.inspect_err(|_| {
+                round.from = (partition + 1) % partitions;
+            })?;
             let Some(lease) = lease else { continue };
             tracing::debug!(partition, fence = lease.fence, "took a broker partition");
             let part = Arc::new(Part {
@@ -748,20 +801,90 @@ impl Run {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(reader);
         }
-        self.publish_owned();
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
-    /// Stops reading `part`, commits its progress (when `graceful`), gives
-    /// up its lease and tells the hooks.
+    /// Renews the leases held now and drops the partitions that were lost;
+    /// the first failure, if one could not be renewed.
+    ///
+    /// Each renewal has half the time between two rounds, which leaves the
+    /// other half for the rest of the round.
+    async fn renew_leases(self: &Arc<Self>) -> Option<StoreError> {
+        let ttl = self.config.lease_ttl;
+        let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        let mut renewing = JoinSet::new();
+        let mut failed = None;
+        for part in held {
+            if part.lost.load(Ordering::Acquire) {
+                self.drop_part(&part, None).await;
+                continue;
+            }
+            // Side by side: one after another, the renewals of many
+            // partitions could take longer than the leases last.
+            while renewing.len() >= RENEWALS {
+                self.renewed(renewing.join_next().await, &mut failed).await;
+            }
+            let run = Arc::clone(self);
+            let _ = renewing.spawn(async move {
+                let lease = part.hold().lease().clone();
+                let asked = run.clock.boot();
+                let until = run.clock.mono().saturating_add(ttl / 6);
+                let renewal = run.broker().leases.renew(&lease, ttl);
+                let answer = run.within(until, renewal).await;
+                (answer, part, asked)
+            });
+        }
+        while !renewing.is_empty() {
+            self.renewed(renewing.join_next().await, &mut failed).await;
+        }
+        failed
+    }
+
+    /// Stops reading the partitions held that are not `mine` any more, and
+    /// gives up those whose events are handled, waiting for the store until
+    /// `next`.
+    async fn give_up_others(&self, mine: impl Fn(u32) -> bool, next: Mono) {
+        let now = self.clock.mono();
+        let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
+        for part in held {
+            let leaving = {
+                let mut leaving = part.leaving.lock().unwrap_or_else(PoisonError::into_inner);
+                if leaving.is_none() && !mine(part.partition) {
+                    // Stop the reader at once, even in the middle of a
+                    // batch, and give the partition up once its events
+                    // are handled (or after half a TTL).
+                    *leaving = Some(now.saturating_add(self.config.lease_ttl / 2));
+                    part.cancel.cancel();
+                }
+                *leaving
+            };
+            // Never before the reader stopped, deadline or not: until then
+            // it may still hand out events, and the lease (renewed
+            // meanwhile) is what keeps the next owner from delivering the
+            // same ones. The reader sets `stopped` before it returns, so
+            // once it is seen no event can be added to `in_flight`.
+            let stopped = part.stopped.load(Ordering::Acquire);
+            let idle = part.in_flight.load(Ordering::Acquire) == 0;
+            if let Some(deadline) = leaving
+                && stopped
+                && (idle || now >= deadline)
+            {
+                self.drop_part(&part, Some(next)).await;
+            }
+        }
+    }
+
+    /// Stops reading `part` and tells the hooks. With a time in `graceful`
+    /// it also commits its progress and gives up its lease, waiting for the
+    /// store until then.
     ///
     /// A graceful drop must only happen once the partition's reader has
     /// stopped: the commit it writes then covers exactly the events handed
     /// out, so the next owner resumes right after the last one handled.
-    async fn drop_part(&self, part: &Arc<Part>, graceful: bool) {
+    async fn drop_part(&self, part: &Arc<Part>, graceful: Option<Mono>) {
         part.cancel.cancel();
         self.held().remove(&part.partition);
-        if graceful {
+        if let Some(until) = graceful {
             {
                 // Events claimed as handed out but never handed out (the
                 // rest of a batch the reader stopped in) are no delivery
@@ -772,9 +895,13 @@ impl Run {
                     progress.changes += 1;
                 }
             }
-            self.commit(part).await;
+            let commit = async { Ok(self.commit(part).await) };
+            if let Err(error) = self.within(until, commit).await {
+                tracing::warn!(%error, partition = part.partition, "cannot commit broker progress; the next owner handles some events again");
+            }
             let lease = part.hold().lease().clone();
-            if let Err(error) = self.broker().leases.release(&lease).await {
+            let release = self.broker().leases.release(&lease);
+            if let Err(error) = self.within(until, release).await {
                 tracing::warn!(%error, partition = part.partition, "cannot release a partition lease");
             }
         }
@@ -1403,12 +1530,14 @@ impl Run {
         for reader in readers {
             let _ = reader.await;
         }
+        // The leases are over by then anyway.
+        let until = self.clock.mono().saturating_add(self.config.lease_ttl);
         let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
         for part in held {
             let graceful = !part.lost.load(Ordering::Acquire);
-            self.drop_part(&part, graceful).await;
+            self.drop_part(&part, graceful.then_some(until)).await;
         }
-        if let Err(error) = self.heartbeat(true).await {
+        if let Err(error) = self.within(until, self.heartbeat(true)).await {
             tracing::warn!(%error, "cannot leave the broker's member list; it expires by itself");
         }
         tracing::info!(consumer = %self.name, "left the broker");

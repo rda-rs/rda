@@ -16,7 +16,7 @@ use rda_gateway::source::{Deliveries, Delivery, EventSource};
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
-use rda_store::{Expect, Kv, Memory};
+use rda_store::{Expect, Kv, LeaseStore, Memory};
 use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
@@ -349,48 +349,100 @@ async fn a_suspend_uses_up_the_lease_of_a_partition() {
     let _ = task.await;
 }
 
-/// A lease whose answer took long counts from the request: most of it is
-/// over when the consumer learns of it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+/// A store call that never answers costs its own partition, not the leases
+/// of the others.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_hangs_for_one_partition_does_not_stop_the_renewals() {
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+    let store = Memory::new(Arc::clone(&clock));
+    let leases = Arc::new(FlakyLeases::new(
+        Arc::new(store.clone()),
+        Arc::clone(&clock),
+    ));
+    let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
+        .partitions(3)
+        .clock(Arc::clone(&clock));
+    // The first partition can never be taken.
+    let key = |partition: u32| format!("broker:bot:partition:{partition}");
+    leases.answer_for(&key(0), LeaseCall::Acquire, LeaseAnswer::Never);
+    let consumer = broker
+        .consumer("bot")
+        .name("a")
+        .lease_ttl(Duration::from_secs(15));
+    let stats = consumer.stats();
+    let (sender, mut receiver) = Deliveries::channel(8);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+    let taken = async |partition: u32| leases.current(&key(partition)).await.unwrap();
+
+    clock.sleep(Duration::from_secs(12)).await;
+    assert_eq!(stats.partitions(), 2, "the others are taken all the same");
+    let fence = taken(1).await.expect("held").fence;
+    clock.sleep(Duration::from_secs(60)).await;
+    let lease = taken(1).await.expect("still held");
+    assert_eq!(lease.fence, fence, "it never lapsed");
+
+    // Neither do renewals that hang for the third one.
+    leases.answer_for(&key(2), LeaseCall::Renew, LeaseAnswer::Never);
+    clock.sleep(Duration::from_secs(60)).await;
+    let lease = taken(1).await.expect("still held");
+    assert_eq!(lease.fence, fence, "it never lapsed");
+    assert!(taken(2).await.is_none(), "the third one lapsed");
+    let mut event = conformance::envelope(1, 1);
+    event.partition = 1;
+    broker.publish(&[event]).await.expect("published");
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
+
+    // The consumer can still leave.
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
+    assert!(taken(1).await.is_none(), "given up");
+}
+
+/// A lease whose answer took long counts from the request, not from when the
+/// consumer learns of it.
+#[tokio::test(start_paused = true)]
 async fn a_lease_answered_late_is_not_relied_on() {
-    let clock = clock();
+    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
     let store = Memory::new(Arc::clone(&clock));
     let leases = Arc::new(FlakyLeases::new(
         Arc::new(store.clone()),
         Arc::clone(&clock),
     ));
     leases.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
-    let late = LeaseAnswer::Late(Duration::from_millis(1_400));
+    let late = LeaseAnswer::Late(Duration::from_secs(9));
     leases.answer(LeaseCall::Acquire, late);
     let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
         .partitions(1)
         .clock(Arc::clone(&clock));
-    broker
-        .publish(&[conformance::envelope(1, 1)])
-        .await
-        .expect("published");
+    let event = |seq| [conformance::envelope(seq, 1)];
+    broker.publish(&event(1)).await.expect("published");
     let consumer = broker
         .consumer("bot")
         .name("a")
-        .lease_ttl(Duration::from_secs(2));
+        .lease_ttl(Duration::from_secs(30));
     let stats = consumer.stats();
     let (sender, mut receiver) = Deliveries::channel(1);
     let cancel = Cancellation::new();
     let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
 
-    // Taken at 0 s, known at 1.4 s: past the 1.2 s it may be relied on.
+    // Taken at 0 s and known at 9 s, it may be relied on until 18 s, not 27 s.
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
+    clock.sleep(Duration::from_secs(10)).await;
+    broker.publish(&event(2)).await.expect("published");
     tokio::select! {
         delivery = receiver.recv() => panic!(
             "event {:?} was handed out on a lease that may have run out",
             delivery.map(|delivery| delivery.envelope.seq)
         ),
-        () = clock.sleep(Duration::from_millis(2_200)) => {}
+        () = clock.sleep(Duration::from_secs(6)) => {}
     }
     assert_eq!(stats.fenced(), 1);
     // The store is well again: the partition is renewed or taken anew.
     leases.answer(LeaseCall::Acquire, LeaseAnswer::Normal);
     leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
-    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 2);
     cancel.cancel();
     drop(receiver);
     let _ = task.await;
