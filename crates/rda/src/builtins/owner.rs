@@ -651,10 +651,10 @@ fn servers_message(
                 format!("{} members", server.members)
             }
         });
-        let name: String = rda_model::format::escape_markdown(&server.name)
-            .chars()
-            .take(100)
-            .collect();
+        // Cut before escaping: a cut after it could end in a lone `\`, which
+        // would escape the end of the bold text.
+        let name: String = server.name.chars().take(100).collect();
+        let name = rda_model::format::escape_markdown(&name);
         let line = format!("\n{}. **{name}**: {members}", place + 1);
         if message.chars().count() + line.chars().count() > budget {
             break;
@@ -786,6 +786,16 @@ mod tests {
             servers_message(&translator, servers, Total::Exact(3), true),
             "I am in 3 servers.\n1. **Big \\*one\\***: 5000 members\n2. **Mid**: 40 members\n\
              3. **Small**: 1 member"
+        );
+    }
+
+    #[test]
+    fn a_long_server_name_is_cut_before_it_is_escaped() {
+        let servers = vec![server(&"*".repeat(99), 2)];
+        let message = servers_message(&Translator::default(), servers, Total::Exact(1), true);
+        assert_eq!(
+            message,
+            format!("I am in 1 server.\n1. **{}**: 2 members", "\\*".repeat(99))
         );
     }
 
