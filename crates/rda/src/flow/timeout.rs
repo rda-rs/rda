@@ -7,9 +7,8 @@ use rda_store::{Expect, StoreErrorKind};
 
 use super::record::{Record, Status};
 use super::turn::{LATE_CLICKS, record_key};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
-use crate::store::Store;
 
 /// The job that ends flows whose prompt was not answered in time.
 ///
@@ -52,9 +51,8 @@ impl JobHandler for FlowTimeouts {
     }
 
     fn run(&self, ctx: JobCtx, (id, turn): (String, u32)) -> BoxFuture<'static, Result> {
-        let store = ctx.jobs().store().clone();
-        let http = ctx.http().clone();
-        Box::pin(async move { expire(&store, &http, &id, turn).await })
+        let (jobs, http) = (ctx.jobs().clone(), ctx.http().clone());
+        Box::pin(async move { expire(&jobs, &http, &id, turn).await })
     }
 }
 
@@ -76,7 +74,8 @@ pub(super) async fn schedule(jobs: Option<&Jobs>, id: &str, turn: u32, at: rda_b
 
 /// Ends instance `id` if it still waits for prompt `turn` past its
 /// deadline, and removes the prompt's components.
-async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
+async fn expire(jobs: &Jobs, http: &Http, id: &str, turn: u32) -> Result {
+    let store = jobs.store();
     let key = record_key(id);
     let Some(entry) = store.kv().get(&key).await? else {
         return Ok(());
@@ -89,10 +88,17 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
         // ended otherwise, in the meantime.
         return Ok(());
     }
-    if store.clock().wall() < record.deadline {
-        return Err(Error::internal(
-            "the flow's timeout ran before its deadline",
-        ));
+    let left = record
+        .deadline
+        .checked_duration_since(store.clock().wall())
+        .filter(|left| !left.is_zero());
+    if let Some(left) = left {
+        // The deadline is a time of this host's clock and the job was due by
+        // the store's: one that is ahead starts it early.
+        jobs.enqueue_as::<FlowTimeouts>((id.to_owned(), turn))
+            .after(left)
+            .await?;
+        return Ok(());
     }
     record.status = Status::TimedOut;
     record.pending = None;
@@ -124,7 +130,72 @@ async fn expire(store: &Store, http: &Http, id: &str, turn: u32) -> Result {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use rda_base::time::{Clock as _, Wall};
+    use rda_rt::test::TestClock;
+    use rda_store::queue::JobState;
+
+    use super::super::record::{Pending, StepKind};
     use super::*;
+    use crate::store::Store;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_that_runs_early_waits_for_the_deadline() {
+        let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
+        let jobs = Jobs::new(store.clone()).register(FlowTimeouts);
+        let http = Http::new(rda_model::secret::Token::new("token").unwrap());
+        let deadline = clock.wall().saturating_add(Duration::from_secs(30));
+        let record = Record {
+            name: "ticket".to_owned(),
+            version: 1,
+            owner: None,
+            status: Status::Running,
+            turn: 2,
+            deadline,
+            expires: deadline,
+            channel: None,
+            message: None,
+            input: Vec::new(),
+            pending: Some(Pending {
+                key: "plan".to_owned(),
+                kind: StepKind::Ask,
+            }),
+            journal: Vec::new(),
+            trace: None,
+            shown: 2,
+            since: 2,
+            answered_by: None,
+            private: false,
+            fresh: false,
+        };
+        let key = record_key("AAAAAAAAAAA");
+        let kv = store.kv();
+        kv.put(&key, record.encode(), None, Expect::Any)
+            .await
+            .unwrap();
+        let status = async || {
+            let entry = kv.get(&key).await.unwrap().unwrap();
+            Record::decode(&entry.value).unwrap().status
+        };
+
+        // As when the clock of the store is half a minute ahead.
+        expire(&jobs, &http, "AAAAAAAAAAA", 2).await.unwrap();
+        assert_eq!(status().await, Status::Running);
+        let waiting = store.queues().list(crate::jobs::QUEUE, 10).await.unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert!(
+            matches!(waiting[0].state, JobState::Waiting { run_at, .. } if run_at == deadline),
+            "{:?}",
+            waiting[0].state
+        );
+
+        clock.advance(Duration::from_secs(30)).await;
+        expire(&jobs, &http, "AAAAAAAAAAA", 2).await.unwrap();
+        assert_eq!(status().await, Status::TimedOut);
+    }
 
     #[test]
     fn timeouts_of_the_released_version_are_read_and_written() {
