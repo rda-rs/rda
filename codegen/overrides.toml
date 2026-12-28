@@ -114,6 +114,7 @@ nullable = [
     "ChannelFollowerWebhookResponse.name",
     "EmojiResponse.available",
     "EntitlementResponse.user_id",
+    "GuildAuditLogEntryCreate.action_type",
     "ExternalConnectionIntegrationResponse.user",
     "GroupDMInviteResponse.channel",
     "GuildChannelLocation.guild_id",
@@ -466,8 +467,9 @@ create_linked_lobby_guild_invite_for_self = "create_my_lobby_guild_invite"
 create_linked_lobby_guild_invite_for_user = "create_lobby_guild_invite"
 edit_lobby = "update_lobby"
 edit_lobby_channel_link = "update_lobby_channel_link"
-get_active_guild_threads = "list_active_guild_threads"
+get_active_guild_threads = "list_guild_active_threads"
 get_answer_voters = "list_poll_answer_voters"
+get_application_role_connections_metadata = "list_application_role_connections_metadata"
 get_entitlements = "list_entitlements"
 get_guild_join_requests = "list_guild_join_requests"
 get_guild_webhooks = "list_guild_webhooks"
@@ -951,17 +953,30 @@ guild_role_member_counts = "Role"
 # Structure" (`type`); developers/resources/auto-moderation.mdx, "Action
 # Metadata" (`duration_seconds`); developers/resources/guild.mdx, "Onboarding
 # Prompt Structure" (`type`); developers/resources/guild-scheduled-event.mdx,
-# "Field Requirements By Entity Type" (`channel_id`, `scheduled_end_time`).
+# "Field Requirements By Entity Type" (`channel_id`, `scheduled_end_time`) and
+# "Guild Scheduled Event Recurrence Rule Structure" (`interval`);
+# developers/resources/auto-moderation.mdx, "Create Auto Moderation Rule"
+# (`actions`, and `trigger_metadata` for the triggers that need it);
+# developers/resources/channel.mdx, "Group DM Add Recipient" (`access_token`).
 # The decision on a join request (`action`) is in the schema only; a request
 # without it decides nothing.
 [request_required]
 "action_guild_join_request.action" = true
+"add_group_dm_user.access_token" = true
 "BotAccountPatchRequest.username" = false
 "ChannelPermissionOverwriteRequest.type" = true
+"DefaultKeywordListUpsertRequest.actions" = true
 "ExternalScheduledEventCreateRequest.scheduled_end_time" = true
+"KeywordUpsertRequest.actions" = true
+"KeywordUpsertRequest.trigger_metadata" = true
+"MLSpamUpsertRequest.actions" = true
+"MentionSpamUpsertRequest.actions" = true
+"MentionSpamUpsertRequest.trigger_metadata" = true
+"RecurrenceRule.interval" = true
 "StageScheduledEventCreateRequest.channel_id" = true
 "UpdateOnboardingPromptRequest.type" = true
 "UserCommunicationDisabledActionMetadata.duration_seconds" = true
+"UserProfileUpsertRequest.actions" = true
 "VoiceScheduledEventCreateRequest.channel_id" = true
 "set_channel_permission_overwrite.type" = true
 
@@ -3575,7 +3590,6 @@ characters); `None` when Discord's default text is shown."""
 "AuditLogEntryResponse.action_type" = """
 What kind of action the entry records, such as a member ban or a channel
 update; `None` when Discord sends `null`, which some entries do."""
-"GuildAuditLogEntryCreate.action_type" = "What kind of action the entry records, such as a member ban or a channel update."
 "AuditLogEntryResponse.user_id" = "The ID of the user or application that made the change; `None` when Discord gives none."
 "AuditLogEntryResponse.target_id" = """
 The ID of what the action changed, such as a user, role, channel or
@@ -4748,8 +4762,9 @@ channel ([`Voice`](Self::Voice)) or a location outside Discord
 ExecuteWebhookRequest = """
 The body of a request that sends a message through a webhook: a full
 message with the webhook's name, avatar and thread options
-([`Create`](Self::Create)), or only the message content fields
-([`Update`](Self::Update))."""
+([`Create`](Self::Create)), or the content fields an edit has
+([`Update`](Self::Update)). Both send a new message; to change one, use
+[`Api::update_webhook_message`](crate::client::Api::update_webhook_message)."""
 # discord: discord-api-docs developers/components/reference.mdx, "Label".
 LabelInputForModalRequest = """
 The input component a label wraps in a modal: a text input, a string,

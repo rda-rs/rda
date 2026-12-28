@@ -32,12 +32,17 @@ requires and the setters take the rest. A value Discord fixes, mostly the
 `type`, is already filled in:
 
 ```rust
-use rda::http::api::{BlockMessageAction, CreateKeywordRuleRequest};
+use rda::http::api::{BlockMessageAction, CreateKeywordRuleRequest, KeywordTriggerMetadata};
 use rda::model::automod::AutomodEventType;
 # let (http, guild): (Http, GuildId) = any();
 
-let rule = CreateKeywordRuleRequest::new(AutomodEventType::MessageSend, "No spoilers")
-    .actions([BlockMessageAction::new()]);
+let rule = CreateKeywordRuleRequest::new(
+    AutomodEventType::MessageSend,
+    "No spoilers",
+    [BlockMessageAction::new()],
+    KeywordTriggerMetadata::new().keyword_filter(["spoiler"]),
+)
+.enabled(true);
 http.api().create_auto_moderation_rule(guild, rule.into()).await?;
 ```
 

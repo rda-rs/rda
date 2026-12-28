@@ -117,7 +117,7 @@ async fn sync(
 ) -> u8 {
     let registered: Vec<RoleConnectionMetadata> = match http
         .api()
-        .get_application_role_connections_metadata(application)
+        .list_application_role_connections_metadata(application)
         .await
     {
         Ok(items) => items.iter().map(RoleConnectionMetadata::from).collect(),

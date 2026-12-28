@@ -383,8 +383,7 @@ impl CreateScheduledEvent {
     ///
     /// let start = Timestamp::parse("2027-01-06T18:00:00Z").unwrap();
     /// // Every other Wednesday.
-    /// let rule = RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, start)
-    ///     .interval(2)
+    /// let rule = RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, 2, start)
     ///     .by_weekday([RecurrenceRuleWeekday::Wednesday]);
     /// # let _ = rule;
     /// ```

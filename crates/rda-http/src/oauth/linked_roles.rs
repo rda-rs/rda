@@ -436,7 +436,7 @@ impl<'a> Api<'a> {
     /// The records replace all existing ones: records left out are deleted,
     /// and an empty list removes them all. To add one, read the current
     /// records with
-    /// [`get_application_role_connections_metadata`](Api::get_application_role_connections_metadata)
+    /// [`list_application_role_connections_metadata`](Api::list_application_role_connections_metadata)
     /// and convert them with `RoleConnectionMetadata::from`.
     ///
     /// # Errors

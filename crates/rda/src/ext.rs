@@ -3166,7 +3166,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// listed per channel with
     /// [`Http::public_archived_threads`](rda_http::client::Http::public_archived_threads).
     ///
-    /// Lower-level equivalent: [`Api::list_active_guild_threads`](rda_http::client::Api::list_active_guild_threads).
+    /// Lower-level equivalent: [`Api::list_guild_active_threads`](rda_http::client::Api::list_guild_active_threads).
     ///
     /// # Examples
     ///
@@ -5278,7 +5278,7 @@ impl GuildIdExt for GuildId {
 
     fn active_threads(self, via: &impl AsHttp) -> BoxFuture<'static, Result<Threads>> {
         let http = via.as_http().clone();
-        Box::pin(async move { Ok(http.api().list_active_guild_threads(self).await?) })
+        Box::pin(async move { Ok(http.api().list_guild_active_threads(self).await?) })
     }
 
     fn edit_member(self, via: &impl AsHttp, user: impl Into<UserId>) -> EditMember {

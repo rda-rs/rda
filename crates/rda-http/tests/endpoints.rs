@@ -265,7 +265,7 @@ async fn bodies_are_sent_as_json_without_unset_fields() {
 
 #[test]
 fn the_only_value_a_field_can_have_is_filled_in() {
-    use rda_http::api::{BlockMessageAction, CreateKeywordRuleRequest};
+    use rda_http::api::{BlockMessageAction, CreateKeywordRuleRequest, KeywordTriggerMetadata};
     use rda_model::automod::AutomodEventType;
 
     assert_eq!(
@@ -273,10 +273,15 @@ fn the_only_value_a_field_can_have_is_filled_in() {
         r#"{"type":1}"#
     );
     // The field with a choice stays a parameter.
-    let rule = CreateKeywordRuleRequest::new(AutomodEventType::MessageSend, "No spoilers");
+    let rule = CreateKeywordRuleRequest::new(
+        AutomodEventType::MessageSend,
+        "No spoilers",
+        [BlockMessageAction::new()],
+        KeywordTriggerMetadata::new().keyword_filter(["spoiler"]),
+    );
     assert_eq!(
         serde_json::to_string(&rule).unwrap(),
-        r#"{"event_type":1,"name":"No spoilers","trigger_type":1}"#
+        r#"{"actions":[{"type":1}],"event_type":1,"name":"No spoilers","trigger_metadata":{"keyword_filter":["spoiler"]},"trigger_type":1}"#
     );
 }
 

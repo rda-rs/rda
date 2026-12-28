@@ -113,7 +113,10 @@ impl AuditQuery {
     pub fn matches(&self, entry: &GuildAuditLogEntryCreate) -> bool {
         entry.guild_id == self.guild
             && (self.target.is_none() || entry.target_id == self.target)
-            && self.actions.contains(&entry.action_type)
+            && entry
+                .action_type
+                .as_ref()
+                .is_some_and(|action| self.actions.contains(action))
     }
 }
 
@@ -360,7 +363,7 @@ impl AuditSubject for GuildMemberUpdate {
             );
             #[cfg(not(feature = "cache"))]
             let (old_roles, old): (Option<&[RoleId]>, Option<Value>) = (None, None);
-            if entry.action_type == AuditLogActionType::MemberRoleUpdate {
+            if entry.action_type == Some(AuditLogActionType::MemberRoleUpdate) {
                 return roles_fit(entry, &new.roles, old_roles);
             }
             let mut now = json!({
@@ -576,7 +579,10 @@ struct Lookup {
 impl Lookup {
     fn accepts(&self, entry: &GuildAuditLogEntryCreate) -> bool {
         entry.guild_id == self.guild
-            && self.actions.contains(&entry.action_type)
+            && entry
+                .action_type
+                .as_ref()
+                .is_some_and(|action| self.actions.contains(action))
             && (self.target.is_none() || entry.target_id == self.target)
             && self
                 .filter

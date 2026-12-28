@@ -506,7 +506,10 @@ need none of it.
   the setter is gone: the kind of a `ChannelPermissionOverwriteRequest` and of
   an onboarding prompt, the duration of a
   `UserCommunicationDisabledActionMetadata`, the `action` on a join request,
-  the channel of a stage or voice event and the end of an external event. An
+  the channel of a stage or voice event, the end of an external event, the
+  `actions` of an AutoMod rule and what its trigger looks for, the `interval`
+  of a `RecurrenceRule` and the `access_token` of somebody added to a group
+  DM. An
   external event no longer has a `channel_id` to set.
 - **Request types that no method takes are gone** from `rda::http::api`, about
   50 of them: the types for the components of a message or form
@@ -526,7 +529,8 @@ need none of it.
   `PlaceholderId` instead of a number.
 - **The endpoints of `Http::api` and their request types have names of one
   pattern**: `get_` for one thing and `list_` for several, `create_`,
-  `update_`, `delete_` and `search_`, then the thing. The body of a method is
+  `update_`, `delete_` and `search_`, then the thing; `set_` replaces a whole
+  value, such as a permission overwrite. The body of a method is
   its name with `Request`, such as `CreateMessageRequest` for
   `create_message`. This changes only names, so replacing them is enough.
   `OAuthHttp::get_lobby_messages` is `list_lobby_messages`, too. The methods
@@ -549,8 +553,9 @@ need none of it.
   | `create_linked_lobby_guild_invite_for_user` | `create_lobby_guild_invite` |
   | `edit_lobby` | `update_lobby` |
   | `edit_lobby_channel_link` | `update_lobby_channel_link` |
-  | `get_active_guild_threads` | `list_active_guild_threads` |
+  | `get_active_guild_threads` | `list_guild_active_threads` |
   | `get_answer_voters` | `list_poll_answer_voters` |
+  | `get_application_role_connections_metadata` | `list_application_role_connections_metadata` |
   | `get_entitlements` | `list_entitlements` |
   | `get_guild_join_requests` | `list_guild_join_requests` |
   | `get_guild_webhooks` | `list_guild_webhooks` |
@@ -655,6 +660,8 @@ need none of it.
   `GetEntitlements` is `ListEntitlements`.
   The warning about a deprecated field and the `item` label of
   `deprecated_usage_total` have the new names, too.
+- `action_type` of the `GuildAuditLogEntryCreate` event is an `Option`, as in
+  the audit log itself, so an entry without one no longer costs the event.
 
 ### Added
 

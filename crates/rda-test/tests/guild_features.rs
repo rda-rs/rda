@@ -201,7 +201,8 @@ async fn recurrence_rules_are_checked_against_what_discord_accepts() {
     let guild = GuildId::new(9).unwrap();
     let event = ScheduledEventId::new(12).unwrap();
     let start = time("2027-01-01T18:00:00Z");
-    let rule = |frequency| RecurrenceRule::new(frequency, start);
+    let rule = |frequency| RecurrenceRule::new(frequency, 1, start);
+    let every = |interval, frequency| RecurrenceRule::new(frequency, interval, start);
     let create = |rule: RecurrenceRule| {
         guild
             .create_scheduled_event(&http, "Meetup", start, EventLocation::external("Hall"))
@@ -218,9 +219,7 @@ async fn recurrence_rules_are_checked_against_what_discord_accepts() {
             Day::Wednesday,
             Day::Thursday,
         ]),
-        rule(Frequency::Weekly)
-            .interval(2)
-            .by_weekday([Day::Wednesday]),
+        every(2, Frequency::Weekly).by_weekday([Day::Wednesday]),
         rule(Frequency::Monthly).by_n_weekday([ByNWeekday::new(Day::Wednesday, 4)]),
         rule(Frequency::Yearly)
             .by_month([Month::July])
@@ -245,8 +244,8 @@ async fn recurrence_rules_are_checked_against_what_discord_accepts() {
         rule(Frequency::Weekly)
             .by_weekday([Day::Monday])
             .by_n_weekday([ByNWeekday::new(Day::Monday, 1)]),
-        rule(Frequency::Daily).interval(2),
-        rule(Frequency::Weekly).interval(3),
+        every(2, Frequency::Daily),
+        every(3, Frequency::Weekly),
     ];
     for rule in refused {
         let error = create(rule).await.unwrap_err();

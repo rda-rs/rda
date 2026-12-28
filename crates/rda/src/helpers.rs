@@ -211,7 +211,7 @@ mod refresh {
                 .map_err(failed(false))?;
             let threads = http
                 .api()
-                .list_active_guild_threads(guild)
+                .list_guild_active_threads(guild)
                 .await
                 .map_err(failed(false))?;
             let current_member = match cache.current_user_id() {

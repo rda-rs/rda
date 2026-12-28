@@ -69,7 +69,7 @@ use rda::model::scheduled_event::{RecurrenceRuleFrequency, RecurrenceRuleWeekday
 guild
     .create_scheduled_event(&ctx, "Game night", start, EventLocation::Voice(lounge))
     .recurrence(
-        RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, start)
+        RecurrenceRule::new(RecurrenceRuleFrequency::Weekly, 1, start)
             .by_weekday([RecurrenceRuleWeekday::Friday]),
     )
     .await?;

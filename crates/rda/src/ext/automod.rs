@@ -501,9 +501,6 @@ macro_rules! apply {
     ($body:expr, $checked:expr) => {{
         let mut body = $body;
         let checked = $checked;
-        if let Some(actions) = checked.actions {
-            body = body.actions(actions);
-        }
         if let Some(enabled) = checked.enabled {
             body = body.enabled(enabled);
         }
@@ -624,7 +621,8 @@ impl IntoFuture for CreateAutoModRule {
             }
             let trigger = self.trigger;
             trigger.check()?;
-            let (checked, extra) = self.settings.check(Some(trigger.kind))?;
+            let (mut checked, extra) = self.settings.check(Some(trigger.kind))?;
+            let actions = checked.actions.take().unwrap_or_default();
             // discord: developers/resources/auto-moderation.mdx, "Auto
             // Moderation Permission Requirements" (MANAGE_GUILD).
             self.gate
@@ -640,8 +638,7 @@ impl IntoFuture for CreateAutoModRule {
             let name = self.name;
             let body: CreateAutoModerationRuleRequest = match trigger.kind {
                 AutomodTriggerType::Keyword => apply!(
-                    CreateKeywordRuleRequest::new(event, name)
-                        .trigger_metadata(trigger.keyword_metadata()),
+                    CreateKeywordRuleRequest::new(event, name, actions, trigger.keyword_metadata()),
                     checked
                 )
                 .into(),
@@ -649,23 +646,33 @@ impl IntoFuture for CreateAutoModRule {
                     CreateDefaultKeywordListRuleRequest::new(
                         event,
                         name,
+                        actions,
                         trigger.preset_metadata()
                     ),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::MentionSpam => apply!(
-                    CreateMentionSpamRuleRequest::new(event, name)
-                        .trigger_metadata(trigger.mention_metadata()),
+                    CreateMentionSpamRuleRequest::new(
+                        event,
+                        name,
+                        actions,
+                        trigger.mention_metadata()
+                    ),
                     checked
                 )
                 .into(),
                 AutomodTriggerType::UserProfile => apply!(
-                    CreateUserProfileRuleRequest::new(event, name, trigger.profile_metadata()),
+                    CreateUserProfileRuleRequest::new(
+                        event,
+                        name,
+                        actions,
+                        trigger.profile_metadata()
+                    ),
                     checked
                 )
                 .into(),
-                _ => apply!(CreateMlSpamRuleRequest::new(event, name), checked).into(),
+                _ => apply!(CreateMlSpamRuleRequest::new(event, name, actions), checked).into(),
             };
             let mut request = self
                 .http
@@ -792,12 +799,16 @@ impl IntoFuture for EditAutoModRule {
                 trigger.check()?;
             }
             let kind = self.trigger.as_ref().map(AutoModTrigger::kind);
-            let (checked, extra) = self.settings.check(kind)?;
+            let (mut checked, extra) = self.settings.check(kind)?;
+            let actions = checked.actions.take();
             self.gate
                 .guild(self.guild, Permissions::MANAGE_GUILD | extra)?;
             macro_rules! partial {
                 ($body:expr) => {{
                     let mut body = apply!($body, checked);
+                    if let Some(actions) = actions {
+                        body = body.actions(actions);
+                    }
                     if let Some(name) = self.name {
                         body = body.name(name);
                     }

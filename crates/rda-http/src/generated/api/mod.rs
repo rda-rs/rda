@@ -3160,7 +3160,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn get_application_role_connections_metadata(
+    pub fn list_application_role_connections_metadata(
         self,
         application_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
     ) -> crate::request::Request<
@@ -7281,7 +7281,7 @@ impl<'a> crate::client::Api<'a> {
     ///
     /// Awaiting it fails with an [`HttpError`](crate::error::HttpError) when
     /// Discord rejects the request or cannot be reached.
-    pub fn list_active_guild_threads(
+    pub fn list_guild_active_threads(
         self,
         guild_id: rda_model::id::Id<rda_model::id::marker::GuildMarker>,
     ) -> crate::request::Request<'a, rda_model::channel::Threads> {

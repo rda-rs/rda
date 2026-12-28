@@ -3679,8 +3679,9 @@ impl GatewayGuildSubscriptionIntegration {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GuildAuditLogEntryCreate {
-    /// What kind of action the entry records, such as a member ban or a channel update.
-    pub action_type: crate::audit_log::AuditLogActionType,
+    /// What kind of action the entry records, such as a member ban or a channel
+    /// update; `None` when Discord sends `null`, which some entries do.
+    pub action_type: Option<crate::audit_log::AuditLogActionType>,
     /// The changes the action made, field by field; `None` when the entry records none.
     pub changes: Option<Vec<crate::audit_log::AuditLogObjectChange>>,
     /// The ID of the entry; entries with higher IDs are newer.
@@ -3712,7 +3713,9 @@ impl serde_core::Serialize for GuildAuditLogEntryCreate {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        state.serialize_entry("action_type", &self.action_type)?;
+        if let Some(value) = &self.action_type {
+            state.serialize_entry("action_type", value)?;
+        }
         if let Some(value) = &self.changes {
             state.serialize_entry("changes", value)?;
         }
@@ -3817,7 +3820,7 @@ impl GuildAuditLogEntryCreate {
                     .next_key_seed(crate::de::Key(field, &mut extra))?
                 {
                     match key {
-                        0u16 => field_0 = Some(crate::de::next(&mut map, cx)?),
+                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = Some(crate::de::next(&mut map, cx)?),
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
@@ -3830,10 +3833,7 @@ impl GuildAuditLogEntryCreate {
                 }
                 Ok(
                     O::wrap(GuildAuditLogEntryCreate {
-                        action_type: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "action_type",
-                            ))?,
+                        action_type: field_0,
                         changes: field_1,
                         id: field_2
                             .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,

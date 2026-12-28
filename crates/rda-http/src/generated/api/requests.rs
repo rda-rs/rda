@@ -5,7 +5,7 @@
 #[derive(Clone, PartialEq)]
 #[must_use]
 pub struct AddGroupDmUserRequest {
-    access_token: Option<rda_model::str::Str>,
+    access_token: rda_model::str::Str,
     nick: Option<rda_model::str::Str>,
 }
 impl core::fmt::Debug for AddGroupDmUserRequest {
@@ -17,29 +17,23 @@ impl core::fmt::Debug for AddGroupDmUserRequest {
     }
 }
 impl AddGroupDmUserRequest {
-    /// An empty body; set fields with the setters.
+    /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `access_token`: An OAuth2 access token of the user to add, granted to this app with the
+    ///   `gdm.join` scope.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new() -> Self {
+    pub fn new(access_token: impl Into<rda_model::str::Str>) -> Self {
         Self {
-            access_token: None,
+            access_token: access_token.into(),
             nick: None,
         }
-    }
-    /// An OAuth2 access token of the user to add, granted to this app with the
-    /// `gdm.join` scope.
-    pub fn access_token(mut self, access_token: impl Into<rda_model::str::Str>) -> Self {
-        self.access_token = Some(access_token.into());
-        self
     }
     /// The nickname the added user gets in the group DM.
     pub fn nick(mut self, nick: impl Into<rda_model::str::Str>) -> Self {
         self.nick = Some(nick.into());
         self
-    }
-}
-impl Default for AddGroupDmUserRequest {
-    fn default() -> Self {
-        Self::new()
     }
 }
 impl serde_core::Serialize for AddGroupDmUserRequest {
@@ -49,9 +43,7 @@ impl serde_core::Serialize for AddGroupDmUserRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.access_token {
-            state.serialize_entry("access_token", value)?;
-        }
+        state.serialize_entry("access_token", &self.access_token)?;
         if let Some(value) = &self.nick {
             state.serialize_entry("nick", value)?;
         }
@@ -3336,7 +3328,7 @@ impl serde_core::Serialize for CreateApplicationEmojiRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateDefaultKeywordListRuleRequest {
-    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
+    actions: Vec<crate::api::AutoModerationActionRequest>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -3358,15 +3350,19 @@ impl CreateDefaultKeywordListRuleRequest {
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
+    /// - `actions`: What happens when the rule triggers, 1 to 5 actions.
     /// - `trigger_metadata`: The preset word lists to use and the words to allow anyway.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
         trigger_metadata: crate::api::DefaultKeywordListTriggerMetadata,
     ) -> Self {
         Self {
-            actions: None,
+            actions: actions.into_iter().map(Into::into).collect(),
             enabled: None,
             event_type,
             exempt_channels: None,
@@ -3375,16 +3371,6 @@ impl CreateDefaultKeywordListRuleRequest {
             trigger_metadata,
             trigger_type: rda_model::automod::AutomodTriggerType::DefaultKeywordList,
         }
-    }
-    /// What happens when the rule triggers, 1 to 5 actions.
-    pub fn actions(
-        mut self,
-        actions: impl IntoIterator<
-            Item = impl Into<crate::api::AutoModerationActionRequest>,
-        >,
-    ) -> Self {
-        self.actions = Some(actions.into_iter().map(Into::into).collect());
-        self
     }
     /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -3419,9 +3405,7 @@ impl serde_core::Serialize for CreateDefaultKeywordListRuleRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.actions {
-            state.serialize_entry("actions", value)?;
-        }
+        state.serialize_entry("actions", &self.actions)?;
         if let Some(value) = &self.enabled {
             state.serialize_entry("enabled", value)?;
         }
@@ -4659,7 +4643,7 @@ impl serde_core::Serialize for CreateGuildTemplateRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateKeywordRuleRequest {
-    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
+    actions: Vec<crate::api::AutoModerationActionRequest>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -4667,7 +4651,7 @@ pub struct CreateKeywordRuleRequest {
     >,
     exempt_roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
     name: rda_model::str::Str,
-    trigger_metadata: Option<crate::api::KeywordTriggerMetadata>,
+    trigger_metadata: crate::api::KeywordTriggerMetadata,
     trigger_type: rda_model::automod::AutomodTriggerType,
 }
 impl CreateKeywordRuleRequest {
@@ -4681,31 +4665,27 @@ impl CreateKeywordRuleRequest {
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
+    /// - `actions`: What happens when the rule triggers, 1 to 5 actions.
+    /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
+        trigger_metadata: crate::api::KeywordTriggerMetadata,
     ) -> Self {
         Self {
-            actions: None,
+            actions: actions.into_iter().map(Into::into).collect(),
             enabled: None,
             event_type,
             exempt_channels: None,
             exempt_roles: None,
             name: name.into(),
-            trigger_metadata: None,
+            trigger_metadata,
             trigger_type: rda_model::automod::AutomodTriggerType::Keyword,
         }
-    }
-    /// What happens when the rule triggers, 1 to 5 actions.
-    pub fn actions(
-        mut self,
-        actions: impl IntoIterator<
-            Item = impl Into<crate::api::AutoModerationActionRequest>,
-        >,
-    ) -> Self {
-        self.actions = Some(actions.into_iter().map(Into::into).collect());
-        self
     }
     /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -4732,14 +4712,6 @@ impl CreateKeywordRuleRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The keywords, patterns and allowed words the rule matches against.
-    pub fn trigger_metadata(
-        mut self,
-        trigger_metadata: crate::api::KeywordTriggerMetadata,
-    ) -> Self {
-        self.trigger_metadata = Some(trigger_metadata);
-        self
-    }
 }
 impl serde_core::Serialize for CreateKeywordRuleRequest {
     fn serialize<S: serde_core::Serializer>(
@@ -4748,9 +4720,7 @@ impl serde_core::Serialize for CreateKeywordRuleRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.actions {
-            state.serialize_entry("actions", value)?;
-        }
+        state.serialize_entry("actions", &self.actions)?;
         if let Some(value) = &self.enabled {
             state.serialize_entry("enabled", value)?;
         }
@@ -4762,9 +4732,7 @@ impl serde_core::Serialize for CreateKeywordRuleRequest {
             state.serialize_entry("exempt_roles", value)?;
         }
         state.serialize_entry("name", &self.name)?;
-        if let Some(value) = &self.trigger_metadata {
-            state.serialize_entry("trigger_metadata", value)?;
-        }
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
         state.serialize_entry("trigger_type", &self.trigger_type)?;
         state.end()
     }
@@ -5088,7 +5056,7 @@ impl serde_core::Serialize for CreateLobbyRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateMentionSpamRuleRequest {
-    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
+    actions: Vec<crate::api::AutoModerationActionRequest>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -5096,7 +5064,7 @@ pub struct CreateMentionSpamRuleRequest {
     >,
     exempt_roles: Option<Vec<rda_model::id::Id<rda_model::id::marker::RoleMarker>>>,
     name: rda_model::str::Str,
-    trigger_metadata: Option<crate::api::MentionSpamTriggerMetadata>,
+    trigger_metadata: crate::api::MentionSpamTriggerMetadata,
     trigger_type: rda_model::automod::AutomodTriggerType,
 }
 impl CreateMentionSpamRuleRequest {
@@ -5110,31 +5078,27 @@ impl CreateMentionSpamRuleRequest {
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
+    /// - `actions`: What happens when the rule triggers, 1 to 5 actions.
+    /// - `trigger_metadata`: The mention limit and whether mention raids are detected.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
+        trigger_metadata: crate::api::MentionSpamTriggerMetadata,
     ) -> Self {
         Self {
-            actions: None,
+            actions: actions.into_iter().map(Into::into).collect(),
             enabled: None,
             event_type,
             exempt_channels: None,
             exempt_roles: None,
             name: name.into(),
-            trigger_metadata: None,
+            trigger_metadata,
             trigger_type: rda_model::automod::AutomodTriggerType::MentionSpam,
         }
-    }
-    /// What happens when the rule triggers, 1 to 5 actions.
-    pub fn actions(
-        mut self,
-        actions: impl IntoIterator<
-            Item = impl Into<crate::api::AutoModerationActionRequest>,
-        >,
-    ) -> Self {
-        self.actions = Some(actions.into_iter().map(Into::into).collect());
-        self
     }
     /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -5161,14 +5125,6 @@ impl CreateMentionSpamRuleRequest {
         self.exempt_roles = Some(exempt_roles.into_iter().collect());
         self
     }
-    /// The mention limit and whether mention raids are detected.
-    pub fn trigger_metadata(
-        mut self,
-        trigger_metadata: crate::api::MentionSpamTriggerMetadata,
-    ) -> Self {
-        self.trigger_metadata = Some(trigger_metadata);
-        self
-    }
 }
 impl serde_core::Serialize for CreateMentionSpamRuleRequest {
     fn serialize<S: serde_core::Serializer>(
@@ -5177,9 +5133,7 @@ impl serde_core::Serialize for CreateMentionSpamRuleRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.actions {
-            state.serialize_entry("actions", value)?;
-        }
+        state.serialize_entry("actions", &self.actions)?;
         if let Some(value) = &self.enabled {
             state.serialize_entry("enabled", value)?;
         }
@@ -5191,9 +5145,7 @@ impl serde_core::Serialize for CreateMentionSpamRuleRequest {
             state.serialize_entry("exempt_roles", value)?;
         }
         state.serialize_entry("name", &self.name)?;
-        if let Some(value) = &self.trigger_metadata {
-            state.serialize_entry("trigger_metadata", value)?;
-        }
+        state.serialize_entry("trigger_metadata", &self.trigger_metadata)?;
         state.serialize_entry("trigger_type", &self.trigger_type)?;
         state.end()
     }
@@ -5573,7 +5525,7 @@ impl serde_core::Serialize for CreateMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateMlSpamRuleRequest {
-    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
+    actions: Vec<crate::api::AutoModerationActionRequest>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -5594,13 +5546,17 @@ impl CreateMlSpamRuleRequest {
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
+    /// - `actions`: What happens when the rule triggers, 1 to 5 actions.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
     ) -> Self {
         Self {
-            actions: None,
+            actions: actions.into_iter().map(Into::into).collect(),
             enabled: None,
             event_type,
             exempt_channels: None,
@@ -5608,16 +5564,6 @@ impl CreateMlSpamRuleRequest {
             name: name.into(),
             trigger_type: rda_model::automod::AutomodTriggerType::MlSpam,
         }
-    }
-    /// What happens when the rule triggers, 1 to 5 actions.
-    pub fn actions(
-        mut self,
-        actions: impl IntoIterator<
-            Item = impl Into<crate::api::AutoModerationActionRequest>,
-        >,
-    ) -> Self {
-        self.actions = Some(actions.into_iter().map(Into::into).collect());
-        self
     }
     /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -5652,9 +5598,7 @@ impl serde_core::Serialize for CreateMlSpamRuleRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.actions {
-            state.serialize_entry("actions", value)?;
-        }
+        state.serialize_entry("actions", &self.actions)?;
         if let Some(value) = &self.enabled {
             state.serialize_entry("enabled", value)?;
         }
@@ -6329,7 +6273,7 @@ impl serde_core::Serialize for CreateThreadFromMessageRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateUserProfileRuleRequest {
-    actions: Option<Vec<crate::api::AutoModerationActionRequest>>,
+    actions: Vec<crate::api::AutoModerationActionRequest>,
     enabled: Option<bool>,
     event_type: rda_model::automod::AutomodEventType,
     exempt_channels: Option<
@@ -6351,16 +6295,20 @@ impl CreateUserProfileRuleRequest {
     /// - `event_type`: When the rule is checked: when a member sends or edits a message, or
     ///   when a member edits their profile.
     /// - `name`: The rule's name, up to 100 characters.
+    /// - `actions`: What happens when the rule triggers, 1 to 5 actions.
     /// - `trigger_metadata`: The keywords, patterns and allowed words the rule matches against member
     ///   profiles.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         event_type: rda_model::automod::AutomodEventType,
         name: impl Into<rda_model::str::Str>,
+        actions: impl IntoIterator<
+            Item = impl Into<crate::api::AutoModerationActionRequest>,
+        >,
         trigger_metadata: crate::api::UserProfileMetadata,
     ) -> Self {
         Self {
-            actions: None,
+            actions: actions.into_iter().map(Into::into).collect(),
             enabled: None,
             event_type,
             exempt_channels: None,
@@ -6369,16 +6317,6 @@ impl CreateUserProfileRuleRequest {
             trigger_metadata,
             trigger_type: rda_model::automod::AutomodTriggerType::UserProfile,
         }
-    }
-    /// What happens when the rule triggers, 1 to 5 actions.
-    pub fn actions(
-        mut self,
-        actions: impl IntoIterator<
-            Item = impl Into<crate::api::AutoModerationActionRequest>,
-        >,
-    ) -> Self {
-        self.actions = Some(actions.into_iter().map(Into::into).collect());
-        self
     }
     /// Whether the rule is active. A new rule is disabled when it is unset.
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -6413,9 +6351,7 @@ impl serde_core::Serialize for CreateUserProfileRuleRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.actions {
-            state.serialize_entry("actions", value)?;
-        }
+        state.serialize_entry("actions", &self.actions)?;
         if let Some(value) = &self.enabled {
             state.serialize_entry("enabled", value)?;
         }
@@ -9302,7 +9238,7 @@ pub struct RecurrenceRule {
     count: Option<i64>,
     end: Option<rda_model::timestamp::Timestamp>,
     frequency: rda_model::scheduled_event::RecurrenceRuleFrequency,
-    interval: Option<i64>,
+    interval: i64,
     start: rda_model::timestamp::Timestamp,
 }
 impl RecurrenceRule {
@@ -9311,10 +9247,13 @@ impl RecurrenceRule {
     /// # Arguments
     ///
     /// - `frequency`: The basic unit of repetition: yearly, monthly, weekly or daily.
+    /// - `interval`: How many frequency units lie between occurrences. Only weekly events may
+    ///   use a value other than 1, namely 2 for every other week.
     /// - `start`: When the recurrence begins.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         frequency: rda_model::scheduled_event::RecurrenceRuleFrequency,
+        interval: i64,
         start: rda_model::timestamp::Timestamp,
     ) -> Self {
         Self {
@@ -9326,7 +9265,7 @@ impl RecurrenceRule {
             count: None,
             end: None,
             frequency,
-            interval: None,
+            interval,
             start,
         }
     }
@@ -9387,12 +9326,6 @@ impl RecurrenceRule {
         self.end = Some(end);
         self
     }
-    /// How many frequency units lie between occurrences. Only weekly events may
-    /// use a value other than 1, namely 2 for every other week.
-    pub fn interval(mut self, interval: i64) -> Self {
-        self.interval = Some(interval);
-        self
-    }
 }
 impl serde_core::Serialize for RecurrenceRule {
     fn serialize<S: serde_core::Serializer>(
@@ -9423,9 +9356,7 @@ impl serde_core::Serialize for RecurrenceRule {
             state.serialize_entry("end", value)?;
         }
         state.serialize_entry("frequency", &self.frequency)?;
-        if let Some(value) = &self.interval {
-            state.serialize_entry("interval", value)?;
-        }
+        state.serialize_entry("interval", &self.interval)?;
         state.serialize_entry("start", &self.start)?;
         state.end()
     }
@@ -17375,8 +17306,9 @@ impl serde_core::Serialize for UpdateGuildScheduledEventRequest {
 }
 /// The body of a request that sends a message through a webhook: a full
 /// message with the webhook's name, avatar and thread options
-/// ([`Create`](Self::Create)), or only the message content fields
-/// ([`Update`](Self::Update)).
+/// ([`Create`](Self::Create)), or the content fields an edit has
+/// ([`Update`](Self::Update)). Both send a new message; to change one, use
+/// [`Api::update_webhook_message`](crate::client::Api::update_webhook_message).
 ///
 /// Each variant is sent as its object; [`Raw`](Self::Raw) sends any JSON object as it is.
 #[derive(Clone, Debug, PartialEq)]
