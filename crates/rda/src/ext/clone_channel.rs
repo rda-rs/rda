@@ -259,14 +259,17 @@ impl IntoFuture for SyncOverwrites {
     ///
     /// A user error for a channel that is in no category, a thread or a
     /// direct message; a `MissingPermissions` user error when the preflight
-    /// knows the bot lacks Manage Roles in the channel; otherwise when
+    /// knows the bot lacks Manage Channels or Manage Roles in the channel;
+    /// otherwise when
     /// Discord rejects a request, for example because an overwrite holds a
     /// permission the bot does not have.
-    // discord: developers/resources/channel.mdx, "Modify Channel" (changing
-    // overwrites needs MANAGE_ROLES; X-Audit-Log-Reason).
+    // discord: developers/resources/channel.mdx, "Modify Channel" (needs
+    // MANAGE_CHANNELS, and MANAGE_ROLES to change overwrites;
+    // X-Audit-Log-Reason).
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let required = ChannelAction::Require(Permissions::MANAGE_ROLES);
+            let required =
+                ChannelAction::Require(Permissions::MANAGE_CHANNELS | Permissions::MANAGE_ROLES);
             self.gate.channel(self.channel, required)?;
             let api = self.http.api();
             let category = match api.get_channel(self.channel).await? {

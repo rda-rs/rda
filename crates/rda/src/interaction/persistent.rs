@@ -375,6 +375,19 @@ impl PersistentViews {
         Ok(edited)
     }
 
+    /// The queue that removes the components of a `T` when it expires, if
+    /// anything does.
+    fn expiry_jobs<T: PersistentView>(&self) -> Option<&Jobs> {
+        self.jobs
+            .as_ref()
+            .filter(|jobs| T::REMOVE_ON_EXPIRY && jobs.is_registered(PersistentViewExpiry::NAME))
+    }
+
+    /// Whether [`expire_later`](Self::expire_later) does something for a `T`.
+    fn schedules_expiry<T: PersistentView>(&self) -> bool {
+        self.expiry_jobs::<T>().is_some()
+    }
+
     /// Arranges for the components of `view`'s render in message
     /// `message` of `channel` to be removed when it expires, if `T` sets
     /// [`REMOVE_ON_EXPIRY`](PersistentView::REMOVE_ON_EXPIRY) and the
@@ -390,11 +403,7 @@ impl PersistentViews {
         channel: ChannelId,
         message: MessageId,
     ) {
-        let Some(jobs) = self
-            .jobs
-            .as_ref()
-            .filter(|jobs| T::REMOVE_ON_EXPIRY && jobs.is_registered(PersistentViewExpiry::NAME))
-        else {
+        let Some(jobs) = self.expiry_jobs::<T>() else {
             return;
         };
         let store = jobs.store();
@@ -1175,6 +1184,9 @@ impl<'a, T: PersistentView> IntoFuture for ReplyPersistentView<'a, T> {
                 reply = change(reply);
             }
             let sent = ctx.reply(reply).await?;
+            if !views.schedules_expiry::<T>() {
+                return Ok(sent);
+            }
             // The expiry job needs the message; an answer in an HTTP response
             // body does not return it, so it is fetched then.
             match sent.message().await {

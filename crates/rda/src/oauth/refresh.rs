@@ -275,7 +275,7 @@ impl OAuthManager {
 
     /// The refreshed tokens that could not be saved, by user, with the
     /// version of the stored token each replaces.
-    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<UserId, (u64, TokenGrant)>> {
+    pub(super) fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<UserId, (u64, TokenGrant)>> {
         self.inner
             .kept
             .lock()

@@ -308,6 +308,15 @@ async fn answer(interaction: IncomingInteraction) -> Result {
         }
         return reopen(def, id, interaction, record, entry.version, &action).await;
     }
+    // The form belongs to whoever clicked first.
+    if pending.kind == StepKind::Modal
+        && record.shown != 0
+        && turn == record.shown
+        && interaction.core.kind == InteractionType::MessageComponent
+        && record.answered_by != interaction.core.user_id
+    {
+        return crate::interaction::view::busy(&interaction).await;
+    }
     let first = match pending.kind {
         StepKind::Modal => record.since,
         _ => record.turn,

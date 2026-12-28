@@ -1672,6 +1672,32 @@ need none of it.
 
 ### Fixed
 
+- - A bot without `persist_sessions` ends its gateway sessions when it stops,
+  so Discord shows it offline at once.
+- - `check_target` asks Discord for the server when a member has a role that
+  is newer than the copy at hand. In HTTP mode, a moderator could act on
+  somebody above them for up to ten seconds.
+- - With `CachePolicy::thread_members`, the cache knows the permissions of
+  listed members in private threads.
+- - `ChannelIdExt::sync_overwrites` checks for Manage Channels too, which
+  Discord asks for.
+- - `GuildIdExt::bulk_ban` returns who is banned when a later batch fails,
+  instead of only the error.
+- - `OAuthManager::forget` also drops a token that could not be saved.
+- - When the private answer after a public "thinking..." could not be sent,
+  the user gets a note instead of nothing.
+- - A click on a form of a shared flow that somebody else has open is answered
+  with a note.
+- - `wait_for` no longer loses an event that arrives together with its
+  timeout.
+- - `Request::max_wait` limits the waits of all attempts together. Each
+  attempt could wait as long again.
+- - Deleting new messages, those older than two weeks and the others is rate
+  limited apart, as Discord does it. A purge of old messages drew 429s.
+- - A 401 for a missing scope no longer turns off a user token that works.
+- - `Debug` of `Redirect` and `AuthorizationUrl` hides the `state`.
+- - An embed, file, reaction or sticker of a message that cannot be read is
+  left out, and the message arrives.
 - - `rda new --template community`: `/welcome`, `/server-log`, `/starboard`
   and `/ticket-panel` refuse a channel the bot cannot write in and a role it
   cannot give, instead of failing later where only the log shows it.

@@ -191,7 +191,10 @@ impl OAuthManager {
     /// [`OAuthError::NoTokenStore`] when the manager has no token store,
     /// or the store's error.
     pub async fn forget(&self, user: UserId) -> Result<bool, OAuthError> {
-        self.tokens()?.delete(user, Expect::Any).await
+        let deleted = self.tokens()?.delete(user, Expect::Any).await?;
+        // Also a refreshed token that could not be saved.
+        self.kept().remove(&user);
+        Ok(deleted)
     }
 
     /// The stored token of `user` as it is, without refreshing it, or

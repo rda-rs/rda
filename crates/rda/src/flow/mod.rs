@@ -217,7 +217,8 @@ impl FlowBuilder {
     }
 
     /// Lets anyone answer the flow's prompts, not only the user who
-    /// started it.
+    /// started it. While somebody has a form of the flow open, the clicks
+    /// of the others are answered with a note.
     pub const fn shared(self) -> Self {
         self.shared_if(true)
     }

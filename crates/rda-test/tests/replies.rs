@@ -133,6 +133,32 @@ async fn filling_a_deferred_placeholder_sends_the_files() {
     assert_eq!(fill.files.len(), 1);
 }
 
+/// Defers in public and answers in private, whatever comes of it.
+async fn whispers(interaction: IncomingInteraction) -> Result {
+    interaction.responder.defer(false).await?;
+    let secret = Reply::new().content("psst").ephemeral();
+    let _ = interaction.responder.reply(secret).await;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_lost_after_the_placeholder_leaves_the_user_a_note() {
+    const FOLLOWUP: &str = "/webhooks/{webhook_id}/{webhook_token}";
+    let bot = TestBot::new(|router| router.command("whisper", whispers));
+    bot.discord().respond(
+        Method::Post,
+        FOLLOWUP,
+        MockResponse::error(400, 50035, "Invalid Form Body"),
+    );
+    bot.slash("whisper").send().await;
+    let sent = bot.discord().calls_to(Method::Post, FOLLOWUP);
+    assert_eq!(sent.len(), 2, "the lost answer and the note");
+    // The placeholder is gone: it is deleted once and never filled in.
+    let discord = bot.discord();
+    assert_eq!(discord.calls_to(Method::Delete, ORIGINAL).len(), 1);
+    assert!(discord.calls_to(Method::Patch, ORIGINAL).is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_component_update_sends_its_files_inside_the_callback_data() {
     let bot = TestBot::new(|router| router.component("refresh", refresh));

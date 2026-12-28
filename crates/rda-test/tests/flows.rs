@@ -358,6 +358,40 @@ async fn the_flow_attribute_builds_a_shared_flow() {
     assert_eq!(state.owner, None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_shared_flow_says_that_someone_else_fills_in_its_form() {
+    fn topics() -> FlowDef {
+        FlowBuilder::new("topics", 1)
+            .shared()
+            .run(async |flow: Flow| {
+                flow.ask("start", |ui| {
+                    ui.content("A topic?").buttons([("Suggest", "go")]);
+                })
+                .await?;
+                let topic: Detail = flow.modal("topic").await?;
+                flow.finish(topic.text).await
+            })
+    }
+    /// Asks for topics
+    #[rda::command(defer = off)]
+    async fn ask_topics(ctx: Ctx) -> rda::Result {
+        ctx.start_flow(&topics()).await
+    }
+    let harness = FlowHarness::new(|router: Router| router.flows(topics()).register(ask_topics));
+    let started = harness.start("ask_topics").send().await;
+    let first = harness.click(&started, "Suggest").user(7).send().await;
+    assert!(first.modal().is_some());
+
+    let second = harness.click(&started, "Suggest").user(8).send().await;
+    assert!(second.modal().is_none());
+    let note = second.reply().unwrap();
+    assert!(note.ephemeral());
+    assert_eq!(
+        note.content(),
+        Some("Someone else is filling in a form here. Try again in a moment.")
+    );
+}
+
 /// Asks for a size; its form refuses what is not a number.
 fn sizes() -> FlowDef {
     #[derive(rda::Modal, Serialize, Deserialize)]

@@ -777,8 +777,9 @@ impl ReplyHandle {
     /// filters: without
     /// [`only_invoker`](super::collect::WaitForComponent::only_invoker) or
     /// [`user`](super::collect::WaitForComponent::user), anyone's click
-    /// counts. The wait is registered at the `.await`, with its filters;
-    /// a click it takes does not reach any `#[component]` handler.
+    /// counts. The wait begins with this call, so a click right before the
+    /// `.await` is not lost; a click it takes does not reach any
+    /// `#[component]` handler.
     ///
     /// # Examples
     ///

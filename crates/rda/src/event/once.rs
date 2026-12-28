@@ -63,6 +63,10 @@ impl EventCtx {
     /// - if the process dies after the work and before the record, the work
     ///   is repeated. That gap is a few milliseconds; where even this is
     ///   too much, use [`dedup_key`](Self::dedup_key) with a transaction;
+    /// - if two workers handle the event at the same moment, both run the
+    ///   work, because neither finds the record of the other. That happens
+    ///   behind a broker, when a worker that lost touch is still at it while
+    ///   the next one takes over; here too, a transaction helps;
     /// - if the store cannot take the record, a warning is logged and the
     ///   result returned, since the work *is* done.
     ///

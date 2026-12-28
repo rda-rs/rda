@@ -48,7 +48,10 @@
 //! 5. The event's handlers start in tasks of their own and the request gets
 //!    `204` at once: handlers never count against Discord's three seconds.
 //!
-//! Handlers therefore run after the answer. An event whose handler is still
+//! Handlers therefore run after the answer, each on its own: two events about
+//! the same entitlement that come close together are handled side by side, and
+//! the older one may finish last. Compare a time or a state before you
+//! overwrite something newer. An event whose handler is still
 //! running when the process stops is lost, and the duplicate check lives in
 //! this process only: with several replicas, or after a restart, an event
 //! can reach a handler twice. Make handlers idempotent.

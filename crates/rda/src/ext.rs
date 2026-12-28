@@ -1665,7 +1665,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     /// "Sync Now" button of the client: its own overwrites are replaced.
     /// Changing the category later does not change the channel again. Set an
     /// audit log reason on the returned [`SyncOverwrites`], then await it.
-    /// Needs the Manage Roles permission in the channel.
+    /// Needs the Manage Channels and Manage Roles permissions in the channel.
     ///
     /// To sync a channel while moving it into a category, use
     /// [`ChannelPosition::lock_permissions`](rda_http::positions::ChannelPosition::lock_permissions).
@@ -6012,8 +6012,10 @@ impl IntoFuture for BulkBan {
     ///
     /// A user error, before anything is sent, when the message deletion
     /// period is longer than 7 days, and, before any ban, for an unconfirmed mass ban (see [`BulkBan::confirm`]); otherwise
-    /// when Discord rejects a request (for example for missing
-    /// permissions). Users of earlier batches stay banned then.
+    /// when Discord rejects the first request (for example for missing
+    /// permissions). When a later one fails, earlier batches are banned
+    /// already: the outcome then names them, the users that are left count
+    /// as failed, and the error is logged.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if self.delete_messages > DELETE_MESSAGES_MAX {
@@ -6031,7 +6033,7 @@ impl IntoFuture for BulkBan {
             }
             let seconds = whole_seconds(self.delete_messages);
             let mut outcome = BulkOutcome::default();
-            for batch in self.users.chunks(BULK_BAN_MAX) {
+            for (sent, batch) in self.users.chunks(BULK_BAN_MAX).enumerate() {
                 let mut body = BulkBanUsersFromGuildRequest::new(batch.iter().copied());
                 if seconds > 0 {
                     body = body.delete_message_seconds(seconds);
@@ -6050,6 +6052,13 @@ impl IntoFuture for BulkBan {
                         if error.code() == Some(rda_http::error::codes::FAILED_TO_BAN_USERS) =>
                     {
                         outcome.failed.extend_from_slice(batch);
+                    }
+                    // An error would hide who is banned already.
+                    Err(error) if !outcome.ok.is_empty() => {
+                        let left = &self.users[sent * BULK_BAN_MAX..];
+                        tracing::warn!(guild = %self.guild, left = left.len(), %error, "a bulk ban stopped before everyone was banned");
+                        outcome.failed.extend_from_slice(left);
+                        break;
                     }
                     Err(error) => return Err(error.into()),
                 }

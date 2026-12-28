@@ -364,6 +364,9 @@ struct Inner {
     ephemeral_defer: std::sync::atomic::AtomicBool,
     /// Whether a message was sent after the initial response.
     followed_up: std::sync::atomic::AtomicBool,
+    /// Whether the placeholder was deleted for an answer that could not be
+    /// sent, so the next one is a message of its own.
+    placeholder_gone: std::sync::atomic::AtomicBool,
     /// What the updates of the component's message set so far.
     updated: std::sync::OnceLock<Updated>,
     /// The outgoing middleware, set by the router; unset when there are
@@ -533,6 +536,7 @@ impl Responder {
                 defers_message: std::sync::atomic::AtomicBool::new(false),
                 ephemeral_defer: std::sync::atomic::AtomicBool::new(false),
                 followed_up: std::sync::atomic::AtomicBool::new(false),
+                placeholder_gone: std::sync::atomic::AtomicBool::new(false),
                 updated: std::sync::OnceLock::new(),
                 outgoing: std::sync::OnceLock::new(),
                 taker_outgoing: std::sync::OnceLock::new(),
@@ -706,6 +710,12 @@ impl Responder {
                     ephemeral,
                     filled: true,
                 };
+                let gone = &self.inner.placeholder_gone;
+                if gone.load(std::sync::atomic::Ordering::Relaxed) {
+                    let message = self.send_followup(reply, &files).await?;
+                    *state = filled;
+                    return Ok(ReplyHandle::webhook(self.clone(), wanted, message));
+                }
                 // A private placeholder stays private, whatever the reply says:
                 // the handler promised it, and an answer meant for one user
                 // must not become public.
@@ -729,8 +739,11 @@ impl Responder {
                     .delete_original_interaction_response(application, token)
                     .await
                     .map_err(ResponseError::Http)?;
-                *state = filled;
+                gone.store(true, std::sync::atomic::Ordering::Relaxed);
+                // Until it is sent the user has no answer, and may get the
+                // note about a failed handler.
                 let message = self.send_followup(reply, &files).await?;
+                *state = filled;
                 Ok(ReplyHandle::webhook(self.clone(), wanted, message))
             }
             _ => {
@@ -778,7 +791,9 @@ impl Responder {
                 // "Create Followup Message": right after a deferred response
                 // the followup edits the placeholder and keeps its
                 // visibility.
-                let ephemeral = if filled { wanted } else { ephemeral };
+                let gone = &self.inner.placeholder_gone;
+                let edits = !filled && !gone.load(std::sync::atomic::Ordering::Relaxed);
+                let ephemeral = if edits { ephemeral } else { wanted };
                 Ok(ReplyHandle::webhook(self.clone(), ephemeral, message))
             }
             _ => {
@@ -1232,13 +1247,16 @@ impl Responder {
         let Ok((application, token)) = self.credentials() else {
             return;
         };
-        let deleted = self
-            .inner
-            .http
-            .api()
-            .delete_original_interaction_response(application, token)
-            .await;
-        if deleted.is_ok() {
+        let gone = &self.inner.placeholder_gone;
+        let deleted = gone.load(std::sync::atomic::Ordering::Relaxed)
+            || self
+                .inner
+                .http
+                .api()
+                .delete_original_interaction_response(application, token)
+                .await
+                .is_ok();
+        if deleted {
             *state = ResponseState::Deferred {
                 ephemeral,
                 filled: true,

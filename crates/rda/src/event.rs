@@ -3767,6 +3767,8 @@ impl<E: Send + 'static> std::future::IntoFuture for WaitFor<E> {
             let timeout = crate::waiting::capped(self.timeout);
             crate::waiting::waiting(async {
                 tokio::select! {
+                    // After a busy moment both may be ready.
+                    biased;
                     event = receiver => Ok(event.ok()),
                     () = clock.sleep(timeout) => Ok(None),
                 }

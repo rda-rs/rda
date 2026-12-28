@@ -1194,7 +1194,12 @@ impl Resolver {
         action: ModerationAction,
         now: rda_base::time::Wall,
     ) -> Result<Option<ModerationBlock>> {
-        let found = self.guild(guild).await?;
+        let mut found = self.guild(guild).await?;
+        // A role the copy does not know may be a new one above the actor's.
+        let knows = |id: &RoleId| found.roles.iter().any(|role| role.id == *id);
+        if !actor.roles.iter().chain(target.roles).all(knows) {
+            found = self.fetch_guild(guild).await?;
+        }
         check_moderation(&RolesOnly(&found), actor, target, action, now)
             .map_err(|reason| Error::internal(format!("cannot check the member: {reason:?}")))
     }

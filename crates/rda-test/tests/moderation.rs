@@ -42,6 +42,29 @@ fn ids(json: &serde_json::Value) -> Vec<u64> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_bulk_ban_that_stops_halfway_says_who_is_banned() {
+    let discord = MockDiscord::new();
+    discord.respond(
+        Method::Post,
+        BULK_BAN,
+        MockResponse::json(200, r#"{"banned_users": ["1", "2"], "failed_users": []}"#),
+    );
+    discord.respond(
+        Method::Post,
+        BULK_BAN,
+        MockResponse::error(403, 50013, "Missing Permissions"),
+    );
+    let outcome = GuildId::new(9)
+        .unwrap()
+        .bulk_ban(&client(&discord), users(1..=250))
+        .confirm()
+        .await
+        .unwrap();
+    assert_eq!(outcome.ok.len(), 2);
+    assert_eq!(outcome.failed, users(201..=250));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_bulk_ban_sends_batches_of_200_with_the_reason() {
     let discord = MockDiscord::new();
     discord.respond_always(

@@ -1661,7 +1661,7 @@ pub(super) async fn waits(interaction: &IncomingInteraction) -> Result {
 
 /// Tells the user of `interaction` that somebody else fills in a form of
 /// the View, which takes one click at a time.
-pub(super) async fn busy(interaction: &IncomingInteraction) -> Result {
+pub(crate) async fn busy(interaction: &IncomingInteraction) -> Result {
     let text = crate::texts::Translator::new(&interaction.states, &interaction.payload)
         .show_key(crate::texts::VIEW_BUSY, BUSY);
     interaction
