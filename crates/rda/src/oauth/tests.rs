@@ -212,6 +212,35 @@ async fn a_state_expires_after_the_pending_ttl() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_time_for_an_authorization_can_be_set() {
+    let setup = Setup::new();
+    // The shortest is a second.
+    for (ttl, lasts) in [(secs(30), secs(30)), (secs(0), secs(1))] {
+        let manager = OAuthManager::builder(setup.oauth.clone(), &setup.store)
+            .pending_ttl(ttl)
+            .build();
+        let start = || manager.authorize().scopes([OAuth2Scope::Identify]);
+        let in_time = start().await.unwrap();
+        let late = start().await.unwrap();
+        setup
+            .clock
+            .advance(lasts - std::time::Duration::from_millis(100))
+            .await;
+        setup.script.push(200, TOKEN_RESPONSE);
+        manager
+            .callback(&callback_query(in_time.state()))
+            .await
+            .unwrap();
+        setup.clock.advance(secs(1)).await;
+        let error = manager
+            .callback(&callback_query(late.state()))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, OAuthError::StateMismatch), "{error:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn unknown_missing_and_foreign_session_states_are_refused() {
     let setup = Setup::new();
     let manager = setup.manager();
@@ -647,6 +676,23 @@ async fn tokens_are_refreshed_a_minute_before_they_expire() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_refresh_margin_can_be_set() {
+    let setup = Setup::new();
+    let manager = OAuthManager::builder(setup.oauth.clone(), &setup.store)
+        .token_key(key(1))
+        .refresh_margin(secs(300))
+        .build();
+    setup.store_token(&manager, user(42), 600).await;
+    setup.clock.advance(secs(299)).await;
+    let token = manager.token(user(42)).await.unwrap();
+    assert_eq!(token.access_token().expose_secret(), "old-access");
+    setup.clock.advance(secs(2)).await;
+    setup.script.push(200, REFRESHED);
+    let token = manager.token(user(42)).await.unwrap();
+    assert_eq!(token.access_token().expose_secret(), "new-access");
+}
+
+#[tokio::test(start_paused = true)]
 async fn concurrent_refreshes_of_one_user_send_one_request() {
     let setup = Setup::new();
     let manager = setup.token_manager();
@@ -716,6 +762,29 @@ async fn a_lease_held_too_long_reports_busy() {
     let error = manager.token(user(42)).await.unwrap_err();
     assert!(matches!(error, OAuthError::RefreshBusy { .. }), "{error:?}");
     assert!(setup.script.seen().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_wait_for_another_refresh_can_be_set() {
+    let setup = Setup::new();
+    let manager = OAuthManager::builder(setup.oauth.clone(), &setup.store)
+        .token_key(key(1))
+        .refresh_lease_ttl(secs(5))
+        .build();
+    setup.store_token(&manager, user(42), 10).await;
+    let lease_key = manager.lease_key(user(42));
+    setup
+        .store
+        .leases()
+        .acquire(&lease_key, "stuck-process", secs(600))
+        .await
+        .unwrap()
+        .unwrap();
+    let started = setup.clock.mono();
+    let error = manager.token(user(42)).await.unwrap_err();
+    assert!(matches!(error, OAuthError::RefreshBusy { .. }), "{error:?}");
+    let waited = setup.clock.mono().saturating_duration_since(started);
+    assert!(waited >= secs(5) && waited < secs(6), "{waited:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -896,6 +965,29 @@ async fn a_failed_revocation_keeps_the_refreshed_token() {
     failures.store(0, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(manager.stored(user(42)).await.unwrap(), None);
     manager.token(user(42)).await.unwrap_err();
+}
+
+#[tokio::test(start_paused = true)]
+async fn revoking_after_a_new_authorization_revokes_that_one() {
+    let setup = Setup::new();
+    let (manager, failures) = flaky_manager(&setup);
+    setup.store_token(&manager, user(42), 10).await;
+    failures.store(4, std::sync::atomic::Ordering::Relaxed);
+    setup.script.push(200, REFRESHED);
+    manager.token(user(42)).await.unwrap();
+    // The refreshed token was never saved, and the user comes back.
+    let expires_at = setup.clock.wall().saturating_add(secs(3600));
+    let again = grant("again-access", Some("again-refresh"), expires_at);
+    manager.save(user(42), &again).await.unwrap();
+
+    setup.script.push(200, "");
+    assert!(manager.revoke(user(42)).await.unwrap());
+    let seen = setup.script.seen();
+    assert!(
+        body(&seen[1]).starts_with("token=again-refresh"),
+        "{}",
+        body(&seen[1])
+    );
 }
 
 #[tokio::test(start_paused = true)]

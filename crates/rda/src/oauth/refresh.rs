@@ -183,9 +183,14 @@ impl OAuthManager {
             return Ok(false);
         };
         let oauth = &self.inner.oauth;
-        // A refreshed token that could not be saved replaces the stored one.
+        // A refreshed token that could not be saved replaces the stored one,
+        // unless the user authorized again since: that one is another
+        // authorization, which revoking the old token would leave alive.
         let kept = self.kept().get(&user).cloned();
-        let token = kept.map_or(stored.token, |(_, token)| token);
+        let token = match kept {
+            Some((version, token)) if version == stored.version => token,
+            _ => stored.token,
+        };
         // discord: developers/topics/oauth2.mdx, "Token Revocation
         // Example" (revoking either token revokes the whole authorization)
         match token.refresh_token() {
