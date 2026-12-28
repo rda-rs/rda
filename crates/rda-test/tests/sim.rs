@@ -150,7 +150,7 @@ async fn injected_rate_limits_carry_retry_after() {
     );
     let response = sim.transport().send(raw_request()).await.unwrap();
     assert_eq!(response.status(), 429);
-    assert_eq!(response.headers()["retry-after"], "1");
+    assert_eq!(response.headers()["retry-after"], "2");
     let body = std::str::from_utf8(response.body()).unwrap();
     assert!(body.contains(r#""retry_after": 1.5"#), "{body}");
     // An injected fault never reaches the mock.

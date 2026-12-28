@@ -501,11 +501,8 @@ impl MockResponse {
 
     /// An error in Discord's shape: `{"message": .., "code": ..}`.
     pub fn error(status: u16, code: u32, message: &str) -> Self {
-        let message = message.replace('\\', "\\\\").replace('"', "\\\"");
-        Self::json(
-            status,
-            format!(r#"{{"message": "{message}", "code": {code}}}"#),
-        )
+        let body = serde_json::json!({"message": message, "code": code});
+        Self::json(status, body.to_string())
     }
 
     /// A `429` for the bucket of one route, telling the client to wait
@@ -521,14 +518,16 @@ impl MockResponse {
     }
 
     // discord: discord-api-docs developers/topics/rate-limits.mdx (429 body
-    // fields `message`, `retry_after`, `global`; `X-RateLimit-Scope`).
+    // fields `message`, `retry_after`, `global`; `X-RateLimit-Scope`;
+    // `Retry-After` is the body's `retry_after` rounded up to whole seconds).
     fn too_many_requests(retry_after: Duration, global: bool) -> Self {
         let seconds = retry_after.as_secs_f64();
+        let rounded = retry_after.as_millis().div_ceil(1000);
         let mut response = Self::json(
             429,
             format!(r#"{{"message": "You are being rate limited.", "retry_after": {seconds}, "global": {global}}}"#),
         )
-        .header("retry-after", retry_after.as_secs().max(1).to_string())
+        .header("retry-after", rounded.max(1).to_string())
         .header("x-ratelimit-scope", if global { "global" } else { "user" });
         if global {
             response = response.header("x-ratelimit-global", "true");
@@ -610,6 +609,24 @@ mod tests {
         assert!(text.contains("did you mean `"), "{text}");
         let known = "/channels/{channel_id}/messages";
         assert!(MockDiscord::new().calls_to(Method::Post, known).is_empty());
+    }
+
+    #[test]
+    fn an_error_may_have_any_text() {
+        let text = "Line \"1\"\nC:\\2";
+        let answer = MockResponse::error(400, 50035, text).build().unwrap();
+        let body: Value = serde_json::from_slice(answer.body()).unwrap();
+        assert_eq!(body["message"], text);
+        assert_eq!(body["code"], 50035);
+    }
+
+    #[test]
+    fn a_limit_is_never_shorter_in_the_header() {
+        for (millis, header) in [(0, "1"), (300, "1"), (2000, "2"), (64_570, "65")] {
+            let answer = MockResponse::rate_limited(Duration::from_millis(millis));
+            let answer = answer.build().unwrap();
+            assert_eq!(answer.headers()["retry-after"], header, "{millis} ms");
+        }
     }
 
     /// A website that signs people in asks for these; they are not in the
