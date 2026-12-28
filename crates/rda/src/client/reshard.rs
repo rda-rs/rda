@@ -107,6 +107,8 @@ pub(super) struct Launcher {
     /// The event dispatcher, without the health monitor (each generation
     /// gets its own view of it).
     pub(super) executor: Option<Arc<dyn Dispatch>>,
+    /// The voice backend, which hears the serving generation only.
+    pub(super) voice: Option<Arc<crate::voice::Backend>>,
     pub(super) queue: Arc<dyn IdentifyQueue>,
     pub(super) gateway_url: String,
     pub(super) interactions: InteractionSender,
@@ -228,7 +230,8 @@ impl Launcher {
     }
 
     /// The event dispatcher as generation `number` sees it: behind the
-    /// health monitor, and withholding every event while `hold` is not
+    /// voice backend and the health monitor, which hear the serving
+    /// generation only, and withholding every event while `hold` is not
     /// set.
     fn observed(&self, number: u64, hold: Option<Arc<ReadyWatch>>) -> Option<Arc<dyn Dispatch>> {
         self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
@@ -247,11 +250,20 @@ impl Launcher {
                 held,
                 inner,
             });
-            Arc::new(crate::health::Observed {
+            let generation = Some((number, Arc::clone(&self.current)));
+            let inner = Arc::new(crate::health::Observed {
                 monitor: Arc::clone(&self.inner.health),
                 inner,
-                generation: Some((number, Arc::clone(&self.current))),
-            })
+                generation: generation.clone(),
+            });
+            match &self.voice {
+                Some(voice) => Arc::new(crate::voice::Observed::new(
+                    Arc::clone(voice),
+                    inner,
+                    generation,
+                )),
+                None => inner,
+            }
         })
     }
 
@@ -346,11 +358,15 @@ impl Launcher {
         let range = generation.range;
         self.current.store(generation.number, Ordering::Release);
         let watch = generation.watch.take();
-        inner.health.reshard(generation.shards.clone(), |shard| {
-            watch.as_ref().is_none_or(|watch| watch.is_connected(shard))
-        });
+        let connected = |shard| watch.as_ref().is_none_or(|watch| watch.is_connected(shard));
+        inner.health.reshard(generation.shards.clone(), connected);
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
+        // After the handles: the calls join again through the new shards.
+        if let Some(voice) = &self.voice {
+            let now = inner.clock.mono();
+            voice.resharded(&generation.shards, range.total(), connected, now);
+        }
         self.catch_up_presence(generation.presence);
         if let Some(workers) = &self.job_workers {
             workers.follow(generation.shards.clone(), range.total());

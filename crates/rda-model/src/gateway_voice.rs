@@ -213,8 +213,16 @@ pub enum ShardSessionChange {
         /// The bot's own user ID, from `READY`.
         user_id: UserId,
     },
-    /// The shard stopped for good; its guilds have no voice until the
-    /// client is started again.
+    /// The shard has no connection to the gateway for now, or waits to be
+    /// replaced by the shards of a larger count. Voice connections go on
+    /// without it, but Discord answers no voice state until
+    /// [`Resumed`](Self::Resumed) or [`Reidentified`](Self::Reidentified)
+    /// follows: a backend does not count the time until then as time without
+    /// an answer. May come more than once in a row.
+    Offline,
+    /// The shard stopped for good, or its guilds went to a shard of another
+    /// process when the client started more shards: they have no voice here
+    /// any more.
     Closed,
 }
 
@@ -250,6 +258,11 @@ pub trait VoiceConnector: MaybeSend + MaybeSync + 'static {
     fn on_voice_server(&self, server: &VoiceServerUpdate);
 
     /// A shard's main gateway session changed; see [`ShardSessionChange`].
+    ///
+    /// When the client starts more shards while it runs, only the shards that
+    /// serve are heard here. Once the new ones took over, each of them is
+    /// reported as [`Reidentified`](ShardSessionChange::Reidentified), and
+    /// [`VoiceShardSender::shard_of`] counts with them.
     fn on_shard_session(&self, shard: u32, change: ShardSessionChange);
 }
 

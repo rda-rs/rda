@@ -4817,44 +4817,41 @@ impl Client {
         );
         // The voice backend gets the bot's voice events before the lanes,
         // so a join does not wait behind a busy guild's queue.
-        let executor = match &inner.voice {
-            Some(connector) => {
-                let shards = Arc::downgrade(inner);
-                connector.attach(Arc::new(crate::voice::ShardVoiceSender {
-                    shards: Arc::new(move || {
-                        shards.upgrade().map_or_else(Vec::new, |inner| {
-                            inner
-                                .shards
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .clone()
-                        })
-                    }),
-                }));
-                executor.map(
-                    |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
-                        Arc::new(crate::voice::Observed {
-                            connector: Arc::clone(connector),
-                            user: std::sync::Mutex::new(None),
-                            inner: inner_dispatch,
-                            refused: std::sync::Mutex::default(),
-                        })
-                    },
-                )
-            }
-            None => executor,
-        };
-        // The health monitor sees each event first: READY, guilds and
+        let voice = inner.voice.as_ref().map(|connector| {
+            let shards = Arc::downgrade(inner);
+            connector.attach(Arc::new(crate::voice::ShardVoiceSender {
+                shards: Arc::new(move || {
+                    shards.upgrade().map_or_else(Vec::new, |inner| {
+                        inner
+                            .shards
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .clone()
+                    })
+                }),
+            }));
+            Arc::new(crate::voice::Backend::new(Arc::clone(connector)))
+        });
+        // The health monitor sees each event too: READY, guilds and
         // disconnects move the shards through their readiness. Each
-        // generation of shards wraps the executor itself (see `reshard`).
+        // generation of shards wraps the executor in both itself (see
+        // `reshard`); what follows is for the events of an external source.
         let unobserved = executor.clone();
         let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = executor.map(
             |inner_dispatch| -> Arc<dyn rda_gateway::dispatch::Dispatch> {
-                Arc::new(crate::health::Observed {
+                let observed = Arc::new(crate::health::Observed {
                     monitor: Arc::clone(&inner.health),
                     inner: inner_dispatch,
                     generation: None,
-                })
+                });
+                match &voice {
+                    Some(voice) => Arc::new(crate::voice::Observed::new(
+                        Arc::clone(voice),
+                        observed,
+                        None,
+                    )),
+                    None => observed,
+                }
             },
         );
         // Asked again for the shard count when Discord requires more shards.
@@ -4957,6 +4954,7 @@ impl Client {
             guilds: Arc::clone(&guilds),
             inner: Arc::clone(inner),
             executor: unobserved,
+            voice: voice.clone(),
             queue,
             gateway_url,
             interactions: sender.clone(),
@@ -5591,6 +5589,10 @@ impl Client {
         match (&fatal, &source_failed) {
             (Some(reason), _) => {
                 inner.metrics.fatal(metrics::fatal_reason(*reason));
+                // Also the shards that waited for a larger generation.
+                if let (Some(voice), Some(generation)) = (&voice, &active) {
+                    voice.closed(generation.shards.clone());
+                }
                 inner
                     .health
                     .fatal(format!("a shard stopped for good: {reason}"));

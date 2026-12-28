@@ -19,7 +19,8 @@ downtime:
 3. Once every new shard received `READY`, the client cuts over:
    commands, voice, health and shard-affine jobs move to the new shards,
    and the old shards close. What they had already received is still
-   handled.
+   handled. Calls join their channel again through the new shards, which
+   makes a short gap in the sound.
 4. For 30 seconds after the cut-over, late copies from the new
    generation of events the old one delivered are dropped.
 

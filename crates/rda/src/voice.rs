@@ -15,7 +15,8 @@
 //!   so joining a channel in a busy guild does not wait behind other
 //!   events (the events still reach handlers as usual);
 //! - it hears when a shard starts a new session (`READY`, which ends the
-//!   voice connections of the old one), resumes, or stops for good.
+//!   voice connections of the old one), loses its connection, resumes, or
+//!   stops for good, and when a new generation of shards took over.
 //!
 #![cfg_attr(
     feature = "lavalink",
@@ -41,6 +42,7 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rda_base::time::Mono;
@@ -84,7 +86,88 @@ impl VoiceShardSender for ShardVoiceSender {
     }
 }
 
+/// The voice backend and what it was told, shared by every generation of
+/// shards.
+pub(crate) struct Backend {
+    connector: Arc<dyn VoiceConnector>,
+    /// The bot's user ID, from the first `READY`.
+    user: Mutex<Option<UserId>>,
+    /// The shards whose new session [`resharded`](Self::resharded) told, and
+    /// when. Their `READY` may still be on its way to the handlers.
+    told: Mutex<HashMap<u32, Mono>>,
+}
+
+impl Backend {
+    pub(crate) fn new(connector: Arc<dyn VoiceConnector>) -> Self {
+        Self {
+            connector,
+            user: Mutex::new(None),
+            told: Mutex::default(),
+        }
+    }
+
+    fn user(&self) -> Option<UserId> {
+        *self.user.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The shard has no session until it says otherwise.
+    fn offline(&self, shard: u32) {
+        self.connector
+            .on_shard_session(shard, ShardSessionChange::Offline);
+    }
+
+    /// The shards of `served` stopped for good.
+    pub(crate) fn closed(&self, served: std::ops::Range<u32>) {
+        for shard in served {
+            self.connector
+                .on_shard_session(shard, ShardSessionChange::Closed);
+        }
+    }
+
+    /// A new generation of `total` shards took over, of which this process
+    /// runs `served`. Their `READY`s came before and were not told: the voice
+    /// states of the bot belong to sessions that end now, so every call has
+    /// to join again.
+    pub(crate) fn resharded(
+        &self,
+        served: &std::ops::Range<u32>,
+        total: u32,
+        connected: impl Fn(u32) -> bool,
+        now: Mono,
+    ) {
+        let user = self.user();
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        told.clear();
+        for shard in 0..total {
+            if !served.contains(&shard) {
+                self.closed(shard..shard + 1);
+                continue;
+            }
+            if let Some(user) = user {
+                self.connector
+                    .on_shard_session(shard, ShardSessionChange::reidentified(user));
+            }
+            if !connected(shard) {
+                self.offline(shard);
+            } else if user.is_some() {
+                told.insert(shard, now);
+            }
+        }
+    }
+
+    /// Whether `resharded` told the session of `shard` whose `READY` arrived
+    /// at `received_at`.
+    fn has_told(&self, shard: u32, received_at: Mono) -> bool {
+        let told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        told.get(&shard).is_some_and(|at| received_at <= *at)
+    }
+}
+
 /// Hands voice events to the connector before passing every event on.
+///
+/// Only the serving generation of shards is heard. The connector finds the
+/// calls of a shard with the shard count of that generation, and the bot's
+/// voice states belong to its sessions.
 ///
 /// Each event reaches the connector once. A shard offers an event the
 /// dispatcher refused (it was full) again and again until it is taken;
@@ -92,48 +175,86 @@ impl VoiceShardSender for ShardVoiceSender {
 /// every voice event it hears (a `READY` makes every call rejoin, a
 /// `VOICE_SERVER_UPDATE` starts a new voice connection).
 pub(crate) struct Observed {
-    pub(crate) connector: Arc<dyn VoiceConnector>,
-    /// The bot's user ID, from the first `READY`.
-    pub(crate) user: Mutex<Option<UserId>>,
-    pub(crate) inner: Arc<dyn Dispatch>,
+    backend: Arc<Backend>,
+    inner: Arc<dyn Dispatch>,
+    /// The generation the events come from, and the one that serves; `None`
+    /// for events of an external source.
+    generation: Option<(u64, Arc<AtomicU64>)>,
     /// Per shard, the envelope the inner dispatcher refused last, by its
     /// sequence number and receive time: it was observed already.
-    pub(crate) refused: Mutex<HashMap<u32, EnvelopeKey>>,
+    refused: Mutex<HashMap<u32, EnvelopeKey>>,
 }
 
 /// Tells an envelope offered again apart from the next one of its shard:
 /// a shard offers its envelopes strictly in order, and repeats a refused
 /// one until it is taken.
-pub(crate) type EnvelopeKey = (Option<u64>, Mono);
+type EnvelopeKey = (Option<u64>, Mono);
 
 impl Observed {
+    pub(crate) fn new(
+        backend: Arc<Backend>,
+        inner: Arc<dyn Dispatch>,
+        generation: Option<(u64, Arc<AtomicU64>)>,
+    ) -> Self {
+        Self {
+            backend,
+            inner,
+            generation,
+            refused: Mutex::default(),
+        }
+    }
+
+    fn serves(&self) -> bool {
+        self.generation
+            .as_ref()
+            .is_none_or(|(generation, serving)| serving.load(Ordering::Acquire) == *generation)
+    }
+
     fn observe(&self, envelope: &Envelope) {
+        let connector = &self.backend.connector;
+        if let Payload::Event(DispatchEvent::Ready(ready)) = &envelope.payload {
+            // The same in every generation.
+            *(self.backend.user.lock()).unwrap_or_else(PoisonError::into_inner) =
+                Some(ready.user.id);
+        }
+        if !self.serves() {
+            return;
+        }
         match &envelope.payload {
+            // The shard that completes a generation: the calls joined again
+            // when it took over, and once is enough.
+            Payload::Event(DispatchEvent::Ready(_))
+                if self.backend.has_told(envelope.shard, envelope.received_at) => {}
             Payload::Event(DispatchEvent::Ready(ready)) => {
                 let user_id = ready.user.id;
-                *self.user.lock().unwrap_or_else(PoisonError::into_inner) = Some(user_id);
-                self.connector
+                connector
                     .on_shard_session(envelope.shard, ShardSessionChange::reidentified(user_id));
             }
             Payload::Event(DispatchEvent::Resumed) => {
-                self.connector
-                    .on_shard_session(envelope.shard, ShardSessionChange::Resumed);
+                connector.on_shard_session(envelope.shard, ShardSessionChange::Resumed);
             }
             Payload::Event(DispatchEvent::VoiceStateUpdate(state)) => {
-                let own = *self.user.lock().unwrap_or_else(PoisonError::into_inner);
-                if own == Some(state.user_id) {
-                    self.connector.on_voice_state(state);
+                if self.backend.user() == Some(state.user_id) {
+                    connector.on_voice_state(state);
                 }
             }
             Payload::Event(DispatchEvent::VoiceServerUpdate(server)) => {
-                self.connector.on_voice_server(server);
+                connector.on_voice_server(server);
             }
-            Payload::Lifecycle(Lifecycle::Disconnected {
-                will_reconnect: false,
-                ..
-            }) => {
-                self.connector
-                    .on_shard_session(envelope.shard, ShardSessionChange::Closed);
+            // discord: opcodes-and-status-codes.mdx, "Gateway Close Event
+            // Codes": 4011, sharding required. More shards replace this one;
+            // when they cannot, the client stops and says so (`closed`).
+            Payload::Lifecycle(
+                Lifecycle::Disconnected {
+                    will_reconnect: true,
+                    ..
+                }
+                | Lifecycle::Disconnected {
+                    code: Some(4011), ..
+                },
+            ) => self.backend.offline(envelope.shard),
+            Payload::Lifecycle(Lifecycle::Disconnected { .. }) => {
+                connector.on_shard_session(envelope.shard, ShardSessionChange::Closed);
             }
             _ => {}
         }
@@ -225,12 +346,10 @@ mod tests {
     #[test]
     fn forwards_own_voice_events_and_sessions() {
         let recorder = Arc::new(Recorder::default());
-        let observed = Observed {
-            connector: Arc::clone(&recorder) as Arc<dyn VoiceConnector>,
-            user: Mutex::new(None),
-            inner: Arc::new(Sink),
-            refused: Mutex::default(),
-        };
+        let backend = Arc::new(Backend::new(
+            Arc::clone(&recorder) as Arc<dyn VoiceConnector>
+        ));
+        let observed = Observed::new(backend, Arc::new(Sink), None);
         let state = |user: &str| {
             event(
                 EventKind::VoiceStateUpdate,
@@ -259,19 +378,86 @@ mod tests {
                 serde_json::json!({"token": "t", "guild_id": "7", "endpoint": "e"}),
             )))
             .unwrap();
-        observed
-            .try_dispatch(envelope(Payload::Lifecycle(Lifecycle::disconnected(
-                Some(4004),
-                false,
-            ))))
-            .unwrap();
+        // Lost for a moment, replaced by more shards, stopped for good.
+        for (code, will_reconnect) in [(None, true), (Some(4011), false), (Some(4004), false)] {
+            let notice = Lifecycle::disconnected(code, will_reconnect);
+            observed
+                .try_dispatch(envelope(Payload::Lifecycle(notice)))
+                .unwrap();
+        }
         assert_eq!(
             *recorder.seen.lock().unwrap(),
             [
                 "0 Reidentified { user_id: Id<UserMarker>(42) }",
                 "state 42",
                 "server 7",
+                "0 Offline",
+                "0 Offline",
                 "0 Closed"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_serving_generation_is_heard() {
+        let recorder = Arc::new(Recorder::default());
+        let backend = Arc::new(Backend::new(
+            Arc::clone(&recorder) as Arc<dyn VoiceConnector>
+        ));
+        let serving = Arc::new(AtomicU64::new(0));
+        let of = |generation| {
+            let generation = Some((generation, Arc::clone(&serving)));
+            Observed::new(Arc::clone(&backend), Arc::new(Sink), generation)
+        };
+        let (old, new) = (of(0), of(1));
+        let server = || {
+            event(
+                EventKind::VoiceServerUpdate,
+                serde_json::json!({"token": "t", "guild_id": "7", "endpoint": "e"}),
+            )
+        };
+        let ready = |shard, seconds: u64| {
+            let ready = event(
+                EventKind::Ready,
+                serde_json::json!({
+                "v": 10, "session_id": "s", "resume_gateway_url": "wss://x", "guilds": [],
+                "user": {"id": "42", "username": "b", "discriminator": "0",
+                         "global_name": null, "avatar": null},
+                "application": {"id": "1", "flags": 0}}),
+            );
+            Envelope::new(shard, Mono::from_nanos(seconds * 1_000_000_000), ready)
+        };
+        new.try_dispatch(ready(0, 1)).unwrap();
+        new.try_dispatch(envelope(server())).unwrap();
+        assert!(recorder.seen.lock().unwrap().is_empty());
+        old.try_dispatch(envelope(server())).unwrap();
+
+        // The new generation takes over. This process runs shards 1 and 2 of
+        // 4, and shard 2 is away at that moment.
+        serving.store(1, Ordering::Release);
+        let now = Mono::from_nanos(5_000_000_000);
+        backend.resharded(&(1..3), 4, |shard| shard != 2, now);
+        old.try_dispatch(envelope(server())).unwrap();
+        old.try_dispatch(envelope(Payload::Lifecycle(Lifecycle::disconnected(
+            None, true,
+        ))))
+        .unwrap();
+        // The session of shard 1 is told already. Shard 2 comes back, and
+        // shard 1 later needs another session.
+        for (shard, seconds) in [(1, 4), (2, 6), (1, 9)] {
+            new.try_dispatch(ready(shard, seconds)).unwrap();
+        }
+        assert_eq!(
+            *recorder.seen.lock().unwrap(),
+            [
+                "server 7",
+                "0 Closed",
+                "1 Reidentified { user_id: Id<UserMarker>(42) }",
+                "2 Reidentified { user_id: Id<UserMarker>(42) }",
+                "2 Offline",
+                "3 Closed",
+                "2 Reidentified { user_id: Id<UserMarker>(42) }",
+                "1 Reidentified { user_id: Id<UserMarker>(42) }"
             ]
         );
     }
@@ -312,12 +498,10 @@ mod tests {
         let full = Arc::new(Full {
             full: std::sync::atomic::AtomicUsize::new(0),
         });
-        let observed = Observed {
-            connector: Arc::clone(&recorder) as Arc<dyn VoiceConnector>,
-            user: Mutex::new(None),
-            inner: Arc::clone(&full) as Arc<dyn Dispatch>,
-            refused: Mutex::default(),
-        };
+        let backend = Arc::new(Backend::new(
+            Arc::clone(&recorder) as Arc<dyn VoiceConnector>
+        ));
+        let observed = Observed::new(backend, Arc::clone(&full) as Arc<dyn Dispatch>, None);
         let set_full = |count| full.full.store(count, std::sync::atomic::Ordering::SeqCst);
         let ready = || {
             event(

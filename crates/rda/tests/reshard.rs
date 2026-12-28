@@ -10,10 +10,14 @@ use std::time::Duration;
 
 use rda::client::{BotPresence, Client};
 use rda::event::MessageDelete;
+use rda::voice::{ShardSessionChange, VoiceConnector, VoiceShardSender, VoiceStateRequest};
 use rda_base::time::Clock;
 use rda_http::client::Http;
 use rda_http::route::Method;
+use rda_model::gateway::VoiceServerUpdate;
+use rda_model::id::{ChannelId, GuildId};
 use rda_model::secret::Token;
+use rda_model::voice::VoiceState;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use rda_test::gateway::{Connection, FakeGateway};
 use rda_test::mock::{MockDiscord, MockResponse};
@@ -329,4 +333,168 @@ async fn a_changed_presence_stays_across_a_reshard() {
         .unwrap()
         .unwrap()
         .expect("a clean shutdown");
+}
+
+/// Four times 2^22: shard 0 of two, shard 1 of three.
+const VOICE_GUILD: u64 = 4 << 22;
+
+/// A voice backend that writes down what it hears of the shards.
+#[derive(Default)]
+struct VoiceNotes {
+    sender: Mutex<Option<Arc<dyn VoiceShardSender>>>,
+    heard: Mutex<Vec<String>>,
+}
+
+impl VoiceNotes {
+    fn note(&self, what: String) {
+        self.heard.lock().unwrap().push(what);
+    }
+
+    /// Waits until `count` things were heard, and takes them, sorted: the
+    /// shards of one generation report in any order.
+    async fn take(&self, count: usize) -> Vec<String> {
+        timeout(LIMIT, async {
+            while self.heard.lock().unwrap().len() < count {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("expected {count}, got {:?}", self.heard.lock().unwrap()));
+        let mut heard = std::mem::take(&mut *self.heard.lock().unwrap());
+        heard.sort();
+        heard
+    }
+}
+
+impl VoiceConnector for VoiceNotes {
+    fn attach(&self, sender: Arc<dyn VoiceShardSender>) {
+        *self.sender.lock().unwrap() = Some(sender);
+    }
+
+    fn on_voice_state(&self, _: &VoiceState) {}
+
+    fn on_voice_server(&self, server: &VoiceServerUpdate) {
+        self.note(format!("server {}", server.token.as_str()));
+    }
+
+    fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
+        let sender = self.sender.lock().unwrap().clone().unwrap();
+        let guild = GuildId::new(VOICE_GUILD).unwrap();
+        match change {
+            ShardSessionChange::Reidentified { .. } => {
+                let calls = if sender.shard_of(guild) == Some(shard) {
+                    // As a backend joins its calls again.
+                    let channel = ChannelId::new(9).unwrap();
+                    sender
+                        .update_voice_state(VoiceStateRequest::join(guild, channel))
+                        .unwrap();
+                    " with the call"
+                } else {
+                    ""
+                };
+                self.note(format!("new session of {shard}{calls}"));
+            }
+            other => self.note(format!("{other:?} {shard}")),
+        }
+    }
+}
+
+#[tokio::test]
+async fn calls_join_again_through_the_new_shards() {
+    let gateway = FakeGateway::start().await.unwrap();
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Get,
+        "/applications/@me",
+        MockResponse::json(200, APPLICATION),
+    );
+    discord.respond(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, gateway_bot(gateway.url(), 2)),
+    );
+    discord.respond_always(
+        Method::Get,
+        "/gateway/bot",
+        MockResponse::json(200, gateway_bot(gateway.url(), 3)),
+    );
+    let voice = Arc::new(VoiceNotes::default());
+    let token = Token::new("abc.def").unwrap();
+    let client = Client::builder(token.clone())
+        .voice_connector(Arc::clone(&voice) as Arc<dyn VoiceConnector>)
+        .build()
+        .unwrap();
+    let runtime = TokioRuntime::new(TaskTracker::new());
+    let (http, _limiter): (Http, _) = Http::builder(token)
+        .transport(discord.transport())
+        .build(&runtime, Arc::new(RealClock::new()))
+        .unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .run_with_http(http, async {
+                    let _ = stopped.await;
+                })
+                .await
+        }
+    });
+    let mut old = connect(&gateway, 2, 2).await;
+    for shard in &mut old {
+        shard.ready("old", "").await.unwrap();
+    }
+    assert_eq!(
+        voice.take(2).await,
+        ["new session of 0 with the call", "new session of 1"]
+    );
+
+    // The shard that needs more shards waits for them; its calls go on.
+    old[1].close(4011, "Sharding required").await.unwrap();
+    assert_eq!(voice.take(1).await, ["Offline 1"]);
+    let mut new = connect(&gateway, 3, 3).await;
+    let server = |token: &str| {
+        format!(r#"{{"token": "{token}", "guild_id": "{VOICE_GUILD}", "endpoint": "e"}}"#)
+    };
+    new[0].ready("new-0", "").await.unwrap();
+    new[1].ready("new-1", "").await.unwrap();
+    // The new shards are not heard while the old ones serve.
+    new[1]
+        .dispatch("VOICE_SERVER_UPDATE", &server("early"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    old[0]
+        .dispatch("VOICE_SERVER_UPDATE", &server("old"))
+        .await
+        .unwrap();
+    assert_eq!(voice.take(1).await, ["server old"]);
+
+    // Once they serve, every call joins again, on its new shard.
+    new[2].ready("new-2", "").await.unwrap();
+    assert_eq!(
+        voice.take(3).await,
+        [
+            "new session of 0",
+            "new session of 1 with the call",
+            "new session of 2"
+        ]
+    );
+    let join = timeout(LIMIT, new[1].expect_op(4)).await.unwrap().unwrap();
+    let join: serde_json::Value = serde_json::from_str(&join).unwrap();
+    assert_eq!(join["d"]["guild_id"], VOICE_GUILD.to_string());
+    new[1]
+        .dispatch("VOICE_SERVER_UPDATE", &server("new"))
+        .await
+        .unwrap();
+    assert_eq!(voice.take(1).await, ["server new"]);
+
+    let _ = stop.send(());
+    timeout(LIMIT, running)
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("a clean shutdown");
+    // The old shards closed without a word.
+    assert!(voice.heard.lock().unwrap().is_empty());
 }

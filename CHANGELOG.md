@@ -1670,6 +1670,10 @@ need none of it.
 
 ### Fixed
 
+- Voice calls and Lavalink players go on when the client starts more shards
+  while it runs: they join their channel again through the new shards. Before,
+  the shard that Discord closed ended its calls, the new shards interrupted
+  others while they connected, and the rest ended with the old shards.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
