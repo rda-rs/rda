@@ -104,9 +104,9 @@ struct Inner {
     kv: Arc<dyn Kv>,
     leases: Arc<dyn LeaseStore>,
     queues: Arc<dyn QueueStore>,
-    /// Makes the identify queue the backend shares between processes, if
-    /// it has one.
-    identify: Option<IdentifyQueues>,
+    /// The identify queue the backend shares between processes, if it has
+    /// one.
+    identify: Option<Arc<dyn IdentifyQueue>>,
     /// The Postgres backend, when the store was made from one with
     /// [`Store::from_postgres`]: features with a transactional variant on
     /// Postgres (the consumable ledger) use it.
@@ -123,10 +123,6 @@ struct Inner {
     /// before there is one.
     toggleable: Mutex<Option<std::collections::BTreeSet<&'static str>>>,
 }
-
-/// Makes an identify queue for a bot's `max_concurrency`, timed by a
-/// clock; the shared queue of a backend such as Redis.
-type IdentifyQueues = Arc<dyn Fn(Arc<dyn Clock>, u16) -> Arc<dyn IdentifyQueue> + Send + Sync>;
 
 /// The cached values and the count of [`Store::forget`] calls.
 #[derive(Default)]
@@ -183,7 +179,11 @@ impl Store {
     // On wasm32 the backend and clock need not be `Send`: everything runs
     // on the one JavaScript thread.
     #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
-    fn with_identify<B>(backend: B, clock: Arc<dyn Clock>, identify: Option<IdentifyQueues>) -> Self
+    fn with_identify<B>(
+        backend: B,
+        clock: Arc<dyn Clock>,
+        identify: Option<Arc<dyn IdentifyQueue>>,
+    ) -> Self
     where
         B: Kv + LeaseStore + QueueStore + MaybeSend + MaybeSync,
     {
@@ -346,15 +346,8 @@ impl Store {
     /// identify pacing.
     #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
     pub fn from_redis(store: rda_redis::RedisStore, clock: Arc<dyn Clock>) -> Self {
-        let shared = store.clone();
-        let identify: IdentifyQueues = Arc::new(move |clock, max_concurrency| {
-            Arc::new(rda_redis::RedisIdentifyQueue::new(
-                shared.clone(),
-                clock,
-                max_concurrency,
-            ))
-        });
-        Self::with_identify(store, clock, Some(identify)).named("redis")
+        let identify = rda_redis::RedisIdentifyQueue::new(store.clone(), Arc::clone(&clock));
+        Self::with_identify(store, clock, Some(Arc::new(identify))).named("redis")
     }
 
     /// Connects to the Postgres database at `url` and uses it as the store
@@ -423,16 +416,10 @@ impl Store {
     )]
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     pub fn from_postgres(store: rda_postgres::PostgresStore, clock: Arc<dyn Clock>) -> Self {
-        let shared = store.clone();
-        let identify: IdentifyQueues = Arc::new(move |clock, max_concurrency| {
-            Arc::new(rda_postgres::PostgresIdentifyQueue::new(
-                shared.clone(),
-                clock,
-                max_concurrency,
-            ))
-        });
+        let identify = rda_postgres::PostgresIdentifyQueue::new(store.clone(), Arc::clone(&clock));
         let postgres = store.clone();
-        let mut made = Self::with_identify(store, clock, Some(identify)).named("postgres");
+        let mut made =
+            Self::with_identify(store, clock, Some(Arc::new(identify))).named("postgres");
         // Just made, so not shared yet.
         if let Some(inner) = Arc::get_mut(&mut made.inner) {
             inner.postgres = Some(postgres);
@@ -449,22 +436,14 @@ impl Store {
         self.inner.postgres.as_ref()
     }
 
-    /// The identify queue the backend shares between processes, for a bot
-    /// with `max_concurrency` identify buckets; `None` when the backend has
-    /// none (the client then paces in memory).
+    /// The identify queue the backend shares between processes; `None` when
+    /// it has none (the client then paces in memory).
     #[cfg_attr(
         not(all(feature = "gateway", not(target_arch = "wasm32"))),
         allow(dead_code)
     )]
-    pub(crate) fn identify_queue(
-        &self,
-        clock: Arc<dyn Clock>,
-        max_concurrency: u16,
-    ) -> Option<Arc<dyn IdentifyQueue>> {
-        self.inner
-            .identify
-            .as_ref()
-            .map(|make| make(clock, max_concurrency))
+    pub(crate) fn identify_queue(&self) -> Option<&Arc<dyn IdentifyQueue>> {
+        self.inner.identify.as_ref()
     }
 
     /// Whether the backend is shared between processes (Redis, Postgres):
@@ -1089,8 +1068,7 @@ mod tests {
 
     #[test]
     fn a_memory_store_shares_no_identify_queue() {
-        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
-        assert!(store().identify_queue(clock, 1).is_none());
+        assert!(store().identify_queue().is_none());
     }
 
     /// Runs only when `RDA_TEST_POSTGRES_URL` names a Postgres database.
@@ -1098,6 +1076,7 @@ mod tests {
     #[tokio::test]
     async fn a_postgres_store_shares_state_and_identify_pacing() {
         use rda_store::Expect;
+        use rda_store::identify::IdentifyRequest;
 
         let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
             return;
@@ -1125,8 +1104,8 @@ mod tests {
             .unwrap();
         let entry = two.kv().get(&key).await.unwrap().unwrap();
         assert_eq!(entry.value, b"shared");
-        let queue = one.identify_queue(clock.clone(), 1).unwrap();
-        queue.acquire(0).await.unwrap();
+        let queue = one.identify_queue().unwrap();
+        queue.acquire(IdentifyRequest::new(0, 1)).await.unwrap();
         two.kv().delete(&key, Expect::Any).await.unwrap();
         // Connecting fails without showing the password.
         let error = Store::postgres("postgres://user:hunter2@127.0.0.1:1/db")
@@ -1140,6 +1119,7 @@ mod tests {
     #[tokio::test]
     async fn a_redis_store_shares_state_and_identify_pacing() {
         use rda_store::Expect;
+        use rda_store::identify::IdentifyRequest;
 
         let Some(url) = crate::test_redis::url() else {
             return;
@@ -1163,8 +1143,8 @@ mod tests {
             .unwrap();
         let entry = two.kv().get("k").await.unwrap().unwrap();
         assert_eq!(entry.value, b"shared");
-        let queue = one.identify_queue(clock.clone(), 1).unwrap();
-        queue.acquire(0).await.unwrap();
+        let queue = one.identify_queue().unwrap();
+        queue.acquire(IdentifyRequest::new(0, 1)).await.unwrap();
         two.kv().delete("k", Expect::Any).await.unwrap();
         crate::test_redis::delete_keys(&url, &prefix).await;
         // Connecting fails without showing the password.

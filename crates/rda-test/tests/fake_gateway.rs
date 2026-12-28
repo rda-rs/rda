@@ -44,7 +44,7 @@ fn spawn_options(gateway: &FakeGateway, change: impl FnOnce(&mut ShardOptions)) 
     let mut options = ShardOptions::new(session, gateway.url());
     change(&mut options);
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock)));
     let (sender, events) = mpsc::channel(16);
     let cancel = Cancellation::new();
     let task = tokio::spawn(task::run(options, clock, queue, sender, cancel.clone()));
@@ -275,7 +275,7 @@ async fn a_forward_clock_jump_makes_the_shard_resume_at_once() {
     let session = SessionConfig::new(token, ShardId::SINGLE, Intents::GUILDS);
     let options = ShardOptions::new(session, gateway.url());
     let shared: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
-    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared), 1));
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared)));
     let (sender, mut events) = mpsc::channel(16);
     let cancel = Cancellation::new();
     let task = tokio::spawn(task::run(options, shared, queue, sender, cancel.clone()));

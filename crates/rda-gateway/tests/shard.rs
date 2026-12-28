@@ -82,7 +82,7 @@ async fn start_on(clock: Arc<dyn Clock>, configure: impl FnOnce(&mut ShardOption
         options.compression = None;
     }
     configure(&mut options);
-    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock)));
     let (sender, events) = mpsc::channel(16);
     let cancel = Cancellation::new();
     let shard = tokio::spawn(task::run(options, clock, queue, sender, cancel.clone()));

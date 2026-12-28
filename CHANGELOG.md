@@ -299,6 +299,15 @@ need none of it.
   looked for in the wrong partitions. Without the setting, the topic is used
   with the partitions it has, and a worker of `rda` creates it with its own
   partition count.
+- **`ClientBuilder::identify_queue` takes a queue**, not a function that makes
+  one: `.identify_queue(queue)` in place of
+  `.identify_queue(move |_| queue.clone())`. An `IdentifyQueue` gets an
+  `IdentifyRequest` with the shard and the bot's current `max_concurrency`:
+  write `acquire(&self, request: IdentifyRequest)` and use `request.bucket()`.
+  So a bot whose `max_concurrency` Discord raised starts its shards that fast
+  after a reshard; before, it kept the value of its start. `new` of the
+  memory, Redis and Postgres queues has no `max_concurrency` any more, and
+  `rda_gateway`'s `ShardOptions` has it for shards without `session_starts`.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 

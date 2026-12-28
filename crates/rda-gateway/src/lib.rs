@@ -34,9 +34,9 @@
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
-//! // One queue for all shards of the bot, with `max_concurrency` from
-//! // `GET /gateway/bot`: Discord limits how fast sessions start.
-//! let identify = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock), 1));
+//! // One queue for all shards of the bot: Discord limits how fast sessions
+//! // start. A large bot sets `ShardOptions::max_concurrency`.
+//! let identify = Arc::new(MemoryIdentifyQueue::new(Arc::clone(&clock)));
 //! let session = SessionConfig::new(Token::from_env()?, ShardId::SINGLE, Intents::GUILDS);
 //! let options = ShardOptions::new(session, "wss://gateway.discord.gg");
 //!

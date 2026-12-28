@@ -203,11 +203,10 @@ async fn processes_with_shard_ranges_share_an_identify_queue() {
     let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
     // One queue for both clients, as a Redis queue would be for two
     // processes.
-    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(clock, 2));
-    let shared = |queue: Arc<dyn IdentifyQueue>| move |_max_concurrency| Arc::clone(&queue);
+    let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(clock));
     two_processes_share_the_pacing(
-        builder().identify_queue(shared(Arc::clone(&queue))),
-        builder().identify_queue(shared(queue)),
+        builder().identify_queue(Arc::clone(&queue)),
+        builder().identify_queue(queue),
     )
     .await;
 }

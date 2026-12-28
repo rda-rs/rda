@@ -467,10 +467,8 @@ async fn start(config: &Config) -> Sim {
     let shared = shard::Shared {
         world: Rc::clone(&world),
         clock: Arc::clone(&shared_clock),
-        queue: Arc::new(MemoryIdentifyQueue::new(
-            Arc::clone(&shared_clock),
-            config.max_concurrency,
-        )),
+        queue: Arc::new(MemoryIdentifyQueue::new(Arc::clone(&shared_clock))),
+        max_concurrency: config.max_concurrency,
         timing: shard::Timing {
             latency: config.latency,
             heartbeat_interval: config.heartbeat_interval,

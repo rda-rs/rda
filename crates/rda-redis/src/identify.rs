@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
-use rda_store::identify::{IDENTIFY_INTERVAL, IdentifyError, IdentifyQueue};
+use rda_store::identify::{IDENTIFY_INTERVAL, IdentifyError, IdentifyQueue, IdentifyRequest};
 use redis::Script;
 
 use crate::{RedisStore, corrupt, millis, reply, script, unavailable};
@@ -54,8 +54,7 @@ return {tonumber(ticket), 0}
 /// processes identify at most once per bucket every five seconds between
 /// them, in the order they asked.
 ///
-/// Every process must use the same `max_concurrency` (from Discord's
-/// `GET /gateway/bot`) and a store with the same prefix.
+/// Every process must use a store with the same prefix.
 ///
 /// A waiter asks the server again every half second while others are
 /// ahead of it. Dropping the future of [`acquire`](IdentifyQueue::acquire)
@@ -65,18 +64,12 @@ return {tonumber(ticket), 0}
 pub struct RedisIdentifyQueue {
     store: RedisStore,
     clock: Arc<dyn Clock>,
-    buckets: u16,
 }
 
 impl RedisIdentifyQueue {
-    /// A queue for a bot with `max_concurrency` identify buckets (at least
-    /// one), waiting on `clock`.
-    pub fn new(store: RedisStore, clock: Arc<dyn Clock>, max_concurrency: u16) -> Self {
-        Self {
-            store,
-            clock,
-            buckets: max_concurrency.max(1),
-        }
+    /// A queue on `store`, waiting on `clock`.
+    pub fn new(store: RedisStore, clock: Arc<dyn Clock>) -> Self {
+        Self { store, clock }
     }
 
     /// One turn: the waiter's ticket and how long it has to wait (zero
@@ -110,11 +103,9 @@ impl RedisIdentifyQueue {
 }
 
 impl IdentifyQueue for RedisIdentifyQueue {
-    fn acquire(&self, shard: u32) -> BoxFuture<'_, Result<(), IdentifyError>> {
+    fn acquire(&self, request: IdentifyRequest) -> BoxFuture<'_, Result<(), IdentifyError>> {
         Box::pin(async move {
-            // discord: discord-api-docs developers/events/gateway.mdx,
-            // "Max Concurrency": rate_limit_key = shard_id % max_concurrency.
-            let bucket = shard % u32::from(self.buckets);
+            let bucket = request.bucket();
             let mut ticket = None;
             loop {
                 let (mine, wait) = self.ask(bucket, ticket).await?;
@@ -132,7 +123,6 @@ impl fmt::Debug for RedisIdentifyQueue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RedisIdentifyQueue")
             .field("store", &self.store)
-            .field("buckets", &self.buckets)
             .finish_non_exhaustive()
     }
 }

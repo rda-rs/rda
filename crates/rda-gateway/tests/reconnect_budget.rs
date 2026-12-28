@@ -22,7 +22,7 @@ use rda_gateway::shard::task::{self, ShardEvent, ShardExit, ShardOptions};
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::identify::{IdentifyError, IdentifyQueue, MemoryIdentifyQueue};
+use rda_store::identify::{IdentifyError, IdentifyQueue, IdentifyRequest, MemoryIdentifyQueue};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -138,7 +138,7 @@ struct Harness {
 }
 
 async fn start() -> Harness {
-    start_with(|clock| Arc::new(MemoryIdentifyQueue::new(clock, 1))).await
+    start_with(|clock| Arc::new(MemoryIdentifyQueue::new(clock))).await
 }
 
 async fn start_with(queue: impl FnOnce(Arc<dyn Clock>) -> Arc<dyn IdentifyQueue>) -> Harness {
@@ -342,7 +342,7 @@ async fn connections_dropped_before_hello_keep_the_session() {
 struct Waiting;
 
 impl IdentifyQueue for Waiting {
-    fn acquire(&self, _: u32) -> BoxFuture<'_, Result<(), IdentifyError>> {
+    fn acquire(&self, _: IdentifyRequest) -> BoxFuture<'_, Result<(), IdentifyError>> {
         Box::pin(std::future::pending())
     }
 }

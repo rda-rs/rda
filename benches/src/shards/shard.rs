@@ -19,7 +19,7 @@ use rda_gateway::shard::close::CloseAction;
 use rda_gateway::shard::governor::{Failure, Governor};
 use rda_gateway::shard::peek::peek;
 use rda_gateway::shard::session::{Phase, Session, Step};
-use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+use rda_store::identify::{IdentifyQueue, IdentifyRequest, MemoryIdentifyQueue};
 use tokio::sync::watch;
 
 use super::Scenario;
@@ -40,6 +40,7 @@ pub(super) struct Shared {
     pub(super) world: Rc<RefCell<World>>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) queue: Arc<MemoryIdentifyQueue>,
+    pub(super) max_concurrency: u16,
     pub(super) timing: Timing,
 }
 
@@ -230,7 +231,10 @@ impl Shard {
             }
             if std::mem::take(&mut self.identify_requested) && acquire.is_none() {
                 self.shared.world.borrow_mut().identify_waiting += 1;
-                acquire = Some(queue.acquire(self.number));
+                acquire = Some(queue.acquire(IdentifyRequest::new(
+                    self.number,
+                    self.shared.max_concurrency,
+                )));
             }
             let wake = [
                 self.session.next_wake(),

@@ -22,7 +22,7 @@ use rda_base::trace::TraceContext;
 use rda_model::gateway::EventKind;
 use rda_rt::proxy::NetworkProxy;
 use rda_rt::tokio::Cancellation;
-use rda_store::identify::IdentifyQueue;
+use rda_store::identify::{IdentifyQueue, IdentifyRequest};
 use tokio::sync::mpsc;
 use tokio_websockets::{CloseCode, Message};
 
@@ -160,6 +160,11 @@ pub struct ShardOptions {
     /// use the reserve. Give all shards of a process the same gate.
     /// `None` (the default) counts nothing.
     pub session_starts: Option<Arc<SessionStartGate>>,
+    /// How many identify buckets the bot has (`max_concurrency` from
+    /// `GET /gateway/bot`, default 1), for the shard's requests to the
+    /// [`IdentifyQueue`]. Not used with [`session_starts`](Self::session_starts),
+    /// which knows the value of Discord's last answer.
+    pub max_concurrency: u16,
     /// The outbound HTTP proxy the shard reaches a `wss://` gateway
     /// through, resume URLs included. The default is the one of the
     /// environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`). The connection
@@ -225,6 +230,7 @@ impl ShardOptions {
             filter: None,
             epoch_base: 0,
             session_starts: None,
+            max_concurrency: 1,
             network_proxy: NetworkProxy::from_env(),
         }
     }
@@ -402,6 +408,7 @@ pub async fn run(
         tap: options.tap,
         filter: options.filter,
         starts: options.session_starts,
+        max_concurrency: options.max_concurrency,
         network_proxy: options.network_proxy,
         proxy_problem: None,
     };
@@ -675,6 +682,8 @@ struct Shard {
     tap: Option<Arc<dyn FrameTap>>,
     filter: Option<Arc<dyn FrameFilter>>,
     starts: Option<Arc<SessionStartGate>>,
+    /// The identify buckets, when `starts` is not there to tell.
+    max_concurrency: u16,
     network_proxy: NetworkProxy,
     /// What the network proxy did last to keep the shard offline, once
     /// logged; `None` after a connection.
@@ -701,10 +710,11 @@ async fn acquire_identify(
     starts: Option<Arc<SessionStartGate>>,
     clock: Arc<dyn Clock>,
     number: u32,
+    max_concurrency: u16,
 ) -> Result<(), IdentifyBlocked> {
     let Some(starts) = starts else {
         return queue
-            .acquire(number)
+            .acquire(IdentifyRequest::new(number, max_concurrency))
             .await
             .map_err(|_| IdentifyBlocked::Queue);
     };
@@ -723,8 +733,9 @@ async fn acquire_identify(
             clock.sleep_until(until).await;
             continue;
         }
+        // The value of the last answer: a reshard may have raised it.
         queue
-            .acquire(number)
+            .acquire(IdentifyRequest::new(number, starts.max_concurrency()))
             .await
             .map_err(|_| IdentifyBlocked::Queue)?;
         // The other processes' starts, when the count is shared.
@@ -1215,6 +1226,7 @@ impl Shard {
                         self.starts.clone(),
                         Arc::clone(&self.clock),
                         self.number,
+                        self.max_concurrency,
                     );
                     identify = Some(Box::pin(async move {
                         let since = clock.mono();

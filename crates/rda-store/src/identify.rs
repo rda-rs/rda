@@ -29,9 +29,13 @@ pub const IDENTIFY_INTERVAL: Duration = Duration::from_secs(5);
 /// [`MemoryIdentifyQueue`]; across processes, a shared backend.
 ///
 /// Resuming a session does not go through the queue.
+///
+/// Discord raises `max_concurrency` as a bot grows, so each request carries the
+/// value that is true when the shard asks; a queue keeps none of its own.
 pub trait IdentifyQueue: MaybeSend + MaybeSync + 'static {
-    /// Waits until `shard` may identify. Requests in one bucket are granted
-    /// in the order they were made.
+    /// Waits until the shard of `request` may identify. Requests in one
+    /// [bucket](IdentifyRequest::bucket) are granted in the order they were
+    /// made.
     ///
     /// Dropping the returned future gives up the place in line, so cancelling
     /// a shard (for example at shutdown) never blocks the shards behind it.
@@ -40,7 +44,45 @@ pub trait IdentifyQueue: MaybeSend + MaybeSync + 'static {
     ///
     /// [`IdentifyError`] when a shared backend cannot be reached; the
     /// in-memory queue never fails.
-    fn acquire(&self, shard: u32) -> BoxFuture<'_, Result<(), IdentifyError>>;
+    fn acquire(&self, request: IdentifyRequest) -> BoxFuture<'_, Result<(), IdentifyError>>;
+}
+
+/// One shard's request for a turn in an [`IdentifyQueue`].
+///
+/// ```
+/// use rda_store::identify::IdentifyRequest;
+///
+/// // `max_concurrency` comes from `GET /gateway/bot`.
+/// let request = IdentifyRequest::new(18, 16);
+/// assert_eq!(request.bucket(), 2);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct IdentifyRequest {
+    /// The number of the shard.
+    pub shard: u32,
+    /// How many buckets may identify side by side: `max_concurrency` of the
+    /// bot's session start limit, at least 1.
+    pub max_concurrency: u16,
+}
+
+impl IdentifyRequest {
+    /// A request of shard number `shard` of a bot with `max_concurrency` (0 is
+    /// taken as 1).
+    pub fn new(shard: u32, max_concurrency: u16) -> Self {
+        Self {
+            shard,
+            max_concurrency: max_concurrency.max(1),
+        }
+    }
+
+    /// The bucket the shard identifies in, from 0. A queue lets one shard per
+    /// bucket go every [`IDENTIFY_INTERVAL`].
+    // discord: discord-api-docs developers/events/gateway.mdx, "Max
+    // Concurrency": rate_limit_key = shard_id % max_concurrency.
+    pub fn bucket(&self) -> u32 {
+        self.shard % u32::from(self.max_concurrency.max(1))
+    }
 }
 
 /// An [`IdentifyQueue`] backend could not grant a permit.
@@ -113,16 +155,16 @@ impl std::error::Error for IdentifyError {
 ///
 /// ```no_run
 /// # async fn run(clock: std::sync::Arc<dyn rda_base::time::Clock>) {
-/// use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
+/// use rda_store::identify::{IdentifyQueue, IdentifyRequest, MemoryIdentifyQueue};
 ///
-/// // `max_concurrency` comes from `GET /gateway/bot`.
-/// let queue = MemoryIdentifyQueue::new(clock, 1);
-/// queue.acquire(0).await.unwrap(); // now
-/// queue.acquire(1).await.unwrap(); // five seconds later
+/// let queue = MemoryIdentifyQueue::new(clock);
+/// queue.acquire(IdentifyRequest::new(0, 1)).await.unwrap(); // now
+/// queue.acquire(IdentifyRequest::new(1, 1)).await.unwrap(); // five seconds later
 /// # }
 /// ```
 pub struct MemoryIdentifyQueue {
     clock: Arc<dyn Clock>,
+    /// By number; as many as the highest `max_concurrency` asked with so far.
     buckets: Mutex<Vec<Bucket>>,
 }
 
@@ -140,6 +182,17 @@ struct Bucket {
 }
 
 impl Bucket {
+    /// A bucket nobody waits for, whose first shard may go at `open_at`.
+    fn new(open_at: Mono) -> Self {
+        Self {
+            next_ticket: 0,
+            head: 0,
+            cancelled: BTreeSet::new(),
+            wakers: BTreeMap::new(),
+            open_at,
+        }
+    }
+
     /// Moves past the head and any cancelled tickets, waking the new head.
     fn advance(&mut self) {
         self.head += 1;
@@ -153,22 +206,11 @@ impl Bucket {
 }
 
 impl MemoryIdentifyQueue {
-    /// A queue with `max_concurrency` buckets (from `GET /gateway/bot`; a
-    /// value of 0 is treated as 1), timed by `clock`.
-    pub fn new(clock: Arc<dyn Clock>, max_concurrency: u16) -> Self {
-        let start = Mono::from_nanos(0);
-        let buckets = (0..max_concurrency.max(1))
-            .map(|_| Bucket {
-                next_ticket: 0,
-                head: 0,
-                cancelled: BTreeSet::new(),
-                wakers: BTreeMap::new(),
-                open_at: start,
-            })
-            .collect();
+    /// A queue timed by `clock`.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             clock,
-            buckets: Mutex::new(buckets),
+            buckets: Mutex::default(),
         }
     }
 
@@ -178,10 +220,17 @@ impl MemoryIdentifyQueue {
 }
 
 impl IdentifyQueue for MemoryIdentifyQueue {
-    fn acquire(&self, shard: u32) -> BoxFuture<'_, Result<(), IdentifyError>> {
+    fn acquire(&self, request: IdentifyRequest) -> BoxFuture<'_, Result<(), IdentifyError>> {
+        let index = usize::try_from(request.bucket()).unwrap_or(0);
         let mut buckets = self.lock();
-        let count = u32::try_from(buckets.len()).unwrap_or(u32::MAX);
-        let index = usize::try_from(shard % count).unwrap_or(0);
+        let count = usize::from(request.max_concurrency).max(index + 1);
+        if buckets.len() < count {
+            // When `max_concurrency` was raised, the shards of a new bucket
+            // may have identified in another one just now.
+            let open_at = buckets.iter().map(|bucket| bucket.open_at).max();
+            let open_at = open_at.unwrap_or(Mono::from_nanos(0));
+            buckets.resize_with(count, || Bucket::new(open_at));
+        }
         let bucket = &mut buckets[index];
         let ticket = bucket.next_ticket;
         bucket.next_ticket += 1;

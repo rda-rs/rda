@@ -194,7 +194,7 @@ pub struct ClientBuilder {
     /// How long a start repeats requests Discord does not answer.
     start_retry_limit: Duration,
     /// Makes the identify queue, set in code (wins over the store's).
-    identify_queue: Option<IdentifyQueues>,
+    identify_queue: Option<Arc<dyn IdentifyQueue>>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
@@ -249,9 +249,6 @@ type SourceFactory = worker::SourceFactory;
 /// Without the feature there is no source.
 #[cfg(not(rda_worker))]
 type SourceFactory = std::convert::Infallible;
-
-/// Makes the identify queue of a run from the bot's `max_concurrency`.
-type IdentifyQueues = Arc<dyn Fn(u16) -> Arc<dyn IdentifyQueue> + Send + Sync>;
 
 impl fmt::Debug for ClientBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2012,14 +2009,13 @@ impl ClientBuilder {
         self
     }
 
-    /// Paces IDENTIFY with the queue `make` returns for the bot's
-    /// `max_concurrency` (from Discord, read when the client starts),
-    /// instead of the [store](Self::store)'s shared queue or the in-memory
-    /// one. Use it to share one queue between processes through a backend
-    /// of your own, or to give a [`RedisIdentifyQueue`] settings the store
-    /// does not use.
+    /// Paces IDENTIFY with `queue` instead of the [store](Self::store)'s
+    /// shared queue or the in-memory one. Use it to share one queue between
+    /// processes through a backend of your own, or to give a
+    /// [`RedisIdentifyQueue`] settings the store does not use.
     ///
-    /// The queue grants one identify per bucket (`shard % max_concurrency`)
+    /// The queue grants one identify per bucket
+    /// ([`IdentifyRequest::bucket`](rda_store::identify::IdentifyRequest::bucket))
     /// every five seconds; resumes skip it.
     ///
     /// [`RedisIdentifyQueue`]: https://docs.rs/rda-redis/latest/rda_redis/struct.RedisIdentifyQueue.html
@@ -2030,22 +2026,17 @@ impl ClientBuilder {
     /// use std::sync::Arc;
     ///
     /// use rda::prelude::*;
-    /// use rda_store::identify::MemoryIdentifyQueue;
     /// use rda::time::RealClock;
+    /// use rda_store::identify::MemoryIdentifyQueue;
     ///
     /// # fn build(token: rda::model::secret::Token) {
-    /// let client = Client::builder(token)
-    ///     .identify_queue(|max_concurrency| {
-    ///         Arc::new(MemoryIdentifyQueue::new(Arc::new(RealClock::new()), max_concurrency))
-    ///     })
-    ///     .build();
+    /// // Two clients of one bot in this process take turns.
+    /// let queue = Arc::new(MemoryIdentifyQueue::new(Arc::new(RealClock::new())));
+    /// let client = Client::builder(token).identify_queue(queue).build();
     /// # }
     /// ```
-    pub fn identify_queue<F>(mut self, make: F) -> Self
-    where
-        F: Fn(u16) -> Arc<dyn IdentifyQueue> + Send + Sync + 'static,
-    {
-        self.identify_queue = Some(Arc::new(make));
+    pub fn identify_queue(mut self, queue: Arc<dyn IdentifyQueue>) -> Self {
+        self.identify_queue = Some(queue);
         self
     }
 
@@ -3134,7 +3125,7 @@ struct Inner {
     /// How long a start repeats requests Discord does not answer.
     start_retry_limit: Duration,
     /// Makes the identify queue, when set in the builder.
-    identify_queue: Option<IdentifyQueues>,
+    identify_queue: Option<Arc<dyn IdentifyQueue>>,
     /// Where a worker takes its events from, instead of shards.
     source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
@@ -4818,28 +4809,17 @@ impl Client {
                 .health
                 .set_shards(range.shards(), inner.intents.contains(Intents::GUILDS)),
         }
-        let concurrency = u16::try_from(max_concurrency).unwrap_or(u16::MAX);
         // A queue set in the builder, else the one a store shared between
         // processes (Redis) brings, paces IDENTIFY for every process;
         // otherwise this process paces its own shards.
-        let queue: Arc<dyn IdentifyQueue> = inner
+        let queue = inner
             .identify_queue
-            .as_ref()
-            .map(|make| make(concurrency))
+            .clone()
             .or_else(|| {
-                inner
-                    .router
-                    .states()
-                    .get::<crate::store::Store>()
-                    .ok()
-                    .and_then(|store| store.identify_queue(Arc::clone(&inner.clock), concurrency))
+                let store = inner.router.states().get::<crate::store::Store>().ok()?;
+                store.identify_queue().cloned()
             })
-            .unwrap_or_else(|| {
-                Arc::new(MemoryIdentifyQueue::new(
-                    Arc::clone(&inner.clock),
-                    concurrency,
-                ))
-            });
+            .unwrap_or_else(|| Arc::new(MemoryIdentifyQueue::new(Arc::clone(&inner.clock))));
         let (exits, mut exited) = mpsc::unbounded_channel::<reshard::Exit>();
         let overlap = rda_gateway::shard::overlap::Overlap::new(
             Arc::clone(&inner.clock),

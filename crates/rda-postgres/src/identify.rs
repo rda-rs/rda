@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_base::time::Clock;
-use rda_store::identify::{IDENTIFY_INTERVAL, IdentifyError, IdentifyQueue};
+use rda_store::identify::{IDENTIFY_INTERVAL, IdentifyError, IdentifyQueue, IdentifyRequest};
 use tokio_postgres::types::Type;
 
 use crate::{PostgresStore, column, millis};
@@ -22,8 +22,7 @@ const STALE: Duration = Duration::from_secs(5);
 /// several processes identify at most once per bucket every five seconds
 /// between them, in the order they asked, timed by the server's clock.
 ///
-/// Every process must use the same `max_concurrency` (from Discord's
-/// `GET /gateway/bot`) and a store with the same
+/// Every process must use a store with the same
 /// [schema](crate::PostgresStoreBuilder::schema).
 ///
 /// Each bucket is a row that a waiter locks for the length of one
@@ -37,28 +36,24 @@ const STALE: Duration = Duration::from_secs(5);
 /// ```no_run
 /// # async fn demo(store: rda_postgres::PostgresStore, clock: std::sync::Arc<dyn rda_base::time::Clock>) -> Result<(), rda_store::identify::IdentifyError> {
 /// use rda_postgres::PostgresIdentifyQueue;
-/// use rda_store::identify::IdentifyQueue;
+/// use rda_store::identify::{IdentifyQueue, IdentifyRequest};
 ///
-/// let queue = PostgresIdentifyQueue::new(store, clock, 1);
-/// queue.acquire(0).await?; // shard 0 may IDENTIFY now
+/// let queue = PostgresIdentifyQueue::new(store, clock);
+/// // Shard 0 of a bot with `max_concurrency` 1.
+/// queue.acquire(IdentifyRequest::new(0, 1)).await?;
+/// // It may IDENTIFY now.
 /// # Ok(()) }
 /// ```
 #[derive(Clone)]
 pub struct PostgresIdentifyQueue {
     store: PostgresStore,
     clock: Arc<dyn Clock>,
-    buckets: u16,
 }
 
 impl PostgresIdentifyQueue {
-    /// A queue for a bot with `max_concurrency` identify buckets (at least
-    /// one), waiting on `clock`.
-    pub fn new(store: PostgresStore, clock: Arc<dyn Clock>, max_concurrency: u16) -> Self {
-        Self {
-            store,
-            clock,
-            buckets: max_concurrency.max(1),
-        }
+    /// A queue on `store`, waiting on `clock`.
+    pub fn new(store: PostgresStore, clock: Arc<dyn Clock>) -> Self {
+        Self { store, clock }
     }
 
     /// One turn: the waiter's ticket and how long it has to wait (zero
@@ -93,11 +88,9 @@ impl PostgresIdentifyQueue {
 }
 
 impl IdentifyQueue for PostgresIdentifyQueue {
-    fn acquire(&self, shard: u32) -> BoxFuture<'_, Result<(), IdentifyError>> {
+    fn acquire(&self, request: IdentifyRequest) -> BoxFuture<'_, Result<(), IdentifyError>> {
         Box::pin(async move {
-            // discord: discord-api-docs developers/events/gateway.mdx,
-            // "Max Concurrency": rate_limit_key = shard_id % max_concurrency.
-            let bucket = shard % u32::from(self.buckets);
+            let bucket = request.bucket();
             let mut ticket = None;
             loop {
                 let (mine, wait) = self.ask(bucket, ticket).await?;
@@ -115,7 +108,6 @@ impl fmt::Debug for PostgresIdentifyQueue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PostgresIdentifyQueue")
             .field("store", &self.store)
-            .field("buckets", &self.buckets)
             .finish_non_exhaustive()
     }
 }

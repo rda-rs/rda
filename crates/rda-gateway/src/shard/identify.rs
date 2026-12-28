@@ -390,6 +390,11 @@ impl SessionStartGate {
         self.lock().starts.remaining()
     }
 
+    /// How many identify buckets run in parallel, from the last answer.
+    pub fn max_concurrency(&self) -> u16 {
+        self.lock().starts.max_concurrency()
+    }
+
     /// The daily total from the last answer.
     pub fn total(&self) -> u32 {
         self.lock().starts.total()

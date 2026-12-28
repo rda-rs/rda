@@ -547,22 +547,22 @@ fn a_prefix_with_braces_is_rejected() {
 #[tokio::test]
 async fn identify_permits_are_paced_per_bucket() {
     use rda_redis::RedisIdentifyQueue;
-    use rda_store::identify::IdentifyQueue;
+    use rda_store::identify::{IdentifyQueue, IdentifyRequest};
 
     let Some(url) = url() else { return };
     let prefix = prefix("identify");
     let connect = || RedisStore::builder(&url).prefix(&prefix).connect();
     let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
     // Two processes, two buckets.
-    let one = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone(), 2);
-    let two = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone(), 2);
+    let one = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone());
+    let two = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone());
     let start = tokio::time::Instant::now();
     // Shards 0 and 1 are in different buckets: both go at once.
-    one.acquire(0).await.unwrap();
-    two.acquire(1).await.unwrap();
+    one.acquire(IdentifyRequest::new(0, 2)).await.unwrap();
+    two.acquire(IdentifyRequest::new(1, 2)).await.unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
     // Shard 2 shares bucket 0 with shard 0, from the other process.
-    two.acquire(2).await.unwrap();
+    two.acquire(IdentifyRequest::new(2, 2)).await.unwrap();
     let waited = start.elapsed();
     assert!(
         waited >= Duration::from_millis(4500) && waited < Duration::from_secs(8),

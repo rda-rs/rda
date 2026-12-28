@@ -297,11 +297,7 @@ async fn serve(
             return stopped;
         }
     }
-    let identify = Arc::new(RedisIdentifyQueue::new(
-        store.clone(),
-        Arc::clone(&clock),
-        max_concurrency,
-    ));
+    let identify = Arc::new(RedisIdentifyQueue::new(store.clone(), Arc::clone(&clock)));
     let shard_tasks = TaskTracker::new();
     let publishers = TaskTracker::new();
     let cancel = Cancellation::new();
@@ -332,6 +328,7 @@ async fn serve(
         // shard reports it.
         lost_guild_creates: Arc::new(LostGuildCreates::new()),
         identify,
+        max_concurrency,
         session_starts: session_starts.clone(),
         clock: Arc::clone(&clock),
         stats: Arc::clone(&stats),
@@ -820,6 +817,7 @@ struct Launcher {
     caches: (Arc<Cache>, Option<Arc<RedisCacheProjection>>),
     lost_guild_creates: Arc<LostGuildCreates>,
     identify: Arc<RedisIdentifyQueue>,
+    max_concurrency: u16,
     session_starts: Option<Arc<SessionStartGate>>,
     clock: Arc<dyn Clock>,
     stats: Arc<GatewayStats>,
@@ -859,6 +857,7 @@ impl Launcher {
             options.control = Some(control);
             options.metrics = Some(self.stats.metrics.clone());
             options.session_starts = self.session_starts.clone();
+            options.max_concurrency = self.max_concurrency;
             options.filter = Some(Arc::clone(&filter));
             // The generations' session epochs never meet, so the positions
             // workers see do not repeat across a reshard.
