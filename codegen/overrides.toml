@@ -212,13 +212,18 @@ tolerant = [
 # Generated types (Rust names) whose lists drop an element that does not
 # parse, like the lists of the types above, but whose fields have no fallback:
 # an unreadable presence or voice state must not cost the whole guild, which
-# REST can only restore in part, nor an unreadable component its message.
+# REST can only restore in part, nor an unreadable component, embed or file
+# its message.
 droppable = [
     "Activity",
     "AnyScheduledEvent",
+    "Attachment",
     "ContainerChild",
     "MediaGalleryItem",
     "MessageComponent",
+    "MessageEmbed",
+    "MessageReaction",
+    "MessageStickerItem",
     "Presence",
     "SoundboardSound",
     "StageInstance",
@@ -4102,6 +4107,19 @@ next update before connecting again."""
 # "Discord's `X` object." line. Written for RDA, not copied from Discord's
 # documentation.
 [schema_doc]
+# discord: discord-api-docs developers/interactions/receiving-and-responding.mdx,
+# "Interaction Callback Type"; the first responses to an interaction.
+ApplicationCommandAutocompleteCallbackRequest = "The answer to an autocomplete interaction: the choices to suggest."
+CreateMessageInteractionCallbackRequest = "The answer to an interaction with a message, at once or, deferred, later."
+LaunchActivityInteractionCallbackRequest = "The answer to an interaction that opens the application's Activity."
+ModalInteractionCallbackRequest = "The answer to an interaction with a form to fill in."
+PongInteractionCallbackRequest = "The answer to the `PING` Discord sends to an interactions endpoint."
+UpdateMessageInteractionCallbackRequest = "The answer to a click or a submitted form that changes the message it came from, at once or, deferred, later."
+# discord: discord-api-docs developers/interactions/application-commands.mdx,
+# "Bulk Overwrite Global Application Commands".
+ApplicationCommandUpdateRequest = "One command of the list that replaces all commands of an application, globally or in a server."
+# discord: discord-api-docs developers/resources/lobby.mdx, "Bulk Update Lobby Members".
+BulkLobbyMemberRequest = "One member of a lobby to add, change or remove, in a list of up to 25."
 # discord: discord-api-docs developers/resources/application-identity-profile.mdx.
 ApplicationIdentityProfileResponse = "The game data stored for a user of an application."
 ApplicationIdentityProfileDataResponse = "The stats of a user in a game."

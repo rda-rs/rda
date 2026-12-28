@@ -208,6 +208,49 @@ fn an_unreadable_component_does_not_cost_the_message() {
 }
 
 #[test]
+fn an_unreadable_part_of_a_message_costs_only_itself() {
+    let parts = [
+        ("embeds", "MessageEmbed", json!({"title": "kept"})),
+        (
+            "attachments",
+            "Attachment",
+            // discord: developers/resources/message.mdx, "Attachment Structure".
+            json!({"id": "1", "filename": "a.png", "size": 3,
+                "url": "https://example.com/a.png", "proxy_url": "https://example.com/a.png"}),
+        ),
+        (
+            "reactions",
+            "MessageReaction",
+            // discord: developers/resources/message.mdx, "Reaction Structure".
+            json!({"count": 1, "count_details": {"burst": 0, "normal": 1}, "me": false,
+                "me_burst": false, "emoji": {"id": null, "name": "a"}, "burst_colors": []}),
+        ),
+        (
+            "sticker_items",
+            "MessageStickerItem",
+            // discord: developers/resources/sticker.mdx, "Sticker Item Structure".
+            json!({"id": "1", "name": "a", "format_type": 1}),
+        ),
+    ];
+    for (key, name, readable) in parts {
+        let mut message: Value = serde_json::from_str(MESSAGE).unwrap();
+        message[key] = json!([readable, "not an object"]);
+        let bytes = serde_json::to_vec(&message).unwrap();
+        let mut report = DecodeReport::new();
+        let message = Message::from_json_reported(&bytes, &mut report)
+            .unwrap_or_else(|error| panic!("{key}: {error}"));
+        let kept = match key {
+            "embeds" => message.embeds.len(),
+            "attachments" => message.attachments.len(),
+            "reactions" => message.reactions.map_or(0, |reactions| reactions.len()),
+            _ => message.sticker_items.map_or(0, |items| items.len()),
+        };
+        assert_eq!(kept, 1, "{key}");
+        assert_eq!(report.count(dropped(name)), 1, "{key}: {report:?}");
+    }
+}
+
+#[test]
 fn a_shared_theme_reads_without_a_base() {
     // discord: developers/resources/message.mdx, "Shared Client Theme
     // Object": `base_theme?` is `?base theme`.

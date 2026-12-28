@@ -564,7 +564,9 @@ fn describe(
         }
     }
     for def in defs.values_mut().filter(|def| def.description.is_none()) {
-        let text = if let Some(methods) = methods.get(&def.name) {
+        let text = if let Some(doc) = overrides.schema_doc.get(&def.source) {
+            doc.clone()
+        } else if let Some(methods) = methods.get(&def.name) {
             format!("The body of {}", list(methods))
         } else if let Some(parents) = parents.get(&def.name) {
             format!("Part of a request body: used in {}", list(parents))
@@ -695,7 +697,13 @@ fn emit_one(
     let name = format_ident!("{}", def.name);
     let summary = match &def.description {
         Some(text) => sentence(text),
-        None => format!("The `{}` request body.", def.source),
+        None => {
+            return Err(format!(
+                "[schema_doc] has no doc for the request type `{}`, and no method or other type \
+                 says what it is for",
+                def.source
+            ));
+        }
     };
     let visibility = READ_BACK
         .contains(&def.name.as_str())

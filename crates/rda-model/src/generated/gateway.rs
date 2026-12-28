@@ -6629,7 +6629,15 @@ impl MessageCreate {
                         1u16 => field_1 = crate::de::next(&mut map, cx)?,
                         2u16 => field_2 = crate::de::next(&mut map, cx)?,
                         3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = Some(crate::de::next(&mut map, cx)?),
+                        4u16 => {
+                            field_4 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::message::Attachment>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         5u16 => field_5 = Some(crate::de::next(&mut map, cx)?),
                         6u16 => field_6 = crate::de::next(&mut map, cx)?,
                         7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
@@ -6644,7 +6652,15 @@ impl MessageCreate {
                         }
                         9u16 => field_9 = Some(crate::de::next(&mut map, cx)?),
                         10u16 => field_10 = crate::de::next(&mut map, cx)?,
-                        11u16 => field_11 = Some(crate::de::next(&mut map, cx)?),
+                        11u16 => {
+                            field_11 = Some(
+                                crate::de::next::<
+                                    crate::de::Tolerant<crate::message::MessageEmbed>,
+                                    _,
+                                >(&mut map, cx)?
+                                    .0,
+                            );
+                        }
                         12u16 => field_12 = Some(crate::de::next(&mut map, cx)?),
                         13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
                         14u16 => field_14 = crate::de::next(&mut map, cx)?,
@@ -6660,12 +6676,28 @@ impl MessageCreate {
                         24u16 => field_24 = crate::de::next(&mut map, cx)?,
                         25u16 => field_25 = crate::de::next(&mut map, cx)?,
                         26u16 => field_26 = crate::de::next(&mut map, cx)?,
-                        27u16 => field_27 = crate::de::next(&mut map, cx)?,
+                        27u16 => {
+                            field_27 = crate::de::next::<
+                                Option<
+                                    crate::de::Tolerant<crate::message::MessageReaction>,
+                                >,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         28u16 => field_28 = crate::de::next(&mut map, cx)?,
                         29u16 => field_29 = crate::de::next(&mut map, cx)?,
                         30u16 => field_30 = crate::de::next(&mut map, cx)?,
                         31u16 => field_31 = crate::de::next(&mut map, cx)?,
-                        32u16 => field_32 = crate::de::next(&mut map, cx)?,
+                        32u16 => {
+                            field_32 = crate::de::next::<
+                                Option<
+                                    crate::de::Tolerant<crate::message::MessageStickerItem>,
+                                >,
+                                _,
+                            >(&mut map, cx)?
+                                .map(|list| list.0);
+                        }
                         33u16 => {
                             field_33 = crate::de::next::<
                                 Option<crate::de::Tolerant<crate::guild::Sticker>>,

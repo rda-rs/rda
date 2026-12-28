@@ -2301,7 +2301,7 @@ impl serde_core::Serialize for AutocompleteCallbackStringData {
         state.end()
     }
 }
-///The `ApplicationCommandAutocompleteCallbackRequest` request body.
+///The answer to an autocomplete interaction: the choices to suggest.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct AutocompleteInteractionCallbackRequest {
@@ -2646,7 +2646,7 @@ impl serde_core::Serialize for BulkDeleteMessagesRequest {
         state.end()
     }
 }
-///The `ApplicationCommandUpdateRequest` request body.
+///One command of the list that replaces all commands of an application, globally or in a server.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkSetApplicationCommandRequest {
@@ -2876,7 +2876,7 @@ impl serde_core::Serialize for BulkSetApplicationCommandRequest {
         state.end()
     }
 }
-///The `BulkLobbyMemberRequest` request body.
+///One member of a lobby to add, change or remove, in a list of up to 25.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct BulkUpdateLobbyMemberRequest {
@@ -5276,7 +5276,7 @@ impl serde_core::Serialize for CreateMessageInteractionCallbackData {
         state.end()
     }
 }
-///The `CreateMessageInteractionCallbackRequest` request body.
+///The answer to an interaction with a message, at once or, deferred, later.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateMessageInteractionCallbackRequest {
@@ -8261,7 +8261,7 @@ impl serde_core::Serialize for KeywordTriggerMetadata {
         state.end()
     }
 }
-///The `LaunchActivityInteractionCallbackRequest` request body.
+///The answer to an interaction that opens the application's Activity.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct LaunchActivityInteractionCallbackRequest {
@@ -8749,7 +8749,7 @@ impl serde_core::Serialize for ModalInteractionCallbackData {
         state.end()
     }
 }
-///The `ModalInteractionCallbackRequest` request body.
+///The answer to an interaction with a form to fill in.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ModalInteractionCallbackRequest {
@@ -9090,7 +9090,7 @@ impl serde_core::Serialize for PollMedia {
         state.end()
     }
 }
-///The `PongInteractionCallbackRequest` request body.
+///The answer to the `PING` Discord sends to an interactions endpoint.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct PongInteractionCallbackRequest {
@@ -14385,7 +14385,7 @@ impl serde_core::Serialize for UpdateMessageInteractionCallbackData {
         state.end()
     }
 }
-///The `UpdateMessageInteractionCallbackRequest` request body.
+///The answer to a click or a submitted form that changes the message it came from, at once or, deferred, later.
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UpdateMessageInteractionCallbackRequest {

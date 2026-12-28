@@ -631,7 +631,9 @@ fn check_entries(
                 .request_union
                 .values()
                 .any(|name| name == schema && !name.starts_with("crate::"));
-        if !locations.contains_key(schema) && !is_union {
+        // A request type has no entry in `locations`.
+        let is_request = schema.ends_with("Request") && spec.schemas.contains_key(schema);
+        if !locations.contains_key(schema) && !is_union && !is_request {
             return Err(format!(
                 "[schema_doc] `{schema}` is neither a generated schema nor a union"
             ));
