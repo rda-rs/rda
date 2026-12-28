@@ -1557,6 +1557,21 @@ need none of it.
 
 ### Changed
 
+- Postgres: a refused login, an unknown database and a missing right, table or
+  schema are `StoreErrorKind::Invalid` errors instead of `Unavailable`, as for
+  Redis and Kafka, so they no longer count as worth trying again. An
+  unreachable server stays `Unavailable`. When the password is changed while a
+  bot runs, its open connections go on working; once one has to be replaced,
+  calls fail with `Invalid`: job workers log an error and try again, and an
+  event source with its leases in that store stops with the error. Restart the
+  bot with the new password.
+- Redis: a call the account has no right to (`NOPERM`) and a login refused
+  after the start are `StoreErrorKind::Invalid` errors instead of
+  `Unavailable`, so an event source stops with the error instead of trying
+  again.
+- Jobs: a worker that cannot claim jobs for a reason that lasts (a missing
+  right or table, a refused login) logs it at the level `error` with what to
+  check, instead of as a warning. It still goes on trying.
 - `#[command]` and the guide say that a parameter's doc comment describes its
   option, and that the options of a `prefix_only` command can have any order.
 - `Flow::once` saves the result of a step again when the store fails for a
@@ -1875,6 +1890,21 @@ need none of it.
 
 ### Fixed
 
+- `idle` of a collection of clicks or events (`ComponentStream`,
+  `CollectStream`) counts from the last one taken, or from the start, instead
+  of from the latest call of `next()`: in a `select!` loop with a shorter
+  timer it never ran out. The time a handler takes between two calls counts
+  now; what arrived meanwhile is still delivered.
+- Workers: replacing a job through `rda::workers::job_store` is one step in
+  the Durable Object, so a Worker that is cut off no longer loses both jobs;
+  cancelling a job by its key takes one request instead of reading the whole
+  queue. Deploy the Worker and the Durable Object from the same build.
+- Redis: `forget_dead_checkpoint` of a dead job that cannot be read is a
+  `Corrupt` error, as in the other stores, instead of `true`.
+- Redis cache projection: `CHANNEL_PINS_UPDATE` changes the
+  `last_pin_timestamp` of a kept channel or thread.
+- `LocalStore::open` of a file that is not a store file is a `Corrupt` error,
+  as documented, instead of `Unavailable`.
 - Flows: a write that the store made without answering no longer counts as the
   write of another run, which ended the flow.
 - Resolver: a guild or channel that several lookups fetched with one request
