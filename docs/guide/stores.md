@@ -15,6 +15,13 @@ the bot runs and what you already operate:
 All of them pass the same conformance tests, so a bot can move from one
 to another without code changes beyond building the store.
 
+One store can take a part from another one: with
+`postgres.with_queues(redis.queues().clone())` the jobs are in Redis and
+everything else in Postgres. A backend of your own works too: implement the
+traits of `rda::store` for it, check it with `rda::store::conformance`, and
+give it to `Store::new`. When several processes share it, add
+`with_identify_queue`.
+
 Transcripts, recordings and other files have a place of their own beside the
 store: see [Keep transcripts and other files](blobs.md).
 

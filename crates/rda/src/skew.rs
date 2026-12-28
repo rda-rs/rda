@@ -42,12 +42,14 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rda_base::skew::{ClockSkew, SkewEstimator, SkewWarning};
+use rda_base::skew::SkewEstimator;
 use rda_base::time::{Clock, Mono, Wall};
 #[cfg(feature = "gateway")]
 use rda_gateway::dispatch::{Dispatch, Envelope, Lifecycle, Overflow, Payload};
 #[cfg(feature = "gateway")]
 use rda_model::gateway::DispatchEvent;
+
+pub use rda_base::skew::{ClockSkew, SkewWarning};
 
 /// The most an interaction's age at receipt is taken to be: Discord's
 /// whole response window.

@@ -36,6 +36,13 @@
 //! A test that runs the client on a test clock gives the store the same
 //! clock with `Store::in_memory_with_clock(clock)`.
 //!
+//! # A store of your own
+//!
+//! [`Store::new`] takes any backend that implements the three roles [`Kv`],
+//! [`LeaseStore`] and [`QueueStore`]; [`conformance`] has the tests it must
+//! pass. `Store::with_queues` and the methods beside it take one role from
+//! another store.
+//!
 //! # Files and other large data
 //!
 //! Transcripts, recordings, exports and backups do not belong in a key-value
@@ -67,12 +74,24 @@ use std::time::Duration;
 use rda_base::rt::{MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
 use rda_store::identify::IdentifyQueue;
-use rda_store::{LeaseStore, Memory, MemoryBlobs, QueueStore, StoreError};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use rda_store::blob::DirectoryBlobs;
 pub use rda_store::blob::{BlobInfo, BlobList, BlobReader, BlobStore, BlobWriter, Blobs};
+/// Tests for a store of your own; see [`Store::new`].
+#[doc(inline)]
+pub use rda_store::conformance;
+/// Whose turn it is to start a gateway session; see
+/// [`Store::with_identify_queue`].
+#[doc(inline)]
+pub use rda_store::identify;
 pub use rda_store::kv::{Expect, Kv, KvEntry};
+pub use rda_store::lease::{Lease, LeaseStore};
+/// The types of the queue role, for a [`QueueStore`] of your own.
+#[doc(inline)]
+pub use rda_store::queue;
+pub use rda_store::queue::QueueStore;
+pub use rda_store::{Memory, MemoryBlobs, StoreError, StoreErrorKind};
 
 /// How long a value read through the store's cache is trusted before it
 /// is read again, unless [`Store::cache_for`] says otherwise.
@@ -166,8 +185,15 @@ pub(crate) struct Cached {
 }
 
 impl Store {
-    /// A store on `backend`, which serves all three roles; `clock` times
-    /// the cache.
+    /// A store on a `backend` of your own, which serves all three roles;
+    /// `clock` times the cache. Implement [`Kv`], [`LeaseStore`] and
+    /// [`QueueStore`] for it, and test it with [`conformance`].
+    ///
+    /// It counts as a store of one process. If the processes of the bot share
+    /// the backend, add [`with_identify_queue`](Self::with_identify_queue).
+    /// To replace only one role of another store, use
+    /// [`with_kv`](Self::with_kv), [`with_leases`](Self::with_leases) or
+    /// [`with_queues`](Self::with_queues).
     pub fn new<B>(backend: B, clock: Arc<dyn Clock>) -> Self
     where
         B: Kv + LeaseStore + QueueStore + MaybeSend + MaybeSync,
@@ -288,7 +314,7 @@ impl Store {
     /// # }
     /// ```
     #[cfg(all(feature = "local-store", not(target_arch = "wasm32")))]
-    pub fn local(path: impl AsRef<std::path::Path>) -> Result<Self, rda_store::StoreError> {
+    pub fn local(path: impl AsRef<std::path::Path>) -> Result<Self, StoreError> {
         let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
         // The store's file I/O runs on tokio's blocking pool; the tracker
         // only tracks that work, which the store finishes on its own.
@@ -328,7 +354,7 @@ impl Store {
     /// # }
     /// ```
     #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
-    pub async fn redis(url: &str) -> Result<Self, rda_store::StoreError> {
+    pub async fn redis(url: &str) -> Result<Self, StoreError> {
         let store = rda_redis::RedisStore::connect(url).await?;
         Ok(Self::from_redis(store))
     }
@@ -382,7 +408,7 @@ impl Store {
     /// # }
     /// ```
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
-    pub async fn postgres(url: &str) -> Result<Self, rda_store::StoreError> {
+    pub async fn postgres(url: &str) -> Result<Self, StoreError> {
         let store = rda_postgres::PostgresStore::connect(url).await?;
         Ok(Self::from_postgres(store))
     }
@@ -443,7 +469,8 @@ impl Store {
         self.inner.identify.as_ref()
     }
 
-    /// Whether the backend is shared between processes (Redis, Postgres):
+    /// Whether the backend is shared between processes (Redis, Postgres, one
+    /// with [`with_identify_queue`](Self::with_identify_queue)):
     /// the bot's processes then coordinate through it (identify queue,
     /// session start count, shard generations).
     #[cfg_attr(
@@ -485,7 +512,7 @@ impl Store {
     ///
     #[cfg_attr(feature = "gateway", doc = "[`Worker`]: crate::jobs::Worker")]
     #[cfg_attr(not(feature = "gateway"), doc = "[`Worker`]: crate#feature-flags")]
-    pub async fn purge_expired(&self) -> Result<u64, rda_store::StoreError> {
+    pub async fn purge_expired(&self) -> Result<u64, StoreError> {
         self.inner.kv.purge_expired().await
     }
 
@@ -599,47 +626,108 @@ impl Store {
         })
     }
 
-    /// This store with its queue role replaced by `queues`, for tests that
-    /// wrap a backend's queue to inject delays or failures.
-    #[cfg(test)]
-    pub(crate) fn with_queues(&self, queues: Arc<dyn QueueStore>) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                kv: Arc::clone(&self.inner.kv),
-                leases: Arc::clone(&self.inner.leases),
-                queues,
-                identify: self.inner.identify.clone(),
-                #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
-                postgres: self.inner.postgres.clone(),
-                clock: Arc::clone(&self.inner.clock),
-                backend: self.inner.backend,
-                ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
-                cache: Mutex::default(),
-                toggleable: Mutex::default(),
-            }),
-            blobs: self.blobs.clone(),
-        }
+    /// This store with `kv` in place of its key-value role, for data that
+    /// belongs in another backend than the rest. Take `kv` from a second
+    /// store ([`Store::kv`]) or implement [`Kv`] yourself.
+    ///
+    /// The features of RDA that save something use this role: settings, saved
+    /// sessions, persistent Views, cooldowns that all processes share.
+    ///
+    /// When several processes share this store (see
+    /// [`with_identify_queue`](Self::with_identify_queue)), they must share
+    /// `kv` too. Clones made before this call keep their own.
+    ///
+    /// # Examples
+    ///
+    /// Settings and leases in Postgres, jobs in Redis:
+    ///
+    /// ```no_run
+    /// use rda::store::Store;
+    ///
+    /// # async fn run(postgres: Store, redis: Store) {
+    /// let store = postgres.with_queues(redis.queues().clone());
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_kv(self, kv: Arc<dyn Kv>) -> Self {
+        self.changed(|inner| inner.kv = kv)
     }
 
-    /// This store with its lease role replaced by `leases`, for tests that
-    /// wrap a backend's leases to inject delays or failures.
-    #[cfg(test)]
-    pub(crate) fn with_leases(&self, leases: Arc<dyn LeaseStore>) -> Self {
+    /// This store with `leases` in place of its lease role, which decides
+    /// which process does a piece of work: singleton tasks, the command sync,
+    /// concurrency limits of jobs. See [`with_kv`](Self::with_kv).
+    #[must_use]
+    pub fn with_leases(self, leases: Arc<dyn LeaseStore>) -> Self {
+        self.changed(|inner| inner.leases = leases)
+    }
+
+    /// This store with `queues` in place of its queue role, which holds the
+    /// bot's [jobs](crate#feature-flags). See [`with_kv`](Self::with_kv).
+    ///
+    /// Jobs that were added in a Postgres transaction of your own are in the
+    /// queue of the `PostgresStore`, not in `queues`.
+    #[must_use]
+    pub fn with_queues(self, queues: Arc<dyn QueueStore>) -> Self {
+        self.changed(|inner| {
+            inner.queues = queues;
+            inner.backend = "custom";
+        })
+    }
+
+    /// Says that the processes of the bot share this store, and paces their
+    /// IDENTIFYs with `queue`.
+    ///
+    /// For a backend of your own, given to [`Store::new`]. The processes then
+    /// also share the count of session starts and reshard together, as with
+    /// Redis and Postgres, which need no call of this. `queue` must be shared
+    /// like the store: a
+    /// [`MemoryIdentifyQueue`](identify::MemoryIdentifyQueue) only knows the
+    /// shards of its own process.
+    ///
+    /// Without it, a store of your own counts as one that belongs to a single
+    /// process.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use rda::store::Store;
+    /// use rda::store::identify::IdentifyQueue;
+    ///
+    /// fn shared(store: Store, queue: impl IdentifyQueue) -> Store {
+    ///     store.with_identify_queue(Arc::new(queue))
+    /// }
+    /// ```
+    #[must_use]
+    pub fn with_identify_queue(self, queue: Arc<dyn IdentifyQueue>) -> Self {
+        self.changed(|inner| inner.identify = Some(queue))
+    }
+
+    /// A store of its own with `change` made to this one's parts. The cache
+    /// starts empty: it may hold what the changed part did not say.
+    // On wasm32 the parts need not be `Send`: everything runs on the one
+    // JavaScript thread.
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    fn changed(self, change: impl FnOnce(&mut Inner)) -> Self {
+        let old = &self.inner;
+        let mut inner = Inner {
+            kv: Arc::clone(&old.kv),
+            leases: Arc::clone(&old.leases),
+            queues: Arc::clone(&old.queues),
+            identify: old.identify.clone(),
+            #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
+            postgres: old.postgres.clone(),
+            clock: Arc::clone(&old.clock),
+            backend: old.backend,
+            ttl: AtomicU64::new(old.ttl.load(Ordering::Relaxed)),
+            cache: Mutex::default(),
+            toggleable: Mutex::default(),
+        };
+        change(&mut inner);
         Self {
-            inner: Arc::new(Inner {
-                kv: Arc::clone(&self.inner.kv),
-                leases,
-                queues: Arc::clone(&self.inner.queues),
-                identify: self.inner.identify.clone(),
-                #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
-                postgres: self.inner.postgres.clone(),
-                clock: Arc::clone(&self.inner.clock),
-                backend: self.inner.backend,
-                ttl: AtomicU64::new(self.inner.ttl.load(Ordering::Relaxed)),
-                cache: Mutex::default(),
-                toggleable: Mutex::default(),
-            }),
-            blobs: self.blobs.clone(),
+            inner: Arc::new(inner),
+            blobs: self.blobs,
         }
     }
 
@@ -1033,6 +1121,35 @@ mod tests {
         let after = store.ticket();
         store.remember("k", value(1), Some(10), after);
         assert_eq!(cached(&store, "k"), Some((1, Some(10))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_role_comes_from_another_store() {
+        use rda_store::Expect;
+
+        let (one, other) = (store(), store());
+        let ticket = one.ticket();
+        one.remember("k", value(1), Some(1), ticket);
+        let mixed = one.clone().with_kv(Arc::clone(other.kv()));
+        assert!(mixed.cached("k").is_none(), "cached from the old role");
+        let put = mixed.kv().put("k", b"x".to_vec(), None, Expect::Any);
+        put.await.unwrap();
+        assert!(other.kv().get("k").await.unwrap().is_some());
+        assert!(one.kv().get("k").await.unwrap().is_none());
+        assert_eq!(mixed.backend(), "memory");
+        let mixed = mixed.with_queues(Arc::clone(other.queues()));
+        assert!(Arc::ptr_eq(mixed.queues(), other.queues()));
+        assert!(Arc::ptr_eq(mixed.leases(), one.leases()));
+        assert_eq!(mixed.backend(), "custom");
+    }
+
+    #[test]
+    fn a_store_with_an_identify_queue_counts_as_shared() {
+        let clock = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
+        let own = Store::new(rda_store::Memory::new(clock.clone()), clock.clone());
+        assert!(!own.is_shared());
+        let queue = rda_store::identify::MemoryIdentifyQueue::new(clock);
+        assert!(own.with_identify_queue(Arc::new(queue)).is_shared());
     }
 
     #[tokio::test(start_paused = true)]

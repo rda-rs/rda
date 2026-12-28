@@ -510,6 +510,29 @@ pub mod time {
     pub use rda_rt::wasm::WasmClock;
 }
 
+/// What the async parts of RDA are made of.
+///
+/// [`TaskHandle`](rt::TaskHandle) is what `ctx.spawn(..)` returns: it can stop
+/// the work. The rest is for implementing a trait of RDA, such as
+/// [`Kv`](store::Kv), whose methods return a [`BoxFuture`](rt::BoxFuture).
+/// [`MaybeSend`](rt::MaybeSend) and [`MaybeSync`](rt::MaybeSync) mean `Send`
+/// and `Sync`, except on wasm32, where everything runs on one thread.
+///
+/// ```
+/// use rda::prelude::*;
+/// use rda::rt::TaskHandle;
+///
+/// /// Counts down, until the returned handle stops it.
+/// fn countdown(ctx: &Ctx) -> TaskHandle {
+///     ctx.spawn(async move {
+///         // ...
+///     })
+/// }
+/// ```
+pub mod rt {
+    pub use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync, TaskHandle};
+}
+
 /// The keys of a bot: the application's [`PublicKey`](crypto::PublicKey),
 /// which checks what Discord sends over HTTP, and the bot's own
 /// [`SigningKey`](crypto::SigningKey), which signs the custom IDs of

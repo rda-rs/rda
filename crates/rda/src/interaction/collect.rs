@@ -82,12 +82,12 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_base::time::{Clock, Mono};
-use rda_gateway::waiter::{
-    CapacityExceeded, EndReason, MAX_TIMEOUT, Mode, Registry, Subscription, WaitKey, WaitOptions,
-};
+use rda_gateway::waiter::{MAX_TIMEOUT, Mode, Subscription, WaitKey, WaitOptions};
 use rda_model::id::{MessageId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_model::message::Message;
+
+pub use rda_gateway::waiter::{CapacityExceeded, EndReason, Registry};
 
 use super::component::{ComponentCtx, ComponentId};
 use super::ctx::Ctx;

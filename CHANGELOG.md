@@ -318,6 +318,16 @@ need none of it.
 
 ### Added
 
+- **Stores of your own do what Redis and Postgres do.**
+  `Store::with_identify_queue` says that the bot's processes share the store:
+  they then share session starts and reshard together. `with_kv`,
+  `with_leases` and `with_queues` take one role from another store, such as
+  jobs in Redis and everything else in Postgres. Everything needed to write a
+  store is in `rda::store`, with its tests in `rda::store::conformance`.
+- Types that had no path in `rda`: `rda::store::StoreError`,
+  `rda::rt::TaskHandle` (what `ctx.spawn` returns) and `BoxFuture`,
+  `rda::skew::ClockSkew` and `SkewWarning`, and
+  `rda::interaction::collect::EndReason`.
 - `GuildLeft`, the event for deleting what is stored about a server: the bot
   left, was removed, or the server is gone. With a store that outlives the
   process it also comes for servers left while the bot was offline, at the
