@@ -163,12 +163,21 @@ pub enum VoiceSendError {
     /// again once the client runs.
     NotRunning,
     /// No running shard serves the guild.
+    #[non_exhaustive]
     NoShard {
         /// The guild.
         guild: GuildId,
     },
     /// The shard refused the command; the text says why.
     Refused(String),
+}
+
+impl VoiceSendError {
+    /// No running shard serves `guild`: for a [`VoiceShardSender`] of your
+    /// own.
+    pub const fn no_shard(guild: GuildId) -> Self {
+        Self::NoShard { guild }
+    }
 }
 
 impl fmt::Display for VoiceSendError {
@@ -199,6 +208,7 @@ pub enum ShardSessionChange {
     /// The shard started a new session (`READY`). Discord drops the voice
     /// connections of the old session, so a backend sends the voice states
     /// of that shard's guilds again. Also sent for the first session.
+    #[non_exhaustive]
     Reidentified {
         /// The bot's own user ID, from `READY`.
         user_id: UserId,
@@ -206,6 +216,14 @@ pub enum ShardSessionChange {
     /// The shard stopped for good; its guilds have no voice until the
     /// client is started again.
     Closed,
+}
+
+impl ShardSessionChange {
+    /// The shard started a new session as the user `user_id`: to tell a
+    /// [`VoiceConnector`] of your own in a test.
+    pub const fn reidentified(user_id: UserId) -> Self {
+        Self::Reidentified { user_id }
+    }
 }
 
 /// A voice backend that receives the main gateway's voice events.

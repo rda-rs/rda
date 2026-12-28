@@ -372,7 +372,7 @@ pub(crate) fn arg_error(error: ArgError) -> Error {
     let number = argument_number(error.argument().unwrap_or(0));
     let input = || Value::Text(error.input().unwrap_or_default().to_owned());
     match error.kind() {
-        ArgErrorKind::Missing { expected } => Error::user_text_with(
+        ArgErrorKind::Missing { expected, .. } => Error::user_text_with(
             texts::ARGUMENT_MISSING,
             &english,
             vec![
@@ -380,7 +380,7 @@ pub(crate) fn arg_error(error: ArgError) -> Error {
                 ("expected", Value::Text((*expected).to_owned())),
             ],
         ),
-        ArgErrorKind::Invalid { expected } | ArgErrorKind::OutOfRange { expected } => {
+        ArgErrorKind::Invalid { expected, .. } | ArgErrorKind::OutOfRange { expected, .. } => {
             Error::user_text_with(
                 texts::ARGUMENT_INVALID,
                 &english,

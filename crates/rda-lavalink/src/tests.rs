@@ -443,9 +443,7 @@ async fn voice_events_keep_the_player_in_step() {
     // A new gateway session rejoins the channel.
     setup.lavalink.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(42).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(42).unwrap()),
     );
     assert_eq!(
         setup.sender.sent().last(),
@@ -534,9 +532,7 @@ async fn voice_connections_are_sent_once_and_never_stale() {
     // the new server.
     lavalink.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(42).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(42).unwrap()),
     );
     let mut rejoined = voice_state(Some("10"));
     rejoined.session_id = "voice-session-2".into();
@@ -999,7 +995,7 @@ async fn a_late_leave_of_the_old_gateway_session_keeps_the_player() {
     let fake = &setup.nodes[0];
     let player = join(&setup).await;
     let user_id = UserId::new(42).unwrap();
-    let new_session = ShardSessionChange::Reidentified { user_id };
+    let new_session = ShardSessionChange::reidentified(user_id);
     setup.lavalink.on_shard_session(0, new_session);
     setup.lavalink.on_voice_state(&voice_state(None));
     let mut rejoined = voice_state(Some("9"));

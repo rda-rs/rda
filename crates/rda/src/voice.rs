@@ -72,7 +72,7 @@ impl VoiceShardSender for ShardVoiceSender {
         let total = NonZeroU32::new(u32::try_from(shards.len()).unwrap_or(u32::MAX))
             .ok_or(VoiceSendError::NotRunning)?;
         let shard = usize::try_from(guild.shard_id(total)).unwrap_or(usize::MAX);
-        let handle = shards.get(shard).ok_or(VoiceSendError::NoShard { guild })?;
+        let handle = shards.get(shard).ok_or(VoiceSendError::no_shard(guild))?;
         handle
             .queue_voice_state(&state)
             .map_err(|error| VoiceSendError::Refused(error.to_string()))
@@ -113,7 +113,7 @@ impl Observed {
                 let user_id = ready.user.id;
                 *self.user.lock().unwrap_or_else(PoisonError::into_inner) = Some(user_id);
                 self.connector
-                    .on_shard_session(envelope.shard, ShardSessionChange::Reidentified { user_id });
+                    .on_shard_session(envelope.shard, ShardSessionChange::reidentified(user_id));
             }
             Payload::Event(DispatchEvent::Resumed) => {
                 self.connector

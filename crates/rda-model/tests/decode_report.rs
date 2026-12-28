@@ -11,7 +11,7 @@ use rda_model::user::User;
 const GUILD: &str = include_str!("fixtures/guild_create.json");
 
 fn dropped(type_name: &'static str) -> Degradation {
-    Degradation::DroppedElement { type_name }
+    Degradation::dropped_element(type_name)
 }
 
 #[test]
@@ -19,10 +19,7 @@ fn a_missing_field_is_counted_with_its_type_and_name() {
     let mut report = DecodeReport::new();
     let user = User::from_json_reported(br#"{"id": "1", "username": "x"}"#, &mut report).unwrap();
     assert_eq!(&*user.discriminator, "");
-    let missing = Degradation::MissingField {
-        type_name: "User",
-        field: "discriminator",
-    };
+    let missing = Degradation::missing_field("User", "discriminator");
     assert_eq!(report.count(missing), 1);
     assert_eq!(report.total(), 1);
 }
@@ -91,10 +88,7 @@ fn guild_create_keeps_the_guild_when_one_channel_is_bad() {
     assert_eq!(report.count(dropped("Channel")), 1, "{report:?}");
     // The missing fields the fixture has anyway are counted once, from
     // the attempt that succeeded.
-    let pending = Degradation::MissingField {
-        type_name: "GuildMember",
-        field: "pending",
-    };
+    let pending = Degradation::missing_field("GuildMember", "pending");
     assert_eq!(report.count(pending), 1, "{report:?}");
 }
 
@@ -104,12 +98,8 @@ fn unknown_values_and_shapes_are_counted() {
     let json = br#"{"id": "1", "type": 99, "flags": 0}"#;
     let channel = Channel::from_json_reported(json, &mut report).unwrap();
     assert!(matches!(channel, Channel::Unknown { .. }), "{channel:?}");
-    let shape = Degradation::UnknownVariant {
-        type_name: "Channel",
-    };
-    let value = Degradation::UnknownValue {
-        type_name: "ChannelType",
-    };
+    let shape = Degradation::unknown_variant("Channel");
+    let value = Degradation::unknown_value("ChannelType");
     assert_eq!((report.count(shape), report.count(value)), (1, 1));
 
     // A plain enum value.
@@ -117,9 +107,7 @@ fn unknown_values_and_shapes_are_counted() {
     let json = br#"{"id": "1", "guild_id": "2", "type": 0, "name": "a",
         "available_tags": [], "default_forum_layout": 7}"#;
     Channel::from_json_reported(json, &mut report).unwrap();
-    let layout = Degradation::UnknownValue {
-        type_name: "ForumLayout",
-    };
+    let layout = Degradation::unknown_value("ForumLayout");
     assert_eq!(report.count(layout), 1, "{report:?}");
 }
 
@@ -140,10 +128,7 @@ fn guild_create_counts_a_member_without_a_field() {
         panic!("expected an available guild");
     };
     assert!(!guild.members[0].deaf);
-    let deaf = Degradation::MissingField {
-        type_name: "GuildMember",
-        field: "deaf",
-    };
+    let deaf = Degradation::missing_field("GuildMember", "deaf");
     assert_eq!(report.count(deaf), 1, "{report:?}");
 }
 
@@ -170,9 +155,6 @@ fn reports_accumulate_over_parses() {
     for _ in 0..3 {
         User::from_json_reported(br#"{"id": "1", "username": "x"}"#, &mut report).unwrap();
     }
-    let missing = Degradation::MissingField {
-        type_name: "User",
-        field: "discriminator",
-    };
+    let missing = Degradation::missing_field("User", "discriminator");
     assert_eq!(report.count(missing), 3);
 }

@@ -1887,7 +1887,7 @@ impl VoiceConnector for Lavalink {
             return;
         }
         let user_id = match change {
-            ShardSessionChange::Reidentified { user_id } => user_id,
+            ShardSessionChange::Reidentified { user_id, .. } => user_id,
             ShardSessionChange::Resumed => return self.ask_again(shard),
             ShardSessionChange::Closed => return self.shard_closed(shard),
             _ => return,

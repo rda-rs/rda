@@ -361,9 +361,7 @@ impl FromArg for TimeZone {
     const EXPECTED: &'static str = "a time zone such as `Europe/Berlin`";
 
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-        Self::get(text).map_err(|_| ArgErrorKind::Invalid {
-            expected: Self::EXPECTED,
-        })
+        Self::get(text).map_err(|_| ArgErrorKind::invalid(Self::EXPECTED))
     }
 }
 

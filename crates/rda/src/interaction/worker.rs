@@ -473,10 +473,7 @@ fn read_invoker(
         Some(Ok(user)) if user.id == user_id => user,
         _ => {
             unparsed += 1;
-            report.note(Degradation::MissingField {
-                type_name: "Interaction",
-                field: "user",
-            });
+            report.note(Degradation::missing_field("Interaction", "user"));
             match Invoker::bare_user(user_id) {
                 Some(user) => user,
                 None => return (None, unparsed),
@@ -500,10 +497,7 @@ fn read_invoker(
             }),
             None => {
                 unparsed += 1;
-                report.note(Degradation::MissingField {
-                    type_name: "Interaction",
-                    field: "member",
-                });
+                report.note(Degradation::missing_field("Interaction", "member"));
                 None
             }
         }
@@ -537,10 +531,7 @@ fn read_entitlements(
         None | Some(RawValue::Null) => return (Vec::new(), 0),
         Some(RawValue::Array(items)) => items,
         Some(_) => {
-            report.note(Degradation::MissingField {
-                type_name: "Interaction",
-                field: "entitlements",
-            });
+            report.note(Degradation::missing_field("Interaction", "entitlements"));
             return (Vec::new(), 1);
         }
     };
@@ -551,9 +542,7 @@ fn read_entitlements(
             Ok(entitlement) => Parsed::Value(entitlement),
             Err(_) => {
                 unparsed += 1;
-                report.note(Degradation::DroppedElement {
-                    type_name: "Entitlement",
-                });
+                report.note(Degradation::dropped_element("Entitlement"));
                 Parsed::Unparsed(item.clone())
             }
         })
@@ -1552,10 +1541,7 @@ mod tests {
         let (invoker, unparsed) = read_invoker(&payload, user_id(7), GuildId::new(5), &mut report);
         let invoker = invoker.unwrap();
         assert_eq!(unparsed, 2);
-        let missing = |field| Degradation::MissingField {
-            type_name: "Interaction",
-            field,
-        };
+        let missing = |field| Degradation::missing_field("Interaction", field);
         assert_eq!(report.count(missing("user")), 1);
         assert_eq!(report.count(missing("member")), 1);
         assert_eq!(invoker.user.id.get(), 7);
@@ -1579,18 +1565,13 @@ mod tests {
             [Parsed::Value(_), Parsed::Unparsed(_)]
         ));
         assert_eq!(unparsed, 1);
-        let dropped = Degradation::DroppedElement {
-            type_name: "Entitlement",
-        };
+        let dropped = Degradation::dropped_element("Entitlement");
         assert_eq!(report.count(dropped), 1);
 
         let (entitlements, unparsed) = read_entitlements(Some(&payload("7")), &mut report);
         assert!(entitlements.is_empty());
         assert_eq!(unparsed, 1);
-        let missing = Degradation::MissingField {
-            type_name: "Interaction",
-            field: "entitlements",
-        };
+        let missing = Degradation::missing_field("Interaction", "entitlements");
         assert_eq!(report.count(missing), 1);
         assert_eq!(report.total(), 2, "{report:?}");
     }

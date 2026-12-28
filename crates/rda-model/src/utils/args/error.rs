@@ -29,7 +29,7 @@ const MAX_INPUT_CHARS: usize = 64;
 /// let error = args.string().unwrap_err();
 ///
 /// assert_eq!(error.argument(), Some(2));
-/// assert_eq!(error.kind(), &ArgErrorKind::UnclosedQuote { open: '"' });
+/// assert!(matches!(error.kind(), ArgErrorKind::UnclosedQuote { open: '"', .. }));
 /// assert!(error.to_string().starts_with("argument 2: the quote \" is never closed"));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +129,7 @@ impl std::error::Error for ArgError {}
 pub enum ArgErrorKind {
     /// The whole input is longer than [`MAX_INPUT_LEN`](super::MAX_INPUT_LEN)
     /// bytes; nothing was read.
+    #[non_exhaustive]
     InputTooLong {
         /// The length of the input, in bytes.
         len: usize,
@@ -137,11 +138,13 @@ pub enum ArgErrorKind {
     },
     /// More than [`MAX_ARGUMENTS`](super::MAX_ARGUMENTS) arguments were read
     /// from one input.
+    #[non_exhaustive]
     TooManyArguments {
         /// The limit.
         max: usize,
     },
     /// The input ended before this argument.
+    #[non_exhaustive]
     Missing {
         /// What the argument should have been.
         expected: &'static str,
@@ -149,21 +152,59 @@ pub enum ArgErrorKind {
     /// Text is left over after the last argument the command takes.
     Unexpected,
     /// A quoted argument has no closing quote.
+    #[non_exhaustive]
     UnclosedQuote {
         /// The opening quote character.
         open: char,
     },
     /// The argument is not of the expected form.
+    #[non_exhaustive]
     Invalid {
         /// What the argument should have been.
         expected: &'static str,
     },
     /// The argument has the expected form, but its value does not fit the
     /// type (such as `300` for a `u8`).
+    #[non_exhaustive]
     OutOfRange {
         /// What the argument should have been.
         expected: &'static str,
     },
+}
+
+impl ArgErrorKind {
+    /// The argument is not `expected`, such as `"an integer"`: what a
+    /// [`FromArg`](super::FromArg) of your own returns for text it cannot
+    /// read.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_model::utils::args::ArgErrorKind;
+    ///
+    /// fn read_yes_or_no(text: &str) -> Result<bool, ArgErrorKind> {
+    ///     match text {
+    ///         "yes" => Ok(true),
+    ///         "no" => Ok(false),
+    ///         _ => Err(ArgErrorKind::invalid("`yes` or `no`")),
+    ///     }
+    /// }
+    /// assert!(read_yes_or_no("maybe").is_err());
+    /// ```
+    pub const fn invalid(expected: &'static str) -> Self {
+        Self::Invalid { expected }
+    }
+
+    /// The argument has the form of `expected`, but its value is too small
+    /// or too large.
+    pub const fn out_of_range(expected: &'static str) -> Self {
+        Self::OutOfRange { expected }
+    }
+
+    /// The input ended where `expected` should have been.
+    pub const fn missing(expected: &'static str) -> Self {
+        Self::Missing { expected }
+    }
 }
 
 #[cfg(test)]

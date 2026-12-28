@@ -35,7 +35,7 @@ use crate::timestamp::Timestamp;
 ///     const EXPECTED: &'static str = "a die such as `d20`";
 ///
 ///     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-///         let invalid = ArgErrorKind::Invalid { expected: Self::EXPECTED };
+///         let invalid = ArgErrorKind::invalid(Self::EXPECTED);
 ///         let sides = text.strip_prefix('d').ok_or(invalid.clone())?;
 ///         sides.parse().map(Die).map_err(|_| invalid)
 ///     }
@@ -131,7 +131,7 @@ macro_rules! floats {
             const EXPECTED: &'static str = "a number";
 
             fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
-                let invalid = ArgErrorKind::Invalid { expected: Self::EXPECTED };
+                let invalid = ArgErrorKind::invalid(Self::EXPECTED);
                 // `f64::from_str` also accepts "inf", "infinity" and "nan".
                 if !text.bytes().any(|b| b.is_ascii_digit()) {
                     return Err(invalid);

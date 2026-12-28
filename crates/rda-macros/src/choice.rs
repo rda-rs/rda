@@ -348,9 +348,9 @@ fn extra_impls(
                     #( ::core::option::Option::Some(#values) => {
                         ::core::result::Result::Ok(Self::#idents)
                     } )*
-                    _ => ::core::result::Result::Err(#private::ArgErrorKind::Invalid {
-                        expected: <Self as #private::FromArg>::EXPECTED,
-                    }),
+                    _ => ::core::result::Result::Err(#private::ArgErrorKind::invalid(
+                        <Self as #private::FromArg>::EXPECTED,
+                    )),
                 }
             }
         }

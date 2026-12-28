@@ -9,7 +9,7 @@ use rda_model::monetization::{Sku, SkuKind};
 use rda_model::oauth::TokenResponse;
 
 fn missing(type_name: &'static str, field: &'static str) -> Degradation {
-    Degradation::MissingField { type_name, field }
+    Degradation::missing_field(type_name, field)
 }
 
 #[test]
@@ -40,9 +40,7 @@ fn a_list_of_skus_counts_each_element_and_unknown_kinds() {
     assert_eq!(skus.len(), 2);
     assert_eq!(skus[0].kind.value(), 99);
     assert_eq!(skus[1].kind, SkuKind::Durable);
-    let unknown = Degradation::UnknownValue {
-        type_name: "SkuKind",
-    };
+    let unknown = Degradation::unknown_value("SkuKind");
     assert_eq!(report.count(unknown), 1);
     assert_eq!(report.count(missing("Sku", "name")), 1);
     assert_eq!(report.total(), 2, "{report:?}");
@@ -102,18 +100,14 @@ fn an_activity_button_of_an_unknown_shape_is_counted() {
         .clone()
         .unwrap();
     assert!(matches!(buttons[2], ActivityButton::Unknown(_)));
-    let unknown = Degradation::UnknownVariant {
-        type_name: "ActivityButton",
-    };
+    let unknown = Degradation::unknown_variant("ActivityButton");
     assert_eq!(report.count(unknown), 1, "{report:?}");
 }
 
 #[test]
 fn rate_limit_metadata_of_an_unknown_shape_is_counted() {
     // discord: developers/events/gateway-events.mdx, "Rate Limited".
-    let unknown = Degradation::UnknownVariant {
-        type_name: "RateLimitMetadata",
-    };
+    let unknown = Degradation::unknown_variant("RateLimitMetadata");
     let json = br#"{"opcode": 31, "retry_after": 1.5, "meta": {"channel_ids": ["2"]}}"#;
     let mut report = DecodeReport::new();
     let event =
@@ -146,7 +140,7 @@ mod interactions {
     }
 
     fn dropped(type_name: &'static str) -> Degradation {
-        Degradation::DroppedElement { type_name }
+        Degradation::dropped_element(type_name)
     }
 
     /// Parses `json` every way (plain, reported, and reported in place),
@@ -207,9 +201,7 @@ mod interactions {
         let component = data.as_component().unwrap();
         assert_eq!(component.values, ["a", "b"]);
         assert_eq!(report.count(missing("ComponentData", "values")), 1);
-        let unknown = Degradation::UnknownValue {
-            type_name: "MessageComponentType",
-        };
+        let unknown = Degradation::unknown_value("MessageComponentType");
         assert_eq!(report.count(unknown), 1);
         assert_eq!(report.total(), 2, "{report:?}");
     }
@@ -231,9 +223,7 @@ mod interactions {
             Parsed::Value(ModalComponent::Unknown(_))
         ));
         assert_eq!(report.count(dropped("ModalComponent")), 1);
-        let shape = Degradation::UnknownVariant {
-            type_name: "ModalComponent",
-        };
+        let shape = Degradation::unknown_variant("ModalComponent");
         assert_eq!(report.count(shape), 1);
         assert_eq!(report.total(), 2, "{report:?}");
     }
@@ -312,9 +302,7 @@ mod interactions {
             &mut report,
         );
         assert!(matches!(data, InteractionData::Unknown(_)));
-        let shape = Degradation::UnknownVariant {
-            type_name: "InteractionData",
-        };
+        let shape = Degradation::unknown_variant("InteractionData");
         assert_eq!(report.count(shape), 1);
 
         let data = InteractionData::parse_reported(
@@ -336,9 +324,7 @@ mod interactions {
         assert_eq!(resolved, ResolvedData::from_raw(raw(json)));
         assert!(resolved.roles[&"1".parse().unwrap()].is_unparsed());
         assert_eq!(report.count(dropped("GuildRole")), 2);
-        let unknown = Degradation::UnknownValue {
-            type_name: "ChannelType",
-        };
+        let unknown = Degradation::unknown_value("ChannelType");
         assert_eq!(report.count(unknown), 1);
         assert_eq!(report.total(), 3, "{report:?}");
     }
@@ -357,7 +343,7 @@ mod interactions {
         let field = |field| missing("InteractionDetails", field);
         assert_eq!(report.count(field("app_permissions")), 1);
         assert_eq!(report.count(field("attachment_size_limit")), 1);
-        let unknown = |type_name| Degradation::UnknownValue { type_name };
+        let unknown = |type_name| Degradation::unknown_value(type_name);
         assert_eq!(report.count(unknown("Locale")), 1);
         assert_eq!(report.count(unknown("ApplicationIntegrationType")), 1);
         assert_eq!(report.total(), 4, "{report:?}");

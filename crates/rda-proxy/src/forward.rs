@@ -406,7 +406,7 @@ impl Proxy {
             .acquire(&route, priority, max_wait)
             .await
             .map_err(|error| match error {
-                AcquireError::RateLimited { retry_after } => {
+                AcquireError::RateLimited { retry_after, .. } => {
                     Refusal::new(ProxyRefusal::RateLimited).retry_after(retry_after)
                 }
                 _ => Refusal::new(ProxyRefusal::Unavailable),

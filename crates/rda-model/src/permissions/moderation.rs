@@ -157,6 +157,7 @@ pub enum ModerationBlock {
     /// The target's highest role is not below the actor's highest role.
     /// When both are the same role, `target_role` and `actor_role` are
     /// equal.
+    #[non_exhaustive]
     RoleHierarchy {
         /// The target's highest role.
         target_role: RoleName,

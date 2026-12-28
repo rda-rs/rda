@@ -84,9 +84,7 @@ async fn an_empty_bucket_waits_for_its_reset_or_rejects_past_max_wait() {
             .acquire(&route, Priority::Realtime, secs(1))
             .await
             .unwrap_err(),
-        AcquireError::RateLimited {
-            retry_after: secs(2)
-        }
+        AcquireError::rate_limited(secs(2))
     );
     limiter
         .acquire(&route, Priority::Realtime, secs(5))
@@ -335,9 +333,7 @@ async fn waiters_learn_at_once_that_the_global_gate_opens_too_late() {
     settle().await;
     assert_eq!(
         short.await.unwrap(),
-        Err(AcquireError::RateLimited {
-            retry_after: secs(1)
-        })
+        Err(AcquireError::rate_limited(secs(1)))
     );
     assert!(!medium.is_finished() && !long.is_finished());
     // A global 429 closes the gate for 30 seconds.
@@ -345,9 +341,7 @@ async fn waiters_learn_at_once_that_the_global_gate_opens_too_late() {
     settle().await;
     assert_eq!(
         medium.await.unwrap(),
-        Err(AcquireError::RateLimited {
-            retry_after: secs(30)
-        })
+        Err(AcquireError::rate_limited(secs(30)))
     );
     assert!(!long.is_finished());
     let before = clock.mono();
@@ -388,9 +382,7 @@ async fn a_429_reaches_the_waiters_of_other_routes_in_its_bucket() {
     settle().await;
     assert_eq!(
         short.await.unwrap(),
-        Err(AcquireError::RateLimited {
-            retry_after: secs(20)
-        })
+        Err(AcquireError::rate_limited(secs(20)))
     );
     let before = clock.mono();
     long.await.unwrap().unwrap();
@@ -407,12 +399,7 @@ async fn an_abandoned_first_waiter_does_not_hide_the_one_behind_it() {
     settle().await;
     // Behind the abandoned one, and in no mood to wait.
     let result = ask(&limiter, channel_route(1), ms(100)).await.unwrap();
-    assert_eq!(
-        result,
-        Err(AcquireError::RateLimited {
-            retry_after: secs(1)
-        })
-    );
+    assert_eq!(result, Err(AcquireError::rate_limited(secs(1))));
 }
 
 #[tokio::test(start_paused = true)]
@@ -450,12 +437,7 @@ async fn a_window_counts_from_its_response_however_late_the_next_request_is() {
         .acquire(&route, Priority::Realtime, ms(400))
         .await
         .unwrap_err();
-    assert_eq!(
-        error,
-        AcquireError::RateLimited {
-            retry_after: ms(500)
-        }
-    );
+    assert_eq!(error, AcquireError::rate_limited(ms(500)));
     clock.advance(ms(500)).await;
     limiter
         .acquire(&route, Priority::Realtime, Duration::ZERO)
@@ -484,12 +466,7 @@ async fn responses_without_a_next_request_are_all_counted() {
             .acquire(&channel_route(id), Priority::Realtime, Duration::ZERO)
             .await
             .unwrap_err();
-        assert_eq!(
-            error,
-            AcquireError::RateLimited {
-                retry_after: secs(5)
-            }
-        );
+        assert_eq!(error, AcquireError::rate_limited(secs(5)));
     }
 }
 

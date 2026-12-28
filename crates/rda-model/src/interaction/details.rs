@@ -99,10 +99,7 @@ impl InteractionDetails {
     /// let mut report = DecodeReport::new();
     /// let details = InteractionDetails::parse_reported(&payload, &mut report);
     /// assert_eq!(details.app_permissions, None);
-    /// let odd = Degradation::MissingField {
-    ///     type_name: "InteractionDetails",
-    ///     field: "app_permissions",
-    /// };
+    /// let odd = Degradation::missing_field("InteractionDetails", "app_permissions");
     /// assert_eq!(report.count(odd), 1);
     /// ```
     pub fn parse_reported(payload: &RawValue, report: &mut DecodeReport) -> Self {

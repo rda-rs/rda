@@ -122,9 +122,7 @@ pub(crate) async fn setup_with(builder: crate::VoiceBuilder, receive: bool) -> S
     voice.attach(Arc::clone(&gateway) as Arc<dyn VoiceShardSender>);
     voice.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(USER).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(USER).unwrap()),
     );
     Setup {
         fake,
@@ -412,9 +410,7 @@ async fn connects_with_the_session_of_the_voice_state_in_either_order() {
     // state with the new session ID, and the call waits for both.
     voice.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(USER).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(USER).unwrap()),
     );
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
     voice.on_voice_server(&voice_server("token-b", Some(&fake.endpoint)));
@@ -425,9 +421,7 @@ async fn connects_with_the_session_of_the_voice_state_in_either_order() {
     // The other order after the next one.
     voice.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(USER).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(USER).unwrap()),
     );
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
     voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-c"));
@@ -522,7 +516,7 @@ async fn a_late_leave_of_the_old_gateway_session_does_not_end_the_call() {
     setup.gateway.answer.store(false, Ordering::SeqCst);
     let mut events = call.events();
     let user_id = UserId::new(USER).unwrap();
-    let new_session = ShardSessionChange::Reidentified { user_id };
+    let new_session = ShardSessionChange::reidentified(user_id);
     voice.on_shard_session(0, new_session);
     voice.on_voice_state(&voice_state(None));
     voice.on_voice_state(&voice_state_in_session(Some(CHANNEL), "session-new"));
@@ -765,9 +759,7 @@ async fn a_join_during_a_shard_outage_reaches_the_channel_once_the_shard_is_back
         voice,
     } = setup(Duration::from_secs(5)).await;
     let session = |change| voice.on_shard_session(0, change);
-    let reidentified = ShardSessionChange::Reidentified {
-        user_id: UserId::new(USER).unwrap(),
-    };
+    let reidentified = ShardSessionChange::reidentified(UserId::new(USER).unwrap());
     let sent = || gateway.sent.lock().unwrap().clone();
 
     // The first join is lost with the old main gateway session.
@@ -838,9 +830,7 @@ async fn a_new_gateway_session_rejoins() {
     let mut events = call.events();
     voice.on_shard_session(
         0,
-        ShardSessionChange::Reidentified {
-            user_id: UserId::new(USER).unwrap(),
-        },
+        ShardSessionChange::reidentified(UserId::new(USER).unwrap()),
     );
     assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
     assert_eq!(next(&mut events).await, CallEvent::Connected);

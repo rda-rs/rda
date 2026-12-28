@@ -26,12 +26,20 @@ pub const DEFAULT_GLOBAL_PER_SECOND: u32 = 50;
 #[non_exhaustive]
 pub enum AcquireError {
     /// The request would have had to wait longer than its `max_wait`.
+    #[non_exhaustive]
     RateLimited {
         /// When the request could have gone.
         retry_after: Duration,
     },
     /// The rate limiter task is gone (it was shut down or crashed).
     Unavailable,
+}
+
+impl AcquireError {
+    /// The request would have waited `retry_after`, longer than it may.
+    pub const fn rate_limited(retry_after: Duration) -> Self {
+        Self::RateLimited { retry_after }
+    }
 }
 
 impl fmt::Display for AcquireError {

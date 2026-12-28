@@ -1169,9 +1169,9 @@ fn a_typed_choice_is_its_value_or_its_name_in_any_case() {
     assert_eq!(Tone::from_arg("like a Pirate"), Ok(Tone::Pirate));
     assert_eq!(
         Tone::from_arg("rude"),
-        Err(ArgErrorKind::Invalid {
-            expected: "one of `friendly`, `very_formal`, `ahoy`"
-        })
+        Err(ArgErrorKind::invalid(
+            "one of `friendly`, `very_formal`, `ahoy`"
+        ))
     );
     for text in ["40", "family size"] {
         assert_eq!(Size::from_arg(text), Ok(Size::Large), "{text}");
@@ -1181,9 +1181,7 @@ fn a_typed_choice_is_its_value_or_its_name_in_any_case() {
     }
     assert_eq!(
         Heat::from_arg("3"),
-        Err(ArgErrorKind::Invalid {
-            expected: "one of `Mild`, `Hot`"
-        })
+        Err(ArgErrorKind::invalid("one of `Mild`, `Hot`"))
     );
 }
 

@@ -106,7 +106,7 @@ impl InteractionData {
     /// let data =
     ///     InteractionData::parse_reported(InteractionType::MessageComponent, Some(data), &mut report);
     /// assert_eq!(data.as_component().unwrap().custom_id, "");
-    /// let missing = Degradation::MissingField { type_name: "ComponentData", field: "custom_id" };
+    /// let missing = Degradation::missing_field("ComponentData", "custom_id");
     /// assert_eq!(report.count(missing), 1);
     /// ```
     pub fn parse_reported(

@@ -287,7 +287,7 @@ async fn nothing_hangs_or_is_lost_around_a_call() {
 
     // The client the voice is given to has another bot.
     let user_id = UserId::new(42).unwrap();
-    voice.on_shard_session(0, ShardSessionChange::Reidentified { user_id });
+    voice.on_shard_session(0, ShardSessionChange::reidentified(user_id));
     let call = voice.join(guild(), channel(1)).await.unwrap();
     let track = call.play(silence(50));
     let mut events = call.events();

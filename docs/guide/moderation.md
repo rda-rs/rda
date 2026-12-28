@@ -123,7 +123,7 @@ reason as a `ModerationBlock`:
 | `TargetIsOwner` | the target owns the server; nobody can act on them |
 | `MissingPermission(p)` | the actor lacks Ban Members, Kick Members or Timeout Members (Administrator and the owner have all) |
 | `TargetIsAdministrator` | a timeout of a member with Administrator; Discord refuses it, even from the owner |
-| `RoleHierarchy { target_role, actor_role }` | the target's highest role is not below the actor's |
+| `RoleHierarchy { target_role, actor_role, .. }` | the target's highest role is not below the actor's |
 
 The highest role is the one with the greatest position; between roles
 of the same position the one with the lower ID ranks higher, and two

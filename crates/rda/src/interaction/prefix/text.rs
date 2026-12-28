@@ -79,9 +79,7 @@ impl FromArg for CodeBlock {
     fn from_arg(text: &str) -> Result<Self, ArgErrorKind> {
         args::CodeBlock::parse(text.trim())
             .map(Self::from)
-            .ok_or(ArgErrorKind::Invalid {
-                expected: Self::EXPECTED,
-            })
+            .ok_or(ArgErrorKind::invalid(Self::EXPECTED))
     }
 }
 

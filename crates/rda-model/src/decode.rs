@@ -55,7 +55,7 @@
 //! let mut report = DecodeReport::new();
 //! let user = User::from_json_reported(body, &mut report)?;
 //! assert_eq!(&*user.username, "");
-//! let missing = Degradation::MissingField { type_name: "User", field: "username" };
+//! let missing = Degradation::missing_field("User", "username");
 //! assert_eq!(report.count(missing), 1);
 //! # Ok::<(), rda_model::json::JsonError>(())
 //! ```
@@ -72,6 +72,7 @@ use rda_base::metrics::{self, MetricsSink};
 pub enum Degradation {
     /// An object of `type_name` lacked `field`, which RDA expects; the
     /// field was read as its default.
+    #[non_exhaustive]
     MissingField {
         /// The Rust name of the object's type, such as `Message`.
         type_name: &'static str,
@@ -80,18 +81,21 @@ pub enum Degradation {
     },
     /// An element of a list of `type_name` did not parse and was left
     /// out; the rest of the list and of the payload was kept.
+    #[non_exhaustive]
     DroppedElement {
         /// The Rust name of the element type, such as `Channel`.
         type_name: &'static str,
     },
     /// A value of the enum `type_name` that this version of RDA does not
     /// know; it was kept as the enum's `Unknown` variant.
+    #[non_exhaustive]
     UnknownValue {
         /// The Rust name of the enum, such as `ChannelType`.
         type_name: &'static str,
     },
     /// An object shape of the union `type_name` that this version of RDA
     /// does not know; it was kept as the union's `Unknown` variant.
+    #[non_exhaustive]
     UnknownVariant {
         /// The Rust name of the union, such as `Channel`.
         type_name: &'static str,
@@ -99,6 +103,26 @@ pub enum Degradation {
 }
 
 impl Degradation {
+    /// A [`MissingField`](Self::MissingField): `field` of `type_name`.
+    pub const fn missing_field(type_name: &'static str, field: &'static str) -> Self {
+        Self::MissingField { type_name, field }
+    }
+
+    /// A [`DroppedElement`](Self::DroppedElement) of a list of `type_name`.
+    pub const fn dropped_element(type_name: &'static str) -> Self {
+        Self::DroppedElement { type_name }
+    }
+
+    /// An [`UnknownValue`](Self::UnknownValue) of the enum `type_name`.
+    pub const fn unknown_value(type_name: &'static str) -> Self {
+        Self::UnknownValue { type_name }
+    }
+
+    /// An [`UnknownVariant`](Self::UnknownVariant) of the union `type_name`.
+    pub const fn unknown_variant(type_name: &'static str) -> Self {
+        Self::UnknownVariant { type_name }
+    }
+
     /// The Rust name of the type involved.
     pub const fn type_name(self) -> &'static str {
         match self {
@@ -199,7 +223,7 @@ impl DecodeReport {
     /// use rda_model::decode::{DecodeReport, Degradation};
     ///
     /// let mut report = DecodeReport::new();
-    /// let dropped = Degradation::DroppedElement { type_name: "Entitlement" };
+    /// let dropped = Degradation::dropped_element("Entitlement");
     /// report.note(dropped);
     /// assert_eq!(report.count(dropped), 1);
     /// ```

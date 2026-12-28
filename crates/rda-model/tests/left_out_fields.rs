@@ -17,7 +17,7 @@ const GUILD: &str = include_str!("fixtures/guild_create.json");
 const MESSAGE: &str = include_str!("fixtures/message.json");
 
 fn dropped(type_name: &'static str) -> Degradation {
-    Degradation::DroppedElement { type_name }
+    Degradation::dropped_element(type_name)
 }
 
 fn read<T: DeserializeOwned>(value: Value) -> T {

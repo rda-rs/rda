@@ -271,6 +271,7 @@ pub enum Obstacle {
     TargetIsAdministrator,
     /// The target member's highest role is not below the bot's highest
     /// role.
+    #[non_exhaustive]
     MemberNotBelow {
         /// The target member's highest role.
         target_role: RoleName,
@@ -278,6 +279,7 @@ pub enum Obstacle {
         bot_role: RoleName,
     },
     /// The role acted on is not below the bot's highest role.
+    #[non_exhaustive]
     RoleNotBelow {
         /// The role acted on.
         role: RoleName,

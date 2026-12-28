@@ -592,7 +592,7 @@ impl VoiceConnector for Voice {
 
     fn on_shard_session(&self, shard: u32, change: ShardSessionChange) {
         let mut state = self.inner.state();
-        if let ShardSessionChange::Reidentified { user_id } = change {
+        if let ShardSessionChange::Reidentified { user_id, .. } = change {
             // The voice states of a made-up voice are not those of the bot
             // that a test gives it to.
             #[cfg(feature = "test-util")]

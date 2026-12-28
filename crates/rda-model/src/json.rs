@@ -91,7 +91,7 @@ pub trait FromJson: Sized {
     /// let mut report = DecodeReport::new();
     /// let channel = Channel::from_json_reported(body, &mut report)?;
     /// assert!(matches!(channel, Channel::Unknown { .. }));
-    /// let unknown = Degradation::UnknownVariant { type_name: "Channel" };
+    /// let unknown = Degradation::unknown_variant("Channel");
     /// assert_eq!(report.count(unknown), 1);
     /// # Ok::<(), rda_model::json::JsonError>(())
     /// ```

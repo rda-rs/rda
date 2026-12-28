@@ -458,6 +458,11 @@ need none of it.
   `LinkedRolesError` in it, instead of a boxed error. When Discord's list of
   commands cannot be read while they are synced, the error is
   `HttpError::Json` and not `InvalidBody`.
+- A `match` on the fields of a variant needs `..` for `Degradation`,
+  `ArgErrorKind`, `VoiceSendError`, `ShardSessionChange`, `AcquireError`,
+  `ModerationBlock` and `Obstacle`, too. Where your own code makes one, use a
+  function: `ArgErrorKind::invalid("a number")` instead of
+  `ArgErrorKind::Invalid { expected: "a number" }`.
 
 ### Added
 
