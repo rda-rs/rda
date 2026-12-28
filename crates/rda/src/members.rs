@@ -24,6 +24,7 @@ use rda_gateway::shard::control::ShardHandle;
 use rda_model::gateway::{GuildMembersChunk, Intents, Presence};
 use rda_model::guild::GuildMember;
 use rda_model::id::{GuildId, UserId};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 pub use rda_gateway::shard::command::{MemberRequest, MemberRequestError};
 
@@ -33,6 +34,10 @@ pub(crate) mod auto;
 
 /// The longest gap between two chunks of one answer.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long to wait for chunks that arrived already and are still on their way
+/// through the client when their shard stops.
+const STOPPED_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The longest a whole answer may take.
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -161,6 +166,14 @@ pub enum ChunkError {
         /// How many chunks had arrived.
         received: usize,
     },
+    /// The shard that sent the request stopped before the whole answer had
+    /// arrived, because the bot was resharded or shuts down. After a reshard,
+    /// asking again goes to the shard that has the guild now.
+    #[non_exhaustive]
+    ShardStopped {
+        /// How many chunks had arrived.
+        received: usize,
+    },
 }
 
 impl fmt::Display for ChunkError {
@@ -179,6 +192,11 @@ impl fmt::Display for ChunkError {
             Self::TimedOut { received } => write!(
                 f,
                 "Discord stopped answering the member request after {received} chunks; try again later"
+            ),
+            Self::ShardStopped { received } => write!(
+                f,
+                "the shard that requested the members stopped after {received} chunks of the \
+                 answer; ask again"
             ),
         }
     }
@@ -327,48 +345,80 @@ pub(crate) async fn request(
             .is_some_and(|n| n.to_string() == wanted)
     })?;
     shard.request_members(&request).await?;
+    // The next shard of the guild does not know the request.
+    let stopped = shard.closed();
+    let answer = collect(&**clock, stopped, &mut chunks, &mut limited).await;
+    if let Err(ChunkError::RateLimited { retry_after }) = &answer {
+        tracing::warn!(guild = %guild, ?retry_after, "Discord rate limited a member request");
+        if let Some(running) = &mut running {
+            running.blocked_until = Some(clock.mono().saturating_add(*retry_after));
+        }
+    }
+    let answer = MemberChunks {
+        guild_id: guild,
+        nonce,
+        chunks: answer?,
+    };
+    let missing = answer.missing_chunks();
+    if missing > 0 {
+        tracing::warn!(
+            guild = %guild,
+            missing,
+            received = answer.chunks.len(),
+            "chunks of a member request were lost; the answer lacks their members"
+        );
+    }
+    Ok(answer)
+}
 
+/// Waits for the chunks of an answer, up to the last one. `stopped` completes
+/// when the shard that sent the request stops.
+async fn collect(
+    clock: &dyn Clock,
+    stopped: impl Future<Output = ()>,
+    chunks: &mut UnboundedReceiver<crate::event::GuildMembersChunk>,
+    limited: &mut UnboundedReceiver<crate::event::RateLimited>,
+) -> Result<Vec<Arc<GuildMembersChunk>>, ChunkError> {
+    let mut stopped = std::pin::pin!(stopped);
+    let mut is_stopped = false;
     let deadline = clock.mono().saturating_add(TOTAL_TIMEOUT);
     let mut received: Vec<Arc<GuildMembersChunk>> = Vec::new();
     loop {
+        let idle = if is_stopped {
+            STOPPED_TIMEOUT
+        } else {
+            IDLE_TIMEOUT
+        };
         tokio::select! {
             chunk = chunks.recv() => {
                 let Some(chunk) = chunk else {
-                    return Err(ChunkError::NotRunning.into());
+                    return Err(ChunkError::NotRunning);
                 };
                 let done = chunk.chunk_index.saturating_add(1) >= chunk.chunk_count;
                 received.push(chunk.into_payload());
                 if done {
-                    let answer = MemberChunks { guild_id: guild, nonce, chunks: received };
-                    let missing = answer.missing_chunks();
-                    if missing > 0 {
-                        tracing::warn!(
-                            guild = %guild,
-                            missing,
-                            received = answer.chunks.len(),
-                            "chunks of a member request were lost; the answer lacks their members"
-                        );
-                    }
-                    return Ok(answer);
+                    return Ok(received);
                 }
             }
             limited = limited.recv() => {
                 let Some(limited) = limited else {
-                    return Err(ChunkError::NotRunning.into());
+                    return Err(ChunkError::NotRunning);
                 };
                 let retry_after = Duration::try_from_secs_f64(limited.retry_after.max(0.0))
                     .unwrap_or(FULL_LIST_INTERVAL);
-                tracing::warn!(guild = %guild, ?retry_after, "Discord rate limited a member request");
-                if let Some(running) = &mut running {
-                    running.blocked_until = Some(clock.mono().saturating_add(retry_after));
-                }
-                return Err(ChunkError::RateLimited { retry_after }.into());
+                return Err(ChunkError::RateLimited { retry_after });
             }
-            () = clock.sleep(IDLE_TIMEOUT) => {
-                return Err(ChunkError::TimedOut { received: received.len() }.into());
+            () = &mut stopped, if !is_stopped => is_stopped = true,
+            () = clock.sleep(idle) => {
+                let received = received.len();
+                return Err(if is_stopped {
+                    ChunkError::ShardStopped { received }
+                } else {
+                    ChunkError::TimedOut { received }
+                });
             }
             () = clock.sleep_until(deadline) => {
-                return Err(ChunkError::TimedOut { received: received.len() }.into());
+                return Err(ChunkError::TimedOut { received: received.len() });
             }
         }
     }
@@ -411,6 +461,36 @@ mod tests {
         );
         assert_ne!(requests.nonce(at(0)), requests.nonce(at(0)));
         assert_eq!(requests.nonce(at(0)).len(), 16);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stopped_shard_ends_the_wait_for_its_answer() {
+        let clock = rda_rt::test::TestClock::new(rda_base::time::Wall::UNIX_EPOCH);
+        let (_open, mut chunks) = tokio::sync::mpsc::unbounded_channel();
+        let (_open_too, mut limited) = tokio::sync::mpsc::unbounded_channel();
+        for (stopped, waited, expected) in [
+            (true, 1, ChunkError::ShardStopped { received: 0 }),
+            (false, 10, ChunkError::TimedOut { received: 0 }),
+        ] {
+            let start = clock.mono();
+            let shard = async {
+                if !stopped {
+                    std::future::pending::<()>().await;
+                }
+            };
+            let waiting = collect(&clock, shard, &mut chunks, &mut limited);
+            let mut waiting = std::pin::pin!(waiting);
+            let answer = loop {
+                tokio::select! {
+                    biased;
+                    answer = &mut waiting => break answer,
+                    () = clock.advance(Duration::from_millis(500)) => {}
+                }
+            };
+            assert_eq!(answer.unwrap_err(), expected);
+            let took = clock.mono().saturating_duration_since(start);
+            assert_eq!(took.as_secs(), waited);
+        }
     }
 
     #[test]

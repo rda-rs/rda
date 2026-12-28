@@ -24,7 +24,10 @@
 //! So each generation gets its own filter
 //! ([`Overlap::generation`]), and the second time a payload comes *from the
 //! same generation* it is another dispatch, matched with the second one of
-//! the other generation. The [`Overlap`] itself is a filter too, which
+//! the other generation. One case is left where a real event is dropped: when
+//! only the old generation received the first event, just before the new
+//! shard connected, and the same payload comes again within the window, the
+//! new generation's first copy is taken for a repeat. The [`Overlap`] itself is a filter too, which
 //! cannot tell the generations apart and admits a payload once per window.
 
 use std::collections::{HashMap, VecDeque};

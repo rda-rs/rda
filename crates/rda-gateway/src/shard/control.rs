@@ -400,6 +400,12 @@ impl ShardHandle {
             .unwrap_or(Err(GatewayCommandError::ShardStopped))
     }
 
+    /// Completes once the shard has stopped reading requests, for example
+    /// because another generation of shards took its place.
+    pub async fn closed(&self) {
+        self.sender.closed().await;
+    }
+
     /// Whether the shard has stopped reading requests.
     pub fn is_closed(&self) -> bool {
         self.sender.is_closed()

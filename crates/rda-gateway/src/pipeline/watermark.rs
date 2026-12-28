@@ -411,6 +411,12 @@ impl Watermark {
         self.replayed_until = received;
     }
 
+    /// The last sequence number of the current session that an earlier
+    /// process received, 0 for a session that started here.
+    pub(crate) fn received_before(&self) -> u64 {
+        self.replayed_until
+    }
+
     /// Continues a session from an earlier process: the session epoch
     /// becomes `epoch` and every sequence number up to `seq` counts as done,
     /// so the events Discord replays after `seq` are issued as usual.

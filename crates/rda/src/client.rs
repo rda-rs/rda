@@ -3777,8 +3777,8 @@ impl Client {
     /// request Discord would refuse (such as the whole list without the
     /// GUILD_MEMBERS intent); a [`ChunkError`](crate::members::ChunkError)
     /// when the client is not running, the whole list is rate limited or
-    /// already being requested, or the answer stops coming (10 seconds
-    /// without a chunk, 120 in all); a [`GatewayCommandError`] when the shard is
+    /// already being requested, the answer stops coming (10 seconds without a
+    /// chunk, 120 in all) or the shard stops before it is complete; a [`GatewayCommandError`] when the shard is
     /// not connected or too many commands wait.
     ///
     /// [`MemberRequest::validate`]: crate::members::MemberRequest::validate

@@ -1019,7 +1019,10 @@ impl Shard {
         park.park(ParkedSession::new(
             id.to_owned(),
             self.session.resume_url().map(str::to_owned),
-            seq,
+            // More when the shard stopped before Discord had sent again all
+            // that an earlier process had received: the next one must still
+            // know that those events may have been handled.
+            seq.max(self.watermark.received_before()),
             self.watermark,
             self.clock.wall(),
         ));

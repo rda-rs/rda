@@ -487,6 +487,32 @@ async fn a_parked_session_resumes_in_a_new_shard_from_its_watermark() {
     timeout(LIMIT, shard.task).await.unwrap().unwrap();
 }
 
+#[tokio::test]
+async fn a_shard_stopped_before_the_replay_still_knows_what_was_received() {
+    use rda_gateway::persist::{SessionPark, StoredSession};
+
+    let gateway = FakeGateway::start().await.unwrap();
+    let park = SessionPark::new();
+    let mut stored = StoredSession::new("session-1", None, 2, 1);
+    // An earlier process received events 3 to 5 and did not finish them all.
+    stored.received_seq = 5;
+    let shard = spawn_options(&gateway, |options| {
+        options.resume = Some(stored);
+        options.park = Some(park.clone());
+    });
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    shard.cancel.cancel();
+    timeout(LIMIT, shard.task).await.unwrap().unwrap();
+    let mut parked = park.take().expect("a resumable session is parked");
+    assert_eq!(parked.watermark(RealClock::new().mono()), 2);
+    assert_eq!(parked.received_seq(), 5, "3 to 5 may have been handled");
+}
+
 /// Collects what a shard shows its frame tap.
 #[derive(Debug, Default)]
 struct Tapped(std::sync::Mutex<Vec<(u32, String)>>);
