@@ -34,6 +34,9 @@ result is skipped when that one failed.
 | `gateway.events` | whatever else arrived, such as dispatches RDA does not know |
 | `gateway.resume` | once per run (the first walk): a client with session persistence and a store file handles a message and stops gracefully; while it is down another message is sent; a second client with the same store file must resume (`RESUMED`, no `READY`), get the missed message exactly once and not the one handled before the restart. Both messages and the store file are removed afterwards |
 
+A check that fails deletes the message, thread or sticker it had created, and
+the report keeps the drift it had found.
+
 Every value Discord returns is scanned for drift:
 
 - **unknown values**: enum values RDA keeps as `Unknown(..)`;

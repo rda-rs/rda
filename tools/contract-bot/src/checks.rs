@@ -75,6 +75,51 @@ impl std::fmt::Debug for Walker {
     }
 }
 
+/// Why a check failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Failure {
+    /// What went wrong.
+    pub error: String,
+    /// The drift in what Discord had sent by then: often the reason.
+    pub drift: Vec<Drift>,
+}
+
+impl From<String> for Failure {
+    fn from(error: String) -> Self {
+        Self {
+            error,
+            drift: Vec::new(),
+        }
+    }
+}
+
+/// How a check ends: with its value and the drift it found, or as failed.
+pub type Checked<T> = Result<(T, Vec<Drift>), Failure>;
+
+/// The end of a check that has read `value` and found `drift`, and whose
+/// expectations came to `verdict`.
+fn judged<T>(value: T, drift: Vec<Drift>, verdict: Result<(), String>) -> Checked<T> {
+    match verdict {
+        Ok(()) => Ok((value, drift)),
+        Err(error) => Err(Failure { error, drift }),
+    }
+}
+
+/// `verdict`, after `remove` has taken away what the check created if it
+/// failed: the checks that would do so later are skipped then.
+async fn removed_unless<T, E: std::fmt::Display>(
+    verdict: Result<(), String>,
+    remove: impl IntoFuture<Output = Result<T, E>>,
+) -> Result<(), String> {
+    let Err(error) = verdict else {
+        return Ok(());
+    };
+    match remove.await {
+        Ok(_) => Err(error),
+        Err(left) => Err(format!("{error}; and it could not be deleted: {left}")),
+    }
+}
+
 /// One walk in progress: the results so far.
 pub struct Walk {
     clock: Arc<dyn Clock>,
@@ -93,15 +138,15 @@ impl std::fmt::Debug for Walk {
 
 impl Walk {
     /// Runs the check `name`: times `check`, records its requests, lists
-    /// the unknown fields of their responses, and keeps its result. Returns
-    /// the check's value when it passed.
+    /// the unknown fields of their responses, and keeps its result and its
+    /// drift. Returns the check's value when it passed.
     ///
     /// Requests the gateway client sends on its own between checks (such as
     /// `GET /gateway/bot`) are counted in the next check that ends.
     pub async fn check<T>(
         &mut self,
         name: &str,
-        check: impl Future<Output = Result<(T, Vec<Drift>), String>>,
+        check: impl Future<Output = Checked<T>>,
     ) -> Option<T> {
         let start = self.clock.mono();
         let result = check.await;
@@ -117,7 +162,7 @@ impl Walk {
         let unknown_fields = unknown_fields(&exchanges);
         let (outcome, error, drift, value) = match result {
             Ok((value, drift)) => (Outcome::Pass, None, drift, Some(value)),
-            Err(error) => (Outcome::Fail, Some(error), Vec::new(), None),
+            Err(Failure { error, drift }) => (Outcome::Fail, Some(error), drift, None),
         };
         self.results.push(CheckResult {
             name: name.to_owned(),
@@ -239,7 +284,7 @@ impl Walker {
                                 let reason = session.stopped().await.unwrap_or_else(|| {
                                     format!("no READY within {} s", wait.as_secs())
                                 });
-                                return Err(reason);
+                                return Err(reason.into());
                             }
                             Ok(((), waited.drift))
                         })
@@ -251,13 +296,13 @@ impl Walker {
                                 return Ok(((), Vec::new()));
                             }
                             let waited = session.wait_guild(target.guild, wait).await;
-                            ensure(waited.found, || {
+                            let verdict = ensure(waited.found, || {
                                 format!(
                                     "no GUILD_CREATE for the test guild within {} s",
                                     wait.as_secs()
                                 )
-                            })?;
-                            Ok(((), waited.drift))
+                            });
+                            judged((), waited.drift, verdict)
                         })
                         .await;
                     } else {
@@ -294,10 +339,10 @@ impl Walker {
                 .with_counts(true)
                 .await
                 .map_err(|e| e.to_string())?;
-            ensure(guild.id == target.guild, || {
+            let verdict = ensure(guild.id == target.guild, || {
                 "Discord returned another guild".to_owned()
-            })?;
-            Ok(((), scan("GET /guilds/{guild_id}", &guild)))
+            });
+            judged((), scan("GET /guilds/{guild_id}", &guild), verdict)
         })
         .await;
         walk.check("rest.guild.channels", async {
@@ -306,13 +351,14 @@ impl Walker {
                 .list_guild_channels(target.guild)
                 .await
                 .map_err(|e| e.to_string())?;
-            ensure(
+            let verdict = ensure(
                 channels
                     .iter()
                     .any(|channel| channel_id(channel) == Some(target.channel)),
                 || "the test channel is not in the guild's channel list".to_owned(),
-            )?;
-            Ok(((), scan("GET /guilds/{guild_id}/channels", &channels)))
+            );
+            let drift = scan("GET /guilds/{guild_id}/channels", &channels);
+            judged((), drift, verdict)
         })
         .await;
 
@@ -330,13 +376,17 @@ impl Walker {
                     .send(&http, reply)
                     .await
                     .map_err(|e| e.to_string())?;
-                ensure(message.content.as_str() == marker, || {
+                let drift = scan("POST /channels/{channel_id}/messages", &message);
+                let verdict = ensure(message.content.as_str() == marker, || {
                     "the message content came back changed".to_owned()
-                })?;
-                ensure(message.embeds.len() == 1, || {
-                    format!("expected 1 embed, got {}", message.embeds.len())
-                })?;
-                Ok(observed("POST /channels/{channel_id}/messages", message))
+                })
+                .and_then(|()| {
+                    ensure(message.embeds.len() == 1, || {
+                        format!("expected 1 embed, got {}", message.embeds.len())
+                    })
+                });
+                let verdict = removed_unless(verdict, message.delete(&http)).await;
+                judged(message, drift, verdict)
             })
             .await;
 
@@ -344,13 +394,13 @@ impl Walker {
             (Some(message), Some(session)) if gateway_up => {
                 walk.check("gateway.message_create", async {
                     let waited = session.wait_message(message.id, wait).await;
-                    ensure(waited.found, || {
+                    let verdict = ensure(waited.found, || {
                         format!(
                             "no MESSAGE_CREATE for the test message within {} s",
                             wait.as_secs()
                         )
-                    })?;
-                    Ok(((), waited.drift))
+                    });
+                    judged((), waited.drift, verdict)
                 })
                 .await;
             }
@@ -389,11 +439,13 @@ impl Walker {
                 .map_err(|e| e.to_string())?;
             let drift = scan("POST /channels/{channel_id}/messages (file)", &message);
             let attached = message.attachments.len();
-            message.delete(&http).await.map_err(|e| e.to_string())?;
-            ensure(attached == 1, || {
-                format!("expected 1 attachment, got {attached}")
-            })?;
-            Ok(((), drift))
+            let deleted = message.delete(&http).await.map_err(|e| e.to_string());
+            let verdict = deleted.and_then(|()| {
+                ensure(attached == 1, || {
+                    format!("expected 1 attachment, got {attached}")
+                })
+            });
+            judged((), drift, verdict)
         })
         .await;
         walk.check("rest.message.components_v2", async {
@@ -410,14 +462,16 @@ impl Walker {
                 .flags
                 .contains(rda::model::message::MessageFlags::IS_COMPONENTS_V2);
             let components = message.components.len();
-            message.delete(&http).await.map_err(|e| e.to_string())?;
-            ensure(flagged, || {
-                "the message lacks the IS_COMPONENTS_V2 flag".to_owned()
-            })?;
-            ensure(components == 1, || {
-                format!("expected 1 top-level component, got {components}")
-            })?;
-            Ok(((), drift))
+            let deleted = message.delete(&http).await.map_err(|e| e.to_string());
+            let verdict = deleted.and_then(|()| {
+                ensure(flagged, || {
+                    "the message lacks the IS_COMPONENTS_V2 flag".to_owned()
+                })?;
+                ensure(components == 1, || {
+                    format!("expected 1 top-level component, got {components}")
+                })
+            });
+            judged((), drift, verdict)
         })
         .await;
         walk.check("rest.message.menus", async {
@@ -440,24 +494,26 @@ impl Walker {
                 .await
                 .map_err(|e| e.to_string())?;
             let drift = scan("POST /channels/{channel_id}/messages (menus)", &message);
-            message.delete(&http).await.map_err(|e| e.to_string())?;
-            let [
-                MessageComponent::Collapsible(details),
-                MessageComponent::ActionRow(row),
-            ] = message.components.as_slice()
-            else {
-                return Err(format!(
-                    "expected a collapsible and an action row, got {:?}",
-                    message.components
-                ));
-            };
-            ensure(details.items.len() == 1, || {
-                format!("the collapsible came back as {details:?}")
-            })?;
-            ensure(row.components.len() == 1, || {
-                format!("the menu's row came back as {row:?}")
-            })?;
-            Ok(((), drift))
+            let deleted = message.delete(&http).await.map_err(|e| e.to_string());
+            let verdict = deleted.and_then(|()| {
+                let [
+                    MessageComponent::Collapsible(details),
+                    MessageComponent::ActionRow(row),
+                ] = message.components.as_slice()
+                else {
+                    return Err(format!(
+                        "expected a collapsible and an action row, got {:?}",
+                        message.components
+                    ));
+                };
+                ensure(details.items.len() == 1, || {
+                    format!("the collapsible came back as {details:?}")
+                })?;
+                ensure(row.components.len() == 1, || {
+                    format!("the menu's row came back as {row:?}")
+                })
+            });
+            judged((), drift, verdict)
         })
         .await;
 
@@ -496,24 +552,29 @@ impl Walker {
                 .await
                 .map_err(|e| e.to_string());
             // Whatever failed: it takes one of the guild's few places.
-            target
+            let deleted = target
                 .guild
                 .delete_sticker(&http, sticker.id)
                 .await
-                .map_err(|e| e.to_string())?;
-            let (edited, listed) = (edited?, listed?);
-            drift.extend(scan(
-                "PATCH /guilds/{guild_id}/stickers/{sticker_id}",
-                &edited,
-            ));
-            drift.extend(scan("GET /guilds/{guild_id}/stickers", &listed));
-            ensure(sticker.name.as_str() == STICKER_NAME, || {
-                format!("the sticker came back as {sticker:?}")
-            })?;
-            ensure(listed.iter().any(|one| one.id == sticker.id), || {
-                "the sticker is not in the guild's list".to_owned()
-            })?;
-            Ok(((), drift))
+                .map_err(|e| e.to_string());
+            if let Ok(edited) = &edited {
+                drift.extend(scan(
+                    "PATCH /guilds/{guild_id}/stickers/{sticker_id}",
+                    edited,
+                ));
+            }
+            if let Ok(listed) = &listed {
+                drift.extend(scan("GET /guilds/{guild_id}/stickers", listed));
+            }
+            let verdict = deleted.and(edited).and(listed).and_then(|listed| {
+                ensure(sticker.name.as_str() == STICKER_NAME, || {
+                    format!("the sticker came back as {sticker:?}")
+                })?;
+                ensure(listed.iter().any(|one| one.id == sticker.id), || {
+                    "the sticker is not in the guild's list".to_owned()
+                })
+            });
+            judged((), drift, verdict)
         })
         .await;
 
@@ -540,10 +601,11 @@ impl Walker {
         // Gateway: a restarted client resumes its saved session.
         if let Some(check) = self.resume.take() {
             let clock = Arc::clone(&self.clock);
-            walk.check(
-                resume::CHECK_NAME,
-                resume::run(&check, &http, &*clock, target, wait),
-            )
+            walk.check(resume::CHECK_NAME, async {
+                resume::run(&check, &http, &*clock, target, wait)
+                    .await
+                    .map_err(Failure::from)
+            })
             .await;
         }
 
@@ -571,20 +633,17 @@ impl Walker {
                 .edit(http, Reply::new().content("RDA contract check, edited"))
                 .await
                 .map_err(|e| e.to_string())?;
-            ensure(
+            let verdict = ensure(
                 edited.content.as_str() == "RDA contract check, edited",
                 || "the edit did not change the content".to_owned(),
-            )?;
-            ensure(edited.edited_timestamp.is_some(), || {
-                "the edited message has no edited_timestamp".to_owned()
-            })?;
-            Ok((
-                (),
-                scan(
-                    "PATCH /channels/{channel_id}/messages/{message_id}",
-                    &edited,
-                ),
-            ))
+            )
+            .and_then(|()| {
+                ensure(edited.edited_timestamp.is_some(), || {
+                    "the edited message has no edited_timestamp".to_owned()
+                })
+            });
+            let source = "PATCH /channels/{channel_id}/messages/{message_id}";
+            judged((), scan(source, &edited), verdict)
         })
         .await;
         // discord: developers/resources/message.mdx, "Create Reaction": a
@@ -624,11 +683,12 @@ impl Walker {
                     .list_pins(channel)
                     .await
                     .map_err(|e| e.to_string())?;
-                ensure(
+                let verdict = ensure(
                     pins.items.iter().any(|pin| pin.message.id == message.id),
                     || "the pinned message is not in the pin list".to_owned(),
-                )?;
-                Ok(((), scan("GET /channels/{channel_id}/messages/pins", &pins)))
+                );
+                let drift = scan("GET /channels/{channel_id}/messages/pins", &pins);
+                judged((), drift, verdict)
             })
             .await;
             walk.check("rest.pin.remove", async {
@@ -648,13 +708,13 @@ impl Walker {
                     .map_err(|e| e.to_string())?;
                 // discord: developers/resources/channel.mdx, "Start Thread
                 // from Message": the thread's ID is the message's ID.
-                ensure(thread.id.get() == message.id.get(), || {
+                let verdict = ensure(thread.id.get() == message.id.get(), || {
                     "the thread ID differs from the message ID".to_owned()
-                })?;
-                Ok(observed(
-                    "POST /channels/{channel_id}/messages/{message_id}/threads",
-                    thread,
-                ))
+                });
+                let verdict = removed_unless(verdict, http.api().delete_channel(thread.id)).await;
+                let source = "POST /channels/{channel_id}/messages/{message_id}/threads";
+                let drift = scan(source, &thread);
+                judged(thread, drift, verdict)
             })
             .await;
         match thread {
@@ -755,16 +815,11 @@ impl Walker {
                 .iter()
                 .find(|command| command.name.as_str() == COMMAND_NAME)
                 .map(|command| command.description.as_str() == description);
-            ensure(found == Some(true), || {
+            let verdict = ensure(found == Some(true), || {
                 format!("the command does not read back with the description `{description}`")
-            })?;
-            Ok((
-                (),
-                scan(
-                    "GET /applications/{application_id}/guilds/{guild_id}/commands",
-                    &commands,
-                ),
-            ))
+            });
+            let source = "GET /applications/{application_id}/guilds/{guild_id}/commands";
+            judged((), scan(source, &commands), verdict)
         })
         .await;
     }
