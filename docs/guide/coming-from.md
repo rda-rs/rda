@@ -10,8 +10,8 @@ All RDA examples assume `use rda::prelude::*;`.
 
 ## What is different everywhere
 
-A few things work differently from all of these libraries. Knowing them saves
-the most surprises:
+A few things work differently from most of these libraries. Knowing them
+saves the most surprises:
 
 - **Commands are functions with an attribute.** `#[command]` turns an
   `async fn` into a slash command; its parameters are the options, its
@@ -24,7 +24,7 @@ the most surprises:
   `RDA_DEV_GUILD` while you develop to sync to one test server, where
   changes show at once. There is no separate deploy script; see
   [Command sync](command-sync.md).
-- **Answers are never late.** A command that has not answered after 2.5
+- **Slow commands are deferred for you.** A command that has not answered after 2.5
   seconds is deferred automatically, and your later `ctx.reply(..)` fills
   in the placeholder. You rarely call `defer` yourself.
 - **Intents are worked out for you.** Registering a handler for an event
@@ -33,7 +33,8 @@ the most surprises:
 - **Messages ping nobody by default.** A mention in the text shows the
   name, but no user, role or `@everyone` is notified unless the message
   allows it. The other libraries leave this to Discord by default,
-  which notifies the users, roles and `@everyone` written in the text. See [Mentions and pings](formatting.md#mentions-and-pings).
+  which notifies the users, roles and `@everyone` written in the text. See
+  [Mentions and pings](formatting.md#mentions-and-pings).
 - **Errors are values for the user.** A handler returns `rda::Result`.
   A *user error* (`rda::bail!("..")`, `rda::ensure!(..)`,
   `.or_user("..")`) is shown to the user as is; any other error shows a
@@ -68,8 +69,16 @@ the most surprises:
 | `channel.awaitMessages()`, `createMessageCollector()`, `awaitReactions()` | `ctx.wait_for(..)` and `ctx.collect(..)` with a filter and a timeout ([Waiting for an event](waiting.md#waiting-for-an-event)) |
 | `member.permissionsIn(channel)`, `PermissionsBitField` | `ctx.permissions_in(user, channel)`, `Permissions` ([Permissions](permission-checks.md)) |
 | `setDefaultMemberPermissions(..)` | `#[command(default_permissions = BAN_MEMBERS)]`, plus `user_permissions` and `bot_permissions` checked on every use ([Required permissions](command-permissions.md#required-permissions)) |
+| `member.roles.add(role)`, `guild.members.ban(user)`, `channel.bulkDelete(50)` | `guild.add_role(&ctx, user, role)`, `guild.ban(&ctx, user)`, `channel.purge(&ctx, 50)`, called on the IDs ([Moderation](moderation.md)) |
+| `guild.fetchAuditLogs(..)` | `guild.audit_log(&ctx)`, or `ctx.audit_for(&event)` for who caused an event ([Find out who did it](audit-log.md)) |
+| A `Collection` of timestamps for cooldowns | `#[command(cooldown = per_user(secs(10)))]` ([Cooldowns](checks.md#cooldowns)) |
+| `time(date, 'R')`, `userMention(id)`, `bold(..)`, `escapeMarkdown(..)` | `timestamp.relative()`, `id.mention()`, and `bold`, `escape_markdown` and more in `rda::model::format` ([Formatting](formatting.md)) |
+| `WebhookClient` | `WebhookHttp` ([Webhooks](threads-and-webhooks.md#webhooks)) |
+| Keyv for a prefix or a setting per server; Sequelize | `GuildConfig` ([Per-guild settings](settings.md)); sqlx ([Use a database](database.md)) |
+| `@discordjs/voice`: `joinVoiceChannel`, `createAudioPlayer`, `createAudioResource` | `voice.join(guild, channel)`, then `call.play(..)` with an `Input` ([Voice](voice.md)) |
 | `setInterval` for periodic work | `#[task(every = mins(5))]` ([Recurring tasks](tasks.md)) |
 | `ShardingManager` | The client runs every shard itself; [shard ranges](sharding.md) split them across processes |
+| nodemon, pm2 | `rda dev` restarts the bot when a file changes ([the `rda` tool](cli.md)); a systemd service keeps it running ([Put it online](put-online.md)) |
 
 ## From discord.py
 
@@ -80,7 +89,10 @@ the most surprises:
 | `commands.Bot(command_prefix="!")` | `.prefix(PrefixConfig::new().prefix("!"))`; a command takes prefixes with `#[command(prefix)]` ([Prefix commands](prefix-commands.md)) |
 | `@bot.command()` | `#[command(prefix)]`: a hybrid command that runs as a slash command and from messages, like `@commands.hybrid_command()` |
 | Converters (`member: discord.Member`, `channel: discord.TextChannel`) | Typed parameters (`UserId`, `Member`, `TextChannel`, ...) ([Options](options.md)) |
+| `*, text: str`, `commands.Greedy[..]`, `commands.FlagConverter` | `#[option(rest)]`, `#[option(greedy)]`, `#[option(flag)]` ([Options from text](prefix-options.md)) |
 | `ctx.send(..)` | `ctx.reply(..)` |
+| `ctx.author`, `ctx.guild`, `ctx.channel` | `ctx.user()`, `ctx.guild_id()?`, `ctx.channel_id()`; for the server's name, roles and channels see [the cache](cache.md) |
+| `async with ctx.typing()` | `#[command(prefix, typing)]`, or `channel.typing_guard(&ctx)?` ([Commands that take a while](prefix-answers.md#commands-that-take-a-while)) |
 | `commands.Cog`, `bot.add_cog(..)`, `load_extension(..)` | A `Plugin`: its `build` registers commands, components, handlers, tasks and state on an `App`; add it with `.plugin(..)` ([Plugins](plugins.md#plugins)) |
 | `@commands.Cog.listener()`, `@bot.event` | `.on(async \|event: MessageCreate\| ..)` on the client or a plugin's `App` ([Events](events.md)) |
 | `on_guild_join`; `on_ready`, `on_shard_connect`, `on_shard_resumed`, `on_shard_disconnect` | `GuildJoined`; `AllShardsReady` (once per start), `ShardConnected`, `ShardResumed`, `ShardDisconnected` ([Events](lifecycle-events.md#the-connection)) |
@@ -97,6 +109,11 @@ the most surprises:
 | `@tasks.loop(time=datetime.time(9, 0, tzinfo=..))` | `#[task(cron = "0 9 * * *", tz = "Europe/Berlin")]` (feature `cron`) |
 | Attributes on the bot (`bot.db = pool`) | `.state(pool)` on the builder and a `State<Pool>` parameter ([Shared state](commands.md#shared-state)) |
 | `guild.get_member(id)` (cache) and `guild.fetch_member(id)` (API) | `cache.member(guild, id)` reads only the cache; `ctx.resolve().member(guild, id)` tries the cache, then Discord |
+| `discord.utils.get(guild.roles, name="..")` | `role_named("..")` and `channel_named("..")` on a cached guild ([The cache](cache.md)) |
+| `discord.utils.format_dt(date, "R")` | `timestamp.relative()` ([Formatting](formatting.md)) |
+| `member.add_roles(role)`, `member.ban(..)`, `channel.purge(limit=50)` | `guild.add_role(&ctx, user, role)`, `guild.ban(&ctx, user)`, `channel.purge(&ctx, 50)`, called on the IDs ([Moderation](moderation.md)) |
+| `voice_channel.connect()`, `voice_client.play(discord.FFmpegPCMAudio(..))` | `voice.join(guild, channel)`, then `call.play(..)` ([Voice](voice.md)); FFmpeg only for unusual formats ([Playing through FFmpeg](voice-ffmpeg.md)) |
+| `asyncio.to_thread(..)`, `asyncio.create_task(..)` | `tokio::task::spawn_blocking(..)`, `ctx.spawn(..)` ([Slow code and waiting](troubleshooting.md#slow-code-and-waiting)) |
 
 ### `discord.app_commands`
 
