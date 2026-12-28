@@ -48,6 +48,12 @@ use crate::sync::SharedAny;
 /// handlers of the leave itself) get a fresh `T::default()` that is not
 /// kept.
 ///
+/// A command that a user installed to their account also runs in servers
+/// the bot was never added to. The values of such a server stay for the
+/// life of the process, since no leave is ever reported for it. If your
+/// commands can be installed that way, keep `T` small, or keep the data in
+/// the bot's store.
+///
 /// An HTTP-mode bot has no gateway and learns nothing about leaving a
 /// guild, so there the values stay for the life of the process (or Worker
 /// isolate); keep `T` small.

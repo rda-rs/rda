@@ -111,7 +111,8 @@ pub const DEFAULT_REFRESH_MARGIN: Duration = Duration::from_secs(60);
 /// [`OAuthManagerBuilder::refresh_lease_ttl`] says otherwise: 30 seconds,
 /// longer than a refresh request takes. It is renewed while the refresh
 /// runs. A process that crashes while
-/// refreshing blocks that user's refreshes for at most this long.
+/// refreshing blocks that user's refreshes, and those of the few users who
+/// share the lease, for at most this long.
 pub const DEFAULT_REFRESH_LEASE_TTL: Duration = Duration::from_secs(30);
 
 /// Runs the authorization code grant against the bot's [`Store`]: makes
@@ -138,8 +139,8 @@ struct Inner {
     lease_ttl: Duration,
     /// This manager's name as a lease owner, unique per manager.
     owner: String,
-    /// The refresh lock of each user being refreshed in this process.
-    locks: Mutex<HashMap<UserId, Weak<async_lock::Mutex<()>>>>,
+    /// The lock of each refresh lease in use in this process, by its number.
+    locks: Mutex<HashMap<u64, Weak<async_lock::Mutex<()>>>>,
     /// Refreshed tokens that could not be saved yet, with the version of
     /// the stored token each replaces.
     kept: Mutex<HashMap<UserId, (u64, TokenGrant)>>,

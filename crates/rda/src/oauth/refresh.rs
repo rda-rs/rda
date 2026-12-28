@@ -6,11 +6,16 @@
 //! run at once would each spend the same refresh token, and the loser
 //! could end up with a dead one. So a refresh runs at most once at a time
 //! per user: in a process, behind an async lock per user; across
-//! processes, behind a lease per user in the store. Whoever waited reads
+//! processes, behind a lease in the store. Whoever waited reads
 //! the token the winner stored instead of refreshing again. The new token
 //! is written with a compare-and-set on the version that was refreshed,
 //! before anyone uses it, so a write from a process that lost its lease
 //! cannot replace a newer token.
+//!
+//! The locks and leases have a fixed number of names ([`LEASES`]), each for
+//! a part of the users: a store keeps a record of every lease name it ever
+//! saw, so one per user would grow with the users and outlive them. Two
+//! users with the same name wait for each other.
 //!
 //! Once Discord answered, the new refresh token exists only in this
 //! process until it is saved. So a refresh runs in a task of its own, which
@@ -36,6 +41,10 @@ use crate::race::{Either, first};
 /// How often a process that waits for another process's refresh looks
 /// for its result.
 const POLL: Duration = Duration::from_millis(250);
+
+/// How many leases the users are spread over. Every process of a bot must
+/// use the same number.
+const LEASES: u64 = 1024;
 
 /// The waits before a refreshed token that could not be saved is saved
 /// again.
@@ -105,7 +114,7 @@ impl OAuthManager {
     /// The token of `user` after this process's or another one's refresh.
     async fn refreshed(&self, user: UserId) -> Result<TokenGrant, OAuthError> {
         let tokens = self.tokens()?;
-        let lock = self.user_lock(user);
+        let lock = self.lease_lock(user);
         let _held = lock.lock().await;
         if let Some(token) = self.save_kept(tokens, user).await? {
             return Ok(token);
@@ -343,31 +352,43 @@ impl OAuthManager {
         self.inner.oauth.http().clock()
     }
 
-    fn lease_key(&self, user: UserId) -> String {
+    /// The name of the lease that guards the refreshes of `user`.
+    pub(super) fn lease_key(&self, user: UserId) -> String {
         format!(
             "rda:lease:oauth:{}:{}",
             self.inner.oauth.client_id().get(),
-            user.get()
+            lease_of(user)
         )
     }
 
-    /// The lock that serialises this process's refreshes of `user`.
-    fn user_lock(&self, user: UserId) -> Arc<async_lock::Mutex<()>> {
+    /// The lock that serialises this process's refreshes under the lease of
+    /// `user`: this process takes it as one owner, so the lease itself does
+    /// not keep two of its refreshes apart.
+    fn lease_lock(&self, user: UserId) -> Arc<async_lock::Mutex<()>> {
+        let lease = lease_of(user);
         let mut locks = self
             .inner
             .locks
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(lock) = locks.get(&user).and_then(Weak::upgrade) {
+        if let Some(lock) = locks.get(&lease).and_then(Weak::upgrade) {
             return lock;
         }
         // Drop the entries of finished refreshes so the map stays as small
         // as the number of refreshes in progress.
         locks.retain(|_, lock| lock.strong_count() > 0);
         let lock = Arc::new(async_lock::Mutex::new(()));
-        locks.insert(user, Arc::downgrade(&lock));
+        locks.insert(lease, Arc::downgrade(&lock));
         lock
     }
+}
+
+/// Which of the [`LEASES`] guards the refreshes of `user`.
+fn lease_of(user: UserId) -> u64 {
+    // discord: discord-api-docs developers/reference.mdx, "Snowflakes": the
+    // milliseconds since 2015 are above the 22 lowest bits, most of which
+    // are the same for many IDs.
+    (user.get() >> 22) % LEASES
 }
 
 /// The stored token of `user`, or [`OAuthError::Reauthorize`].

@@ -671,11 +671,7 @@ async fn another_process_holding_the_lease_is_waited_for() {
     setup.store_token(&manager, user(42), 10).await;
 
     // Another process refreshes this user.
-    let lease_key = format!(
-        "rda:lease:oauth:{}:{}",
-        setup.oauth.client_id().get(),
-        user(42).get()
-    );
+    let lease_key = manager.lease_key(user(42));
     let leases = setup.store.leases();
     let lease = leases
         .acquire(&lease_key, "other-process", secs(30))
@@ -709,11 +705,7 @@ async fn a_lease_held_too_long_reports_busy() {
     let setup = Setup::new();
     let manager = setup.token_manager();
     setup.store_token(&manager, user(42), 10).await;
-    let lease_key = format!(
-        "rda:lease:oauth:{}:{}",
-        setup.oauth.client_id().get(),
-        user(42).get()
-    );
+    let lease_key = manager.lease_key(user(42));
     setup
         .store
         .leases()
@@ -800,6 +792,19 @@ async fn two_processes_refreshing_one_user_send_one_request() {
     assert_eq!(a.unwrap().access_token().expose_secret(), "new-access");
     assert_eq!(b.unwrap().access_token().expose_secret(), "new-access");
     assert_eq!(setup.script.seen().len(), 1);
+}
+
+#[test]
+fn the_refresh_leases_of_all_users_have_a_fixed_number_of_names() {
+    let setup = Setup::new();
+    let manager = setup.token_manager();
+    let names: std::collections::HashSet<_> = (0..20_000_u64)
+        .map(|joined| manager.lease_key(user(((joined * 7919) << 22) | 5)))
+        .collect();
+    assert_eq!(names.len(), 1024);
+    // Every process has to come to the same name.
+    let name = manager.lease_key(user(80_351_110_224_678_912));
+    assert!(name.ends_with(":729"), "{name}");
 }
 
 /// A token store whose saves can be made to fail.

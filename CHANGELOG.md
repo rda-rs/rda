@@ -1704,6 +1704,9 @@ need none of it.
 
 ### Fixed
 
+- Refreshing the OAuth2 tokens of users no longer leaves a record per user in
+  the store for good: the refresh leases have 1024 names instead of one for
+  each user.
 - A panic no longer takes a part of the bot down for good. A gateway shard
   whose connection panics (a bug, or the bot's own metrics sink or recorder)
   resumes its session on a new connection, counted in

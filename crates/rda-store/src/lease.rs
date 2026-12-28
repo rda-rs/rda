@@ -56,6 +56,15 @@ impl Lease {
 /// instances must never use the same owner string, or they would share the
 /// lease.
 ///
+/// # Names
+///
+/// A fence never starts again, so a store remembers every name that was
+/// ever leased, also after the lease was released or expired: a record of
+/// some tens of bytes that nothing deletes. Use names from a fixed set (a
+/// shard, a task, a partition). For a resource of an open set, such as one
+/// per user or per message, hash its ID to one of, say, 1024 names; the
+/// resources that share a name then wait for each other.
+///
 /// Renew a lease well before it expires (RDA renews at a third of the TTL)
 /// and stop working on the resource as soon as renewal fails with a
 /// [`Conflict`](crate::StoreErrorKind::Conflict).
