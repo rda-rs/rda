@@ -677,6 +677,21 @@ need none of it.
 
 ### Added
 
+- `MockDiscord::unanswered` lists the requests of the bot that the test set no
+  answer for, and `TestOutcome::assert_replied_with` names them when it fails:
+  the 404 they got is often the reason.
+- `ReplayedCall::path` has the path of a request, also of one that matches no
+  known route.
+- `rda_store::conformance::claims`: checks what a claim of a queue backend is
+  worth (racing claims, lapsed claims, removed jobs, empty payloads and
+  checkpoints). It is part of `conformance::all`; `kv`, `lease` and
+  `dead_jobs` check more of the documented promises too.
+- A doc comment on a `#[command]` parameter describes the option, as it
+  already did on the fields of an `Args` struct; `#[option(desc = "..")]`
+  still wins.
+- `usize` and `isize` as command options, prefix parameters and form fields.
+- Prefix commands find a user, member or role written as `@name` that Discord
+  did not turn into a mention.
 - `rda i18n check` warns about `.ftl` files that lie outside a locale folder,
   such as `locales/de.ftl` (code `stray-file`). The bot does not load them.
   With `--strict` it is an error like the other warnings.
@@ -1499,6 +1514,20 @@ need none of it.
 
 ### Changed
 
+- A `TestClient` whose bot has stopped fails the test with the error the bot
+  ended with, not with a pointer to its log.
+- `FlowHarness::click`, `select` and `submit` say what the prompt shows when
+  it has no such button, select or form. `click` does not take a select for a
+  button any more.
+- Postgres: errors name their cause, for example a refused connection, an
+  unknown host or an untrusted certificate, instead of only "error connecting
+  to server". A refused URL names the option with the invalid value and the
+  form a URL has, never the password.
+- Redis: a dedup window (`RedisConsumer::dedup_window`) and a projection TTL
+  (`RedisCacheProjection::ttl`) are limited to about a hundred years.
+- Macro errors say what to write instead: an allowed form of a refused command
+  or option name, `String` for `&str`, `f64` for `f32`, `Ctx` for `&Ctx`,
+  `User` for `&User` and so on.
 - `rda new`: in the music template only members in the bot's voice channel can
   control the music while others listen there. `/queue` stays open to all.
 - Guide: "How do I ...?" answers more questions (edit and delete messages,
@@ -1789,6 +1818,42 @@ need none of it.
 
 ### Fixed
 
+- A replay whose client cannot start or stops early fails with the client's
+  error, and a request to an unknown route is reported with its path.
+- The rate limit check of a simulation keeps every 429 of a route, not only
+  the last one.
+- `MockResponse::error` sends valid JSON for a message with line breaks and
+  other control characters.
+- The `Retry-After` header of `MockResponse::rate_limited` is in whole
+  seconds, rounded up, as Discord sends it.
+- Cache: `USER_UPDATE` changes the bot's cached user, and
+  `CHANNEL_PINS_UPDATE` the `last_pin_timestamp` of a cached channel or
+  thread.
+- Redis broker: events that no handler had seen could go to quarantine after
+  Redis failed for a few seconds while a partition was taken over; a failed
+  claim no longer counts as a delivery.
+- Redis broker: an event of a newer release whose quarantine failed is tried
+  again after a second instead of when the partition changes hands.
+- Redis: `Duration::MAX` as the dedup window or projection TTL no longer makes
+  every acknowledgement or write fail.
+- Redis cache projection: guilds that missed an event while Redis was out of
+  reach are always removed from it, and guilds that only had unrelated events
+  are kept. A stored member that cannot be decoded is replaced by its next
+  update.
+- `TableStore::replace` replaces a job in one transaction, and `find_unique`
+  uses the index.
+- `days(..)` works in every macro key that takes a duration without being
+  imported, like `secs`, `mins` and `hours`.
+- A `prefix_only` command can have optional parameters before required ones.
+- An `#[on_timeout]` method can return any error that converts into
+  `rda::Error`, like the other methods of a `#[view]` block.
+- A mistake in a `#[view]` block, an `Args` or a `Modal` struct is reported
+  alone, without errors about missing implementations after it.
+- A role given by name in a prefix command is looked up at Discord while the
+  cached server is waiting to be loaded again, instead of being refused.
+- The details of one command in `/help` and the prefix help stay within the
+  embed limit when a long `help` text meets many options; sending them failed
+  before.
 - `rda new`: the music template names the missing permission (View Channel,
   Connect or Speak) instead of failing to join without a reason.
 - `rda new`: `/ticket-panel` of the community template is refused, with the
