@@ -10,5 +10,5 @@ the time left. RDA logs it at DEBUG only.
 ## What to do
 
 Nothing, unless the cooldown is wrong for the command; see
-[Checks and cooldowns](../checks.md). The message
+[Checks and cooldowns](../checks.md#cooldowns). The message
 is translatable; see [RDA's own texts](../translations.md#rdas-own-texts).

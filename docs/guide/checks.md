@@ -21,7 +21,9 @@ async fn party(ctx: Ctx) -> Result {
 ```
 
 For commands only you may use, there is
-[`owners_only`](command-permissions.md#owner-only-commands). `check` can be repeated; `check = all(a, b)` needs every check (and shows
+[`owners_only`](command-permissions.md#owner-only-commands).
+
+`check` can be repeated; `check = all(a, b)` needs every check (and shows
 the first rejection), `check = any(a, b)` needs one (and shows the last
 rejection, so put the most helpful one last).
 
@@ -59,6 +61,8 @@ async fn kick(ctx: Ctx, user: UserId) -> Result { /* .. */ Ok(()) }
   `.requires_role(role)` and `.any_role([..])`, and a whole plugin or
   scope takes one as middleware: `app.middleware(requires_role(MODERATOR))`
   (import it from `rda::interaction::checks`).
+
+## Cooldowns
 
 A cooldown limits how often a command can be used. A user on cooldown is
 told how long to wait:
@@ -149,6 +153,8 @@ A `Cooldown` you keep yourself, as shared state, is checked with
 time left without counting a use, and `ctx.reset_cooldown(&cooldown)`
 resets it. `ctx.check_cooldown_for(&cooldown, CooldownKey::Custom(role.get()))` counts
 per role or anything else with a number.
+
+## One at a time
 
 `concurrency = per_guild(1)` limits how many uses run at the
 same time; add `.queue()` to make extra uses wait instead of being

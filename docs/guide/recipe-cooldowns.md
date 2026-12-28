@@ -83,4 +83,5 @@ Notes:
 - Cooldowns are counted in the process's memory and start over at a
   restart: a daily reward that matters needs `.shared()`, which counts in
   the client's store (shared by every process, and kept across restarts
-  with a store on disk or Redis). See [Checks and cooldowns](checks.md).
+  with a store on disk or Redis). See
+  [Checks and cooldowns](checks.md#cooldowns).

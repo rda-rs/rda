@@ -236,7 +236,7 @@ Any `Store` works (Redis, Postgres, a local file); each interaction ID is
 recorded with a compare-and-set write that expires after the replay
 window. If the store fails, the interaction is handled after the local
 check and a warning is logged. Cooldowns are counted per replica unless they
-are [`shared`](checks.md), and a click on an in-memory [View](views.md)
+are [`shared`](checks.md#cooldowns), and a click on an in-memory [View](views.md)
 only works on the replica that sent it. On Cloudflare Workers, use
 [`D1ReplayStore`](workers-limits.md#refusing-replays-across-requests).
 

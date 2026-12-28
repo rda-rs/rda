@@ -87,8 +87,8 @@ the most surprises:
 | `@commands.check(predicate)` | `#[command(check = predicate)]`, where the check is an `async fn(Ctx) -> Result` that rejects with a user error instead of returning `False` ([Checks and cooldowns](checks.md)) |
 | `@commands.has_permissions(..)`, `@commands.bot_has_permissions(..)` | `user_permissions = ..`, `bot_permissions = ..` ([Required permissions](command-permissions.md#required-permissions)) |
 | `@commands.is_owner()`, `@commands.guild_only()` | `owners_only`, `guild_only` |
-| `@commands.cooldown(1, 10, BucketType.user)` | `cooldown = per_user(secs(10))`; `.uses(n)` for the rate, `per_guild`, `per_channel`, `per_member` and `global` for the buckets |
-| `@commands.max_concurrency(..)` | `concurrency = per_guild(1)`, with `.queue()` to wait instead of rejecting |
+| `@commands.cooldown(1, 10, BucketType.user)` | `cooldown = per_user(secs(10))`; `.uses(n)` for the rate, `per_guild`, `per_channel`, `per_member` and `global` for the buckets ([Cooldowns](checks.md#cooldowns)) |
+| `@commands.max_concurrency(..)` | `concurrency = per_guild(1)`, with `.queue()` to wait instead of rejecting ([One at a time](checks.md#one-at-a-time)) |
 | `@command.error`, `cog_command_error`, `on_command_error` | `on_error = handler` on the command, `app.on_error(..)` in a plugin, `.on_error(..)` on the client ([Errors](command-errors.md)). discord.py calls all three; RDA stops at the first handler that returns `Ok` |
 | `before_invoke`, `after_invoke`, `bot.check` | [Middleware](middleware.md) (`rda::middleware::command`) on the client, a plugin, a group or a command |
 | The built-in `!help` (`HelpCommand`) | `rda::builtins::help()`: a `/help` command that lists every command ([Ready-made commands](ready-made-commands.md)) |

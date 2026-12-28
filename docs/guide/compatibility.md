@@ -149,7 +149,7 @@ Plan around these limits:
   it was down are not replayed.
 - **State is in memory.** `State<T>` values, the cache (unless restored
   by a zero-downtime deploy), cooldowns (unless
-  [shared](checks.md)) and
+  [shared](checks.md#cooldowns)) and
   inline waits (`ctx.modal()`, `wait_for`, `collect`) are lost on a
   restart. Routed components and `#[modal]` handlers keep working because
   their data is in the custom ID; keep anything else that must last in
