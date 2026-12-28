@@ -7,12 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Wall};
 use rda_gateway::source::conformance::{
     self, BrokerFactory, LogTestBroker, PARTITIONS, TestBroker,
 };
 use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
 use rda_gateway::source::{Deliveries, Delivery, EventSource};
+use rda_rt::test::TestClock;
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 use rda_store::{Expect, Kv, Memory};
@@ -295,6 +296,52 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
         ),
         () = clock.sleep(Duration::from_millis(300)) => {}
     }
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 3);
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
+}
+
+/// The time the computer slept is part of the lease, although the timers of
+/// the consumer stood still meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_suspend_uses_up_the_lease_of_a_partition() {
+    let test_clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+    let clock: Arc<dyn Clock> = Arc::new(test_clock.clone());
+    let store = Memory::new(Arc::clone(&clock));
+    let leases = Arc::new(FlakyLeases::new(
+        Arc::new(store.clone()),
+        Arc::clone(&clock),
+    ));
+    let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
+        .partitions(1)
+        .clock(Arc::clone(&clock));
+    let events: Vec<_> = (1..=3).map(|seq| conformance::envelope(seq, 1)).collect();
+    broker.publish(&events).await.expect("published");
+    let consumer = broker
+        .consumer("bot")
+        .name("a")
+        .lease_ttl(Duration::from_secs(30));
+    let stats = consumer.stats();
+    let (sender, mut receiver) = Deliveries::channel(1);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
+    // Event 2 is in the full pipeline and event 3 waits for room.
+    clock.sleep(Duration::from_millis(100)).await;
+    leases.answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
+    test_clock.suspend(Duration::from_secs(19));
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 2);
+    tokio::select! {
+        delivery = receiver.recv() => panic!(
+            "event {:?} was handed out on a lease that may have run out",
+            delivery.map(|delivery| delivery.envelope.seq)
+        ),
+        () = clock.sleep(Duration::from_secs(1)) => {}
+    }
+    assert_eq!(stats.fenced(), 1);
     leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 3);
     cancel.cancel();

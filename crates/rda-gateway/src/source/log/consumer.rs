@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Boot, Clock, Mono};
 use rda_base::trace::TraceContext;
 use rda_rt::tokio::Cancellation;
-use rda_store::{Expect, Lease, StoreError};
+use rda_store::{Expect, Hold, Lease, Renewal, StoreError};
 use tokio::sync::mpsc;
 use tokio::task::{JoinError, JoinSet};
 
@@ -430,9 +430,8 @@ fn done_ranges(queue: &VecDeque<(u64, bool)>) -> Vec<(u64, u64)> {
 struct Part {
     partition: u32,
     fence: u64,
-    lease: Mutex<Lease>,
-    /// When the lease was last asked for, by taking or renewing it.
-    renewed: Mutex<Mono>,
+    /// The lease and since when it lasts.
+    hold: Mutex<Hold>,
     /// Set when the partition belongs to another member now.
     leaving: Mutex<Option<Mono>>,
     fenced: AtomicBool,
@@ -450,6 +449,10 @@ struct Part {
 }
 
 impl Part {
+    fn hold(&self) -> MutexGuard<'_, Hold> {
+        self.hold.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn progress(&self) -> MutexGuard<'_, Progress> {
         self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -556,23 +559,20 @@ impl Run {
 
     /// Whether `part` may be read: not being given up, not lost, and its
     /// lease renewed recently enough that no other member can have it.
-    fn live(&self, part: &Part, now: Mono) -> bool {
-        let renewed = *part.renewed.lock().unwrap_or_else(PoisonError::into_inner);
+    fn live(&self, part: &Part) -> bool {
         let leaving = part
             .leaving
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .is_some();
-        // 0.6 of the TTL: the rest is margin for clock drift.
-        let fence_at = renewed.saturating_add(self.config.lease_ttl.mul_f64(0.6));
-        !leaving && !part.lost.load(Ordering::Acquire) && now < fence_at
+        !leaving && !part.lost.load(Ordering::Acquire) && part.hold().is_live(self.clock.boot())
     }
 
     /// Waits until `part` may be read (see [`live`](Self::live)), which a
     /// renewal that succeeds again brings about; `false` once its reader
     /// is cancelled or the pipeline stopped.
     async fn wait_live(&self, part: &Part, deliveries: &Deliveries) -> bool {
-        while !self.live(part, self.clock.mono()) {
+        while !self.live(part) {
             if deliveries.is_closed() {
                 return false;
             }
@@ -624,19 +624,16 @@ impl Run {
     /// renewed does not keep the others from it.
     async fn renewed(
         &self,
-        done: Option<Result<(Result<Lease, StoreError>, Arc<Part>, Mono), JoinError>>,
+        done: Option<Result<(Result<Lease, StoreError>, Arc<Part>, Boot), JoinError>>,
         failed: &mut Option<StoreError>,
     ) {
-        let Some(Ok((renewed, part, asked))) = done else {
+        let Some(Ok((answer, part, asked))) = done else {
             return;
         };
-        match renewed {
-            Ok(lease) => {
-                *part.lease.lock().unwrap_or_else(PoisonError::into_inner) = lease;
-                *part.renewed.lock().unwrap_or_else(PoisonError::into_inner) = asked;
-                part.fenced.store(false, Ordering::Release);
-            }
-            Err(error) if error.is_conflict() => {
+        let renewal = part.hold().renewed(asked, self.config.lease_ttl, answer);
+        match renewal {
+            Renewal::Held => part.fenced.store(false, Ordering::Release),
+            Renewal::Lost(_) => {
                 tracing::warn!(
                     partition = part.partition,
                     "lost a broker partition's lease; stopping there"
@@ -644,7 +641,7 @@ impl Run {
                 part.lost.store(true, Ordering::Release);
                 self.drop_part(&part, false).await;
             }
-            Err(error) => {
+            Renewal::Failed(error) => {
                 failed.get_or_insert(error);
             }
         }
@@ -667,7 +664,7 @@ impl Run {
         let index = u32::try_from(index).unwrap_or(0);
         let mine = |partition: u32| partition % count == index;
         let ttl = self.config.lease_ttl;
-        let now = self.clock.mono();
+        let (now, asked) = (self.clock.mono(), self.clock.boot());
         let held: Vec<Arc<Part>> = self.held().values().cloned().collect();
         let mut renewing = JoinSet::new();
         let mut failed = None;
@@ -702,18 +699,14 @@ impl Run {
                 self.drop_part(&part, true).await;
                 continue;
             }
-            let lease = part
-                .lease
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
+            let lease = part.hold().lease().clone();
             // Side by side: one after another, the renewals of many
             // partitions could take longer than the leases last.
             while renewing.len() >= RENEWALS {
                 self.renewed(renewing.join_next().await, &mut failed).await;
             }
             let leases = Arc::clone(&self.broker().leases);
-            let _ = renewing.spawn(async move { (leases.renew(&lease, ttl).await, part, now) });
+            let _ = renewing.spawn(async move { (leases.renew(&lease, ttl).await, part, asked) });
         }
         while !renewing.is_empty() {
             self.renewed(renewing.join_next().await, &mut failed).await;
@@ -727,7 +720,7 @@ impl Run {
             }
             // Before the call, like a renewal: the lease runs from some time
             // before the answer, which can take long.
-            let asked = self.clock.mono();
+            let asked = self.clock.boot();
             let lease = self
                 .broker()
                 .leases
@@ -738,8 +731,7 @@ impl Run {
             let part = Arc::new(Part {
                 partition,
                 fence: lease.fence,
-                lease: Mutex::new(lease),
-                renewed: Mutex::new(asked),
+                hold: Mutex::new(Hold::new(lease, asked, ttl)),
                 leaving: Mutex::default(),
                 fenced: AtomicBool::new(false),
                 lost: AtomicBool::new(false),
@@ -781,11 +773,7 @@ impl Run {
                 }
             }
             self.commit(part).await;
-            let lease = part
-                .lease
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
+            let lease = part.hold().lease().clone();
             if let Err(error) = self.broker().leases.release(&lease).await {
                 tracing::warn!(%error, partition = part.partition, "cannot release a partition lease");
             }
@@ -840,12 +828,11 @@ impl Run {
 
     /// Shares the partitions held now with the command sink and the stats.
     fn publish_owned(&self) {
-        let now = self.clock.mono();
         let (count, live) = {
             let held = self.held();
             let live: BTreeSet<u32> = held
                 .values()
-                .filter(|part| self.live(part, now))
+                .filter(|part| self.live(part))
                 .map(|part| part.partition)
                 .collect();
             (held.len(), live)
@@ -1311,7 +1298,7 @@ impl Run {
             };
             // The wait may have outlasted the lease: another member may
             // have the partition by now.
-            if self.live(part, self.clock.mono()) {
+            if self.live(part) {
                 break permit;
             }
             drop(permit);
