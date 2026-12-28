@@ -298,11 +298,29 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         }
         inputs.push(item);
     }
+    let private = quote!(#krate::__private);
     if let Some(error) = errors.0 {
-        return error.to_compile_error();
+        let error = error.to_compile_error();
+        if !input.generics.params.is_empty() {
+            return error;
+        }
+        // An impl that never runs, so that the uses of the form are not
+        // errors too.
+        return quote! {
+            #error
+
+            impl #private::Modal for #ident {
+                fn form(_: #private::ComponentId) -> #private::ModalForm {
+                    ::core::unimplemented!()
+                }
+
+                fn read(_: &#private::IncomingInteraction) -> #private::Result<Self> {
+                    ::core::unimplemented!()
+                }
+            }
+        };
     }
 
-    let private = quote!(#krate::__private);
     let bound = |bound: &Option<Expr>| match bound {
         Some(bound) => quote!(::core::option::Option::Some(#bound)),
         None => quote!(::core::option::Option::None),
@@ -464,6 +482,8 @@ mod tests {
         ] {
             assert!(output.contains(message), "{output}");
         }
+        // The handlers of the form get no errors of their own.
+        assert!(output.contains("__private :: Modal for Bad"), "{output}");
     }
 
     #[test]

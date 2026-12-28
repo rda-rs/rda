@@ -19,14 +19,6 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         Err(error) => return error.to_compile_error(),
     };
     let mut errors = Errors::default();
-    let output = generate(&input, &mut errors);
-    match errors.0 {
-        Some(error) => error.to_compile_error(),
-        None => output,
-    }
-}
-
-fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
     let mut krate: Path = syn::parse_quote!(::rda);
     let mut prefix = false;
     for attr in input
@@ -49,6 +41,57 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
             errors.push(error);
         }
     }
+    let output = generate(&input, &krate, prefix, &mut errors);
+    match errors.0 {
+        Some(error) => broken(&error, &input, &krate, prefix),
+        None => output,
+    }
+}
+
+/// What the derive makes of a struct with an `error`: the error, and beside
+/// it impls that never run, so that the commands taking the struct are not
+/// errors too.
+fn broken(error: &syn::Error, input: &DeriveInput, krate: &Path, prefix: bool) -> TokenStream {
+    let error = error.to_compile_error();
+    if !input.generics.params.is_empty() {
+        return error;
+    }
+    let ident = &input.ident;
+    let private = quote!(#krate::__private);
+    let prefix = prefix.then(|| {
+        quote! {
+            impl #private::PrefixGroup for #ident {
+                fn group_usage() -> ::std::vec::Vec<#private::PrefixArg> {
+                    ::core::unimplemented!()
+                }
+
+                fn group_read<'a>(
+                    _: &'a #private::Ctx,
+                    _: &'a mut #private::PrefixText<'_>,
+                ) -> #private::BoxFuture<'a, #private::Result<Self>> {
+                    ::core::unimplemented!()
+                }
+            }
+        }
+    });
+    quote! {
+        #error
+
+        impl #private::Args for #ident {
+            fn options() -> ::std::vec::Vec<#private::CommandOption> {
+                ::core::unimplemented!()
+            }
+
+            fn read(_: &#private::Options<'_>) -> #private::Result<Self> {
+                ::core::unimplemented!()
+            }
+        }
+
+        #prefix
+    }
+}
+
+fn generate(input: &DeriveInput, krate: &Path, prefix: bool, errors: &mut Errors) -> TokenStream {
     let fields = match &input.data {
         Data::Struct(data) => match &data.fields {
             Fields::Named(fields) => &fields.named,
@@ -110,12 +153,12 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
 
     let ident = &input.ident;
     let private = quote!(#krate::__private);
-    let prefix = prefix.then(|| prefix_group(input, &options, &krate));
-    let specs = options.iter().map(|option| option_spec(option, &krate));
+    let prefix = prefix.then(|| prefix_group(input, &options, krate));
+    let specs = options.iter().map(|option| option_spec(option, krate));
     let reads = options.iter().map(|option| {
         let OptionParam { binding, name, .. } = option;
         let ty = option.read_ty();
-        let check = file_type_check(option, &krate);
+        let check = file_type_check(option, krate);
         let bounds = duration_bounds(option, &private);
         let fill = option.fill_default();
         if check.is_none() && bounds.is_none() && fill.is_none() {
@@ -129,7 +172,7 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
             #binding
         })
     });
-    let arms = completer_arms(&options, &krate);
+    let arms = completer_arms(&options, krate);
     let names: Vec<_> = options
         .iter()
         .filter(|option| option.autocomplete.is_some())
@@ -230,5 +273,49 @@ fn prefix_group(input: &DeriveInput, options: &[OptionParam], krate: &Path) -> T
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_struct_is_still_a_group() {
+        let output = expand(quote! {
+            #[args(prefix)]
+            struct Target {
+                /// Who it is about
+                #[option(rest)]
+                user: &'static str,
+            }
+        })
+        .to_string();
+        assert!(output.contains("`rest` is for parameters"), "{output}");
+        assert!(
+            output.contains("write `String` instead of `&str`"),
+            "{output}"
+        );
+        for part in [
+            "__private :: Args for Target",
+            "__private :: PrefixGroup for Target",
+        ] {
+            assert!(output.contains(part), "{part}: {output}");
+        }
+    }
+
+    #[test]
+    fn a_doc_comment_describes_a_field() {
+        let output = expand(quote! {
+            struct Target {
+                /// Who it
+                /// is about
+                user: UserId,
+            }
+        })
+        .to_string();
+        assert!(!output.contains("compile_error"), "{output}");
+        assert!(output.contains("\"Who it is about\""), "{output}");
+        assert!(!output.contains("PrefixGroup"), "{output}");
     }
 }
