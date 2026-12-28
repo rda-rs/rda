@@ -43,11 +43,11 @@ use crate::queue::{
 };
 use crate::{StoreError, StoreErrorKind};
 
-/// Runs [`kv`], [`lease`], [`queue`], [`priorities`], [`dead_jobs`],
-/// [`inspection`], [`extreme_times`], [`trace_contexts`] and [`signals`]
-/// against one store. It
-/// needs a backend with a dead set; one without runs the other suites one
-/// by one. Blob storage is a backend of its own: test it with [`blobs`].
+/// Runs [`kv`], [`lease`], [`queue`], [`claims`], [`priorities`],
+/// [`dead_jobs`], [`inspection`], [`unique_keys`], [`extreme_times`],
+/// [`trace_contexts`] and [`signals`] against one store. It needs a backend
+/// with a dead set; one without runs the other suites one by one. Blob
+/// storage is a backend of its own: test it with [`blobs`].
 ///
 /// # Panics
 ///
@@ -61,6 +61,7 @@ where
     kv(store, &advance).await;
     lease(store, &advance).await;
     queue(store, &advance).await;
+    claims(store, &advance).await;
     priorities(store, &advance).await;
     dead_jobs(store, &advance).await;
     inspection(store, &advance).await;
@@ -105,7 +106,8 @@ async fn join_all<T>(futures: Vec<BoxFuture<'_, T>>) -> Vec<T> {
     slots.into_iter().filter_map(|(_, output)| output).collect()
 }
 
-/// Tests the [`Kv`] contract: versions, compare-and-set, deletion and expiry.
+/// Tests the [`Kv`] contract: versions, compare-and-set (also by several
+/// writers at once), deletion, expiry and purging.
 ///
 /// # Panics
 ///
@@ -252,6 +254,85 @@ where
     advance(secs(60)).await;
     let entry = ok(store.get(key).await, "get").expect("the longest ttl must not expire yet");
     assert!(entry.expires_at.is_some());
+
+    // An expired entry is absent to writes and deletes too, whether or not
+    // the backend still has it.
+    let key = "conformance:kv-expired";
+    let kept = "conformance:kv-kept";
+    let written = ok(
+        store.put(key, vec![], Some(secs(5)), Expect::Any).await,
+        "put of an empty value",
+    );
+    assert_eq!(
+        ok(store.get(key).await, "get").map(|entry| entry.value),
+        Some(vec![]),
+        "an empty value is not an absent key"
+    );
+    ok(
+        store
+            .put(kept, b"k".to_vec(), Some(secs(60)), Expect::Any)
+            .await,
+        "put with ttl",
+    );
+    advance(secs(6)).await;
+    conflict(
+        store
+            .put(key, b"x".to_vec(), None, Expect::Version(written))
+            .await,
+        "CAS put on an expired key",
+    );
+    conflict(
+        store.delete(key, Expect::Version(written)).await,
+        "delete of an expired key by its version",
+    );
+    assert!(
+        !ok(store.delete(key, Expect::Absent).await, "delete(Absent)"),
+        "deleting an expired key removes no live entry"
+    );
+    ok(
+        store
+            .put(key, b"x".to_vec(), Some(secs(5)), Expect::Absent)
+            .await,
+        "put(Absent) on an expired key",
+    );
+    advance(secs(6)).await;
+    assert!(
+        !ok(store.delete(key, Expect::Any).await, "delete"),
+        "deleting an expired key removes no live entry"
+    );
+    ok(store.purge_expired().await, "purge_expired");
+    assert!(
+        ok(store.get(kept).await, "get").is_some(),
+        "a purge keeps entries that have not expired"
+    );
+
+    // Racing writes that expect the same: exactly one wins.
+    let key = "conformance:kv-race";
+    let first = one_writer_wins(store, key, Expect::Absent).await;
+    let second = one_writer_wins(store, key, Expect::Version(first)).await;
+    assert!(second > first, "versions must increase");
+}
+
+/// Writes `key` several times at once, each expecting `expect`; the version
+/// of the one write that got through.
+async fn one_writer_wins<S: Kv + ?Sized>(store: &S, key: &str, expect: Expect) -> u64 {
+    let puts = (0..8u8).map(|n| store.put(key, vec![n], None, expect));
+    let mut won = Vec::new();
+    for (n, result) in (0..8u8).zip(join_all(puts.collect()).await) {
+        match result {
+            Ok(version) => won.push((n, version)),
+            Err(error) => assert_eq!(
+                error.kind(),
+                StoreErrorKind::Conflict,
+                "a write that lost a race must fail with a conflict: {error}"
+            ),
+        }
+    }
+    assert_eq!(won.len(), 1, "exactly one racing write must win: {won:?}");
+    let (value, version) = won[0];
+    let entry = ok(store.get(key).await, "get").expect("a written key must be present");
+    assert_eq!((entry.value, entry.version), (vec![value], version));
+    version
 }
 
 /// Tests the [`LeaseStore`] contract: exclusive ownership, fence monotonicity,
@@ -317,6 +398,22 @@ where
     let c = ok(store.acquire(key, "a", ttl).await, "acquire").expect("an expired key is acquired");
     assert!(c.fence > b.fence, "the fence must increase after expiry");
     ok(store.release(&c).await, "release");
+
+    // A key taken again by the owner that had it before is a new lease.
+    let d = ok(store.acquire(key, "a", ttl).await, "acquire").expect("a released key is acquired");
+    assert!(d.fence > c.fence, "a released lease must not come back");
+    advance(secs(16)).await;
+    ok(store.release(&d).await, "releasing an expired lease");
+    let e = ok(store.acquire(key, "a", ttl).await, "acquire").expect("an expired key is acquired");
+    assert!(e.fence > d.fence, "an expired lease must not come back");
+    conflict(store.renew(&d, ttl).await, "renewing an earlier lease");
+    ok(store.release(&d).await, "releasing an earlier lease");
+    assert_eq!(
+        ok(store.current(key).await, "current"),
+        Some(e.clone()),
+        "an earlier lease of the same owner must not free the key"
+    );
+    ok(store.release(&e).await, "release");
 
     // Racing acquires: exactly one owner wins.
     let key = "conformance:lease-race";
@@ -570,6 +667,139 @@ where
     assert_eq!(other[0].payload, b"other");
 }
 
+/// Tests what a claim of [`QueueStore`] is worth: callers that claim at
+/// once never get the same job, a claim that lapsed still belongs to its
+/// worker until the job is claimed again, and one whose job was removed is
+/// lost for every operation. Also that an empty payload and an empty
+/// checkpoint come back as they are. Needs no dead set.
+///
+/// # Panics
+///
+/// Panics when the store violates the contract or an operation fails.
+pub async fn claims<S, A, F>(store: &S, advance: A)
+where
+    S: QueueStore + ?Sized,
+    A: Fn(Duration) -> F,
+    F: Future<Output = ()>,
+{
+    let q = "conformance:claims";
+    let add = async |payload: Vec<u8>| {
+        let added = store.enqueue(q, NewJob::new(payload)).await;
+        ok(added, "enqueue").id()
+    };
+    let claim = async || ok(store.claim(q, "w", 20, secs(10)).await, "claim");
+
+    // A caller may get fewer jobs than there are while others claim, so
+    // what is left is claimed afterwards.
+    let mut ids = Vec::new();
+    for n in 0..16u8 {
+        ids.push(add(vec![n]).await);
+    }
+    let racing = (0..8).map(|_| store.claim(q, "w", 3, secs(10)));
+    let mut taken = Vec::new();
+    for jobs in join_all(racing.collect()).await {
+        taken.extend(ok(jobs, "claim at once"));
+    }
+    taken.extend(claim().await);
+    let mut seen: Vec<_> = taken.iter().map(|job| job.id).collect();
+    seen.sort_unstable();
+    assert_eq!(seen, ids, "each job must be claimed once");
+    for job in &taken {
+        ok(store.complete(job).await, "complete");
+    }
+
+    // Lapsed, but nobody claimed the jobs since.
+    let mut ids = Vec::new();
+    for _ in 0..6 {
+        ids.push(add(vec![]).await);
+    }
+    let jobs = claim().await;
+    assert_eq!(jobs.iter().map(|job| job.id).collect::<Vec<_>>(), ids);
+    advance(secs(11)).await;
+    let now = due_now(store, q).await;
+    let later = now.saturating_add(secs(20));
+    let until = ok(
+        store.heartbeat(&jobs[0], secs(60)).await,
+        "heartbeat on a lapsed claim",
+    );
+    assert_eq!(until, now.saturating_add(secs(60)));
+    ok(
+        store.checkpoint(&jobs[1], vec![]).await,
+        "checkpoint on a lapsed claim",
+    );
+    ok(store.complete(&jobs[2]).await, "complete on a lapsed claim");
+    ok(
+        store.release(&jobs[3], Retry::at(later)).await,
+        "release on a lapsed claim",
+    );
+    ok(
+        store
+            .fail(&jobs[4], Retry::at(later).refund(), "failed")
+            .await,
+        "fail on a lapsed claim",
+    );
+    ok(
+        store.bury(&jobs[5], "gave_up", None).await,
+        "bury on a lapsed claim",
+    );
+    let again = claim().await;
+    assert_eq!(
+        again
+            .iter()
+            .map(|job| (job.id, job.attempt))
+            .collect::<Vec<_>>(),
+        [(ids[1], 2)],
+        "only the job left alone is due again"
+    );
+    assert!(again[0].payload.is_empty());
+    assert_eq!(
+        again[0].checkpoint.as_deref(),
+        Some(&b""[..]),
+        "an empty checkpoint is not a missing one"
+    );
+    ok(store.complete(&again[0]).await, "complete");
+
+    // Cancelled while a worker has it.
+    let job = &jobs[0];
+    assert!(ok(store.remove(q, job.id).await, "remove"));
+    conflict(
+        store.heartbeat(job, secs(10)).await,
+        "heartbeat of a removed job",
+    );
+    conflict(
+        store.checkpoint(job, vec![]).await,
+        "checkpoint of a removed job",
+    );
+    conflict(
+        store.release(job, Retry::at(now)).await,
+        "release of a removed job",
+    );
+    conflict(
+        store.fail(job, Retry::at(now), "failed").await,
+        "fail of a removed job",
+    );
+    conflict(
+        store.bury(job, "gave_up", None).await,
+        "bury of a removed job",
+    );
+    conflict(store.complete(job).await, "complete of a removed job");
+
+    advance(secs(20)).await;
+    let retried = claim().await;
+    assert_eq!(
+        retried
+            .iter()
+            .map(|job| (job.id, job.attempt))
+            .collect::<Vec<_>>(),
+        [(ids[3], 2), (ids[4], 1)],
+        "the attempt is taken back only where that was asked for"
+    );
+    for job in &retried {
+        ok(store.complete(job).await, "complete");
+    }
+    assert_eq!(ok(store.next_due(q).await, "next_due"), None);
+}
+
 /// Tests what [`QueueStore`] does with the job that holds a unique key:
 /// finding it with [`find_unique`](QueueStore::find_unique), and putting
 /// another one in its place with [`replace`](QueueStore::replace), also
@@ -804,6 +1034,15 @@ where
         last(&released),
         Some((1, "e1".to_owned())),
         "a claim carries the newest error"
+    );
+    assert_eq!(
+        released.last_error.as_ref().map(|error| error.at),
+        Some(now),
+        "an error has the store time it was recorded at"
+    );
+    conflict(
+        store.fail(&first, Retry::at(now), "late").await,
+        "fail on a lost claim",
     );
     ok(
         store.release(&released, Retry::at(now).refund()).await,

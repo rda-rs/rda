@@ -661,6 +661,7 @@ impl DeadJob {
 /// # Contract
 ///
 /// Every backend passes [`conformance::queue`](crate::conformance::queue),
+/// [`conformance::claims`](crate::conformance::claims),
 /// [`conformance::priorities`](crate::conformance::priorities) and
 /// [`conformance::extreme_times`](crate::conformance::extreme_times):
 /// [`claim`](Self::claim) hands out due jobs by priority with aging, and
