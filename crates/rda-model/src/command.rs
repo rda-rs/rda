@@ -1705,8 +1705,10 @@ fn whole_as_integer(value: &mut Value) {
 /// default text.
 // discord: developers/interactions/application-commands.mdx,
 // "Localization": "Any localized values that are identical to the default
-// will be ignored." Discord never returns them, so keeping them would make
-// a local definition differ from the registered one forever.
+// will be ignored." It stores them, though, so both sides are compared without
+// them. Tried on 2026-12-28: with only an `en-GB` translation, `en-US` gets the
+// default text, as it does with an `en-US` entry equal to the default. The
+// fallback between the two that "Locale fallbacks" describes does not happen.
 fn drop_default_translations(object: &mut Map<String, Value>) {
     for (key, translations) in [
         ("name", "name_localizations"),
