@@ -35,8 +35,8 @@
 //!
 //! - `severity` is `error` or `warning`.
 //! - `code` is one of `missing-default-locale`, `unknown-locale`,
-//!   `parse-error`, `duplicate-key`, `unknown-key`, `unknown-variable` and
-//!   `missing-key`.
+//!   `parse-error`, `duplicate-key`, `unknown-key`, `unknown-variable`,
+//!   `missing-key` and `stray-file`.
 //! - `locale` is `null` for problems of the whole folder; `file` is
 //!   relative to `dir` with `/` separators; `line` counts from 1.
 //! - `locales` lists only folders named after a Discord locale; findings
@@ -113,7 +113,7 @@ pub(crate) fn text(report: &Report) -> String {
         plural(report.locales.len(), "locale", "locales"),
     );
     if !report.strict && warnings > 0 && errors == 0 {
-        let _ = writeln!(out, "(missing translations fail the check with --strict)");
+        let _ = writeln!(out, "(warnings fail the check with --strict)");
     }
     out
 }

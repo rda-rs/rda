@@ -31,7 +31,8 @@ pub(crate) struct Options {
     pub(crate) dir: PathBuf,
     /// The locale every key must exist in; must be a Discord locale.
     pub(crate) default_locale: String,
-    /// Whether a missing translation is an error instead of a warning.
+    /// Whether what would be a warning, such as a missing translation, is an
+    /// error.
     pub(crate) strict: bool,
 }
 
@@ -76,6 +77,8 @@ pub(crate) enum Code {
     /// A locale lacks a key that the default locale (or, for command
     /// keys, another locale) has.
     MissingKey,
+    /// A file lies next to the locale folders, where nothing reads it.
+    StrayFile,
 }
 
 impl Code {
@@ -89,6 +92,7 @@ impl Code {
             Self::UnknownKey => "unknown-key",
             Self::UnknownVariable => "unknown-variable",
             Self::MissingKey => "missing-key",
+            Self::StrayFile => "stray-file",
         }
     }
 }
@@ -209,8 +213,8 @@ impl Locale {
 
 /// Checks the locale folder described by `options`.
 ///
-/// Files that are not `.ftl` and plain files directly in the folder are
-/// ignored, as when the bot loads the folder.
+/// Files that are not `.ftl` are ignored. An `.ftl` file directly in the
+/// folder is a finding: the bot does not load it.
 ///
 /// # Errors
 ///
@@ -225,13 +229,25 @@ pub(crate) fn check(options: &Options) -> Result<Report, CheckError> {
     let mut findings = Vec::new();
     let mut locales = Vec::new();
     for folder in sorted_entries(&options.dir)? {
-        if !folder.is_dir() {
-            continue;
-        }
         let tag = folder
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if !folder.is_dir() {
+            if folder
+                .extension()
+                .is_some_and(|extension| extension == "ftl")
+            {
+                findings.push(Finding {
+                    file: Some(tag),
+                    message: "the bot does not read this file; move it into a folder named after \
+                              its locale, such as `de/main.ftl`"
+                        .to_owned(),
+                    ..finding(gap_severity(options.strict), Code::StrayFile, None)
+                });
+            }
+            continue;
+        }
         if !rda_model::user::Locale::from(tag.as_str()).is_supported() {
             findings.push(Finding {
                 message: format!(
@@ -287,6 +303,15 @@ pub(crate) fn check(options: &Options) -> Result<Report, CheckError> {
             .collect(),
         findings,
     })
+}
+
+/// How bad a gap is that the bot runs with: with `--strict` an error.
+fn gap_severity(strict: bool) -> Severity {
+    if strict {
+        Severity::Error
+    } else {
+        Severity::Warning
+    }
 }
 
 /// A finding with only its kind and locale filled in.
@@ -397,11 +422,7 @@ fn compare(reference: &Locale, locales: &[Locale], strict: bool, findings: &mut 
             }
         }
     }
-    let missing_severity = if strict {
-        Severity::Error
-    } else {
-        Severity::Warning
-    };
+    let missing_severity = gap_severity(strict);
     for locale in locales.iter().filter(|locale| locale.tag != reference.tag) {
         let tag = Some(locale.tag.as_str());
         let messages = locale.messages();

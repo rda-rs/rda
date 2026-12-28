@@ -96,6 +96,29 @@ fn warnings_pass_unless_strict() {
 }
 
 #[test]
+fn a_file_outside_a_locale_folder_is_noticed() {
+    let dir = temp_dir("i18n-stray");
+    write_files(
+        &dir,
+        &[
+            ("en-US/main.ftl", "hello = Hello!\n"),
+            ("de.ftl", "hello = Hallo!\n"),
+            ("notes.txt", "not a translation"),
+        ],
+    );
+    let dir = dir.to_string_lossy();
+    let output = rda(&["i18n", "check", &dir]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("warning[stray-file] "), "{text}");
+    assert!(text.contains("/de.ftl: the bot does not read"), "{text}");
+    assert!(text.contains("0 errors, 1 warning in 1 locale\n"), "{text}");
+
+    let output = rda(&["i18n", "check", "--strict", &dir]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+}
+
+#[test]
 fn default_locale_can_be_changed() {
     let dir = temp_dir("i18n-default");
     write_files(

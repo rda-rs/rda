@@ -18,7 +18,8 @@
 //!
 //! Warnings (exit code 0; errors with `--strict`):
 //!
-//! - a key of the default locale that a translation lacks.
+//! - a key of the default locale that a translation lacks;
+//! - an `.ftl` file directly in `<DIR>`, which the bot does not load.
 //!
 //! Command keys (`cmd-...`, `user-cmd-...`, `msg-cmd-...`,
 //! `entry-cmd-...`) need not be in the default locale, since the
@@ -43,11 +44,12 @@ DIR/<discord-locale>/*.ftl, against the default locale.
 
 Errors: invalid Fluent, folders that are not Discord locales, a missing
 default locale folder, duplicate keys, keys or $variables that the default
-locale does not have. Warnings: keys missing from a translation.
+locale does not have. Warnings: keys missing from a translation, .ftl files
+outside a locale folder.
 
 Options:
   --default <LOCALE>    The locale every key must exist in [default: en-US]
-  --strict              Missing translations are errors too
+  --strict              Warnings are errors too
   --format <FORMAT>     Output format: text or json [default: text]
   -h, --help            Show this help
 
