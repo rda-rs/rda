@@ -1589,9 +1589,9 @@ impl Router {
             async move {
                 let ctx = AutocompleteCtx::new(interaction)?;
                 let typed = ctx.focused().raw;
-                let suggestions = super::autocomplete::IntoSuggestions::into_suggestions(
+                let suggestions = super::autocomplete::IntoSuggestions::try_into_suggestions(
                     completer(ctx.clone(), typed).await,
-                );
+                )?;
                 super::autocomplete::suggest(&ctx.interaction().responder, suggestions).await?;
                 Ok(())
             }
@@ -2284,10 +2284,11 @@ impl InteractionHandler for Router {
                     let unhandled =
                         run_error_handlers(&error_handlers, error, &source, &translator).await;
                     // An autocomplete request can only be answered with
-                    // choices, so an unhandled error is only logged.
-                    if let Some(error) = unhandled
-                        && !autocomplete
-                    {
+                    // choices: an empty list, and the error is only logged.
+                    if autocomplete {
+                        let none = Vec::<super::autocomplete::Suggestion>::new();
+                        let _ = super::autocomplete::suggest(answer, none).await;
+                    } else if let Some(error) = unhandled {
                         present(answer, &error, &translator).await;
                         ending = ending.presented();
                     }

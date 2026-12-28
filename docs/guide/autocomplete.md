@@ -48,6 +48,9 @@ async fn fruit(
       filter(list.iter().copied(), &typed)
   }
   ```
+- It can return a `Result` of the list, to use `?` on a query. After an
+  error the user gets an empty list; the error goes to the command's error
+  handlers and the log.
 - It must answer within about 2.5 seconds and cannot be deferred, so keep
   it fast (no slow requests).
 - Discord does not force the user to pick a suggestion. Validate the final

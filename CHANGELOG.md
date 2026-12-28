@@ -658,6 +658,9 @@ need none of it.
 
 ### Added
 
+- An autocomplete function can return a `Result` of its suggestions, so `?`
+  works in it; an error reaches the error handlers and shows an empty list. A
+  pair of a name and a `&str` is a suggestion too.
 - `TaskCtx::ready` and `JobCtx::ready` wait until the bot is connected and
   its servers arrived. The first run of a task starts before that, so a task
   that reads the cache found it empty.
@@ -1390,6 +1393,8 @@ need none of it.
 
 ### Changed
 
+- **Breaking:** `Args::complete` returns a `Result` of the suggestions. The
+  derive macro writes it; only hand-written implementations change.
 - A REST request costs less CPU: the rate limiter wakes up once for a request
   instead of twice, and not at all for the first response to an interaction.
   A reply with embeds is checked without writing its JSON first.

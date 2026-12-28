@@ -316,11 +316,71 @@ where
 }
 
 /// What an autocomplete handler can return: `Vec<String>`, `Vec<&str>`,
-/// `Vec<(name, i64)>`, `Vec<(name, f64)>`, `Vec<(name, String)>` or
-/// `Vec<Suggestion>`.
+/// `Vec<(name, value)>` with an `i64`, `f64`, `String` or `&str` as the value,
+/// `Vec<Suggestion>`, or an [`rda::Result`](crate::Result) of one of these.
+///
+/// With a `Result` the handler can use `?`. An error shows the user an empty
+/// list, since a request for suggestions cannot be answered with anything
+/// else. It goes to the command's [error handlers](super::scope) and the log
+/// like the error of a command.
+///
+/// # Examples
+///
+/// ```
+/// use rda::interaction::autocomplete::{AutocompleteCtx, filter};
+/// use rda::prelude::*;
+///
+/// struct Tags(Vec<String>);
+///
+/// async fn complete_tag(ctx: AutocompleteCtx, typed: String) -> Result<Vec<String>> {
+///     let State(tags) = ctx.state::<Tags>()?;
+///     Ok(filter(tags.0.iter().cloned(), &typed))
+/// }
+///
+/// /// Shows a saved text
+/// #[command]
+/// async fn tag(
+///     ctx: Ctx,
+///     #[option(desc = "Its name", autocomplete = complete_tag)]
+///     name: String,
+/// ) -> Result {
+///     ctx.reply(name).await?;
+///     Ok(())
+/// }
+/// # let _ = tag;
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be the suggestions of an autocomplete function",
+    label = "not a list of suggestions",
+    note = "return a `Vec` of `String`, `&str`, `Suggestion` or a pair of a name and an `i64`, \
+            `f64`, `String` or `&str`; or an `rda::Result` of such a `Vec`"
+)]
 pub trait IntoSuggestions {
-    /// The suggestions, in order.
+    /// The suggestions, in order; none in place of an error.
     fn into_suggestions(self) -> Vec<Suggestion>;
+
+    /// The suggestions, in order, or the error that kept the handler from
+    /// finding them. What RDA calls. The provided version never fails.
+    ///
+    /// # Errors
+    ///
+    /// The handler's own error, when it returned a `Result`.
+    fn try_into_suggestions(self) -> Result<Vec<Suggestion>>
+    where
+        Self: Sized,
+    {
+        Ok(self.into_suggestions())
+    }
+}
+
+impl<T: IntoSuggestions> IntoSuggestions for Result<T> {
+    fn into_suggestions(self) -> Vec<Suggestion> {
+        self.map(T::into_suggestions).unwrap_or_default()
+    }
+
+    fn try_into_suggestions(self) -> Result<Vec<Suggestion>> {
+        self?.try_into_suggestions()
+    }
 }
 
 impl IntoSuggestions for Vec<Suggestion> {
@@ -353,7 +413,7 @@ macro_rules! pair_suggestions {
     )*};
 }
 
-pair_suggestions!(i64 => Integer, f64 => Number, String => String);
+pair_suggestions!(i64 => Integer, f64 => Number, String => String, &str => String);
 
 /// Whether Discord accepts `suggestion` as an autocomplete choice: a name
 /// (cut to 100 characters later, so only an empty one is wrong) and, for

@@ -846,7 +846,7 @@ pub trait Args: Sized {
     fn complete<'a>(
         ctx: &'a AutocompleteCtx,
         focused: &'a Focused,
-    ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+    ) -> Option<BoxFuture<'a, Result<Vec<Suggestion>>>> {
         let _ = (ctx, focused);
         None
     }
@@ -906,7 +906,7 @@ pub(crate) mod param {
         fn param_complete<'a>(
             _ctx: &'a AutocompleteCtx,
             _focused: &'a Focused,
-        ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+        ) -> Option<BoxFuture<'a, Result<Vec<Suggestion>>>> {
             None
         }
         /// Whether the parameter's option `option` opted out of the
@@ -942,7 +942,7 @@ pub(crate) mod param {
         fn param_complete<'a>(
             ctx: &'a AutocompleteCtx,
             focused: &'a Focused,
-        ) -> Option<BoxFuture<'a, Vec<Suggestion>>> {
+        ) -> Option<BoxFuture<'a, Result<Vec<Suggestion>>>> {
             T::complete(ctx, focused)
         }
 

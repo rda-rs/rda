@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use rda::error::ErrorKind;
 use rda::interaction::IncomingInteraction;
+use rda::interaction::autocomplete::AutocompleteCtx;
 use rda::interaction::builder::{CommandBuilder, GroupBuilder};
 use rda::interaction::command::Command;
 use rda::interaction::ctx::Ctx;
@@ -15,6 +16,7 @@ use rda::interaction::scope::Scope;
 use rda::middleware::{self, Middleware, Next, point};
 use rda::{Error, Result};
 use rda_http::builders::Reply;
+use rda_model::command::{CommandOption, OptionKind};
 use rda_test::bot::TestBot;
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -466,4 +468,74 @@ async fn a_timed_out_autocomplete_request_gets_no_message() {
     // and no "something went wrong" note is attempted.
     assert!(out.responses().is_empty(), "{:?}", out.responses());
     assert_eq!(bot.stats().timeouts, 1);
+}
+
+#[derive(rda::Args)]
+struct Search {
+    /// The tag
+    #[option(autocomplete = tags)]
+    tag: String,
+}
+
+/// Fails for one input, as a query to a database may.
+async fn tags(_: AutocompleteCtx, typed: String) -> Result<Vec<(&'static str, &'static str)>> {
+    if typed == "?" {
+        return Err(Error::internal("the database is down"));
+    }
+    Ok(vec![("Rules", "rules")])
+}
+
+/// Shows a tag
+#[rda::command]
+async fn show(ctx: Ctx, #[option(desc = "Name", autocomplete = tags)] name: String) -> Result {
+    ctx.reply(name).await?;
+    Ok(())
+}
+
+/// Finds a tag
+#[rda::command]
+async fn find(ctx: Ctx, search: Search) -> Result {
+    ctx.reply(search.tag).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_of_a_completer_reaches_the_error_handlers_and_suggests_nothing() {
+    let log = Log::default();
+    let seen = Arc::clone(&log);
+    let built = CommandBuilder::slash("built", "Shows a tag")
+        .option(
+            CommandOption::new(OptionKind::String, "name", "The name")
+                .required()
+                .autocomplete(),
+        )
+        .autocomplete("name", tags)
+        .handler(async |_: Ctx| Ok(()));
+    let bot = TestBot::new(move |router| {
+        router
+            .register(show)
+            .register(find)
+            .register(built)
+            .on_error(move |ctx: ErrorCtx| {
+                seen.lock().unwrap().push(ctx.error().to_string());
+                async move { ctx.propagate() }
+            })
+    });
+    for (command, option) in [("show", "name"), ("find", "tag"), ("built", "name")] {
+        let ask = async |typed: &str| {
+            bot.autocomplete(command)
+                .focused(option, typed)
+                .send()
+                .await
+        };
+        let out = ask("r").await;
+        assert_eq!(out.suggestions().len(), 1, "{command}");
+        assert!(entries(&log).is_empty(), "{command}");
+        let out = ask("?").await;
+        assert_eq!(out.responses().len(), 1, "{command} answers with a list");
+        assert!(out.suggestions().is_empty(), "{command}");
+        let errors = std::mem::take(&mut *log.lock().unwrap());
+        assert_eq!(errors.len(), 1, "{command}: {errors:?}");
+        assert!(errors[0].contains("the database is down"), "{errors:?}");
+    }
 }

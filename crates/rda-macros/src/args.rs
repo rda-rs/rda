@@ -151,7 +151,10 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
                 interaction: &'a #krate::__private::AutocompleteCtx,
                 focused: &'a #krate::__private::Focused,
             ) -> ::core::option::Option<
-                #krate::__private::BoxFuture<'a, ::std::vec::Vec<#krate::__private::Suggestion>>,
+                #krate::__private::BoxFuture<
+                    'a,
+                    #krate::__private::Result<::std::vec::Vec<#krate::__private::Suggestion>>,
+                >,
             > {
                 if ![#(#names),*].contains(&focused.name.as_str()) {
                     return ::core::option::Option::None;
@@ -163,7 +166,7 @@ fn generate(input: &DeriveInput, errors: &mut Errors) -> TokenStream {
                             #(#arms)*
                             _ => ::core::option::Option::None,
                         };
-                    found.unwrap_or_default()
+                    ::core::result::Result::Ok(found.unwrap_or_default())
                 }))
             }
         }

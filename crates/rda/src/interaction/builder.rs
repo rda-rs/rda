@@ -86,7 +86,8 @@ impl fmt::Debug for CommandBuilder {
 }
 
 type CheckFn = Arc<dyn SharedFn<Ctx, BoxFuture<'static, Result>>>;
-type Completer = Arc<dyn SharedFn2<AutocompleteCtx, String, BoxFuture<'static, Vec<Suggestion>>>>;
+type Completer =
+    Arc<dyn SharedFn2<AutocompleteCtx, String, BoxFuture<'static, Result<Vec<Suggestion>>>>>;
 
 /// An option's completer, and whether the built-in checks run first.
 #[derive(Clone)]
@@ -405,7 +406,7 @@ impl CommandBuilder {
     {
         let completer: Completer = Arc::new(move |ctx, typed| {
             let suggestions = completer(ctx, typed);
-            Box::pin(async move { suggestions.await.into_suggestions() })
+            Box::pin(async move { suggestions.await.try_into_suggestions() })
         });
         self.completers.push(Completion {
             option,
@@ -515,7 +516,7 @@ impl Command for BuiltCommand {
                 .find(|completion| completion.option == focused.name)
                 .map(|completion| Arc::clone(&completion.completer));
             let suggestions = match completer {
-                Some(completer) => completer(ctx.clone(), focused.raw).await,
+                Some(completer) => completer(ctx.clone(), focused.raw).await?,
                 None => Vec::new(),
             };
             suggest(&ctx.interaction().responder, suggestions).await?;

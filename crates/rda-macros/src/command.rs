@@ -372,16 +372,17 @@ pub(crate) fn parse_channel_types(
     Ok(types)
 }
 
-/// `match` arms calling the completers of `options`, on `&focused`.
+/// `match` arms calling the completers of `options`, on `&focused`, in an
+/// async block that returns a `Result`.
 pub(crate) fn completer_arms(options: &[OptionParam], krate: &Path) -> Vec<TokenStream> {
     options.iter().filter_map(|option| {
         let function = option.autocomplete.as_ref()?;
         let name = &option.name;
         Some(quote! {
             ::core::option::Option::Some(focused) if focused.name == #name => {
-                ::core::option::Option::Some(#krate::__private::IntoSuggestions::into_suggestions(
+                ::core::option::Option::Some(#krate::__private::IntoSuggestions::try_into_suggestions(
                     #function(interaction.clone(), focused.raw.clone()).await,
-                ))
+                )?)
             }
         })
     })
@@ -842,11 +843,16 @@ fn generate(args: Args, mut function: ItemFn, errors: &mut Errors) -> TokenStrea
                     (::core::option::Option::None, ::core::option::Option::Some(focused)) => {
                         #[allow(unused_mut)]
                         let mut found: ::core::option::Option<
-                            #krate::__private::BoxFuture<'_, ::std::vec::Vec<#krate::__private::Suggestion>>,
+                            #krate::__private::BoxFuture<
+                                '_,
+                                #krate::__private::Result<
+                                    ::std::vec::Vec<#krate::__private::Suggestion>,
+                                >,
+                            >,
                         > = ::core::option::Option::None;
                         #(#groups)*
                         match found {
-                            ::core::option::Option::Some(future) => future.await,
+                            ::core::option::Option::Some(future) => future.await?,
                             ::core::option::Option::None => ::std::vec::Vec::new(),
                         }
                     }
