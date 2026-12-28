@@ -266,6 +266,214 @@ impl TaskCtx {
         crate::shards::latency_from(self.states(), None)
     }
 
+    /// Every command and subcommand the bot has, for a help text that a task
+    /// posts: [`Ctx::commands`](crate::interaction::ctx::Ctx::commands) without
+    /// a user, so names and descriptions are the ones without translation.
+    /// Hidden and owner-only commands are included, marked as such. Empty when
+    /// no client runs the task (a runner started by hand).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Shows a command that people may not know.
+    /// #[task(every = hours(24))]
+    /// async fn tip(ctx: TaskCtx) -> Result {
+    ///     let day = usize::try_from(ctx.scheduled_for().as_unix_secs() / 86_400).unwrap_or(0);
+    ///     let commands = ctx.commands();
+    ///     let public: Vec<_> = commands
+    ///         .iter()
+    ///         .filter(|command| !command.hidden && !command.owners_only)
+    ///         .collect();
+    ///     if let Some(command) = public.get(day % public.len().max(1)) {
+    ///         let text = format!("Did you know {}? {}", command.mention(), command.description);
+    ///         ChannelId::new(80351110224678912).unwrap().send(&ctx, text).await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = tip;
+    /// ```
+    pub fn commands(&self) -> Vec<crate::interaction::commands::CommandInfo> {
+        crate::interaction::commands::commands_of(self.states(), None)
+    }
+
+    /// The renderer of persistent Views for `guild`, the server the message
+    /// is sent to (`None` for a direct message), with the client's signer,
+    /// store and jobs. Use it for a message with buttons that a task sends:
+    /// they work for hours and after a restart. Clicks go to the View type,
+    /// which the client needs to know
+    /// ([`ClientBuilder::view`](crate::client::ClientBuilder::view)), and only
+    /// work in `guild`.
+    ///
+    /// Unlike
+    /// [`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views)
+    /// it is async: no event told the task the bot's application ID, so every
+    /// call asks Discord for it. For several servers call it once and change
+    /// the server with
+    /// [`PersistentViews::guild`](crate::interaction::persistent::PersistentViews::guild).
+    ///
+    /// A View that takes its buttons away when it expires
+    /// ([`REMOVE_ON_EXPIRY`](crate::interaction::persistent::PersistentView::REMOVE_ON_EXPIRY))
+    /// also needs a call of
+    /// [`expire_later`](crate::interaction::persistent::PersistentViews::expire_later)
+    /// with the sent message.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord cannot be asked, and an internal error when
+    /// there is no custom ID signer
+    /// ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Daily {
+    ///     answers: u32,
+    /// }
+    ///
+    /// #[view(persistent)]
+    /// impl Daily {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content(format!("How was your day? Answers: {}", self.answers));
+    ///         ui.button("Good", Self::good);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn good(&mut self, _ctx: ComponentCtx) -> Result {
+    ///         self.answers += 1;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// Asks how the day was.
+    /// #[task(every = hours(24))]
+    /// async fn ask(ctx: TaskCtx) -> Result {
+    ///     let guild = GuildId::new(613425648685547541).unwrap();
+    ///     let channel = ChannelId::new(80351110224678912).unwrap();
+    ///     let views = ctx.persistent_views(Some(guild)).await?;
+    ///     // `None`: anyone may click.
+    ///     let reply = views.render(&Daily { answers: 0 }, None).await?;
+    ///     channel.send(&ctx, reply).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = ask;
+    /// ```
+    // discord: developers/resources/application.mdx, "Get Current Application"
+    pub async fn persistent_views(
+        &self,
+        guild: Option<rda_model::id::GuildId>,
+    ) -> Result<crate::interaction::persistent::PersistentViews> {
+        let application = self.http().api().get_my_application().await?.id;
+        crate::interaction::persistent::PersistentViews::from_parts(
+            self.states(),
+            application,
+            guild,
+        )
+    }
+
+    /// Waits for the first event of type `E` that `filter` accepts, for at
+    /// most [`DEFAULT_WAIT`](crate::event::DEFAULT_WAIT) or the
+    /// [`timeout`](crate::event::WaitFor::timeout) you set; `.await` gives
+    /// `None` when the time runs out. It is
+    /// [`EventCtx::wait_for`](crate::event::EventCtx::wait_for) for a task: the
+    /// wait starts at the call, so call it before asking for an answer.
+    ///
+    /// Only events of the servers whose shards this process runs arrive, and
+    /// a task adds no intents of its own: the client needs a handler for `E`
+    /// or [`ClientBuilder::listen`](crate::client::ClientBuilder::listen).
+    ///
+    /// The run goes on while it waits: the task's
+    /// [timeout](super::TaskOptions::timeout) counts, and a tick that comes
+    /// meanwhile is handled as its [`Overlap`](super::Overlap) says. A stop
+    /// does not end the wait, so select on [`stopping`](Self::stopping)
+    /// beside a long one.
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: an internal error when no client runs the task (a
+    /// runner started by hand gets no events), an error naming the missing
+    /// intent when the client's intents deliver no `E`, and a capacity error
+    /// when too many waits are open.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Asks for the topic of the day and thanks whoever answers first.
+    /// #[task(every = hours(24))]
+    /// async fn topic(ctx: TaskCtx) -> Result {
+    ///     let channel = ChannelId::new(80351110224678912).unwrap();
+    ///     let answer = ctx
+    ///         .wait_for(move |message: &MessageCreate| message.channel_id == channel)
+    ///         .timeout(hours(1));
+    ///     channel.send(&ctx, "What is the topic of the day?").await?;
+    ///     let answer = tokio::select! {
+    ///         answer = answer => answer?,
+    ///         () = ctx.stopping() => return Ok(()),
+    ///     };
+    ///     if let Some(answer) = answer {
+    ///         answer.reply("Thank you!").await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = topic;
+    /// ```
+    pub fn wait_for<E, F>(&self, filter: F) -> crate::event::WaitFor<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        if self.states().get::<crate::event::EventWaiters>().is_err() {
+            return crate::event::WaitFor::failed(Error::internal(
+                "this task is not run by a client, so no events arrive that it could wait for; \
+                 let the client run it",
+            ));
+        }
+        crate::event::wait_for(self.states(), filter)
+    }
+
+    /// Collects every event of type `E` that `filter` accepts until a limit
+    /// is reached: [`max`](crate::event::Collect::max) events, the
+    /// [`timeout`](crate::event::Collect::timeout) (default
+    /// [`DEFAULT_WAIT`](crate::event::DEFAULT_WAIT)) or an
+    /// [`idle`](crate::event::Collect::idle) gap. It is
+    /// [`EventCtx::collect`](crate::event::EventCtx::collect) for a task;
+    /// what [`wait_for`](Self::wait_for) says about processes, time and
+    /// stopping is true here too.
+    ///
+    /// # Errors
+    ///
+    /// At the `.await` (or [`stream`](crate::event::Collect::stream)), as for
+    /// [`wait_for`](Self::wait_for).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Counts the reactions of a minute.
+    /// #[task(every = hours(1))]
+    /// async fn pulse(ctx: TaskCtx) -> Result {
+    ///     let reactions = ctx.collect(|_: &ReactionAdd| true).timeout(mins(1)).await?;
+    ///     println!("{} reactions", reactions.len());
+    ///     Ok(())
+    /// }
+    /// # let _ = pulse;
+    /// ```
+    pub fn collect<E, F>(&self, filter: F) -> crate::event::Collect<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        crate::event::collect(self.states(), filter)
+    }
+
     /// The shared values the run was given.
     pub(crate) fn states(&self) -> &States {
         &self.inner.states

@@ -299,6 +299,239 @@ impl JobCtx {
         self.inner.states.get()
     }
 
+    /// The shards this process runs, by number: whether each is ready and
+    /// how fast Discord answers it (see [`shards`](crate::shards)). Empty
+    /// when no gateway client runs this job.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn shards(&self) -> Vec<crate::shards::ShardInfo> {
+        crate::shards::list_from(self.states())
+    }
+
+    /// The time between a shard's last heartbeat and Discord's answer, the
+    /// number a `/ping` command shows; the average of all shards of this
+    /// process together. `None` until the first answer, within about 41
+    /// seconds of connecting, and when no gateway client runs this job.
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn latency(&self) -> Option<Duration> {
+        crate::shards::latency_from(self.states(), None)
+    }
+
+    /// Every command and subcommand the bot has, for a help text that a job
+    /// posts: [`Ctx::commands`](crate::interaction::ctx::Ctx::commands) without
+    /// a user, so names and descriptions are the ones without translation.
+    /// Hidden and owner-only commands are included, marked as such. Empty when
+    /// no client runs the job (a worker or [`Drain`](super::Drain) started by
+    /// hand, and Cloudflare Workers).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Sends someone the list of commands.
+    /// #[job]
+    /// async fn welcome(ctx: JobCtx, Job(user): Job<UserId>) -> Result {
+    ///     let names: Vec<String> = ctx
+    ///         .commands()
+    ///         .into_iter()
+    ///         .filter(|command| !command.hidden && !command.owners_only)
+    ///         .map(|command| command.name)
+    ///         .collect();
+    ///     user.send(&ctx, names.join(", ")).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = welcome;
+    /// ```
+    pub fn commands(&self) -> Vec<crate::interaction::commands::CommandInfo> {
+        crate::interaction::commands::commands_of(self.states(), None)
+    }
+
+    /// The renderer of persistent Views for `guild`, the server the message
+    /// is sent to (`None` for a direct message), with the client's signer,
+    /// store and jobs. Use it for a message with buttons that a job sends:
+    /// they work for hours and after a restart. Clicks go to the View type,
+    /// which the client needs to know
+    /// ([`ClientBuilder::view`](crate::client::ClientBuilder::view)), and only
+    /// work in `guild`.
+    ///
+    /// Unlike
+    /// [`EventCtx::persistent_views`](crate::event::EventCtx::persistent_views)
+    /// it is async: no event told the job the bot's application ID, so every
+    /// call asks Discord for it. For several servers call it once and change
+    /// the server with
+    /// [`PersistentViews::guild`](crate::interaction::persistent::PersistentViews::guild).
+    ///
+    /// A View that takes its buttons away when it expires
+    /// ([`REMOVE_ON_EXPIRY`](crate::interaction::persistent::PersistentView::REMOVE_ON_EXPIRY))
+    /// also needs a call of
+    /// [`expire_later`](crate::interaction::persistent::PersistentViews::expire_later)
+    /// with the sent message.
+    ///
+    /// Not on wasm32, which has no persistent Views.
+    ///
+    /// # Errors
+    ///
+    /// The REST error when Discord cannot be asked, and an internal error when
+    /// there is no custom ID signer
+    /// ([`ClientBuilder::custom_id_signer`](crate::client::ClientBuilder::custom_id_signer)).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct Daily {
+    ///     answers: u32,
+    /// }
+    ///
+    /// #[view(persistent)]
+    /// impl Daily {
+    ///     fn render(&self, ui: &mut Ui<Self>) {
+    ///         ui.content(format!("How was your day? Answers: {}", self.answers));
+    ///         ui.button("Good", Self::good);
+    ///     }
+    ///
+    ///     #[action]
+    ///     async fn good(&mut self, _ctx: ComponentCtx) -> Result {
+    ///         self.answers += 1;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// Asks how the day was.
+    /// #[job]
+    /// async fn ask(ctx: JobCtx, Job(place): Job<(GuildId, ChannelId)>) -> Result {
+    ///     let (guild, channel) = place;
+    ///     let views = ctx.persistent_views(Some(guild)).await?;
+    ///     // `None`: anyone may click.
+    ///     let reply = views.render(&Daily { answers: 0 }, None).await?;
+    ///     channel.send(&ctx, reply).await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = ask;
+    /// ```
+    // discord: developers/resources/application.mdx, "Get Current Application"
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub async fn persistent_views(
+        &self,
+        guild: Option<rda_model::id::GuildId>,
+    ) -> Result<crate::interaction::persistent::PersistentViews> {
+        let application = self.http().api().get_my_application().await?.id;
+        crate::interaction::persistent::PersistentViews::from_parts(
+            self.states(),
+            application,
+            guild,
+        )
+    }
+
+    /// Waits for the first event of type `E` that `filter` accepts, for at
+    /// most [`DEFAULT_WAIT`](crate::event::DEFAULT_WAIT) or the
+    /// [`timeout`](crate::event::WaitFor::timeout) you set; `.await` gives
+    /// `None` when the time runs out. It is
+    /// [`EventCtx::wait_for`](crate::event::EventCtx::wait_for) for a job: the
+    /// wait starts at the call, so call it before asking for an answer.
+    ///
+    /// Only events of the servers whose shards this process runs arrive, while
+    /// a job runs in any process: a bot in several of them needs
+    /// [shard affinity](super#shard-affinity) for this. A job adds no intents
+    /// of its own: the client needs a handler for `E` or
+    /// [`ClientBuilder::listen`](crate::client::ClientBuilder::listen).
+    ///
+    /// The wait takes the job's time and its place in the worker: the
+    /// [timeout](super::JobOptions::timeout) counts, and a run that is
+    /// repeated waits again. A stop does not end it, so select on
+    /// [`stopping`](Self::stopping) beside a long one. To wait for hours, end
+    /// the job and let the handler of the event go on instead.
+    ///
+    /// Not on wasm32, where no gateway connection brings events.
+    ///
+    /// # Errors
+    ///
+    /// At the `.await`: an internal error when no client runs the job (a
+    /// worker or [`Drain`](super::Drain) started by hand gets no events), an
+    /// error naming the missing intent when the client's intents deliver no
+    /// `E`, and a capacity error when too many waits are open.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Asks a question and thanks whoever answers first.
+    /// #[job]
+    /// async fn ask(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
+    ///     let answer = ctx
+    ///         .wait_for(move |message: &MessageCreate| message.channel_id == channel)
+    ///         .timeout(mins(2));
+    ///     channel.send(&ctx, "What shall we play?").await?;
+    ///     let answer = tokio::select! {
+    ///         answer = answer => answer?,
+    ///         () = ctx.stopping() => return Err(ctx.interrupted()),
+    ///     };
+    ///     if let Some(answer) = answer {
+    ///         answer.reply("Good choice!").await?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// # let _ = ask;
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn wait_for<E, F>(&self, filter: F) -> crate::event::WaitFor<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        if self.states().get::<crate::event::EventWaiters>().is_err() {
+            return crate::event::WaitFor::failed(Error::internal(
+                "this job is not run by a client, so no events arrive that it could wait for; \
+                 let the client run it",
+            ));
+        }
+        crate::event::wait_for(self.states(), filter)
+    }
+
+    /// Collects every event of type `E` that `filter` accepts until a limit
+    /// is reached: [`max`](crate::event::Collect::max) events, the
+    /// [`timeout`](crate::event::Collect::timeout) (default
+    /// [`DEFAULT_WAIT`](crate::event::DEFAULT_WAIT)) or an
+    /// [`idle`](crate::event::Collect::idle) gap. It is
+    /// [`EventCtx::collect`](crate::event::EventCtx::collect) for a job;
+    /// what [`wait_for`](Self::wait_for) says about processes, time and
+    /// stopping is true here too.
+    ///
+    /// # Errors
+    ///
+    /// At the `.await` (or [`stream`](crate::event::Collect::stream)), as for
+    /// [`wait_for`](Self::wait_for).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::prelude::*;
+    ///
+    /// /// Counts the reactions of a message for a minute.
+    /// #[job]
+    /// async fn count_votes(ctx: JobCtx, Job(poll): Job<MessageId>) -> Result {
+    ///     let votes = ctx
+    ///         .collect(move |reaction: &ReactionAdd| reaction.message_id == poll)
+    ///         .timeout(mins(1))
+    ///         .await?;
+    ///     println!("{} votes", votes.len());
+    ///     Ok(())
+    /// }
+    /// # let _ = count_votes;
+    /// ```
+    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    pub fn collect<E, F>(&self, filter: F) -> crate::event::Collect<E>
+    where
+        E: crate::event::Event,
+        F: Fn(&E) -> bool + Send + 'static,
+    {
+        crate::event::collect(self.states(), filter)
+    }
+
     /// The shared values the run was given.
     pub(crate) fn states(&self) -> &States {
         &self.inner.states
