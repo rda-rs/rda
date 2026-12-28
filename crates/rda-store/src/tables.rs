@@ -216,6 +216,26 @@ impl<B: Tables> QueueStore for TableStore<B> {
         Box::pin(ready(enqueued))
     }
 
+    fn find_unique<'a>(
+        &'a self,
+        queue: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<JobId>, StoreError>> {
+        self.ready(|txn, _| engine::queue::unique_holder(txn, queue, key))
+    }
+
+    fn replace<'a>(
+        &'a self,
+        queue: &'a str,
+        job: NewJob,
+    ) -> BoxFuture<'a, Result<Enqueued, StoreError>> {
+        let added = self.run(|txn, now| engine::queue::replace(txn, queue, job, now));
+        if added.is_ok() {
+            self.inner.signals.notify(queue);
+        }
+        Box::pin(ready(added))
+    }
+
     fn listen(&self, queue: &str) -> Option<QueueListener> {
         Some(self.inner.signals.listen(queue))
     }

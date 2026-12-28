@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rda_base::time::Wall;
 use rda_rt::test::TestClock;
+use rda_store::queue::{Enqueued, NewJob, QueueStore};
 use rda_store::tables::{Entries, Table, TableStore, Tables, Transaction};
 use rda_store::{Expect, Kv, StoreError, StoreErrorKind, conformance};
 
@@ -71,6 +73,23 @@ impl Tables for CopyOnWrite {
     }
 }
 
+/// Counts the transactions on a backend.
+#[derive(Default)]
+struct Counted {
+    tables: CopyOnWrite,
+    transactions: AtomicUsize,
+}
+
+impl Tables for Counted {
+    fn transaction<T>(
+        &self,
+        op: impl FnOnce(&mut dyn Transaction) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.transactions.fetch_add(1, Ordering::Relaxed);
+        self.tables.transaction(op)
+    }
+}
+
 fn store() -> (TableStore<CopyOnWrite>, TestClock) {
     let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
     let store = TableStore::open(CopyOnWrite::default(), Arc::new(clock.clone())).unwrap();
@@ -86,6 +105,27 @@ async fn passes_the_conformance_suite() {
     })
     .await;
     conformance::dead_checkpoints(&store).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_is_replaced_in_one_transaction() {
+    let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+    let store = TableStore::open(Counted::default(), Arc::new(clock)).unwrap();
+    let job = |payload: u8| NewJob::new(vec![payload]).unique("k");
+    let old = store.enqueue("q", job(1)).await.unwrap().id();
+    let transactions = || store.tables().transactions.load(Ordering::Relaxed);
+    let before = transactions();
+    let replaced = store.replace("q", job(2)).await.unwrap();
+    assert!(matches!(replaced, Enqueued::Replaced { old: gone, .. } if gone == old));
+    assert_eq!(
+        transactions(),
+        before + 1,
+        "a crash must not leave the queue without either job"
+    );
+    assert_eq!(
+        store.find_unique("q", "k").await.unwrap(),
+        Some(replaced.id())
+    );
 }
 
 #[tokio::test(start_paused = true)]
