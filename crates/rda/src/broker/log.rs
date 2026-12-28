@@ -127,7 +127,7 @@ impl Broker {
 pub struct LogSource {
     connect: Connect,
     store: Store,
-    prefix: String,
+    store_prefix: String,
     group: String,
     partitions: u32,
     keys: Option<EnvelopeKeys>,
@@ -148,7 +148,7 @@ impl LogSource {
         Self {
             connect,
             store: store.clone(),
-            prefix: String::new(),
+            store_prefix: String::new(),
             group: "bot".into(),
             partitions: DEFAULT_PARTITIONS,
             keys: None,
@@ -196,11 +196,16 @@ impl LogSource {
         self
     }
 
-    /// A prefix of the broker's keys in the store, after the store's own
-    /// (default none). The gateway proxy uses none: give the worker a
-    /// store with the proxy's `--redis-prefix` instead.
-    pub fn prefix(mut self, prefix: &str) -> Self {
-        self.prefix = prefix.into();
+    /// A prefix for what the broker keeps in the store (leases, progress),
+    /// after the prefix of the store itself (default none).
+    ///
+    /// Only for a gateway process of your own that sets one too. To match
+    /// `rda-proxy gateway`, which uses none, leave this out and give the
+    /// source a store with the proxy's `--redis-prefix`. The names of the
+    /// streams and topics are a setting of the log:
+    /// `NatsLogBuilder::prefix` and `KafkaLogBuilder::prefix`.
+    pub fn store_prefix(mut self, prefix: &str) -> Self {
+        self.store_prefix = prefix.into();
         self
     }
 
@@ -270,7 +275,7 @@ impl LogSource {
 impl fmt::Debug for LogSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LogSource")
-            .field("prefix", &self.prefix)
+            .field("store_prefix", &self.store_prefix)
             .field("group", &self.group)
             .field("partitions", &self.partitions)
             .field("signed", &self.keys.is_some())
@@ -317,7 +322,7 @@ impl EventSource for LogSource {
                 Arc::clone(self.store.kv()),
                 Arc::clone(self.store.leases()),
             )
-            .prefix(&self.prefix)
+            .prefix(&self.store_prefix)
             .partitions(self.partitions)
             .clock(Arc::clone(&clock));
             if let Some(keys) = self.keys.clone() {

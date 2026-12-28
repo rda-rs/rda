@@ -318,6 +318,9 @@ need none of it.
 - The feature `broker` of `rda` is `redis-broker`: it only ever stood for
   Redis, next to `nats` and `kafka`. The `features` label of
   `rda_build_info` names it the same.
+- `LogSource::prefix` is `store_prefix`: it changes the keys of a NATS or Kafka
+  broker in the bot's store, not the names of its streams or topics, as
+  `RedisSource::prefix` does for Redis.
 
 ### Added
 
