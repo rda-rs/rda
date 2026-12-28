@@ -1085,7 +1085,7 @@ async fn gateway(
             // discord: discord-api-docs developers/topics/
             // opcodes-and-status-codes.mdx, "HTTP Response Codes": 401,
             // the Authorization header was missing or invalid.
-            HttpError::Unauthorized => Stopped::Config(format!(
+            HttpError::Unauthorized { .. } => Stopped::Config(format!(
                 "Discord rejected the bot token (401 from GET /gateway/bot): {}",
                 FatalReason::TokenInvalid.advice()
             )),

@@ -155,14 +155,14 @@ mod http {
     /// Maps an HTTP error to what the gateway does about it.
     fn classify(error: HttpError) -> RestError {
         let kind = match &error {
-            HttpError::Unauthorized => RestErrorKind::Unauthorized,
+            HttpError::Unauthorized { .. } => RestErrorKind::Unauthorized,
             HttpError::RateLimited { retry_after, .. }
             | HttpError::CircuitOpen { retry_after, .. }
             | HttpError::CloudflareBan { retry_after, .. } => RestErrorKind::Retryable {
                 retry_after: Some(*retry_after),
             },
             HttpError::Transport { .. }
-            | HttpError::RateLimiterUnavailable
+            | HttpError::RateLimiterUnavailable { .. }
             | HttpError::InvalidRequestBrake { .. } => {
                 RestErrorKind::Retryable { retry_after: None }
             }

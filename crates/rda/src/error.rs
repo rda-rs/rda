@@ -50,7 +50,7 @@ use std::time::Duration;
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use rda_gateway::shard::close::FatalReason;
 use rda_http::commands::SyncError;
-use rda_http::error::HttpError;
+use rda_http::error::{HttpError, InvalidBodySource};
 
 /// A handler's result. `Result` alone means `Result<(), rda::Error>`.
 pub type Result<T = (), E = Error> = core::result::Result<T, E>;
@@ -703,7 +703,7 @@ impl Error {
         // found at all, so no shard gets to report close code 4004.
         let rejected = matches!(
             self.downcast_ref(),
-            Some(rda_http::error::HttpError::Unauthorized)
+            Some(rda_http::error::HttpError::Unauthorized { .. })
         );
         if rejected
             || self
@@ -1276,6 +1276,10 @@ fn classify(error: &(dyn StdError + 'static)) -> ErrorKind {
             HttpError::RateLimited { retry_after, .. } => ErrorKind::RateLimited {
                 retry_after: *retry_after,
             },
+            HttpError::InvalidBody {
+                source: Some(InvalidBodySource::Message(_)),
+                ..
+            } => ErrorKind::InvalidMessage,
             _ => match error.code() {
                 Some(MISSING_PERMISSIONS) => ErrorKind::MissingPermissions {
                     missing: rda_model::permissions::Permissions::empty(),
@@ -1676,8 +1680,9 @@ mod tests {
         let missing =
             rda_model::secret::Token::from_env_var("RDA_TEST_TOKEN_THAT_IS_NEVER_SET").unwrap_err();
         for error in [
-            Error::from(HttpError::Unauthorized),
-            Error::from(HttpError::Unauthorized).context("reading the application"),
+            Error::from(HttpError::__unauthorized("GET /gateway/bot")),
+            Error::from(HttpError::__unauthorized("GET /gateway/bot"))
+                .context("reading the application"),
             Error::from(missing),
         ] {
             assert_eq!(error.code(), "token-invalid", "{error}");
@@ -1791,7 +1796,7 @@ mod tests {
 
     #[test]
     fn errors_classify_by_their_source_first_then_by_kind() {
-        let from_http = Error::from(HttpError::Unauthorized);
+        let from_http = Error::from(HttpError::__unauthorized("GET /gateway/bot"));
         assert_eq!(from_http.retry_class(), RetryClass::Never);
         assert_eq!(from_http.culprit(), Culprit::Config);
         let rate_limited = Error::from(HttpError::__rate_limited(
@@ -1883,7 +1888,10 @@ mod tests {
         assert!(!closed.is_not_found());
         assert_eq!(Error::user("No.").discord_code(), None);
         assert!(!Error::user("No.").is_not_found());
-        assert_eq!(Error::from(HttpError::Unauthorized).discord_code(), None);
+        assert_eq!(
+            Error::from(HttpError::__unauthorized("GET /gateway/bot")).discord_code(),
+            None
+        );
         #[cfg(feature = "framework")]
         {
             let response = crate::interaction::ResponseError::Http(answer(404, 10062));

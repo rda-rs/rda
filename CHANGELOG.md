@@ -450,6 +450,14 @@ need none of it.
 - **`created_at()` of an ID gives a `Timestamp`**, which can be shown with
   `relative()`, instead of a `Wall`, and `created()` is gone. Write
   `created_at().to_wall()` where a `Wall` is needed.
+- **Every `HttpError` knows the `route` of its request**, and
+  `HttpError::route()` gives it without a `match`. `Unauthorized`,
+  `RateLimiterUnavailable`, `CloudflareBan` and `InvalidRequestBrake` got the
+  field, so `Unauthorized` in a `match` is `Unauthorized { .. }`. The `source`
+  of `InvalidBody` is an `InvalidBodySource`, with the `ValidationError` or the
+  `LinkedRolesError` in it, instead of a boxed error. When Discord's list of
+  commands cannot be read while they are synced, the error is
+  `HttpError::Json` and not `InvalidBody`.
 
 ### Added
 

@@ -1754,7 +1754,9 @@ impl Http {
                             route: route.to_string(),
                             retry_after,
                         },
-                        _ => HttpError::RateLimiterUnavailable,
+                        _ => HttpError::RateLimiterUnavailable {
+                            route: route.to_string(),
+                        },
                     })?;
                 let waited = inner.clock.mono().saturating_duration_since(asked);
                 stats.waited = stats.waited.saturating_add(waited);
@@ -1929,6 +1931,7 @@ impl Http {
                     guard.banned_until = guard.banned_until.max(until);
                     drop(guard);
                     return Err(HttpError::CloudflareBan {
+                        route: route.to_string(),
                         retry_after: too_many.retry_after,
                     });
                 }
@@ -1969,7 +1972,9 @@ impl Http {
                         tracing::error!(
                             "the bot token is invalid (reset or revoked); requests stop"
                         );
-                        return Err(HttpError::Unauthorized);
+                        return Err(HttpError::Unauthorized {
+                            route: route.to_string(),
+                        });
                     }
                     Verdict::Works => {
                         tracing::warn!(
@@ -2445,11 +2450,13 @@ impl Inner {
         };
         if refused {
             return Some(HttpError::InvalidRequestBrake {
+                route: route.to_string(),
                 count: guard.invalid.count(now),
             });
         }
         if route.kind() != RouteKind::Interaction && now < guard.banned_until {
             return Some(HttpError::CloudflareBan {
+                route: route.to_string(),
                 retry_after: guard.banned_until - now,
             });
         }
@@ -2465,8 +2472,11 @@ impl Inner {
                 retry_after,
             });
         }
-        (matches!(guard.auth, Auth::Invalid) && route.kind() == RouteKind::Standard)
-            .then_some(HttpError::Unauthorized)
+        (matches!(guard.auth, Auth::Invalid) && route.kind() == RouteKind::Standard).then(|| {
+            HttpError::Unauthorized {
+                route: route.to_string(),
+            }
+        })
     }
 
     /// Fails requests that must not be sent: all of them once the token is
@@ -2499,7 +2509,9 @@ impl Inner {
             })
             .await;
             if verdict == Some(Verdict::Invalid) {
-                return Err(HttpError::Unauthorized);
+                return Err(HttpError::Unauthorized {
+                    route: route.to_string(),
+                });
             }
         }
         Ok(())
@@ -2850,6 +2862,7 @@ fn proxy_outcome(route: &Route, response: &http::Response<Bytes>) -> Option<Prox
                 .unwrap_or(Duration::from_secs(1)),
         }),
         Some(ProxyRefusal::Brake) => ProxyOutcome::Fail(HttpError::InvalidRequestBrake {
+            route,
             count: header(INVALID_REQUESTS_HEADER)
                 .and_then(|count| count.trim().parse().ok())
                 .unwrap_or(0),

@@ -152,6 +152,15 @@ pub struct JsonError {
 }
 
 impl JsonError {
+    /// For the other RDA crates, which read some answers by hand.
+    #[doc(hidden)]
+    pub fn __new(target: &'static str, message: impl Into<Str>) -> Self {
+        Self {
+            target,
+            message: message.into(),
+        }
+    }
+
     /// The name of the type that was being parsed, such as `User` or
     /// `list of Channel`.
     pub fn target(&self) -> &'static str {

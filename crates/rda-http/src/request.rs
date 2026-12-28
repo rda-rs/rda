@@ -13,7 +13,7 @@ use rda_model::id::Id;
 use rda_model::limits;
 
 use crate::client::{Body, Condition, ExtraHeaders, Http, Priority, RawResponse, Response};
-use crate::error::HttpError;
+use crate::error::{HttpError, InvalidBodySource};
 use crate::ratelimit::RateLimitStats;
 use crate::route::{Major, Route, RouteKind};
 
@@ -136,7 +136,7 @@ pub struct Request<'a, T> {
     query: String,
     body: Option<Body>,
     headers: ExtraHeaders,
-    invalid: Option<String>,
+    invalid: Option<(String, Option<InvalidBodySource>)>,
     /// A problem with the path or headers: fails with
     /// [`HttpError::InvalidRequest`] when awaited.
     refused: Option<String>,
@@ -345,6 +345,16 @@ impl<'a, T> Request<'a, T> {
         self
     }
 
+    /// [`fail`](Self::fail) with the error of a check that refused the body,
+    /// which the [`HttpError`] keeps as its source.
+    pub(crate) fn fail_with(mut self, error: impl Into<InvalidBodySource>) -> Self {
+        self.invalid.get_or_insert_with(|| {
+            let source = error.into();
+            (source.to_string(), Some(source))
+        });
+        self
+    }
+
     /// Sends `authorization` as the `Authorization` header instead of the
     /// bot token, for requests made with OAuth2 credentials. The value is
     /// marked sensitive so that it never appears in debug output.
@@ -358,7 +368,7 @@ impl<'a, T> Request<'a, T> {
     /// `message` when awaited, without sending it. An earlier failure is
     /// kept.
     pub(crate) fn fail(mut self, message: impl Into<String>) -> Self {
-        self.invalid.get_or_insert_with(|| message.into());
+        self.invalid.get_or_insert_with(|| (message.into(), None));
         self
     }
 
@@ -379,7 +389,7 @@ impl<'a, T> Request<'a, T> {
     pub fn json(mut self, body: &impl serde_core::Serialize) -> Self {
         match serde_json::to_vec(body) {
             Ok(bytes) => self.body = Some(Body::json(bytes)),
-            Err(error) => self.invalid = Some(error.to_string()),
+            Err(error) => self.invalid = Some((error.to_string(), None)),
         }
         self
     }
@@ -446,7 +456,7 @@ impl<'a, T> Request<'a, T> {
             Ok(body) => self.body = Some(body),
             Err(error) => {
                 self.invalid
-                    .get_or_insert_with(|| error.message().to_owned());
+                    .get_or_insert_with(|| (error.message().to_owned(), None));
             }
         }
         self
@@ -719,10 +729,11 @@ impl<'a, T: FromResponse + MaybeSend + 'a> Request<'a, T> {
                 message,
             });
         }
-        if let Some(message) = self.invalid {
+        if let Some((message, source)) = self.invalid {
             return Err(HttpError::InvalidBody {
                 route: self.route.to_string(),
                 message,
+                source,
             });
         }
         let priority = self.priority.unwrap_or_else(|| Priority::of(&self.route));

@@ -32,6 +32,7 @@ use std::fmt;
 use rda_model::command::{CommandError, CommandKind, CommandSpec, NormalizedCommand};
 use rda_model::id::{ApplicationId, CommandId, GuildId};
 use rda_model::interaction::ApplicationCommandType;
+use rda_model::json::JsonError;
 use serde_json::Value;
 
 use crate::client::{Http, RawResponse};
@@ -498,11 +499,14 @@ impl Http {
             let list = Request::<RawResponse>::new(self, route)
                 .query("with_localizations", true)
                 .await?;
-            let remote = parse(list.bytes()).map_err(|_| HttpError::InvalidBody {
+            let remote = parse(list.bytes()).map_err(|_| HttpError::Json {
                 route: name.to_owned(),
-                message: "the registered commands could not be read, so an entry point command \
-                          among them could not be kept; nothing was removed"
-                    .to_owned(),
+                source: JsonError::__new(
+                    "list of ApplicationCommand",
+                    "it is not a list of commands with IDs, so an entry point command among \
+                     them could not be kept and nothing was removed",
+                ),
+                body: list.bytes().clone(),
             })?;
             kept.extend(
                 remote

@@ -381,7 +381,7 @@ mod tests {
         drop(second);
         assert_eq!(flights.len(), 0);
         let mut fresh = join(&flights, "/a", || {
-            Box::pin(ready(Err(HttpError::RateLimiterUnavailable)))
+            Box::pin(ready(Err(HttpError::__unauthorized("GET /a"))))
         });
         assert!(matches!(poll(&mut fresh), Poll::Ready(Some(Err(_)))));
         assert_eq!(flights.len(), 0, "a finished flight is unlisted");

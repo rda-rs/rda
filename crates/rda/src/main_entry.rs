@@ -156,7 +156,9 @@ mod tests {
     #[test]
     fn exit_codes_follow_the_culprit_and_retry_class() {
         assert_eq!(exit_code(&Error::internal("bug")), EX_SOFTWARE);
-        let token = Error::from(rda_http::error::HttpError::Unauthorized);
+        let token = Error::from(rda_http::error::HttpError::__unauthorized(
+            "GET /gateway/bot",
+        ));
         assert_eq!(exit_code(&token), EX_CONFIG);
         let missing = Error::from(
             rda_model::secret::Token::from_env_var("RDA_TEST_TOKEN_THAT_IS_NEVER_SET").unwrap_err(),

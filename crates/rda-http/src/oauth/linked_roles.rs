@@ -467,7 +467,7 @@ impl<'a> Api<'a> {
         let request = Request::new(self.http, route).json(&records);
         match validate_records(&records) {
             Ok(()) => request,
-            Err(error) => request.fail(error.to_string()),
+            Err(error) => request.fail_with(error),
         }
     }
 }

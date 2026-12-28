@@ -404,12 +404,12 @@ async fn a_401_confirmed_by_users_me_stops_all_bot_requests() {
         .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await
         .unwrap_err();
-    assert!(matches!(error, HttpError::Unauthorized), "{error}");
+    assert!(matches!(error, HttpError::Unauthorized { .. }), "{error}");
     let again = http
         .request(&route(Method::Get, RouteKind::Standard), None, secs(1))
         .await
         .unwrap_err();
-    assert!(matches!(again, HttpError::Unauthorized));
+    assert!(matches!(again, HttpError::Unauthorized { .. }));
     let seen = script.seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "the later request was not sent");
     assert_eq!(seen[1].uri().path(), "/api/v10/users/@me");
@@ -787,7 +787,10 @@ async fn raw_webhook_requests_go_without_the_bot_token_and_a_401_leaves_it_alone
     let request = http.raw(Method::Post, "/webhooks/4/webhook-secret");
     assert_eq!(request.route().kind(), RouteKind::Webhook);
     let error = request.await.unwrap_err();
-    assert!(!matches!(error, HttpError::Unauthorized), "{error:?}");
+    assert!(
+        !matches!(error, HttpError::Unauthorized { .. }),
+        "{error:?}"
+    );
     let seen = script.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
     assert!(!seen[0].headers().contains_key("authorization"));

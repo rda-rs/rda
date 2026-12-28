@@ -31,7 +31,7 @@ use rda_model::webhook::{GuildIncomingWebhook, Webhook};
 use crate::api::{
     IncomingWebhookRequestPartial, IncomingWebhookUpdateRequestPartial, UpdateWebhookByTokenRequest,
 };
-use crate::builders::Reply;
+use crate::builders::{Reply, ValidationError};
 use crate::client::{Http, HttpBuilder, Priority};
 use crate::error::HttpError;
 use crate::request::{FromResponse, Request, join, segment};
@@ -582,7 +582,7 @@ impl WebhookHttp {
         let mut reply = edit.into();
         let request = reply
             .validate_edit()
-            .map_err(|error| invalid_body(&route, error.to_string()))
+            .map_err(|error| invalid_message(&route, error))
             .map(|()| {
                 let files = reply.take_files();
                 let components = reply.has_components();
@@ -766,6 +766,15 @@ fn invalid_body(route: &Route, message: String) -> HttpError {
     HttpError::InvalidBody {
         route: route.to_string(),
         message,
+        source: None,
+    }
+}
+
+fn invalid_message(route: &Route, error: ValidationError) -> HttpError {
+    HttpError::InvalidBody {
+        route: route.to_string(),
+        message: error.to_string(),
+        source: Some(error.into()),
     }
 }
 
@@ -882,7 +891,7 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         let mut reply = self.reply;
         reply
             .validate_new()
-            .map_err(|error| invalid_body(&route, error.to_string()))?;
+            .map_err(|error| invalid_message(&route, error))?;
         // discord: developers/resources/webhook.mdx, "Execute Webhook":
         // `username` is the overridden name (limit from the spec).
         let limit = rda_model::limits::WEBHOOK_USERNAME;

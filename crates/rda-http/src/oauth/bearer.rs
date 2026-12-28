@@ -283,7 +283,7 @@ impl OAuthHttp {
     /// # Errors
     ///
     /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
-    /// anything when `connection` breaks a limit; the message is a
+    /// anything when `connection` breaks a limit; its source is a
     /// [`LinkedRolesError`](super::LinkedRolesError).
     // discord: developers/resources/user.mdx, "Update Current User
     // Application Role Connection"
@@ -295,7 +295,7 @@ impl OAuthHttp {
         let mut request = self.role_connection(Method::Put, application_id);
         request.request = request.request.json(connection);
         if let Err(error) = connection.validate() {
-            request.request = request.request.fail(error.to_string());
+            request.request = request.request.fail_with(error);
         }
         request
     }

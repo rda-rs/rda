@@ -12,7 +12,9 @@ use rda_base::error::{Culprit, RetryClass};
 use rda_model::application::OAuth2Scope;
 use rda_model::raw::RawValue;
 
+use crate::builders::ValidationError;
 use crate::circuit::CircuitClass;
+use crate::oauth::LinkedRolesError;
 use crate::proxy::ProxyRefusal;
 use crate::transport::{TransportError, TransportErrorKind};
 
@@ -188,7 +190,7 @@ fn read_fields(value: &RawValue, path: &str, fields: &mut Vec<FieldError>) {
 /// Why a REST request failed.
 ///
 /// Every variant names the route by its template only; tokens in the path
-/// never reach an error.
+/// never reach an error. [`route`](Self::route) gives it without a `match`.
 ///
 /// Cloning is cheap (bodies and transport errors are shared). When several
 /// callers wait on one coalesced `GET`, each receives a clone of the same
@@ -218,6 +220,8 @@ pub enum HttpError {
     /// without sending them; `retry_after` is then the time left.
     #[non_exhaustive]
     CloudflareBan {
+        /// The route, as `METHOD /template`.
+        route: String,
         /// How long the block lasts.
         retry_after: Duration,
     },
@@ -255,15 +259,27 @@ pub enum HttpError {
         retry_after: Duration,
     },
     /// The rate limiter is not running (the client is shutting down).
-    RateLimiterUnavailable,
+    #[non_exhaustive]
+    RateLimiterUnavailable {
+        /// The route, as `METHOD /template`.
+        route: String,
+    },
     /// Discord rejected the bot token (a 401, confirmed by `GET /users/@me`).
     /// No further requests are sent; the bot must stop and get a valid token.
-    Unauthorized,
+    #[non_exhaustive]
+    Unauthorized {
+        /// The route of the request that failed or was not sent, as
+        /// `METHOD /template`. It says nothing about the cause: the token is
+        /// wrong for every route.
+        route: String,
+    },
     /// So many requests failed with 401, 403 or 429 in the last ten minutes
     /// that only interaction responses are sent, to stay clear of a
     /// Cloudflare ban.
     #[non_exhaustive]
     InvalidRequestBrake {
+        /// The route, as `METHOD /template`.
+        route: String,
         /// Invalid requests in the last ten minutes.
         count: u32,
     },
@@ -280,8 +296,11 @@ pub enum HttpError {
     InvalidBody {
         /// The route, as `METHOD /template`.
         route: String,
-        /// What was wrong with the body.
+        /// What was wrong with the body, and how to fix it.
         message: String,
+        /// The broken limit, to read in code; `None` when the body was
+        /// refused for another reason, which `message` gives.
+        source: Option<InvalidBodySource>,
     },
     /// The request could not be built because of its path or headers (a
     /// [raw request](crate::client::Http::raw) on a malformed path, or a
@@ -395,6 +414,41 @@ pub enum HttpError {
     },
 }
 
+/// Which limit a request body broke, from
+/// [`HttpError::InvalidBody`]: the error of the check that refused it.
+///
+/// [`Error::source`](std::error::Error::source) of the [`HttpError`] is the
+/// error inside, so `downcast_ref::<ValidationError>()` works on it too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InvalidBodySource {
+    /// A message or one of its components is over one of Discord's limits.
+    Message(Box<ValidationError>),
+    /// A role connection or its metadata is over one of Discord's limits.
+    LinkedRoles(LinkedRolesError),
+}
+
+impl From<ValidationError> for InvalidBodySource {
+    fn from(error: ValidationError) -> Self {
+        Self::Message(Box::new(error))
+    }
+}
+
+impl From<LinkedRolesError> for InvalidBodySource {
+    fn from(error: LinkedRolesError) -> Self {
+        Self::LinkedRoles(error)
+    }
+}
+
+impl fmt::Display for InvalidBodySource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message(error) => error.fmt(f),
+            Self::LinkedRoles(error) => error.fmt(f),
+        }
+    }
+}
+
 /// Builders for errors whose variants cannot be written outside this
 /// crate (they are `#[non_exhaustive]`), for tests of code that handles
 /// them, in this workspace and elsewhere. Not part of the stable API.
@@ -409,8 +463,18 @@ impl HttpError {
     }
 
     #[doc(hidden)]
-    pub fn __invalid_request_brake(count: u32) -> Self {
-        Self::InvalidRequestBrake { count }
+    pub fn __invalid_request_brake(route: impl Into<String>, count: u32) -> Self {
+        Self::InvalidRequestBrake {
+            route: route.into(),
+            count,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn __unauthorized(route: impl Into<String>) -> Self {
+        Self::Unauthorized {
+            route: route.into(),
+        }
     }
 
     #[doc(hidden)]
@@ -430,6 +494,45 @@ impl HttpError {
 }
 
 impl HttpError {
+    /// The route of the failed request, as `METHOD /template`, such as
+    /// `POST /channels/{channel_id}/messages`: for logs and metrics. IDs and
+    /// tokens are not part of it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda_http::error::HttpError;
+    ///
+    /// fn is_a_message(error: &HttpError) -> bool {
+    ///     error.route() == "POST /channels/{channel_id}/messages"
+    /// }
+    /// # let error = HttpError::__status("GET /gateway", 500, None, Default::default());
+    /// # assert!(!is_a_message(&error));
+    /// ```
+    pub fn route(&self) -> &str {
+        match self {
+            Self::RateLimited { route, .. }
+            | Self::CloudflareBan { route, .. }
+            | Self::CircuitOpen { route, .. }
+            | Self::GuildForbidden { route, .. }
+            | Self::RateLimiterUnavailable { route }
+            | Self::Unauthorized { route }
+            | Self::InvalidRequestBrake { route, .. }
+            | Self::Transport { route, .. }
+            | Self::InvalidBody { route, .. }
+            | Self::InvalidRequest { route, .. }
+            | Self::Json { route, .. }
+            | Self::UnsupportedTokenType { route, .. }
+            | Self::WebhookGone { route }
+            | Self::MissingScope { route, .. }
+            | Self::Reauthorize { route }
+            | Self::Proxy { route, .. }
+            | Self::DryRun { route }
+            | Self::NotWanted { route }
+            | Self::Status { route, .. } => route,
+        }
+    }
+
     /// The HTTP status of a [`Status`](Self::Status) error.
     pub fn status(&self) -> Option<u16> {
         match self {
@@ -505,8 +608,9 @@ impl fmt::Debug for HttpError {
                 .field("route", route)
                 .field("retry_after", retry_after)
                 .finish(),
-            Self::CloudflareBan { retry_after } => f
+            Self::CloudflareBan { route, retry_after } => f
                 .debug_struct("CloudflareBan")
+                .field("route", route)
                 .field("retry_after", retry_after)
                 .finish(),
             Self::CircuitOpen {
@@ -529,10 +633,17 @@ impl fmt::Debug for HttpError {
                 .field("guild_id", guild_id)
                 .field("retry_after", retry_after)
                 .finish(),
-            Self::RateLimiterUnavailable => f.write_str("RateLimiterUnavailable"),
-            Self::Unauthorized => f.write_str("Unauthorized"),
-            Self::InvalidRequestBrake { count } => f
+            Self::RateLimiterUnavailable { route } => f
+                .debug_struct("RateLimiterUnavailable")
+                .field("route", route)
+                .finish(),
+            Self::Unauthorized { route } => f
+                .debug_struct("Unauthorized")
+                .field("route", route)
+                .finish(),
+            Self::InvalidRequestBrake { route, count } => f
                 .debug_struct("InvalidRequestBrake")
+                .field("route", route)
                 .field("count", count)
                 .finish(),
             Self::Transport { route, source } => f
@@ -540,10 +651,15 @@ impl fmt::Debug for HttpError {
                 .field("route", route)
                 .field("source", source)
                 .finish(),
-            Self::InvalidBody { route, message } => f
+            Self::InvalidBody {
+                route,
+                message,
+                source,
+            } => f
                 .debug_struct("InvalidBody")
                 .field("route", route)
                 .field("message", message)
+                .field("source", source)
                 .finish(),
             Self::InvalidRequest { route, message } => f
                 .debug_struct("InvalidRequest")
@@ -640,14 +756,16 @@ impl HttpError {
     ///     }
     /// }
     ///
-    /// assert_eq!(retry_in(&HttpError::Unauthorized), None);
-    /// assert_eq!(HttpError::Unauthorized.retry_class(), RetryClass::Never);
-    /// assert_eq!(HttpError::Unauthorized.culprit(), Culprit::Config);
+    /// # let forbidden = HttpError::__status("GET /users/@me", 403, None, Default::default());
+    /// // For example a request that a missing permission refused:
+    /// assert_eq!(retry_in(&forbidden), None);
+    /// assert_eq!(forbidden.retry_class(), RetryClass::Never);
+    /// assert_eq!(forbidden.culprit(), Culprit::Permissions);
     /// ```
     pub fn retry_class(&self) -> RetryClass {
         match self {
             Self::RateLimited { retry_after, .. }
-            | Self::CloudflareBan { retry_after }
+            | Self::CloudflareBan { retry_after, .. }
             | Self::CircuitOpen { retry_after, .. }
             | Self::GuildForbidden { retry_after, .. } => RetryClass::After(*retry_after),
             Self::InvalidRequestBrake { .. } => RetryClass::Backoff,
@@ -672,8 +790,8 @@ impl HttpError {
             },
             Self::Status { status: 429, .. } => RetryClass::Backoff,
             Self::Status { status, .. } if *status >= 500 => RetryClass::OnlyIfIdempotent,
-            Self::RateLimiterUnavailable
-            | Self::Unauthorized
+            Self::RateLimiterUnavailable { .. }
+            | Self::Unauthorized { .. }
             | Self::InvalidBody { .. }
             | Self::InvalidRequest { .. }
             | Self::Json { .. }
@@ -714,7 +832,7 @@ impl HttpError {
             | Self::MissingScope { .. }
             | Self::Reauthorize { .. } => Culprit::Permissions,
             Self::Status { status: 401, .. }
-            | Self::Unauthorized
+            | Self::Unauthorized { .. }
             | Self::WebhookGone { .. }
             | Self::DryRun { .. } => Culprit::Config,
             Self::Transport { .. } => Culprit::Network,
@@ -727,7 +845,7 @@ impl HttpError {
             Self::RateLimited { .. }
             | Self::CloudflareBan { .. }
             | Self::InvalidRequestBrake { .. }
-            | Self::RateLimiterUnavailable
+            | Self::RateLimiterUnavailable { .. }
             | Self::InvalidBody { .. }
             | Self::InvalidRequest { .. }
             | Self::NotWanted { .. }
@@ -745,9 +863,9 @@ impl fmt::Display for HttpError {
                     "{route} is rate limited for another {retry_after:?}; retry later"
                 )
             }
-            Self::CloudflareBan { retry_after } => write!(
+            Self::CloudflareBan { route, retry_after } => write!(
                 f,
-                "Cloudflare blocked this IP for {retry_after:?} after too many invalid requests \
+                "{route} failed: Cloudflare blocked this IP for {retry_after:?} after too many invalid requests \
                  (401, 403 or 429); fix the failing requests before sending more"
             ),
             Self::CircuitOpen {
@@ -770,25 +888,35 @@ impl fmt::Display for HttpError {
                  minute, so requests to it are paused for another {retry_after:?}; check the \
                  bot's permissions in that guild"
             ),
-            Self::RateLimiterUnavailable => {
-                f.write_str("the REST client is shutting down; the request was not sent")
+            Self::RateLimiterUnavailable { route } => {
+                write!(f, "{route} was not sent: the REST client is shutting down")
             }
-            Self::Unauthorized => f.write_str(
-                "Discord rejected the bot token; reset it in the Developer Portal and restart the bot",
-            ),
-            Self::InvalidRequestBrake { count } => write!(
+            Self::Unauthorized { route } => write!(
                 f,
-                "{count} requests failed with 401, 403 or 429 in the last ten minutes; \
+                "{route} failed: Discord rejected the bot token; reset it in the Developer \
+                 Portal and restart the bot"
+            ),
+            Self::InvalidRequestBrake { route, count } => write!(
+                f,
+                "{route} was not sent: {count} requests failed with 401, 403 or 429 in the last ten minutes; \
                  only interaction responses are sent until that drops, to avoid a Cloudflare ban"
             ),
             Self::Transport { route, source } => write!(f, "{route}: {source}"),
-            Self::InvalidBody { route, message } => {
-                write!(f, "{route}: the request body is invalid and was not sent: {message}")
+            Self::InvalidBody { route, message, .. } => {
+                write!(
+                    f,
+                    "{route}: the request body is invalid and was not sent: {message}"
+                )
             }
             Self::InvalidRequest { route, message } => {
-                write!(f, "{route}: the request is invalid and was not sent: {message}")
+                write!(
+                    f,
+                    "{route}: the request is invalid and was not sent: {message}"
+                )
             }
-            Self::Json { route, source, .. } => write!(f, "{route}: Discord's response could not be read: {source}"),
+            Self::Json { route, source, .. } => {
+                write!(f, "{route}: Discord's response could not be read: {source}")
+            }
             Self::UnsupportedTokenType { route, token_type } => write!(
                 f,
                 "{route}: the token endpoint issued a `{token_type}` token, but only `Bearer` \
@@ -893,6 +1021,13 @@ impl std::error::Error for HttpError {
         match self {
             Self::Transport { source, .. } => Some(source),
             Self::Json { source, .. } => Some(source),
+            Self::InvalidBody {
+                source: Some(source),
+                ..
+            } => Some(match source {
+                InvalidBodySource::Message(error) => &**error,
+                InvalidBodySource::LinkedRoles(error) => error,
+            }),
             _ => None,
         }
     }
@@ -940,7 +1075,30 @@ mod tests {
             );
             assert_eq!(error.body(), Some(&body));
         }
-        assert_eq!(HttpError::Unauthorized.body(), None);
+        let unauthorized = HttpError::__unauthorized("GET /gateway/bot");
+        assert_eq!(unauthorized.body(), None);
+        assert_eq!(unauthorized.route(), "GET /gateway/bot");
+        assert!(
+            unauthorized
+                .to_string()
+                .starts_with("GET /gateway/bot failed: ")
+        );
+    }
+
+    #[test]
+    fn a_broken_limit_can_be_read_from_the_error() {
+        let broken = crate::builders::Reply::new()
+            .content("x".repeat(2001))
+            .validate()
+            .unwrap_err();
+        let error = HttpError::InvalidBody {
+            route: "POST /x".to_owned(),
+            message: broken.to_string(),
+            source: Some(broken.clone().into()),
+        };
+        let source = std::error::Error::source(&error).unwrap();
+        assert_eq!(source.downcast_ref::<ValidationError>(), Some(&broken));
+        assert_eq!(source.to_string(), broken.to_string());
     }
 
     fn status(status: u16) -> HttpError {

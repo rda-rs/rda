@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rda_base::time::Wall;
 use rda_http::client::Http;
 use rda_http::commands::{CommandSync, SyncError};
+use rda_http::error::HttpError;
 use rda_http::route::Method;
 use rda_model::application::ApplicationIntegrationType;
 use rda_model::command::{CommandKind, CommandOption, CommandSpec, OptionKind};
@@ -424,6 +425,22 @@ async fn a_global_clear_keeps_the_entry_point_command() {
         (&kept[0]["id"], &kept[0]["type"]),
         (&"12".into(), &4.into())
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_list_is_an_unreadable_answer_and_nothing_is_removed() {
+    let discord = MockDiscord::new();
+    discord.respond_always(Method::Get, GLOBAL, MockResponse::json(200, "{}"));
+    let http = client(&discord);
+    let error = http
+        .clear_commands(ApplicationId::new(1).unwrap(), None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::Json { .. }), "{error}");
+    assert_eq!(error.route(), "GET /applications/{application_id}/commands");
+    assert_eq!(&error.body().unwrap()[..], b"{}");
+    assert!(error.to_string().contains("nothing was removed"), "{error}");
+    assert!(discord.calls_to(Method::Put, GLOBAL).is_empty());
 }
 
 #[tokio::test(start_paused = true)]

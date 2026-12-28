@@ -7,7 +7,7 @@ use rda_http::api::UpdateWebhookByTokenRequest;
 use rda_http::builders::Reply;
 use rda_http::builders::component::{Button, Component};
 use rda_http::client::Http;
-use rda_http::error::HttpError;
+use rda_http::error::{HttpError, InvalidBodySource};
 use rda_http::route::Method;
 use rda_http::webhook::{WebhookCredentials, WebhookHttp};
 use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
@@ -222,7 +222,19 @@ async fn invalid_messages_are_not_sent() {
         .unwrap_err();
     assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
     let error = webhook.send("x".repeat(2001)).await.unwrap_err();
-    assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
+    let HttpError::InvalidBody {
+        source: Some(InvalidBodySource::Message(source)),
+        ..
+    } = &error
+    else {
+        panic!("{error:?}");
+    };
+    assert!(source.to_string().contains("2000"), "{source}");
+    assert_eq!(
+        error.route(),
+        "POST /webhooks/{webhook_id}/{webhook_token}",
+        "{error}"
+    );
     assert!(discord.calls().is_empty());
 }
 
