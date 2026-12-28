@@ -409,7 +409,10 @@ pub(super) async fn delete_recent(
             continue;
         }
         let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
-        let mut request = http.api().bulk_delete_messages(channel, body);
+        // discord: developers/resources/message.mdx, "Bulk Delete Messages":
+        // messages that do not exist are no error, so after a failure the
+        // same request is safe to send again.
+        let mut request = http.api().bulk_delete_messages(channel, body).idempotent();
         if let Some(reason) = reason {
             request = request.reason(reason);
         }

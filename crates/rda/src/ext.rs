@@ -2155,9 +2155,11 @@ impl IntoFuture for SendMessage {
     /// [voice message](Reply::voice_message), and Read Message History for
     /// a reply to a message); otherwise when Discord rejects it:
     /// missing permissions in the channel, or a user who does not accept
-    /// DMs. A message with a [nonce](Reply::nonce) is tried again after a
-    /// network error or a server error; any other one is not, since it may
-    /// have arrived.
+    /// DMs. After a network error or a server error the message is tried
+    /// again: Discord posts it once, by its [nonce](Reply::nonce), or by one
+    /// it gets if it has none. With
+    /// [`message_nonces`](rda_http::client::HttpBuilder::message_nonces) off
+    /// a message without a nonce is not, since it may have arrived.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut reply = run_outgoing(
@@ -2239,7 +2241,9 @@ async fn dm_channel(http: &Http, user: UserId) -> Result<ChannelId> {
         return Ok(channel);
     }
     let body = CreateDmRequest::new().recipient_id(user);
-    let DmChannel::Dm(dm) = http.api().create_dm(body).await? else {
+    // discord: developers/resources/user.mdx, "Create DM": a channel that
+    // exists already is returned.
+    let DmChannel::Dm(dm) = http.api().create_dm(body).idempotent().await? else {
         return Err(Error::internal(
             "Discord answered a DM request with a channel that is not a DM",
         ));
