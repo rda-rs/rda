@@ -15,31 +15,26 @@
 //! A renewal the store cannot answer is retried every tenth of the TTL. A
 //! lease is *given up* when the store reports it lost (it expired, or
 //! another process took it: [`LeaseLoss::Conflict`]), or when no renewal
-//! was confirmed for 0.6 of the TTL ([`LeaseLoss::Unconfirmed`]): by then
-//! another process may take the shard over, so the owner must stop the
-//! shard at once and never save its session. A lease given up is neither
-//! renewed nor released any more.
+//! was confirmed for 0.6 of the TTL ([`LeaseLoss::Unconfirmed`]), the time
+//! the computer was suspended included (see [`Hold`]): by then another
+//! process may take the shard over, so the owner must stop the shard at once
+//! and never save its session. A lease given up is neither renewed nor
+//! released any more.
 
 use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Poll;
 use std::time::Duration;
 
-use rda_base::time::{Clock, Mono};
+use rda_base::time::{Boot, Clock, Mono};
 use rda_rt::tokio::Cancellation;
 use rda_store::session::SessionStore;
-use rda_store::{Lease, StoreError};
+use rda_store::{Hold, Lease, Renewal, StoreError};
 use tokio::sync::oneshot;
 
 /// How often [`acquire`] asks again while another process holds the lease
 /// or the store fails: once a second.
 pub const ACQUIRE_RETRY: Duration = Duration::from_secs(1);
-
-/// How long a lease may go without a confirmed renewal before it is given
-/// up, as a fraction of its TTL: well before it can expire in the store and
-/// another process take the shard over.
-const GIVE_UP_NUMERATOR: u32 = 3;
-const GIVE_UP_DENOMINATOR: u32 = 5;
 
 /// Takes the lease of shard `shard` in `sessions` for `owner` for `ttl`,
 /// waiting while another process holds it and retrying while the store
@@ -101,14 +96,6 @@ impl LeaseLoss {
     }
 }
 
-/// A lease the keeper renews, and since when it surely lasts its TTL (when
-/// the last successful acquire or renewal was asked for).
-#[derive(Clone)]
-struct Held {
-    lease: Lease,
-    confirmed: Mono,
-}
-
 /// Told of each lease a [`LeaseKeeper`]'s renewal gives up: its index and
 /// why.
 pub type LossHandler = Box<dyn Fn(usize, LeaseLoss) + Send + Sync>;
@@ -119,7 +106,7 @@ struct Shared {
     clock: Arc<dyn Clock>,
     ttl: Duration,
     /// The leases by index; `None` once given up.
-    slots: Mutex<Vec<Option<Held>>>,
+    slots: Mutex<Vec<Option<Hold>>>,
     /// Told of each lease the renewal gives up, by index.
     on_loss: LossHandler,
     /// Fired when a lease is given up.
@@ -127,18 +114,29 @@ struct Shared {
 }
 
 impl Shared {
-    fn slots(&self) -> std::sync::MutexGuard<'_, Vec<Option<Held>>> {
+    fn slots(&self) -> std::sync::MutexGuard<'_, Vec<Option<Hold>>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn held(&self, index: usize) -> Option<Held> {
+    fn held(&self, index: usize) -> Option<Hold> {
         self.slots().get(index).cloned().flatten()
     }
 
-    fn set(&self, index: usize, value: Option<Held>) {
+    fn set(&self, index: usize, value: Option<Hold>) {
         if let Some(slot) = self.slots().get_mut(index) {
             *slot = value;
         }
+    }
+
+    /// The hold on `lease`, which was asked for at `asked`.
+    fn hold(&self, lease: Lease, asked: Mono) -> Hold {
+        // The same moment on the boot clock. The two only differ by a
+        // suspend, and one between the call and now is not seen here; the
+        // store tells at the first renewal.
+        let ago = self.clock.mono().saturating_duration_since(asked);
+        let now = self.clock.boot();
+        let asked = now.checked_sub(ago).unwrap_or(Boot::ZERO);
+        Hold::new(lease, asked, self.ttl)
     }
 
     fn give_up(&self, index: usize, loss: LeaseLoss) {
@@ -209,11 +207,9 @@ impl LeaseKeeper {
     /// Adds `lease`, acquired by a request sent at `asked`, and returns its
     /// index; it is renewed from now on.
     pub fn push(&self, lease: Lease, asked: Mono) -> usize {
+        let hold = self.shared.hold(lease, asked);
         let mut slots = self.shared.slots();
-        slots.push(Some(Held {
-            lease,
-            confirmed: asked,
-        }));
+        slots.push(Some(hold));
         slots.len() - 1
     }
 
@@ -221,18 +217,13 @@ impl LeaseKeeper {
     /// `index` after the lease there was given up; it is renewed again.
     /// Does nothing for an index never pushed.
     pub fn restore(&self, index: usize, lease: Lease, asked: Mono) {
-        self.shared.set(
-            index,
-            Some(Held {
-                lease,
-                confirmed: asked,
-            }),
-        );
+        let hold = self.shared.hold(lease, asked);
+        self.shared.set(index, Some(hold));
     }
 
     /// The lease at `index`, unless it was given up.
     pub fn get(&self, index: usize) -> Option<Lease> {
-        self.shared.held(index).map(|held| held.lease)
+        self.shared.held(index).map(|hold| hold.lease().clone())
     }
 
     /// Renews the lease at `index` once more, so it surely lasts a whole
@@ -246,27 +237,19 @@ impl LeaseKeeper {
     /// [`lost`](Self::lost) completes, but the loss handler is not called
     /// (the caller knows already).
     pub async fn confirm(&self, index: usize) -> Result<Option<Lease>, StoreError> {
-        let Some(held) = self.shared.held(index) else {
+        let Some(mut hold) = self.shared.held(index) else {
             return Ok(None);
         };
-        let asked = self.shared.clock.mono();
-        match self
-            .shared
-            .sessions
-            .renew(&held.lease, self.shared.ttl)
-            .await
-        {
-            Ok(lease) => {
-                self.shared.set(
-                    index,
-                    Some(Held {
-                        lease: lease.clone(),
-                        confirmed: asked,
-                    }),
-                );
+        let ttl = self.shared.ttl;
+        let asked = self.shared.clock.boot();
+        let answer = self.shared.sessions.renew(hold.lease(), ttl).await;
+        match hold.renewed(asked, ttl, answer) {
+            Renewal::Held => {
+                let lease = hold.lease().clone();
+                self.shared.set(index, Some(hold));
                 Ok(Some(lease))
             }
-            Err(error) => {
+            Renewal::Failed(error) | Renewal::Lost(error) => {
                 self.shared.set(index, None);
                 self.shared.lost.cancel();
                 Err(error)
@@ -296,11 +279,11 @@ impl LeaseKeeper {
             // An error means the renewal was dropped without running.
             let _ = ending.await;
         }
-        let held: Vec<Held> = self.shared.slots().drain(..).flatten().collect();
-        for held in held {
-            if let Err(error) = self.shared.sessions.release(&held.lease).await {
+        let held: Vec<Hold> = self.shared.slots().drain(..).flatten().collect();
+        for hold in held {
+            if let Err(error) = self.shared.sessions.release(hold.lease()).await {
                 tracing::warn!(
-                    lease = held.lease.key.as_ref(),
+                    lease = hold.lease().key.as_ref(),
                     %error,
                     "cannot release the session lease"
                 );
@@ -318,7 +301,9 @@ impl Drop for LeaseKeeper {
 /// Renews the leases in `shared` every third of the TTL until `stop`
 /// fires, then signals `ended`. A renewal the store cannot answer is
 /// retried after a tenth of the TTL; a lease the store reports lost, or
-/// one without a confirmed renewal for 0.6 of the TTL, is given up.
+/// one without a confirmed renewal for 0.6 of the TTL, is given up. When
+/// the clock jumps, a suspend may have used up the leases: they are renewed
+/// at once.
 ///
 /// The leases of a round are renewed at the same time and each has a time
 /// limit of its own (see [`renew`]), so a store that is slow or hangs for
@@ -328,11 +313,14 @@ async fn renewal(shared: Arc<Shared>, stop: Cancellation, ended: oneshot::Sender
     let every = ttl / 3;
     let retry = (ttl / 10).max(Duration::from_millis(100));
     let mut wait = every;
-    while stop
-        .run_until_cancelled(shared.clock.sleep(wait))
-        .await
-        .is_some()
-    {
+    let mut jumps = shared.clock.subscribe_jumps();
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => break,
+            () = shared.clock.sleep(wait) => {}
+            Some(_) = jumps.next() => {}
+        }
         let started = shared.clock.mono();
         let count = shared.slots().len();
         let failed = renew_all((0..count).map(|index| renew(&shared, index)).collect()).await;
@@ -378,63 +366,53 @@ async fn renew_all(renewals: Vec<impl Future<Output = bool>>) -> bool {
 /// a failed renewal in time: it neither holds the decision back until this
 /// lease has expired nor delays the next round of the others.
 async fn renew(shared: &Shared, index: usize) -> bool {
-    let Some(current) = shared.held(index) else {
+    let Some(mut hold) = shared.held(index) else {
         return false;
     };
-    let give_up = shared.ttl * GIVE_UP_NUMERATOR / GIVE_UP_DENOMINATOR;
-    let asked = shared.clock.mono();
-    let deadline = current
-        .confirmed
-        .saturating_add(give_up)
-        .min(asked.saturating_add(shared.ttl / 3));
+    let (ttl, clock) = (shared.ttl, &shared.clock);
+    let asked = clock.boot();
     // Biased towards the store, so an answer that is there when the time
     // is up still counts.
-    let result = tokio::select! {
+    let answer = tokio::select! {
         biased;
-        result = shared.sessions.renew(&current.lease, shared.ttl) => result,
-        () = shared.clock.sleep_until(deadline) => Err(StoreError::unavailable(
-            "the store did not answer a lease renewal in time",
-        )),
+        answer = shared.sessions.renew(hold.lease(), ttl) => Some(answer),
+        () = hold.fenced(&**clock) => None,
+        () = clock.sleep(ttl / 3) => None,
     };
-    match result {
-        Ok(lease) => shared.set(
-            index,
-            Some(Held {
-                lease,
-                confirmed: asked,
-            }),
-        ),
-        Err(error) if error.is_conflict() => {
+    let answer = answer.unwrap_or_else(|| {
+        Err(StoreError::unavailable(
+            "the store did not answer a lease renewal in time",
+        ))
+    });
+    match hold.renewed(asked, ttl, answer) {
+        Renewal::Held => shared.set(index, Some(hold)),
+        Renewal::Lost(error) => {
             tracing::error!(
-                lease = current.lease.key.as_ref(),
+                lease = hold.lease().key.as_ref(),
                 %error,
                 "lost a shard's session lease: it expired or another process took it; \
                  the shard stops so that it does not run twice"
             );
             shared.give_up(index, LeaseLoss::Conflict);
         }
-        Err(error) => {
-            let unconfirmed = shared
-                .clock
-                .mono()
-                .saturating_duration_since(current.confirmed);
-            if unconfirmed >= give_up {
-                tracing::error!(
-                    lease = current.lease.key.as_ref(),
-                    %error,
-                    unconfirmed_ms = u64::try_from(unconfirmed.as_millis()).unwrap_or(u64::MAX),
-                    "cannot renew a shard's session lease in time; giving it up so the \
-                     shard stops before another process can take it over"
-                );
-                shared.give_up(index, LeaseLoss::Unconfirmed);
-            } else {
-                tracing::warn!(
-                    lease = current.lease.key.as_ref(),
-                    %error,
-                    "cannot renew a shard's session lease; retrying"
-                );
-                return true;
-            }
+        Renewal::Failed(error) if hold.is_live(clock.boot()) => {
+            tracing::warn!(
+                lease = hold.lease().key.as_ref(),
+                %error,
+                "cannot renew a shard's session lease; retrying"
+            );
+            return true;
+        }
+        Renewal::Failed(error) => {
+            let unconfirmed = clock.boot().saturating_duration_since(hold.asked());
+            tracing::error!(
+                lease = hold.lease().key.as_ref(),
+                %error,
+                unconfirmed_ms = u64::try_from(unconfirmed.as_millis()).unwrap_or(u64::MAX),
+                "cannot renew a shard's session lease in time; giving it up so the \
+                 shard stops before another process can take it over"
+            );
+            shared.give_up(index, LeaseLoss::Unconfirmed);
         }
     }
     false
@@ -582,6 +560,29 @@ mod tests {
         assert_eq!(losses(&setup).len(), 2, "no further loss");
         setup.keeper.release().await;
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_suspend_uses_up_the_time_of_the_leases() {
+        let setup = setup().await;
+        // The store answers after a short sleep: the leases stay.
+        pass(&setup.clock, Duration::from_secs(1)).await;
+        setup.clock.suspend(TTL / 2);
+        pass(&setup.clock, Duration::from_secs(1)).await;
+        assert!(losses(&setup).is_empty());
+        // It does not after the next one: they are given up at once, not when
+        // the next renewal would have been due.
+        setup
+            .store
+            .answer(LeaseCall::Renew, LeaseAnswer::Unavailable);
+        setup.clock.suspend(TTL * 3 / 5);
+        pass(&setup.clock, Duration::from_secs(1)).await;
+        assert_eq!(
+            losses(&setup),
+            [(0, LeaseLoss::Unconfirmed), (1, LeaseLoss::Unconfirmed)]
+        );
+        setup.keeper.release().await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_store_that_never_answers_does_not_hold_the_leases_past_their_time() {
         let setup = setup().await;
