@@ -54,8 +54,8 @@ rda-proxy gateway --redis redis://redis:6379 \
 
 The streams are created on first connect (file storage, one replica;
 create them yourself with more replicas, or use
-`Broker::nats_with(NatsLog::builder(url).replicas(3), &store)` from the
-first process that starts). `--nats-prefix bot` (and
+`Broker::nats_with(NatsLog::builder(url).replicas(3), &store)`, with
+`rda::nats::NatsLog`, from the first process that starts). `--nats-prefix bot` (and
 `NatsLog::builder(..).prefix("bot")`) changes the names, so
 several bots share a NATS account; `--nats-creds-file` authenticates
 with a `.creds` file. Each partition keeps `--stream-max-len` events.
@@ -99,6 +99,8 @@ For TLS, start the proxy's URL with `kafka+tls://` and turn on the
 feature `kafka-tls` for the workers:
 
 ```rust,ignore
+use rda::kafka::{KafkaLog, SaslMechanism};
+
 let kafka = KafkaLog::builder(["kafka.example.com:9093"])
     .tls()
     .sasl(SaslMechanism::ScramSha512, "bot", &password);
@@ -116,10 +118,6 @@ NATS and Redis take their own certificates the same way:
 `Store::from_redis` in the workers, `--nats-ca-file` and `--redis-ca-file` for the proxy.
 `tls_identity` (`--nats-cert-file` with `--nats-key-file`, and the same for
 Redis) shows a certificate to a server that asks for one.
-
-The NATS and Kafka conformance tests run against a server when
-`RDA_TEST_NATS_URL` or `RDA_TEST_KAFKA_BROKERS` is set; without one they
-are skipped.
 
 ## Events in quarantine
 

@@ -150,9 +150,7 @@ How it runs:
   alarm's invocation, and Workers limit its CPU time.
 
 Differences from a gateway bot: jobs run one at a time, so `JobCtx::pacer`
-and `Worker` do not exist here; a job of a type the object does not
-register is put back every minute instead of moving to the dead jobs
-after a day; `Jobs::shard_affine` and `Jobs::global_limit` have no
-effect; the store of `job_store` holds only jobs (its key-value and lease
-parts return errors). Recurring work still belongs in
+and `Worker` do not exist here; `Jobs::shard_affine` and
+`Jobs::global_limit` have no effect; the store of `job_store` holds only
+jobs (its key-value and lease parts return errors). Recurring work still belongs in
 [Cron Triggers](#cron-triggers).
