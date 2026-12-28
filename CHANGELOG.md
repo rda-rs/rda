@@ -1670,6 +1670,16 @@ need none of it.
 
 ### Fixed
 
+- - The Kafka broker reads a topic that was deleted and created again from its
+  beginning, as the NATS broker did already. Its events were skipped, and
+  later ones could end up in quarantine without a handler having seen them.
+- - The NATS and Kafka brokers create a stream or topic that vanished while
+  the bot runs. Publishing and reading failed until a process was restarted.
+- - Kafka: a worker asks for 256 KiB of a partition at a time instead of 4
+  MiB. A worker that had to catch up on 256 partitions could hold 1 GiB of
+  events.
+- - `KafkaLogBuilder::connect` no longer tries to create topics that exist,
+  which accounts without that right were refused.
 - - The Redis broker acknowledges an event that failed too often only once it
   is in the quarantine stream. When Redis refused to store it there, for
   example because it was out of memory, the event was gone from both.

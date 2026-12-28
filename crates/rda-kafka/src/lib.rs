@@ -82,12 +82,23 @@
 //! log, and workers load that server over REST. Raise the limit to 8 MB or
 //! more when the bot is in big servers.
 //!
+//! # A deleted topic
+//!
+//! Kafka counts a topic that was deleted and created again from 0. Workers
+//! and gateway processes notice when the position they saved is past the
+//! topic's end, say so in their logs and read the new topic from its
+//! beginning. A process that misses a topic while it runs creates it again,
+//! with the partitions the old one had; turn `auto.create.topics.enable` of
+//! the brokers off, or a broker may create it first, with another number.
+//!
 //! # Security
 //!
 //! Anyone who can produce to the topics can make workers handle events of
 //! their choosing: give publishers and workers the same
 //! [`EnvelopeKeys`](rda_gateway::source::EnvelopeKeys) (envelopes and
-//! commands are then signed), and restrict the topics with ACLs. SASL
+//! commands are then signed), and restrict the topics with ACLs. An account
+//! that may not create topics needs them to exist, and the right to describe
+//! them. SASL
 //! (`PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`) is supported through
 //! [`sasl`](KafkaLogBuilder::sasl); prefer SCRAM over `PLAIN`.
 //!
@@ -146,8 +157,17 @@ const ID_HEADER: &str = "rda-id";
 const FETCH_WAIT_MS: i32 = 0;
 /// How long a reader waits after an empty fetch by default.
 pub const DEFAULT_FETCH_INTERVAL: Duration = Duration::from_millis(200);
-/// The most bytes one fetch returns.
-const FETCH_BYTES: i32 = 4 * 1024 * 1024;
+/// The bytes a reader asks for at once. A worker holds up to that much for
+/// every partition it reads: 64 MiB for 256 partitions that have a backlog.
+/// The server returns the first batch of records in any case, however large
+/// it is.
+// Apache Kafka documentation, "Consumer Configs", `max.partition.fetch.bytes`:
+// a first batch above the limit "will still be returned to ensure that the
+// consumer can make progress".
+const FETCH_BYTES: i32 = 256 * 1024;
+/// The most bytes a reader asks for, step by step, of a server that does not
+/// do that.
+const MAX_FETCH_BYTES: i32 = 32 * 1024 * 1024;
 /// The most bytes one produce request carries, unless a single record is
 /// larger. Kafka's limit applies to the whole batch of a request.
 // Apache Kafka documentation, "Broker Configs": `message.max.bytes` is
@@ -167,6 +187,7 @@ struct Inner {
     quarantine_partitions: u32,
     command_partitions: u32,
     fetch_interval: Duration,
+    replicas: i16,
     clock: Arc<dyn Clock>,
     /// Partition clients by topic and Kafka partition, created on first use.
     clients: Mutex<HashMap<(Topic, i32), Arc<PartitionClient>>>,
@@ -195,7 +216,8 @@ impl KafkaLog {
     }
 
     /// Deletes the log's three topics with everything in them. For tests
-    /// and for taking a bot down for good.
+    /// and for taking a bot down for good: stop its processes first, because
+    /// one that still runs creates the topics again.
     ///
     /// # Errors
     ///
@@ -237,9 +259,56 @@ impl KafkaLog {
         lock(&self.inner.clients).insert((topic, kafka), Arc::clone(&client));
         Ok(client)
     }
+
+    /// What to answer to a request about `topic` that failed with `error`.
+    /// Creates the topic again when that was the reason.
+    async fn failed(&self, topic: Topic, error: KafkaError) -> StoreError {
+        if !topic_is_gone(&error) {
+            return unavailable(error);
+        }
+        let name = self.inner.topic(topic);
+        tracing::warn!(
+            topic = name,
+            "kafka: the topic is gone, with what was in it; creating it again"
+        );
+        lock(&self.inner.clients).retain(|(other, _), _| *other != topic);
+        match self.inner.create(topic).await {
+            // The caller tries again.
+            Ok(()) => unavailable(error),
+            Err(refused) => refused,
+        }
+    }
 }
 
 impl Inner {
+    /// Creates `topic`, unless another process was quicker.
+    async fn create(&self, topic: Topic) -> Result<(), StoreError> {
+        let controller = self.client.controller_client().map_err(unavailable)?;
+        let count = i32::try_from(self.count(topic)).unwrap_or(i32::MAX);
+        match controller
+            .create_topic(self.topic(topic), count, self.replicas, 30_000)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => Ok(()),
+            Err(error) => Err(topic_error(error)),
+        }
+    }
+
+    /// How many Kafka partitions `topic` has, if it exists and this account
+    /// may see it.
+    async fn found(&self, topics: &[Topic]) -> Result<Vec<Option<u32>>, StoreError> {
+        let listed = self.client.list_topics().await.map_err(unavailable)?;
+        Ok(topics
+            .iter()
+            .map(|&topic| {
+                let name = self.topic(topic);
+                let topic = listed.iter().find(|topic| topic.name == name)?;
+                u32::try_from(topic.partitions.len()).ok()
+            })
+            .collect())
+    }
+
     fn topic(&self, topic: Topic) -> String {
         format!("{}.{}", self.prefix, topic.name())
     }
@@ -471,52 +540,32 @@ impl KafkaLogBuilder {
                 .command_partitions
                 .unwrap_or(DEFAULT_COMMAND_PARTITIONS),
             fetch_interval: self.fetch_interval,
+            replicas: self.replicas,
             clock: Arc::new(RealClock::new()),
             clients: Mutex::default(),
         };
-        let controller = inner.client.controller_client().map_err(unavailable)?;
-        let mut existing = Vec::new();
-        for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
-            let count = i32::try_from(inner.count(topic)).unwrap_or(i32::MAX);
-            match controller
-                .create_topic(inner.topic(topic), count, self.replicas, 30_000)
-                .await
-            {
-                Ok(()) => {}
-                Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => {
-                    existing.push(topic);
+        let topics = [Topic::Events, Topic::Quarantine, Topic::Commands];
+        // Looks first: an account may use topics it may not create.
+        let mut found = inner.found(&topics).await?;
+        if found.contains(&None) {
+            for (&topic, found) in topics.iter().zip(&found) {
+                if found.is_none() {
+                    inner.create(topic).await?;
                 }
-                Err(error) => return Err(topic_error(error)),
             }
+            // Another process may have created them, with another number.
+            found = inner.found(&topics).await?;
         }
         // Where a record lies depends on the number of Kafka partitions, so
         // everybody has to go by the number the topic really has.
-        if !existing.is_empty() {
-            let topics = inner.client.list_topics().await.map_err(unavailable)?;
-            let found = |topic: Topic| {
-                let name = inner.topic(topic);
-                let topic = topics.iter().find(|topic| topic.name == name)?;
-                u32::try_from(topic.partitions.len()).ok()
-            };
-            let mut counts = [
-                (Topic::Events, self.partitions, inner.partitions),
-                (Topic::Quarantine, self.partitions, inner.partitions),
-                (
-                    Topic::Commands,
-                    self.command_partitions,
-                    inner.command_partitions,
-                ),
-            ];
-            for (topic, set, count) in &mut counts {
-                if existing.contains(topic) {
-                    *count = agreed(&inner.topic(*topic), *set, found(*topic), *count)?;
-                }
-            }
-            let [(.., events), (.., quarantine), (.., commands)] = counts;
-            inner.partitions = events;
-            inner.quarantine_partitions = quarantine;
-            inner.command_partitions = commands;
-        }
+        let count =
+            |topic: Topic, set, found| agreed(&inner.topic(topic), set, found, inner.count(topic));
+        let events = count(Topic::Events, self.partitions, found[0])?;
+        let quarantine = count(Topic::Quarantine, self.partitions, found[1])?;
+        let commands = count(Topic::Commands, self.command_partitions, found[2])?;
+        inner.partitions = events;
+        inner.quarantine_partitions = quarantine;
+        inner.command_partitions = commands;
         Ok(KafkaLog {
             inner: Arc::new(inner),
         })
@@ -592,7 +641,7 @@ impl PartitionLog for KafkaLog {
                             requests.push_front(request);
                             continue;
                         }
-                        Err(error) => return Err(unavailable(error)),
+                        Err(error) => return Err(self.failed(topic, error).await),
                     };
                     if stored.len() != request.len() {
                         return Err(StoreError::unavailable(
@@ -617,19 +666,16 @@ impl PartitionLog for KafkaLog {
         Box::pin(async move {
             let (kafka, key) = self.place(topic, partition);
             let client = self.partition_client(topic, kafka).await?;
-            let offset = match from {
-                Some(from) => {
-                    let earliest = client
-                        .get_offset(OffsetAt::Earliest)
-                        .await
-                        .map_err(unavailable)?;
-                    i64::try_from(from).unwrap_or(i64::MAX).max(earliest)
-                }
-                None => client
-                    .get_offset(OffsetAt::Latest)
-                    .await
-                    .map_err(unavailable)?,
+            let at = match from {
+                Some(_) => OffsetAt::Earliest,
+                None => OffsetAt::Latest,
             };
+            let found = match client.get_offset(at).await {
+                Ok(offset) => offset,
+                Err(error) => return Err(self.failed(topic, error).await),
+            };
+            let from = from.map_or(0, |from| i64::try_from(from).unwrap_or(i64::MAX));
+            let offset = found.max(from);
             Ok(Box::new(Reader {
                 client,
                 key,
@@ -637,7 +683,24 @@ impl PartitionLog for KafkaLog {
                 fetched: VecDeque::new(),
                 clock: Arc::clone(&self.inner.clock),
                 interval: self.inner.fetch_interval,
+                bytes: FETCH_BYTES,
             }) as Box<dyn LogReader>)
+        })
+    }
+
+    fn next_offset(
+        &self,
+        topic: Topic,
+        partition: u32,
+    ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
+        Box::pin(async move {
+            let (kafka, _) = self.place(topic, partition);
+            let client = self.partition_client(topic, kafka).await?;
+            // The offset after the last record, whatever its name says.
+            match client.get_offset(OffsetAt::Latest).await {
+                Ok(offset) => Ok(u64::try_from(offset).ok()),
+                Err(error) => Err(self.failed(topic, error).await),
+            }
         })
     }
 }
@@ -655,6 +718,8 @@ struct Reader {
     clock: Arc<dyn Clock>,
     /// The wait after a fetch that found nothing new.
     interval: Duration,
+    /// The bytes to ask for next; see [`FETCH_BYTES`].
+    bytes: i32,
 }
 
 impl LogReader for Reader {
@@ -667,14 +732,20 @@ impl LogReader for Reader {
                 }
                 let fetched = self
                     .client
-                    .fetch_records(self.offset, 1..FETCH_BYTES, FETCH_WAIT_MS)
+                    .fetch_records(self.offset, 1..self.bytes, FETCH_WAIT_MS)
                     .await;
                 let records = match fetched {
-                    Ok((records, _high_watermark)) if records.is_empty() => {
-                        self.clock.sleep(self.interval).await;
+                    Ok((records, high_watermark)) if records.is_empty() => {
+                        match more_bytes(self.bytes, self.offset, high_watermark) {
+                            Some(bytes) => self.bytes = bytes,
+                            None => self.clock.sleep(self.interval).await,
+                        }
                         continue;
                     }
-                    Ok((records, _high_watermark)) => records,
+                    Ok((records, _high_watermark)) => {
+                        self.bytes = FETCH_BYTES;
+                        records
+                    }
                     // Retention removed what was next: go on from what is
                     // left, as the log contract asks.
                     Err(error) if code(&error) == Some(ProtocolError::OffsetOutOfRange) => {
@@ -725,6 +796,15 @@ impl LogReader for Reader {
     }
 }
 
+/// How many bytes to ask for after a fetch of at most `bytes` from `offset`
+/// brought nothing: more when there is a record at `offset` or after it, which
+/// was too large then. `None` when there is nothing to read, or no more to ask
+/// for.
+fn more_bytes(bytes: i32, offset: i64, high_watermark: i64) -> Option<i32> {
+    (offset < high_watermark && bytes < MAX_FETCH_BYTES)
+        .then(|| bytes.saturating_mul(4).min(MAX_FETCH_BYTES))
+}
+
 /// The `traceparent` header of a record, if it has one in UTF-8; the
 /// consumer checks that it is valid before it prefers it to the
 /// envelope's copy.
@@ -755,6 +835,17 @@ fn code(error: &KafkaError) -> Option<ProtocolError> {
     match error {
         KafkaError::ServerError { protocol_error, .. } => Some(*protocol_error),
         _ => None,
+    }
+}
+
+/// Whether a request failed because its topic does not exist. The client
+/// tries for a while first; its error then holds the reason only as text.
+fn topic_is_gone(error: &KafkaError) -> bool {
+    let missing = ProtocolError::UnknownTopicOrPartition;
+    match error {
+        KafkaError::ServerError { protocol_error, .. } => *protocol_error == missing,
+        KafkaError::RetryFailed(_) => error.to_string().contains(&missing.to_string()),
+        _ => false,
     }
 }
 
@@ -919,6 +1010,17 @@ mod tests {
             .collect();
         assert_eq!(places, [vec![0, 1], vec![2], vec![3], vec![4]]);
         assert!(split(Vec::new(), 1000).is_empty());
+    }
+
+    #[test]
+    fn a_fetch_grows_only_for_a_record_that_did_not_fit() {
+        assert_eq!(more_bytes(FETCH_BYTES, 5, 5), None, "nothing to read");
+        let mut bytes = FETCH_BYTES;
+        while let Some(more) = more_bytes(bytes, 5, 6) {
+            assert!(more > bytes);
+            bytes = more;
+        }
+        assert_eq!(bytes, MAX_FETCH_BYTES);
     }
 
     #[test]

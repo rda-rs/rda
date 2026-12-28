@@ -60,6 +60,36 @@ impl BrokerFactory for Nats {
     }
 }
 
+/// Streams that vanish while the processes run are created again by
+/// whichever process misses them first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_that_is_gone_is_created_again() {
+    use rda_gateway::source::log::{Append, PartitionLog, Topic};
+
+    let Some(url) = url() else { return };
+    let nanos = clock().wall().as_unix_millis();
+    let log = NatsLog::builder(&url)
+        .prefix(&format!("rdatest.gone.{nanos}"))
+        .connect()
+        .await
+        .unwrap();
+    let record = [Append::new(0, None, b"one")];
+    log.append(Topic::Events, &record).await.unwrap();
+    log.append(Topic::Events, &record).await.unwrap();
+
+    log.delete_all().await.unwrap();
+    assert_eq!(log.append(Topic::Events, &record).await.unwrap(), [1]);
+
+    log.delete_all().await.unwrap();
+    assert_eq!(log.next_offset(Topic::Events, 0).await.unwrap(), Some(1));
+
+    log.delete_all().await.unwrap();
+    let mut reader = log.open(Topic::Commands, 0, Some(0)).await.unwrap();
+    log.append(Topic::Commands, &record).await.unwrap();
+    assert_eq!(reader.next(8).await.unwrap().len(), 1);
+    log.delete_all().await.unwrap();
+}
+
 macro_rules! suite {
     ($($name:ident),* $(,)?) => {$(
         #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

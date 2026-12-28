@@ -64,6 +64,42 @@ async fn records_travel_over_tls() {
     log.delete_all().await.unwrap();
 }
 
+/// A topic that was made again is noticed, and one that is gone is created.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_topic_that_is_gone_is_created_again() {
+    use rda_gateway::source::log::{Append, PartitionLog, Topic};
+
+    let Some(brokers) = brokers() else { return };
+    let clock = clock();
+    let nanos = clock.wall().as_unix_millis();
+    let log = KafkaLog::builder(brokers)
+        .prefix(&format!("rdatest.gone.{nanos}"))
+        .partitions(1)
+        .command_partitions(1)
+        .connect()
+        .await
+        .unwrap();
+    let record = [Append::new(0, None, b"one")];
+    log.append(Topic::Events, &record).await.unwrap();
+    log.append(Topic::Events, &record).await.unwrap();
+    assert_eq!(log.next_offset(Topic::Events, 0).await.unwrap(), Some(2));
+
+    log.delete_all().await.unwrap();
+    // The first try finds out that the topic is gone.
+    let deadline = clock.mono() + std::time::Duration::from_secs(120);
+    let offsets = loop {
+        match log.append(Topic::Events, &record).await {
+            Ok(offsets) => break offsets,
+            Err(error) => assert!(clock.mono() < deadline, "{error}"),
+        }
+    };
+    assert_eq!(offsets, [0]);
+    assert_eq!(log.next_offset(Topic::Events, 0).await.unwrap(), Some(1));
+    log.append(Topic::Commands, &record).await.ok();
+    log.append(Topic::Quarantine, &record).await.ok();
+    log.delete_all().await.unwrap();
+}
+
 struct Kafka {
     brokers: Vec<String>,
 }

@@ -78,9 +78,11 @@
 //! # A deleted stream
 //!
 //! JetStream counts a stream that was deleted, or lost its data, from 1
-//! again. Workers and gateway processes notice when the position they saved
-//! is past the stream's end, say so in their logs and read the new stream
-//! from its beginning.
+//! again. The first process that misses the stream creates it again, with its
+//! own settings, and logs a warning. Workers and gateway processes notice when
+//! the position they saved is past the stream's end, say so in their logs and
+//! read the new stream from its beginning. The events that were in the stream
+//! are lost.
 //!
 //! # Security
 //!
@@ -107,6 +109,9 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+use async_nats::jetstream::context::{
+    GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind,
+};
 use async_nats::jetstream::{self, consumer, stream};
 use bytes::Bytes;
 use futures_core::Stream;
@@ -126,6 +131,16 @@ const COMMAND_MAX_LEN: i64 = 1_000;
 pub struct NatsLog {
     context: jetstream::Context,
     names: Arc<Names>,
+    settings: Arc<StreamSettings>,
+}
+
+/// What the streams are created with.
+#[derive(Debug)]
+struct StreamSettings {
+    /// How many events each partition keeps.
+    max_len: i64,
+    replicas: usize,
+    duplicate_window: Duration,
 }
 
 /// Stream and subject names.
@@ -182,8 +197,91 @@ impl NatsLog {
         }
     }
 
+    /// Creates the stream of `topic` unless it exists.
+    async fn create(&self, topic: Topic) -> Result<(), StoreError> {
+        let settings = &*self.settings;
+        let config = stream::Config {
+            name: self.names.stream(topic),
+            subjects: vec![self.names.wildcard(topic)],
+            max_messages_per_subject: match topic {
+                Topic::Commands => COMMAND_MAX_LEN,
+                _ => settings.max_len,
+            },
+            discard: stream::DiscardPolicy::Old,
+            storage: stream::StorageType::File,
+            num_replicas: settings.replicas,
+            duplicate_window: settings.duplicate_window,
+            ..stream::Config::default()
+        };
+        self.context
+            .get_or_create_stream(config)
+            .await
+            .map_err(stream_error)?;
+        Ok(())
+    }
+
+    /// Creates the stream of `topic` again, which is gone although it was
+    /// there when this process connected.
+    async fn create_again(&self, topic: Topic) -> Result<(), StoreError> {
+        tracing::warn!(
+            stream = self.names.stream(topic),
+            "nats: the stream is gone, with what was in it; creating it again"
+        );
+        self.create(topic).await
+    }
+
+    /// Publishes `records` and returns their sequences.
+    async fn publish(
+        &self,
+        topic: Topic,
+        records: &[Append<'_>],
+    ) -> Result<Vec<u64>, PublishError> {
+        // Publish everything first, then wait for the acknowledgements:
+        // one round trip for the batch, not one per record.
+        let mut pending = Vec::with_capacity(records.len());
+        for record in records {
+            let mut headers = async_nats::HeaderMap::new();
+            if let Some(id) = record.id {
+                headers.insert(async_nats::header::NATS_MESSAGE_ID, id);
+            }
+            if let Some(traceparent) = record.traceparent {
+                headers.insert(TRACEPARENT, traceparent);
+            }
+            let subject = self.names.subject(topic, record.partition);
+            let data = Bytes::copy_from_slice(record.data);
+            let ack = self
+                .context
+                .publish_with_headers(subject, headers, data)
+                .await?;
+            pending.push(ack);
+        }
+        let mut offsets = Vec::with_capacity(pending.len());
+        for ack in pending {
+            offsets.push(ack.await?.sequence);
+        }
+        Ok(offsets)
+    }
+
+    /// Opens the ordered consumer of `partition`.
+    async fn consume(
+        &self,
+        topic: Topic,
+        partition: u32,
+        from: Option<u64>,
+    ) -> Result<consumer::Consumer<consumer::pull::OrderedConfig>, stream::ConsumerError> {
+        let config = consumer::pull::OrderedConfig {
+            filter_subject: self.names.subject(topic, partition),
+            deliver_policy: deliver_policy(from),
+            ..consumer::pull::OrderedConfig::default()
+        };
+        self.context
+            .create_consumer_on_stream(config, self.names.stream(topic))
+            .await
+    }
+
     /// Deletes the log's three streams with everything in them. For tests
-    /// and for taking a bot down for good.
+    /// and for taking a bot down for good: stop its processes first, because
+    /// one that still runs creates the streams again.
     ///
     /// # Errors
     ///
@@ -328,32 +426,19 @@ impl NatsLogBuilder {
             .connect(servers(&self.url))
             .await
             .map_err(connect_error)?;
-        let names = Names::new(&self.prefix);
-        let context = jetstream::new(client);
-        for (topic, max_len) in [
-            (Topic::Events, self.max_len),
-            (Topic::Quarantine, self.max_len),
-            (Topic::Commands, COMMAND_MAX_LEN),
-        ] {
-            let config = stream::Config {
-                name: names.stream(topic),
-                subjects: vec![names.wildcard(topic)],
-                max_messages_per_subject: max_len,
-                discard: stream::DiscardPolicy::Old,
-                storage: stream::StorageType::File,
-                num_replicas: self.replicas,
+        let log = NatsLog {
+            context: jetstream::new(client),
+            names: Arc::new(Names::new(&self.prefix)),
+            settings: Arc::new(StreamSettings {
+                max_len: self.max_len,
+                replicas: self.replicas,
                 duplicate_window: self.duplicate_window,
-                ..stream::Config::default()
-            };
-            context
-                .get_or_create_stream(config)
-                .await
-                .map_err(stream_error)?;
+            }),
+        };
+        for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
+            log.create(topic).await?;
         }
-        Ok(NatsLog {
-            context,
-            names: Arc::new(names),
-        })
+        Ok(log)
     }
 }
 
@@ -375,33 +460,13 @@ impl PartitionLog for NatsLog {
         records: &'a [Append<'a>],
     ) -> BoxFuture<'a, Result<Vec<u64>, StoreError>> {
         Box::pin(async move {
-            // Publish everything first, then wait for the acknowledgements:
-            // one round trip for the batch, not one per record.
-            let mut pending = Vec::with_capacity(records.len());
-            for record in records {
-                let mut headers = async_nats::HeaderMap::new();
-                if let Some(id) = record.id {
-                    headers.insert(async_nats::header::NATS_MESSAGE_ID, id);
+            match self.publish(topic, records).await {
+                Err(error) if error.kind() == PublishErrorKind::StreamNotFound => {
+                    self.create_again(topic).await?;
+                    self.publish(topic, records).await.map_err(publish_error)
                 }
-                if let Some(traceparent) = record.traceparent {
-                    headers.insert(TRACEPARENT, traceparent);
-                }
-                let ack = self
-                    .context
-                    .publish_with_headers(
-                        self.names.subject(topic, record.partition),
-                        headers,
-                        Bytes::copy_from_slice(record.data),
-                    )
-                    .await
-                    .map_err(publish_error)?;
-                pending.push(ack);
+                published => published.map_err(publish_error),
             }
-            let mut offsets = Vec::with_capacity(pending.len());
-            for ack in pending {
-                offsets.push(ack.await.map_err(unavailable)?.sequence);
-            }
-            Ok(offsets)
         })
     }
 
@@ -412,16 +477,14 @@ impl PartitionLog for NatsLog {
         from: Option<u64>,
     ) -> BoxFuture<'_, Result<Box<dyn LogReader>, StoreError>> {
         Box::pin(async move {
-            let config = consumer::pull::OrderedConfig {
-                filter_subject: self.names.subject(topic, partition),
-                deliver_policy: deliver_policy(from),
-                ..consumer::pull::OrderedConfig::default()
-            };
-            let consumer = self
-                .context
-                .create_consumer_on_stream(config, self.names.stream(topic))
-                .await
-                .map_err(unavailable)?;
+            let consumer = match self.consume(topic, partition, from).await {
+                Err(error) if consumer_is_missing_stream(&error) => {
+                    self.create_again(topic).await?;
+                    self.consume(topic, partition, from).await
+                }
+                consumer => consumer,
+            }
+            .map_err(unavailable)?;
             let messages = consumer.messages().await.map_err(unavailable)?;
             Ok(Box::new(Reader {
                 messages: Box::pin(messages),
@@ -436,11 +499,15 @@ impl PartitionLog for NatsLog {
     ) -> BoxFuture<'_, Result<Option<u64>, StoreError>> {
         Box::pin(async move {
             // Sequences are shared by the subjects of the stream.
-            let stream = self
-                .context
-                .get_stream(self.names.stream(topic))
-                .await
-                .map_err(unavailable)?;
+            let name = self.names.stream(topic);
+            let stream = match self.context.get_stream(&name).await {
+                Err(error) if stream_is_missing(&error) => {
+                    self.create_again(topic).await?;
+                    self.context.get_stream(&name).await
+                }
+                stream => stream,
+            }
+            .map_err(unavailable)?;
             Ok(Some(stream.cached_info().state.last_sequence + 1))
         })
     }
@@ -537,10 +604,25 @@ fn traceparent(headers: Option<&async_nats::HeaderMap>) -> Option<String> {
     Some(value.as_str().to_owned())
 }
 
+/// Whether looking for a stream failed because there is none.
+fn stream_is_missing(error: &GetStreamError) -> bool {
+    matches!(error.kind(), GetStreamErrorKind::JetStream(error) if is_missing(&error))
+}
+
+/// Whether a consumer could not be created because its stream is gone.
+fn consumer_is_missing_stream(error: &stream::ConsumerError) -> bool {
+    matches!(error.kind(), stream::ConsumerErrorKind::JetStream(error) if is_missing(&error))
+}
+
+/// Whether JetStream says that it has no such stream.
+fn is_missing(error: &jetstream::Error) -> bool {
+    error.error_code() == jetstream::ErrorCode::STREAM_NOT_FOUND
+}
+
 /// A failed publish as a store error: a message above the server's
 /// `max_payload` never goes through.
-fn publish_error(error: jetstream::context::PublishError) -> StoreError {
-    if error.kind() == jetstream::context::PublishErrorKind::MaxPayloadExceeded {
+fn publish_error(error: PublishError) -> StoreError {
+    if error.kind() == PublishErrorKind::MaxPayloadExceeded {
         return StoreError::new(
             StoreErrorKind::TooLarge,
             format!("nats: {error}; raise `max_payload`"),
