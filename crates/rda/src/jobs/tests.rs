@@ -128,6 +128,7 @@ fn setup_faulty(act: Act, options: JobOptions) -> (Setup, Arc<Faulty>) {
         heartbeat_fails: std::sync::atomic::AtomicBool::new(false),
         heartbeat_hangs: std::sync::atomic::AtomicBool::new(false),
         claim_hangs: std::sync::atomic::AtomicBool::new(false),
+        claim_fails: Mutex::new(None),
         complete_fails: std::sync::atomic::AtomicBool::new(false),
         completes_unanswered: std::sync::atomic::AtomicBool::new(false),
     });
@@ -149,8 +150,9 @@ fn setup_on(store: Store, clock: TestClock, act: Act, options: JobOptions) -> Se
 
 /// A queue that passes every call to `inner`, except that heartbeats can
 /// be made slow (on the clock), fail as if the store were unreachable, or
-/// never answer, as over a stalled connection, and that completing a job
-/// can fail before or after the store did it.
+/// never answer, as over a stalled connection, that claims can hang or
+/// fail, and that completing a job can fail before or after the store did
+/// it.
 struct Faulty {
     inner: Arc<dyn rda_store::QueueStore>,
     clock: TestClock,
@@ -158,6 +160,7 @@ struct Faulty {
     heartbeat_fails: std::sync::atomic::AtomicBool,
     heartbeat_hangs: std::sync::atomic::AtomicBool,
     claim_hangs: std::sync::atomic::AtomicBool,
+    claim_fails: Mutex<Option<rda_store::StoreErrorKind>>,
     complete_fails: std::sync::atomic::AtomicBool,
     completes_unanswered: std::sync::atomic::AtomicBool,
 }
@@ -193,6 +196,9 @@ mod faulty {
         ) -> BoxFuture<'a, Result<Vec<ClaimedJob>, StoreError>> {
             if self.claim_hangs.load(Ordering::Relaxed) {
                 return Box::pin(std::future::pending());
+            }
+            if let Some(kind) = *self.claim_fails.lock().unwrap() {
+                return Box::pin(async move { Err(StoreError::new(kind, "no claims today")) });
             }
             self.inner.claim(queue, worker, max, visibility)
         }
@@ -1152,6 +1158,63 @@ async fn a_claim_that_hangs_does_not_stop_renewals_or_the_shutdown() {
         .expect("the worker stops")
         .unwrap();
     assert_eq!(s.runs().len(), 1);
+}
+
+/// Notes the level of each warning and error.
+#[cfg(any(feature = "framework", feature = "telemetry"))]
+#[derive(Default)]
+struct Levels(Arc<Mutex<Vec<tracing::Level>>>);
+
+#[cfg(any(feature = "framework", feature = "telemetry"))]
+impl tracing::Subscriber for Levels {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= tracing::Level::WARN
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        self.0.lock().unwrap().push(*event.metadata().level());
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[cfg(any(feature = "framework", feature = "telemetry"))]
+#[test]
+fn a_worker_whose_claims_are_refused_logs_errors_and_goes_on() {
+    use rda_store::StoreErrorKind;
+
+    for (kind, level) in [
+        (StoreErrorKind::Unavailable, tracing::Level::WARN),
+        (StoreErrorKind::Invalid, tracing::Level::ERROR),
+    ] {
+        let levels = Levels::default();
+        let logged = Arc::clone(&levels.0);
+        crate::test_logs::with_default(levels, || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let (s, faulty) = setup_faulty(Act::Succeed, fast());
+                *faulty.claim_fails.lock().unwrap() = Some(kind);
+                let (_stop, _worker) = spawn(s.jobs.worker(test_http()));
+                s.jobs.enqueue_as::<Probe>("x".into()).await.unwrap();
+                s.clock.sleep(secs(5)).await;
+                assert!(s.runs().is_empty());
+                *faulty.claim_fails.lock().unwrap() = None;
+                s.clock.sleep(secs(60)).await;
+                assert_eq!(s.runs().len(), 1, "the job runs once claims work");
+            });
+        });
+        let logged = logged.lock().unwrap();
+        assert!(!logged.is_empty(), "{kind:?}");
+        assert!(logged.iter().all(|seen| *seen == level), "{logged:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

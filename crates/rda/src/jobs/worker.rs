@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use rda_base::error::RetryClass;
 use rda_base::metrics::{self, MetricsSink};
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock, Mono, Wall};
@@ -382,7 +383,13 @@ impl Worker {
                         let wait = Duration::from_secs(1)
                             .saturating_mul(1 << failures.min(6))
                             .min(self.poll_interval);
-                        tracing::warn!(%error, retry_in = ?wait, "could not claim jobs");
+                        if error.retry_class() == RetryClass::Never {
+                            // Goes on all the same: the cause can be put
+                            // right in the store while the bot runs.
+                            tracing::error!(%error, retry_in = ?wait, "could not claim jobs; this lasts until the cause is fixed: check the store's login, the rights of its account and that its tables or keys are intact");
+                        } else {
+                            tracing::warn!(%error, retry_in = ?wait, "could not claim jobs");
+                        }
                         wake = now + wait;
                     }
                 }
