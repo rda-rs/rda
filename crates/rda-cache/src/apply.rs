@@ -9,8 +9,8 @@ use rda_base::time::Wall;
 use rda_model::automod::AutoModerationRule;
 use rda_model::channel::{Channel, ChannelType, StageInstance, Thread};
 use rda_model::gateway::{
-    DispatchEvent, GatewayIntegration, GuildCreate, InviteCreate, Presence, Ready, ThreadListSync,
-    ThreadMembersUpdate,
+    ChannelPinsUpdate, DispatchEvent, GatewayIntegration, GuildCreate, InviteCreate, Presence,
+    Ready, ThreadListSync, ThreadMembersUpdate,
 };
 use rda_model::guild::{Guild, GuildChannel, SoundboardSound};
 use rda_model::id::{
@@ -118,6 +118,11 @@ impl Cache {
                             self.forget_channel_messages(thread);
                         }
                     });
+                }
+            }
+            DispatchEvent::ChannelPinsUpdate(pins) => {
+                if let Some(guild) = pins.guild_id {
+                    self.with_guild(guild, |cache| pins_update(cache, pins));
                 }
             }
             DispatchEvent::GuildRoleCreate(event) | DispatchEvent::GuildRoleUpdate(event) => {
@@ -1434,6 +1439,7 @@ fn refreshed_guild(event: &DispatchEvent, current_user: Option<UserId>) -> Optio
         | DispatchEvent::ChannelCreate(_)
         | DispatchEvent::ChannelUpdate(_)
         | DispatchEvent::ChannelDelete(_)
+        | DispatchEvent::ChannelPinsUpdate(_)
         | DispatchEvent::GuildRoleCreate(_)
         | DispatchEvent::GuildRoleUpdate(_)
         | DispatchEvent::GuildRoleDelete(_)
@@ -1472,6 +1478,31 @@ fn ordered_guild(event: &DispatchEvent) -> Option<GuildId> {
         | DispatchEvent::SubscriptionDelete(_) => None,
         _ => event.guild_id(),
     }
+}
+
+/// `CHANNEL_PINS_UPDATE` of a guild channel or thread: the time of its newest
+/// pin, none when no pin is left.
+// discord: developers/events/gateway-events.mdx, "Channel Pins Update".
+fn pins_update(cache: &GuildCache, pins: &ChannelPinsUpdate) {
+    let id = pins.channel_id;
+    if let Some(thread) = cache.threads.write().threads.get_mut(&id) {
+        Arc::make_mut(thread).last_pin_timestamp = pins.last_pin_timestamp;
+        return;
+    }
+    // Looked at first: a change copies the map of channels.
+    let structure = cache.structure();
+    if structure
+        .channel(id)
+        .and_then(CachedChannel::visible)
+        .is_none()
+    {
+        return;
+    }
+    cache.update(|structure| {
+        if let Some(CachedChannel::Visible(channel)) = structure.channels.get_mut(&id) {
+            Arc::make_mut(channel).last_pin_timestamp = pins.last_pin_timestamp;
+        }
+    });
 }
 
 /// `CHANNEL_UPDATE` of a guild channel, noticing visibility changes.

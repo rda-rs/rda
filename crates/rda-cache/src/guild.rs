@@ -653,11 +653,11 @@ impl GuildStructure {
     /// Channel `id` (visible or obfuscated), if the guild has it. Threads are
     /// not channels here.
     ///
-    /// A channel is as its last channel event described it. Discord sends
-    /// none for a message or a pin, so `last_message_id` and
-    /// `last_pin_timestamp` are older than the channel's newest message
-    /// and pin: note the time of each message event yourself, or fetch the
-    /// channel, to find out whether it is quiet.
+    /// A channel is as its last channel event described it, with the
+    /// `last_pin_timestamp` of the last `CHANNEL_PINS_UPDATE`. Discord sends
+    /// no channel event for a message, so `last_message_id` is older than the
+    /// channel's newest message: note the time of each message event
+    /// yourself, or fetch the channel, to find out whether it is quiet.
     // discord: developers/events/gateway-events.mdx, "Channel Update"
     // ("This is not sent when the field `last_message_id` is altered").
     pub fn channel(&self, id: ChannelId) -> Option<&CachedChannel> {
@@ -1090,7 +1090,8 @@ impl GuildCache {
     /// Active thread `id`, if the cache has it. Archived threads are kept
     /// only while Discord keeps sending them.
     ///
-    /// The thread is as its last thread event described it: new messages
+    /// The thread is as its last thread event described it, with the
+    /// `last_pin_timestamp` of the last `CHANNEL_PINS_UPDATE`: new messages
     /// change neither its `last_message_id` nor its message counts here.
     pub fn thread(&self, id: ChannelId) -> Option<Arc<Thread>> {
         self.threads.read().threads.get(&id).cloned()

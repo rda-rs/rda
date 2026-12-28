@@ -547,6 +547,53 @@ fn a_user_update_changes_the_bots_cached_user() {
 }
 
 #[test]
+fn pins_updates_move_the_time_of_the_newest_pin() {
+    let cache = bot_cache();
+    cache.apply(&event(
+        EventKind::ThreadCreate,
+        &thread_json(THREAD, 11, false),
+    ));
+    let pins = |id: u64, at: &str| {
+        event(
+            EventKind::ChannelPinsUpdate,
+            &format!(r#"{{"guild_id":"{GUILD}","channel_id":"{id}","last_pin_timestamp":{at}}}"#),
+        )
+    };
+    let pinned = |id: u64| {
+        let id = ChannelId::new(id).unwrap();
+        let guild = cache.guild(guild_id()).unwrap();
+        match guild.thread(id) {
+            Some(thread) => thread.last_pin_timestamp,
+            None => {
+                let structure = guild.structure();
+                let channel = structure.channel(id).and_then(CachedChannel::visible);
+                channel.unwrap().last_pin_timestamp
+            }
+        }
+    };
+    let version = || cache.guild(guild_id()).unwrap().version();
+    let time = "2026-01-02T03:04:05.678+00:00";
+    for id in [TEXT, THREAD] {
+        let before = version();
+        cache.apply(&pins(id, &format!("\"{time}\"")));
+        assert_eq!(pinned(id), Some(time.parse().unwrap()));
+        assert_ne!(version(), before, "an older fetch must not undo it");
+        // The last pin was removed.
+        cache.apply(&pins(id, "null"));
+        assert_eq!(pinned(id), None);
+    }
+
+    // A channel the bot cannot see stays without data.
+    cache.apply(&event(EventKind::ChannelUpdate, &channel(TEXT, 1 << 17)));
+    cache.apply(&pins(TEXT, &format!("\"{time}\"")));
+    let hidden = structure(&cache);
+    assert!(matches!(
+        hidden.channel(ChannelId::new(TEXT).unwrap()),
+        Some(CachedChannel::Obfuscated(_))
+    ));
+}
+
+#[test]
 fn a_member_update_keeps_the_fields_it_leaves_out() {
     let cache = bot_cache();
     let user = format!(
