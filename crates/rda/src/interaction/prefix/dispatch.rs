@@ -763,7 +763,10 @@ async fn delete_answers(
     {
         let messages = answers.iter().map(|(_, message)| *message);
         let body = rda_http::api::BulkDeleteMessagesRequest::new(messages);
-        match http.api().bulk_delete_messages(channel, body).await {
+        // discord: developers/resources/message.mdx, "Bulk Delete Messages":
+        // messages that do not exist are no error, so it is safe to repeat.
+        let request = http.api().bulk_delete_messages(channel, body).idempotent();
+        match request.await {
             Ok(_) => return,
             Err(error) => {
                 tracing::debug!(%error, "the answers to deleted commands are deleted one by one");
