@@ -3,8 +3,8 @@
 
 #![cfg(feature = "unstable-conformance")]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
@@ -260,10 +260,12 @@ async fn a_running_consumer_notices_that_the_log_was_deleted() {
     let _ = task.await;
 }
 
-/// Leases in memory that cannot be renewed while `down` is set.
+/// Leases in memory that cannot be renewed while `down` is set, and whose
+/// takes are answered `late`.
 struct Flaky {
     inner: Memory,
     down: AtomicBool,
+    late: Mutex<Duration>,
 }
 
 impl LeaseStore for Flaky {
@@ -273,7 +275,12 @@ impl LeaseStore for Flaky {
         owner: &'a str,
         ttl: Duration,
     ) -> BoxFuture<'a, Result<Option<Lease>, StoreError>> {
-        self.inner.acquire(key, owner, ttl)
+        Box::pin(async move {
+            let lease = self.inner.acquire(key, owner, ttl).await;
+            let late = *self.late.lock().unwrap();
+            clock().sleep(late).await;
+            lease
+        })
     }
 
     fn renew<'a>(
@@ -305,6 +312,7 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
     let leases = Arc::new(Flaky {
         inner: store.clone(),
         down: AtomicBool::new(false),
+        late: Mutex::default(),
     });
     let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
         .partitions(PARTITIONS)
@@ -333,6 +341,51 @@ async fn a_lapsed_lease_stops_the_rest_of_a_batch() {
     }
     leases.down.store(false, Ordering::SeqCst);
     assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 3);
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
+}
+
+/// A lease whose answer took long counts from the request: most of it is
+/// over when the consumer learns of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lease_answered_late_is_not_relied_on() {
+    let clock = clock();
+    let store = Memory::new(Arc::clone(&clock));
+    let leases = Arc::new(Flaky {
+        inner: store.clone(),
+        down: AtomicBool::new(true),
+        late: Mutex::new(Duration::from_millis(1_400)),
+    });
+    let broker = LogBroker::new(Arc::new(MemoryLog::new()), Arc::new(store), leases.clone())
+        .partitions(1)
+        .clock(Arc::clone(&clock));
+    broker
+        .publish(&[conformance::envelope(1, 1)])
+        .await
+        .expect("published");
+    let consumer = broker
+        .consumer("bot")
+        .name("a")
+        .lease_ttl(Duration::from_secs(2));
+    let stats = consumer.stats();
+    let (sender, mut receiver) = Deliveries::channel(1);
+    let cancel = Cancellation::new();
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+
+    // Taken at 0 s, known at 1.4 s: past the 1.2 s it may be relied on.
+    tokio::select! {
+        delivery = receiver.recv() => panic!(
+            "event {:?} was handed out on a lease that may have run out",
+            delivery.map(|delivery| delivery.envelope.seq)
+        ),
+        () = clock.sleep(Duration::from_millis(2_200)) => {}
+    }
+    assert_eq!(stats.fenced(), 1);
+    // The store is well again: the partition is renewed or taken anew.
+    *leases.late.lock().unwrap() = Duration::ZERO;
+    leases.down.store(false, Ordering::SeqCst);
+    assert_eq!(next(&mut receiver, &clock).await.envelope.seq, 1);
     cancel.cancel();
     drop(receiver);
     let _ = task.await;

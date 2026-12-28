@@ -277,6 +277,9 @@ pub struct RedisConsumer {
     /// Whether lease renewals fail, to test self-fencing.
     #[cfg(test)]
     fail_renewals: Arc<std::sync::atomic::AtomicBool>,
+    /// How many milliseconds late a taken lease is answered.
+    #[cfg(test)]
+    late_leases: Arc<AtomicU64>,
     /// Holds a read back before it is sent, to test reads that are still
     /// outstanding when partitions move.
     #[cfg(test)]
@@ -323,6 +326,8 @@ impl RedisConsumer {
             fail_acks: Arc::default(),
             #[cfg(test)]
             fail_renewals: Arc::default(),
+            #[cfg(test)]
+            late_leases: Arc::default(),
             #[cfg(test)]
             read_gate: Arc::default(),
         }
@@ -490,9 +495,10 @@ struct Held {
     /// Whether this consumer's own pending entries must be read again: an
     /// acknowledgement failed, so handled events may still be pending.
     recheck: bool,
-    /// When the lease was last taken or renewed. Past 0.6 of the TTL
-    /// without a renewal, the partition is not read (self-fencing): another
-    /// consumer may take it once the lease runs out.
+    /// When the lease was last asked for, by taking or renewing it. Past
+    /// 0.6 of the TTL without a renewal, the partition is not read
+    /// (self-fencing): another consumer may take it once the lease runs
+    /// out.
     renewed: Mono,
     /// Whether the partition is fenced now (counted once per fencing).
     fenced: bool,
@@ -946,9 +952,18 @@ impl Run {
             if self.held().contains_key(&partition) {
                 continue;
             }
+            // Before the call, like a renewal: the lease runs from some time
+            // before the answer, which can take long.
+            let asked = self.clock.mono();
             let lease = store
                 .acquire(&self.lease_key(partition), &self.name, ttl)
                 .await?;
+            #[cfg(test)]
+            self.clock
+                .sleep(Duration::from_millis(
+                    self.config.late_leases.load(Ordering::Acquire),
+                ))
+                .await;
             if let Some(lease) = lease {
                 tracing::debug!(partition, fence = lease.fence, "took a broker partition");
                 let now = self.clock.mono();
@@ -962,7 +977,7 @@ impl Run {
                         claimed: false,
                         claim_at: now,
                         recheck: false,
-                        renewed: now,
+                        renewed: asked,
                         fenced: false,
                         warm: self.config.hooks.is_none(),
                         warming: false,
@@ -2265,6 +2280,58 @@ mod tests {
             "a fenced partition is not read"
         );
         // Renewed again: reading resumes.
+        fail.store(false, Ordering::Release);
+        let delivery = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
+        assert_eq!(delivery.envelope.seq, 1);
+        drop(delivery);
+        eventually(|| stats.acknowledged() == 1).await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        delete(&store, &prefix).await;
+    }
+
+    /// A lease whose answer took long counts from the request: most of it
+    /// is over when the consumer learns of it.
+    #[tokio::test]
+    async fn a_lease_answered_late_is_not_relied_on() {
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let clock = RealClock::new();
+        let prefix = format!(
+            "rda-test:broker-late:{}:",
+            rda_base::time::Clock::wall(&clock).as_unix_millis()
+        );
+        let store = RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        let raw = Bytes::from_static(br#"{"op":0,"s":1,"t":"TYPING_START","d":{}}"#);
+        let envelope = EventEnvelope::new(0, "s", 1, 1, 0, "TYPING_START", raw, Wall::UNIX_EPOCH);
+        broker.publish(&[envelope]).await.unwrap();
+        let consumer = broker
+            .consumer("bot")
+            .name("a")
+            .lease_ttl(Duration::from_secs(3))
+            .poll(Duration::from_millis(50));
+        let stats = consumer.stats();
+        let fail = Arc::clone(&consumer.fail_renewals);
+        let late = Arc::clone(&consumer.late_leases);
+        // Known at 2 s, past the 1.8 s the lease may be relied on.
+        fail.store(true, Ordering::Release);
+        late.store(2_000, Ordering::Release);
+        let (deliveries, mut received) = Deliveries::channel(8);
+        let cancel = Cancellation::new();
+        let task = tokio::spawn({
+            let cancel = cancel.clone();
+            async move { Box::new(consumer).run(deliveries, cancel).await }
+        });
+        eventually(|| stats.fenced() == 1).await;
+        assert_eq!(stats.delivered(), 0, "nothing is read on a late lease");
+        // Renewed or taken anew: reading starts.
+        late.store(0, Ordering::Release);
         fail.store(false, Ordering::Release);
         let delivery = timeout(LIMIT, received.recv()).await.unwrap().unwrap();
         assert_eq!(delivery.envelope.seq, 1);

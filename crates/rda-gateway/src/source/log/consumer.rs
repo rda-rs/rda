@@ -431,7 +431,7 @@ struct Part {
     partition: u32,
     fence: u64,
     lease: Mutex<Lease>,
-    /// When the lease was last taken or renewed.
+    /// When the lease was last asked for, by taking or renewing it.
     renewed: Mutex<Mono>,
     /// Set when the partition belongs to another member now.
     leaving: Mutex<Option<Mono>>,
@@ -725,6 +725,9 @@ impl Run {
             if self.held().contains_key(&partition) {
                 continue;
             }
+            // Before the call, like a renewal: the lease runs from some time
+            // before the answer, which can take long.
+            let asked = self.clock.mono();
             let lease = self
                 .broker()
                 .leases
@@ -736,7 +739,7 @@ impl Run {
                 partition,
                 fence: lease.fence,
                 lease: Mutex::new(lease),
-                renewed: Mutex::new(self.clock.mono()),
+                renewed: Mutex::new(asked),
                 leaving: Mutex::default(),
                 fenced: AtomicBool::new(false),
                 lost: AtomicBool::new(false),
