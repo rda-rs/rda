@@ -86,7 +86,8 @@ example with more context) goes on like `propagate`.
 
 A handler that fails with an error of its own, or panics, is logged, and
 the original error goes on to the next handler, so a bug in an error
-handler never leaves the user without an answer. Rejections by the
+handler never leaves the user without an answer. One that returns `Ok`
+without answering gives them a short note. Rejections by the
 command's own guards (missing permissions, a failed check, a cooldown)
 are errors like any other and pass the same chain; `ctx.error().kind()`
 tells them apart. Prefix uses of a hybrid command go through the same

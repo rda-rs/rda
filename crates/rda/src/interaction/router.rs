@@ -355,7 +355,9 @@ impl ErrorCtx {
 /// async closures and functions taking an [`ErrorCtx`] and returning
 /// [`Result`].
 ///
-/// Returning `Ok` ends the error chain. Returning
+/// Returning `Ok` ends the error chain. A handler that does so without an
+/// answer, such as one that only writes to the log, does not leave the user
+/// waiting: they get a short note that the interaction failed. Returning
 /// [`ErrorCtx::propagate`] hands the error to the next error handler, and
 /// after the last one to the default presentation. Any other error, and a
 /// panic, is logged as a failure of the error handler, and the original
@@ -2264,41 +2266,12 @@ impl InteractionHandler for Router {
                     )))
                 }
             };
-            match result {
-                Ok(()) => {
-                    // Only a command and a form it opened show that no
-                    // answer came; a task the handler started may still
-                    // send it.
-                    if core.message_id.is_none()
-                        && !autocomplete
-                        && this_use.may_still_answer()
-                        && (responder.is_unanswered().await
-                            || this_use.unanswered_submission().await.is_some())
-                    {
-                        if !responder.is_armed() {
-                            responder.arm_auto_defer(responder.is_ephemeral_by_default());
-                        }
-                        let tracker = responder.tracker().clone();
-                        let (responder, shown) = (responder.clone(), shown.clone());
-                        let notices = Arc::clone(&notices);
-                        drop(tracker.spawn(async move {
-                            let ended = std::pin::pin!(this_use.tasks_ended());
-                            if let Some(deadline) = &deadline {
-                                let _ = before(ended, clock.sleep_until(deadline.at)).await;
-                            } else {
-                                ended.await;
-                            }
-                            if this_use.settle(&responder, &translator).await {
-                                notices.no_answer(&shown);
-                            }
-                        }));
-                    } else if this_use.settle(&responder, &translator).await {
-                        notices.no_answer(&shown);
-                    }
-                }
+            let ending = match result {
+                Ok(()) => Ending::Fine,
                 Err(error) => {
                     crate::observe::handler_error(&http, &label, &error);
                     log_handler_error(Some(&shown), &error);
+                    let mut ending = Ending::of(&error);
                     // The user waits where they sent the form, if the
                     // handler got that far.
                     let submission = this_use.unanswered_submission().await;
@@ -2316,6 +2289,7 @@ impl InteractionHandler for Router {
                         && !autocomplete
                     {
                         present(answer, &error, &translator).await;
+                        ending = ending.presented();
                     }
                     if let Some(submission) = submission
                         && submission.is_unanswered().await
@@ -2323,7 +2297,38 @@ impl InteractionHandler for Router {
                         // Nothing was to be told; the form still has to close.
                         submission.dismiss().await;
                     }
+                    ending
                 }
+            };
+            // Only a command and a form it opened show that no answer came;
+            // a task the handler started may still send it.
+            if core.message_id.is_none()
+                && !autocomplete
+                && this_use.may_still_answer()
+                && (responder.is_unanswered().await
+                    || this_use.unanswered_submission().await.is_some())
+            {
+                if !responder.is_armed() {
+                    responder.arm_auto_defer(responder.is_ephemeral_by_default());
+                }
+                let tracker = responder.tracker().clone();
+                let (responder, shown) = (responder.clone(), shown.clone());
+                let notices = Arc::clone(&notices);
+                drop(tracker.spawn(async move {
+                    let ended = std::pin::pin!(this_use.tasks_ended());
+                    if let Some(deadline) = &deadline {
+                        let _ = before(ended, clock.sleep_until(deadline.at)).await;
+                    } else {
+                        ended.await;
+                    }
+                    ending
+                        .settle(&this_use, &responder, &translator, &notices, &shown)
+                        .await;
+                }));
+            } else {
+                ending
+                    .settle(&this_use, &responder, &translator, &notices, &shown)
+                    .await;
             }
             notices.first_answer(&shown, &responder);
         })
@@ -2371,6 +2376,7 @@ impl InteractionHandler for Router {
             };
             crate::observe::handler_error(responder.http(), "view", &error);
             log_handler_error(Some(label), &error);
+            let mut ending = Ending::of(&error);
             let source = ErrorSource::Interaction {
                 core,
                 responder: responder.clone(),
@@ -2380,7 +2386,11 @@ impl InteractionHandler for Router {
                 run_error_handlers(&error_handlers, error, &source, &translator).await
             {
                 present(&responder, &error, &translator).await;
+                ending = ending.presented();
             }
+            ending
+                .settle_one(&responder, &translator, &notices, label)
+                .await;
         })
     }
 
@@ -2411,6 +2421,7 @@ impl InteractionHandler for Router {
             states: interaction.states.clone(),
         };
         let responder = interaction.responder;
+        let notices = Arc::clone(&self.notices);
         Box::pin(async move {
             let went_on = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&went_on);
@@ -2445,13 +2456,104 @@ impl InteractionHandler for Router {
             if went_on {
                 return;
             }
+            let mut ending = Ending::of(&error);
             if let Some(error) =
                 run_error_handlers(&error_handlers, error, &source, &translator).await
                 && !autocomplete
             {
                 present(&responder, &error, &translator).await;
+                ending = ending.presented();
             }
+            ending
+                .settle_one(&responder, &translator, &notices, "interaction middleware")
+                .await;
         })
+    }
+}
+
+/// How the handler of an interaction ended, which decides what the user is
+/// told when nobody answered.
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    /// It returned `Ok`.
+    Fine,
+    /// With an error that is nothing to tell: the user did not answer a
+    /// wait in time, saw a note already, or cannot be told any more.
+    Quiet,
+    /// With another error, which an error handler took: it answers, unless
+    /// it forgot to.
+    Failed,
+    /// With another error, which the default presentation told the user.
+    Told,
+}
+
+impl Ending {
+    fn of(error: &Error) -> Self {
+        if error.is_shown()
+            || matches!(
+                error.kind(),
+                ErrorKind::InteractionExpired | ErrorKind::WaitTimedOut
+            )
+        {
+            Self::Quiet
+        } else {
+            Self::Failed
+        }
+    }
+
+    /// The ending once the default presentation got the error.
+    fn presented(self) -> Self {
+        match self {
+            Self::Failed => Self::Told,
+            other => other,
+        }
+    }
+
+    /// Resolves what is still without an answer once nothing can answer it
+    /// any more: the interaction, and the form its handler waited for.
+    async fn settle(
+        self,
+        this_use: &super::one_use::OneUse,
+        responder: &Responder,
+        translator: &Translator,
+        notices: &Notices,
+        handler: &str,
+    ) {
+        match self {
+            Self::Fine => {
+                if this_use.settle(responder, translator).await {
+                    notices.no_answer(handler);
+                }
+            }
+            Self::Quiet => {
+                this_use.settle(responder, translator).await;
+            }
+            Self::Failed | Self::Told => {
+                self.settle_one(responder, translator, notices, handler)
+                    .await;
+            }
+        }
+    }
+
+    /// Like [`settle`](Self::settle), for an interaction without a form.
+    async fn settle_one(
+        self,
+        responder: &Responder,
+        translator: &Translator,
+        notices: &Notices,
+        handler: &str,
+    ) {
+        match self {
+            Self::Failed => {
+                if responder.answer_failure(translator).await {
+                    notices.error_not_answered(handler);
+                }
+            }
+            Self::Fine | Self::Quiet => {
+                responder.answer_missing(translator).await;
+            }
+            Self::Told => {}
+        }
     }
 }
 

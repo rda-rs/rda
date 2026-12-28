@@ -21,6 +21,7 @@ use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 use rda_test::mock::{MockDiscord, MockResponse};
 
 const CALLBACK: &str = "/interactions/{interaction_id}/{interaction_token}/callback";
+const ORIGINAL: &str = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
 
 fn command(clock: &dyn Clock, name: &str) -> InteractionFrame {
     frame(
@@ -179,6 +180,38 @@ async fn the_error_handler_can_answer_or_propagate() {
             .await
             .contains("custom")
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_handler_that_only_logs_leaves_nobody_waiting() {
+    async fn deferred(interaction: IncomingInteraction) -> Result {
+        interaction.responder.defer(true).await?;
+        parse(interaction).await
+    }
+    let setup = setup(|router| {
+        router
+            .command("parse", parse)
+            .command("deferred", deferred)
+            .component("vote:", parse)
+            .on_error(|_: ErrorCtx| async { Ok(()) })
+    });
+    let edited = MockResponse::json(200, r#"{"id": "9", "channel_id": "10"}"#);
+    setup
+        .discord
+        .respond_always(Method::Patch, ORIGINAL, edited);
+    let clock = Arc::clone(&setup.clock);
+
+    let at_once = setup.send(command(&*clock, "parse")).await;
+    assert!(at_once.contains("Something went wrong"), "{at_once}");
+    let clicked = setup.send(click(&*clock, "vote:yes")).await;
+    assert!(clicked.contains("Something went wrong"), "{clicked}");
+
+    let placeholder = setup.send(command(&*clock, "deferred")).await;
+    assert!(placeholder.contains(r#""type":5"#), "{placeholder}");
+    let edits = setup.discord.calls_to(Method::Patch, ORIGINAL);
+    assert_eq!(edits.len(), 1, "the placeholder is filled");
+    let edit = String::from_utf8(edits[0].body.to_vec()).unwrap();
+    assert!(edit.contains("Something went wrong"), "{edit}");
 }
 
 #[tokio::test(start_paused = true)]

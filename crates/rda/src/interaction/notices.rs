@@ -88,6 +88,19 @@ impl Notices {
         }
     }
 
+    /// Logs that `handler` failed and that the error handler which took its
+    /// error returned without an answer.
+    pub(crate) fn error_not_answered(&self, handler: &str) {
+        const TEXT: &str = "an error handler returned `Ok` without answering, so the user got a \
+             note that the interaction failed; answer with `ctx.reply(..)` or \
+             `ctx.reply_default()`, or return `ctx.propagate()`";
+        if self.is_first(Kind::NoAnswer, handler) {
+            warn(handler, None, TEXT);
+        } else {
+            tracing::debug!(handler, "{TEXT}");
+        }
+    }
+
     /// Logs that no handler is registered for the interaction `core`.
     ///
     /// An unknown command is a mistake or an old deployment, so it is a

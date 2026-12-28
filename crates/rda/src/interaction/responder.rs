@@ -1146,11 +1146,12 @@ impl Responder {
     }
 
     /// Tells the user that handling failed, if they were told nothing yet:
-    /// called after the handler panicked or timed out. Autocomplete
-    /// requests are left alone (choices are the only possible answer).
-    pub(crate) async fn answer_failure(&self, translator: &crate::texts::Translator) {
+    /// called after the handler panicked or timed out, or when no error
+    /// handler answered. Autocomplete requests are left alone (choices are
+    /// the only possible answer). Returns whether the answer was missing.
+    pub(crate) async fn answer_failure(&self, translator: &crate::texts::Translator) -> bool {
         if self.inner.target.kind == InteractionKind::Autocomplete {
-            return;
+            return false;
         }
         let state = self.state().await;
         if matches!(
@@ -1163,7 +1164,9 @@ impl Responder {
             if let Err(error) = self.reply(reply).await {
                 tracing::debug!(%error, "the note about a failed handler could not be sent");
             }
+            return true;
         }
+        false
     }
 
     /// Resolves an interaction its handler returned from without
