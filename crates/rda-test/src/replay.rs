@@ -145,11 +145,11 @@ impl Replay {
             .build()
             .unwrap_or_else(|error| panic!("the client under replay does not build: {error}"));
         let stop = Cancellation::new();
-        let running = tokio::spawn({
+        let mut running = tokio::spawn({
             let (client, stop) = (client.clone(), stop.clone());
             async move { rda::__private::serve_client(&client, http, tracker, stop.cancelled()).await }
         });
-        let deliveries = take(&deliveries, &running).await;
+        let deliveries = take(&deliveries, &mut running).await;
 
         let mut now = Duration::ZERO;
         let mut sessions = ShardSessions::default();
@@ -208,9 +208,7 @@ impl Replay {
         if stopped_early {
             panic!(
                 "the client stopped before the replay ended: {}",
-                result
-                    .err()
-                    .map_or_else(|| "no error".to_owned(), |error| error.to_string())
+                why(result)
             );
         }
         ReplayReport {
@@ -244,20 +242,30 @@ impl ShardSessions {
     }
 }
 
+/// Why a client stopped that nobody had told to.
+fn why(result: rda::Result) -> String {
+    result
+        .err()
+        .map_or_else(|| "no error".to_owned(), |error| error.to_string())
+}
+
 /// Waits (in scheduler turns, without moving time) for the source to hand
 /// over its deliveries.
 async fn take(
     slot: &Arc<Mutex<Option<Deliveries>>>,
-    running: &tokio::task::JoinHandle<rda::Result>,
+    running: &mut tokio::task::JoinHandle<rda::Result>,
 ) -> Deliveries {
     for _ in 0..MAX_TURNS * 10 {
         if let Some(deliveries) = slot.lock().unwrap_or_else(PoisonError::into_inner).take() {
             return deliveries;
         }
-        assert!(
-            !running.is_finished(),
-            "the client stopped while starting; did the recording answer its startup calls?"
-        );
+        if running.is_finished() {
+            let result = running.await.expect("the client task does not panic");
+            panic!(
+                "the client stopped while starting: {}; did the recording answer its startup calls?",
+                why(result)
+            );
+        }
         tokio::task::yield_now().await;
     }
     panic!("the client under replay did not start");
@@ -323,6 +331,10 @@ pub struct ReplayedCall {
     pub method: Method,
     /// The route template; `None` when the path matched no route.
     pub route: Option<&'static str>,
+    /// The path that was called, without `/api/v10` and the query string.
+    /// It has the IDs and tokens that the route template leaves out, as the
+    /// recording gave them to the bot.
+    pub path: String,
     /// The query string, if any.
     pub query: Option<String>,
     /// The request body, with the recording-independent redaction rules
@@ -397,6 +409,7 @@ impl ReplayTransport {
         state.calls.push(ReplayedCall {
             method,
             route,
+            path: path.to_owned(),
             query: request.uri().query().map(str::to_owned),
             body: stable_body(request.body(), keep_content),
             raw_body: request.body().clone(),
@@ -667,7 +680,7 @@ impl ReplayReport {
                 }
                 None => differences.push(RestDifference::Unexpected {
                     method: call.method,
-                    route,
+                    route: call.route.unwrap_or(&call.path).to_owned(),
                     body: call.body.clone(),
                 }),
             }

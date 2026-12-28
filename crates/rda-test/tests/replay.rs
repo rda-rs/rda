@@ -341,6 +341,46 @@ async fn handlers_run_at_the_recorded_times() {
 }
 
 #[tokio::test(start_paused = true)]
+#[should_panic(expected = "the client stopped while starting: reading the application")]
+async fn a_client_that_cannot_start_says_why() {
+    let header =
+        r#"{"format":"rda-recording","version":1,"started_at":1767225600000,"keep_content":false}"#;
+    let recording = Recording::parse(header).unwrap();
+    Replay::new(recording).run(bot("echo")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_to_an_unknown_route_is_listed_by_its_path() {
+    let lines = [
+        r#"{"format":"rda-recording","version":1,"started_at":1767225600000,"keep_content":false}"#
+            .to_owned(),
+        format!(
+            r#"{{"at":0,"kind":"rest","method":"GET","route":"/applications/@me","request":null,"status":200,"response":{{"json":{}}}}}"#,
+            APPLICATION.replace('\n', " ")
+        ),
+        format!(
+            r#"{{"at":250,"kind":"gateway","shard":0,"frame":{{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{}}}}}"#,
+            message("1043456789012345605", "xxxxx").replace('\n', " ")
+        ),
+    ];
+    let recording = Recording::parse(&lines.join("\n")).unwrap();
+    let builder = Client::builder(Token::new(TOKEN).unwrap()).on(
+        |_: MessageCreate, ctx: EventCtx| async move {
+            let _ = ctx.http().raw(Method::Post, "/channels/7/new-thing").await;
+            Ok(())
+        },
+    );
+    let report = Replay::new(recording).run(builder).await;
+    assert_eq!(report.calls().last().unwrap().path, "/channels/7/new-thing");
+    let differences = report.differences();
+    assert_eq!(differences.len(), 1, "{differences:#?}");
+    assert_eq!(
+        differences[0].to_string(),
+        "+ POST /channels/7/new-thing (made now, not recorded) <no body>"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_invalidated_session_replays_as_a_new_session() {
     let ready = r#"{"v":10,"session_id":"s","resume_gateway_url":"wss://gateway.example","guilds":[],"user":{"id":"1","username":"bot","discriminator":"0","global_name":null,"avatar":null},"application":{"id":"1","flags":0},"shard":[0,1]}"#;
     let lines = [
