@@ -33,8 +33,8 @@ use rda_model::permissions::preflight::ChannelAction;
 use rda_model::str::Str;
 
 use super::{
-    BULK_DELETE_MAX, ForumTagDraft, Gate, bulk_delete_cutoff, outgoing_of, run_outgoing,
-    whole_seconds,
+    BULK_DELETE_MAX, BulkOutcome, ForumTagDraft, Gate, bulk_delete_cutoff, outgoing_of,
+    run_outgoing, whole_seconds,
 };
 use crate::error::{Error, Result};
 use crate::ext::AsHttp;
@@ -124,8 +124,9 @@ const PURGE_SCAN: usize = 1000;
 
 /// Deletes recent messages of a channel, from
 /// [`ChannelIdExt::purge`](super::ChannelIdExt::purge); await it for how
-/// many were deleted, or call [`messages`](Self::messages) for the messages
-/// themselves.
+/// many were deleted, call [`messages`](Self::messages) for the messages
+/// themselves, or [`outcome`](Self::outcome) to learn also what a purge that
+/// failed halfway has deleted.
 ///
 /// # Examples
 ///
@@ -264,6 +265,52 @@ impl Purge {
         Box::pin(self.run())
     }
 
+    /// Deletes the messages like awaiting the builder does, and returns
+    /// those that were deleted and those that were not, both newest first.
+    ///
+    /// A purge of more than 100 messages takes several requests. When a later
+    /// one fails, awaiting the builder or [`messages`](Self::messages) gives
+    /// only the error; this tells what is gone already. The purge stops at
+    /// the failure: the messages that are left count as
+    /// [`failed`](BulkOutcome::failed), and the error is logged. A message
+    /// somebody else deleted meanwhile is in neither list, as far as Discord
+    /// tells.
+    ///
+    /// # Errors
+    ///
+    /// Those of awaiting the [`Purge`], when nothing was deleted before the
+    /// failure.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, channel: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let purged = channel.purge(&ctx, 500).outcome().await?;
+    /// let mut text = format!("Deleted {} messages.", purged.ok.len());
+    /// if !purged.failed.is_empty() {
+    ///     text += &format!(" {} are left, try again later.", purged.failed.len());
+    /// }
+    /// ctx.reply(text).ephemeral().await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn outcome(self) -> BoxFuture<'static, Result<BulkOutcome<Message>>> {
+        Box::pin(async move {
+            let channel = self.channel;
+            let (outcome, error) = self.sweep().await?;
+            match error {
+                Some(error) if outcome.ok.is_empty() => Err(error),
+                Some(error) => {
+                    // An error would hide what is deleted already.
+                    tracing::warn!(%channel, left = outcome.failed.len(), %error, "a purge stopped before every message was deleted");
+                    Ok(outcome)
+                }
+                None => Ok(outcome),
+            }
+        })
+    }
+
     /// The messages that would be deleted, newest first, without deleting
     /// any: to ask "Delete 340 messages?" first, or to say why there are
     /// none. Delete them afterwards with
@@ -357,16 +404,37 @@ impl Purge {
     }
 
     async fn run(self) -> Result<Vec<Message>> {
+        match self.sweep().await? {
+            (_, Some(error)) => Err(error),
+            (outcome, None) => Ok(outcome.ok),
+        }
+    }
+
+    /// Finds the messages and deletes them, up to the first failure, which
+    /// comes with what was done before it.
+    async fn sweep(self) -> Result<(BulkOutcome<Message>, Option<Error>)> {
+        let mut outcome = BulkOutcome::default();
         if self.count == 0 {
-            return Ok(Vec::new());
+            return Ok((outcome, None));
         }
         self.check()?;
-        let mut found = self.find().await?;
-        let ids: Vec<MessageId> = found.iter().map(|message| message.id).collect();
-        let reason = self.reason.as_deref();
-        let gone = delete_recent(&self.http, self.channel, &ids, reason).await?;
-        found.retain(|message| !gone.contains(&message.id));
-        Ok(found)
+        let mut batch = self.find().await?;
+        while !batch.is_empty() {
+            let rest = batch.split_off(batch.len().min(BULK_DELETE_MAX));
+            let ids: Vec<MessageId> = batch.iter().map(|message| message.id).collect();
+            let reason = self.reason.as_deref();
+            match delete_batch(&self.http, self.channel, &ids, reason).await {
+                Ok(true) => outcome.ok.append(&mut batch),
+                Ok(false) => {}
+                Err(error) => {
+                    outcome.failed = batch;
+                    outcome.failed.extend(rest);
+                    return Ok((outcome, Some(error)));
+                }
+            }
+            batch = rest;
+        }
+        Ok((outcome, None))
     }
 }
 
@@ -391,34 +459,41 @@ pub(super) async fn delete_one(
     }
 }
 
-/// Deletes `messages`, none older than two weeks, 100 per request. Returns
-/// those that were gone already, as far as Discord tells: for a message
-/// deleted on its own, not in bulk.
+/// Deletes `messages`, none older than two weeks, 100 per request.
 pub(super) async fn delete_recent(
     http: &Http,
     channel: ChannelId,
     messages: &[MessageId],
     reason: Option<&str>,
-) -> Result<Vec<MessageId>> {
-    let mut gone = Vec::new();
+) -> Result {
     for batch in messages.chunks(BULK_DELETE_MAX) {
-        if let [single] = batch {
-            if !delete_one(http, channel, *single, reason).await? {
-                gone.push(*single);
-            }
-            continue;
-        }
-        let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
-        // discord: developers/resources/message.mdx, "Bulk Delete Messages":
-        // messages that do not exist are no error, so after a failure the
-        // same request is safe to send again.
-        let mut request = http.api().bulk_delete_messages(channel, body).idempotent();
-        if let Some(reason) = reason {
-            request = request.reason(reason);
-        }
-        request.await?;
+        delete_batch(http, channel, batch, reason).await?;
     }
-    Ok(gone)
+    Ok(())
+}
+
+/// Deletes 1 to 100 messages, none older than two weeks, with one request.
+/// Returns whether there was something to delete, as far as Discord tells:
+/// false only for a single message that was gone already.
+async fn delete_batch(
+    http: &Http,
+    channel: ChannelId,
+    batch: &[MessageId],
+    reason: Option<&str>,
+) -> Result<bool> {
+    if let [single] = batch {
+        return delete_one(http, channel, *single, reason).await;
+    }
+    let body = BulkDeleteMessagesRequest::new(batch.iter().copied());
+    // discord: developers/resources/message.mdx, "Bulk Delete Messages":
+    // messages that do not exist are no error, so after a failure the
+    // same request is safe to send again.
+    let mut request = http.api().bulk_delete_messages(channel, body).idempotent();
+    if let Some(reason) = reason {
+        request = request.reason(reason);
+    }
+    request.await?;
+    Ok(true)
 }
 
 impl fmt::Debug for Purge {

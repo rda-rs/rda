@@ -3525,7 +3525,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// # Errors
     ///
     /// The first other failure, such as a missing permission; who was moved
-    /// before stays moved.
+    /// before stays moved. [`MoveMembers::outcome`] tells who that is.
     ///
     /// # Examples
     ///
@@ -6051,7 +6051,8 @@ const DELETE_MESSAGES_MAX: Duration = Duration::from_secs(604_800);
 const DELETE_MESSAGES_TOO_LONG: &str = "A ban deletes messages of at most the last 7 days.";
 
 /// What a bulk operation did: the items it handled and those it could
-/// not. Returned by [`GuildIdExt::bulk_ban`].
+/// not. Returned by [`GuildIdExt::bulk_ban`], [`Purge::outcome`] and
+/// [`MoveMembers::outcome`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BulkOutcome<T> {

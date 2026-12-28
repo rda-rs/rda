@@ -13,8 +13,8 @@ use rda_model::id::{ChannelId, GuildId, MessageId, UserId};
 use rda_model::permissions::Permissions;
 use rda_model::permissions::preflight::ChannelAction;
 
-use super::{EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff, channels};
-use crate::error::Result;
+use super::{BulkOutcome, EditMember, Gate, MessageRef, PIN, bulk_delete_cutoff, channels};
+use crate::error::{Error, Result};
 
 /// The deletion of a message, from
 /// [`MessageExt::delete`](super::MessageExt::delete); await it to delete the
@@ -244,7 +244,8 @@ impl IntoFuture for BulkDelete {
 
 /// Moving several members to another voice channel, from
 /// [`GuildIdExt::move_members`](super::GuildIdExt::move_members); await it to
-/// move them.
+/// move them, or call [`outcome`](Self::outcome) to learn also who was not
+/// moved.
 #[must_use = "nobody is moved until it is awaited"]
 pub struct MoveMembers {
     http: Http,
@@ -280,6 +281,85 @@ impl MoveMembers {
     }
 }
 
+impl MoveMembers {
+    /// Moves the members like awaiting the builder does, and returns who was
+    /// moved and who was not, both in the order given.
+    ///
+    /// Those who are in no voice channel or not in the server count as
+    /// [`failed`](BulkOutcome::failed). When a request fails for another
+    /// reason, awaiting the builder gives only the error; this tells who was
+    /// moved already. It stops at the failure: everybody who is left counts
+    /// as failed, and the error is logged.
+    ///
+    /// # Errors
+    ///
+    /// Those of awaiting the [`MoveMembers`], when nobody was moved before
+    /// the failure.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn run(ctx: rda::interaction::ctx::Ctx, team: Vec<rda::model::id::UserId>, stage: rda::model::id::ChannelId) -> rda::Result {
+    /// use rda::prelude::*;
+    ///
+    /// let moved = ctx.guild_id()?.move_members(&ctx, team, stage).outcome().await?;
+    /// for user in &moved.failed {
+    ///     println!("{user} is not on the stage");
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn outcome(self) -> BoxFuture<'static, Result<BulkOutcome<UserId>>> {
+        Box::pin(async move {
+            let guild = self.guild;
+            let (outcome, error) = self.move_all().await;
+            match error {
+                Some(error) if outcome.ok.is_empty() => Err(error),
+                Some(error) => {
+                    // An error would hide who was moved already.
+                    tracing::warn!(%guild, failed = outcome.failed.len(), %error, "moving members stopped before everybody was moved");
+                    Ok(outcome)
+                }
+                None => Ok(outcome),
+            }
+        })
+    }
+
+    /// Moves the members up to the first failure that is not about a single
+    /// one, which comes with what was done before it.
+    async fn move_all(self) -> (BulkOutcome<UserId>, Option<Error>) {
+        let mut outcome = BulkOutcome::default();
+        let mut users = self.users.into_iter();
+        while let Some(user) = users.next() {
+            let mut request =
+                EditMember::new(self.http.clone(), self.gate.clone(), self.guild, user)
+                    .move_to(self.channel);
+            if let Some(reason) = &self.reason {
+                request = request.reason(reason);
+            }
+            match request.await {
+                Ok(_) => outcome.ok.push(user),
+                Err(error) => {
+                    outcome.failed.push(user);
+                    // Only these are about the user; a 404 of the channel or
+                    // the guild fails for everybody.
+                    if !matches!(
+                        error.discord_code(),
+                        Some(
+                            codes::TARGET_NOT_IN_VOICE
+                                | codes::UNKNOWN_MEMBER
+                                | codes::UNKNOWN_USER
+                        )
+                    ) {
+                        outcome.failed.extend(users);
+                        return (outcome, Some(error));
+                    }
+                }
+            }
+        }
+        (outcome, None)
+    }
+}
+
 impl fmt::Debug for MoveMembers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MoveMembers")
@@ -304,31 +384,10 @@ impl IntoFuture for MoveMembers {
     /// permission; who was moved before stays moved.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut moved = Vec::with_capacity(self.users.len());
-            for user in self.users {
-                let mut request =
-                    EditMember::new(self.http.clone(), self.gate.clone(), self.guild, user)
-                        .move_to(self.channel);
-                if let Some(reason) = &self.reason {
-                    request = request.reason(reason);
-                }
-                match request.await {
-                    Ok(_) => moved.push(user),
-                    // Only these are about the user; a 404 of the channel or
-                    // the guild fails for everybody.
-                    Err(error)
-                        if matches!(
-                            error.discord_code(),
-                            Some(
-                                codes::TARGET_NOT_IN_VOICE
-                                    | codes::UNKNOWN_MEMBER
-                                    | codes::UNKNOWN_USER
-                            )
-                        ) => {}
-                    Err(error) => return Err(error),
-                }
+            match self.move_all().await {
+                (_, Some(error)) => Err(error),
+                (outcome, None) => Ok(outcome.ok),
             }
-            Ok(moved)
         })
     }
 }
