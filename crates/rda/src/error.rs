@@ -18,6 +18,31 @@
 //! error. Text for the user always goes through `bail!` or
 //! [`Error::user`].
 //!
+//! # Functions with another error type
+//!
+//! `?` turns other errors into an [`Error`], but not the other way round:
+//! [`Error`] is no `std::error::Error`. In a function that returns
+//! `Box<dyn std::error::Error + Send + Sync>`, or an error enum of yours,
+//! convert RDA's errors with [`Error::into_boxed`]:
+//!
+//! ```
+//! type BoxError = Box<dyn std::error::Error + Send + Sync>;
+//!
+//! fn limit(text: &str) -> rda::Result<u32> {
+//!     rda::ensure!(text.len() < 3, "At most two digits.");
+//!     Ok(text.parse()?)
+//! }
+//!
+//! // A helper that other code of yours uses too.
+//! fn load(text: &str) -> Result<u32, BoxError> {
+//!     Ok(limit(text).map_err(rda::Error::into_boxed)?)
+//! }
+//!
+//! // Back in a handler, it is still the user error that `limit` made.
+//! let error = rda::Error::from(load("1000").unwrap_err());
+//! assert!(error.is_user());
+//! ```
+//!
 //! # Working with `anyhow`
 //!
 //! An `anyhow::Error` converts with `?` like any other error: it becomes an
@@ -235,9 +260,11 @@ pub type ErrorSource = dyn StdError + 'static;
 /// `?` (on wasm32 any `std::error::Error + 'static`; see
 /// [`ErrorSource`]), and so does anything else that converts into a
 /// boxed [`ErrorSource`]: `anyhow::Error`, `Box<dyn Error + Send + Sync>`,
-/// `String` and `&str`, all as internal errors. It deliberately does not implement `std::error::Error` itself (that
-/// would conflict with the conversion); use [`source`](Self::source) or
-/// [`downcast_ref`](Self::downcast_ref) to look inside.
+/// `String` and `&str`, all as internal errors. It deliberately does not
+/// implement `std::error::Error` itself (that would conflict with the
+/// conversion); use [`source`](Self::source) or
+/// [`downcast_ref`](Self::downcast_ref) to look inside, and
+/// [`into_boxed`](Self::into_boxed) where such an error is asked for.
 pub struct Error {
     inner: Box<Inner>,
 }
@@ -1116,13 +1143,6 @@ impl Error {
     /// The underlying causes that [`Display`](fmt::Display) does not
     /// show, outermost first: the source chain below the part the error's
     /// own text already names.
-    #[cfg_attr(
-        not(any(
-            feature = "framework",
-            all(feature = "anyhow", not(target_arch = "wasm32"))
-        )),
-        allow(dead_code)
-    )]
     pub(crate) fn causes(&self) -> impl Iterator<Item = &(dyn StdError + 'static)> {
         let source = self
             .inner
@@ -1135,6 +1155,45 @@ impl Error {
             None => source.and_then(StdError::source),
         };
         std::iter::successors(first, |cause: &&(dyn StdError + 'static)| (*cause).source())
+    }
+
+    /// This error as a boxed `std::error::Error`, for a function that
+    /// returns `Box<dyn std::error::Error + Send + Sync>` or keeps the cause
+    /// of its own error type in one:
+    /// `.map_err(rda::Error::into_boxed)?`.
+    ///
+    /// The box shows the same text and the same causes. Converted back into
+    /// an [`Error`] (with `?` in a handler), it is this error again: a user
+    /// error is still shown to the user as is, and
+    /// [`kind`](Self::kind) and [`downcast_ref`](Self::downcast_ref) answer
+    /// as before. That holds for the box itself, not for one that is the
+    /// source of another error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::Error;
+    ///
+    /// #[derive(Debug)]
+    /// struct ImportError {
+    ///     line: usize,
+    ///     cause: Box<dyn std::error::Error + Send + Sync>,
+    /// }
+    ///
+    /// fn read(line: usize) -> rda::Result {
+    ///     Err(Error::internal("no such role"))
+    /// }
+    ///
+    /// fn import() -> Result<(), ImportError> {
+    ///     read(3).map_err(|error| ImportError { line: 3, cause: error.into_boxed() })
+    /// }
+    ///
+    /// let error = import().unwrap_err();
+    /// assert_eq!(error.line, 3);
+    /// assert_eq!(error.cause.to_string(), "no such role");
+    /// ```
+    pub fn into_boxed(self) -> Box<ErrorSource> {
+        Box::new(Carried(self))
     }
 
     /// A short reference for this error, six hex digits, shown to the user
@@ -1173,7 +1232,7 @@ where
                 .downcast_mut::<Option<anyhow::Error>>()
                 .and_then(Option::take)
             {
-                return Self::from_source(anyhow_interop::into_source(error));
+                return Self::from_source(anyhow_source(error));
             }
             // The slot is only emptied above, for an `anyhow::Error`.
             let Some(error) = slot else {
@@ -1198,9 +1257,9 @@ impl Error {
             },
             Err(source) => source,
         };
-        // An error that went through `anyhow` and back keeps its kind.
-        #[cfg(all(feature = "anyhow", not(target_arch = "wasm32")))]
-        let source = match source.downcast::<anyhow_interop::Carried>() {
+        // An error that was boxed, or went through `anyhow`, comes back as
+        // it was.
+        let source = match source.downcast::<Carried>() {
             Ok(carried) => return carried.0,
             Err(source) => source,
         };
@@ -1229,48 +1288,33 @@ impl Error {
     }
 }
 
-/// The bridge to `anyhow` (feature `anyhow`).
+/// An [`Error`] as a `std::error::Error`, which [`Error`] itself cannot be.
+/// Converted again it comes back unchanged (a user error stays one).
+struct Carried(Error);
+
+impl fmt::Display for Carried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Debug for Carried {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl StdError for Carried {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        self.0.causes().next()
+    }
+}
+
+/// `error` as an underlying error that downcasts to the type it was made
+/// from, with its context chain as the source chain.
 #[cfg(feature = "anyhow")]
-mod anyhow_interop {
-    #[cfg(not(target_arch = "wasm32"))]
-    use super::Error;
-    use super::ErrorSource;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::error::Error as StdError;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::fmt;
-
-    /// `error` as an underlying error that downcasts to the type it was
-    /// made from, with its context chain as the source chain.
-    pub(super) fn into_source(error: anyhow::Error) -> Box<ErrorSource> {
-        error.reallocate_into_boxed_dyn_error_without_backtrace()
-    }
-
-    /// An [`Error`] carried inside an `anyhow::Error`, so that it comes
-    /// back unchanged (a user error stays one) when converted again.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) struct Carried(pub(super) Error);
-
-    #[cfg(not(target_arch = "wasm32"))]
-    impl fmt::Display for Carried {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            fmt::Display::fmt(&self.0, f)
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    impl fmt::Debug for Carried {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            fmt::Debug::fmt(&self.0, f)
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    impl StdError for Carried {
-        fn source(&self) -> Option<&(dyn StdError + 'static)> {
-            self.0.causes().next()
-        }
-    }
+fn anyhow_source(error: anyhow::Error) -> Box<ErrorSource> {
+    error.reallocate_into_boxed_dyn_error_without_backtrace()
 }
 
 /// Puts an RDA error into an `anyhow::Error` (feature `anyhow`, native
@@ -1280,7 +1324,7 @@ mod anyhow_interop {
 #[cfg(all(feature = "anyhow", not(target_arch = "wasm32")))]
 impl From<Error> for anyhow::Error {
     fn from(error: Error) -> Self {
-        anyhow::Error::new(anyhow_interop::Carried(error))
+        anyhow::Error::new(Carried(error))
     }
 }
 
@@ -1826,6 +1870,30 @@ mod tests {
         let error = handler().unwrap_err();
         assert!(error.is_user(), "still shown to the user");
         assert_eq!(error.user_message(), Some("At most 10."));
+    }
+
+    #[test]
+    fn boxed_errors_come_back_as_they_were() {
+        type BoxError = Box<ErrorSource>;
+
+        fn helper(error: Error) -> Result<(), BoxError> {
+            Err(error.into_boxed())
+        }
+        fn handler(error: Error) -> Result {
+            helper(error)?;
+            Ok(())
+        }
+        let error = handler(Error::user("At most 10.")).unwrap_err();
+        assert!(error.is_user(), "still shown to the user");
+        assert_eq!(error.user_message(), Some("At most 10."));
+
+        let refused = std::io::Error::other("refused");
+        let boxed = Error::from(refused).into_user("Not saved.").into_boxed();
+        let cause = boxed.source().map(ToString::to_string);
+        assert_eq!(cause.as_deref(), Some("refused"));
+        let error = Error::from(boxed);
+        assert_eq!(error.user_message(), Some("Not saved."));
+        assert!(error.downcast_ref::<std::io::Error>().is_some());
     }
 
     #[test]

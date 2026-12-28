@@ -23,6 +23,11 @@ shown as is. To keep the cause for yourself, use
 sees your sentence, and the log line has the cause under `causes`. A
 message that is longer than Discord allows is cut.
 
+A function that returns another error type, such as
+`Box<dyn std::error::Error + Send + Sync>`, takes RDA's errors with
+`.map_err(rda::Error::into_boxed)?`. Back in a handler, a user error is
+still one. With the feature `anyhow`, `?` does it for `anyhow::Result`.
+
 To log errors or answer differently, set an error handler on the client.
 It has one: a second `.on_error(..)` replaces the first, so put everything
 into the same handler:

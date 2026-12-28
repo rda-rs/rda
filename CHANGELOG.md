@@ -677,6 +677,11 @@ need none of it.
 
 ### Added
 
+- `Error::into_boxed` turns an RDA error into a `Box<dyn std::error::Error +
+  Send + Sync>`, for functions that return one and for the cause in an error
+  type of your own. Converted back with `?` it is the same error again, so a
+  user error is still shown to the user; before, only the `anyhow` feature had
+  such a way.
 - `owners_skip_permissions(true)` on the client's and the HTTP bot's builder
   lets the bot's owners use commands without the `user_permissions` these ask
   for. It is off by default, never covers what the bot itself needs, and each
