@@ -6,7 +6,9 @@ use http::header::USER_AGENT;
 use super::Http;
 use crate::circuit::CircuitClass;
 use crate::error::HttpError;
-use crate::transport::{TransportError, TransportErrorKind};
+use crate::transport::{
+    RequestTimeout, ResponseLimit, TransportError, TransportErrorKind, is_upload,
+};
 
 /// The hosts [`Http::download`] fetches from.
 // discord: developers/reference.mdx, "Image Formatting" (the CDN base URL
@@ -41,9 +43,11 @@ impl Http {
     /// bot has just received is valid, an old stored one may answer
     /// `404`. Fetch the message again for a fresh link.
     ///
-    /// The transport reads at most its body limit (16 MiB by default,
-    /// [`TransportConfig::body_limit`](crate::transport::TransportConfig::body_limit))
-    /// whatever `max_size` says.
+    /// The whole file is in memory at once, so choose `max_size` with that
+    /// in mind: people with Nitro can send very large files. It
+    /// takes the place of the transport's own body limit, as a
+    /// [`ResponseLimit`]. A download that may be large has the time of an
+    /// [upload](crate::client::HttpBuilder::upload_timeout).
     ///
     /// Lower-level equivalent: a request of your own through the
     /// [`Transport`](crate::transport::Transport) given to the builder.
@@ -54,7 +58,7 @@ impl Http {
     ///   not an `https` link to one of the hosts above.
     /// - [`HttpError::Transport`] when the exchange fails, with
     ///   [`TransportErrorKind::BodyTooLarge`] when the file is larger than
-    ///   `max_size` or the transport's body limit.
+    ///   `max_size`.
     /// - [`HttpError::Status`] when the CDN answers with anything but
     ///   `200 OK`, such as `404` for an expired or deleted file.
     /// - [`HttpError::CircuitOpen`], with nothing sent, while the CDN's
@@ -79,12 +83,20 @@ impl Http {
                  can be downloaded",
             ));
         }
-        let request = http::Request::builder()
+        let mut request = http::Request::builder()
             .method(http::Method::GET)
             .uri(uri)
             .header(USER_AGENT, self.0.user_agent.clone())
             .body(Bytes::new())
             .map_err(|_| refuse("the download request could not be built"))?;
+        request
+            .extensions_mut()
+            .insert(ResponseLimit::new(max_size));
+        let large = is_upload("", usize::try_from(max_size).unwrap_or(usize::MAX));
+        let timeout = self.0.time_for(large, None);
+        if timeout != RequestTimeout::default() {
+            request.extensions_mut().insert(timeout);
+        }
         let ticket = self.0.pass(&[CircuitClass::CdnHost], || route.clone())?;
         let sent = self.0.transport.send(request).await;
         if let Err(error) = &sent {

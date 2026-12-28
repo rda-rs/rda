@@ -12,7 +12,9 @@ use rda_http::circuit::{CircuitClass, CircuitState};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::route::{Major, Method, Route, RouteKind};
-use rda_http::transport::{Transport, TransportError, TransportErrorKind};
+use rda_http::transport::{
+    RequestTimeout, ResponseLimit, Transport, TransportError, TransportErrorKind,
+};
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -70,6 +72,23 @@ async fn a_download_carries_no_token() {
     assert!(requests[0].headers().get("authorization").is_none());
     assert!(requests[0].headers().get("user-agent").is_some());
     assert_eq!(requests[1].uri().host(), Some("media.discordapp.net"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_brings_its_own_size_and_time() {
+    let (http, cdn) = client(200);
+    let limits = |index: usize| {
+        let requests = cdn.requests.lock().unwrap();
+        let time = requests[index].extensions().get::<RequestTimeout>();
+        let time = time.map(|time| time.over(Duration::from_secs(15)));
+        (ResponseLimit::of(&requests[index], 1), time)
+    };
+    http.download(URL, 100).await.unwrap();
+    assert_eq!(limits(0), (100, None));
+    let size = 50 * 1024 * 1024;
+    http.download(URL, size).await.unwrap();
+    let large = usize::try_from(size).unwrap();
+    assert_eq!(limits(1), (large, Some(Duration::from_secs(120))));
 }
 
 #[tokio::test(start_paused = true)]

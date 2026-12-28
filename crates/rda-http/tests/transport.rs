@@ -12,7 +12,9 @@ use rda_base::metrics::{self, Registry};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::route::{Major, Method, Route, RouteKind};
-use rda_http::transport::{ReqwestTransport, Transport, TransportConfig, TransportErrorKind};
+use rda_http::transport::{
+    ReqwestTransport, ResponseLimit, Transport, TransportConfig, TransportErrorKind,
+};
 use rda_model::secret::Token;
 use rda_rt::tokio::{RealClock, TaskTracker, TokioRuntime};
 
@@ -110,6 +112,19 @@ async fn a_connection_that_takes_too_long_was_never_made() {
         .await
         .unwrap_err();
     assert_eq!(error.kind(), TransportErrorKind::Connect);
+}
+
+#[tokio::test]
+async fn a_request_can_allow_a_larger_body_than_the_transport() {
+    let (address, server) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n0123456789");
+    let mut config = TransportConfig::default();
+    config.body_limit = 4;
+    let transport = ReqwestTransport::new(&config).unwrap();
+    let mut request = request(&address);
+    request.extensions_mut().insert(ResponseLimit::new(10));
+    let response = transport.send(request).await.unwrap();
+    assert_eq!(response.body().len(), 10);
+    server.join().unwrap();
 }
 
 /// Sends one `POST` to the API at `base_url`, which cannot be reached; the

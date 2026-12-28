@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use rda_base::rt::BoxFuture;
-use rda_http::builders::upload::Upload;
+use rda_http::builders::upload::{DEFAULT_FILE_LIMIT, Upload};
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::TransportErrorKind;
@@ -18,10 +18,9 @@ use crate::error::{Error, Result};
 ///
 /// The file is downloaded from Discord's CDN through the bot's HTTP
 /// client, without the bot token (see [`Http::download`]). The download
-/// refuses a body larger than the attachment's declared size unless
-/// [`max_size`](DownloadAttachment::max_size) says otherwise, and the
-/// client's transport reads at most its body limit (16 MiB by default)
-/// in any case.
+/// takes files up to 20 MiB, the size everyone may send, and refuses larger
+/// ones, since the whole file is in memory at once;
+/// [`max_size`](DownloadAttachment::max_size) sets another limit.
 ///
 /// Attachment links expire: download a file soon after the bot received
 /// it, or fetch the message again for a fresh link.
@@ -115,7 +114,7 @@ pub struct DownloadAttachment {
     url: String,
     /// The size the attachment declares.
     declared: u64,
-    max_size: u64,
+    max_size: Option<u64>,
 }
 
 impl DownloadAttachment {
@@ -124,24 +123,28 @@ impl DownloadAttachment {
             http,
             url,
             declared: size,
-            max_size: size,
+            max_size: None,
         }
     }
 
-    /// The most bytes to accept; by default the attachment's declared
-    /// size. A file larger than this is refused before anything is sent
-    /// when its declared size says so, and otherwise once the body
-    /// arrives.
+    /// The most bytes to accept; by default 20 MiB, Discord's own limit for
+    /// files of people without Nitro. A larger file is refused before
+    /// anything is sent, from its declared size.
+    ///
+    /// Raise it for a bot that must take larger files and has the memory for
+    /// them.
     pub fn max_size(mut self, bytes: u64) -> Self {
-        self.max_size = bytes;
+        self.max_size = Some(bytes);
         self
     }
 
     async fn run(self) -> Result<Vec<u8>> {
-        let max = self.max_size;
+        let max = self.max_size.unwrap_or(DEFAULT_FILE_LIMIT as u64);
         if self.declared > max {
             return Err(too_large(max));
         }
+        // Not more than announced, unless that was asked for.
+        let max = self.max_size.unwrap_or(self.declared);
         match self.http.download(&self.url, max).await {
             Ok(body) => Ok(body.to_vec()),
             Err(HttpError::Transport { source, .. })
@@ -180,9 +183,7 @@ impl IntoFuture for DownloadAttachment {
     /// # Errors
     ///
     /// A user error when the file is larger than the
-    /// [`max_size`](Self::max_size) (before anything is sent when the
-    /// attachment's declared size already is, or when the transport's
-    /// body limit is reached); an HTTP error when the link is not a
+    /// [`max_size`](Self::max_size); an HTTP error when the link is not a
     /// Discord CDN link, the download fails, or the CDN answers with an
     /// error such as `404` for an expired link.
     fn into_future(self) -> Self::IntoFuture {

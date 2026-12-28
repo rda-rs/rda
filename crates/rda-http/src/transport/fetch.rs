@@ -63,7 +63,8 @@ mod wasm {
     use web_sys::{AbortSignal, Headers, Request, RequestInit, RequestRedirect, Response};
 
     use super::super::{
-        RequestTimeout, Transport, TransportConfig, TransportError, TransportErrorKind,
+        RequestTimeout, ResponseLimit, Transport, TransportConfig, TransportError,
+        TransportErrorKind,
     };
     use super::{classify_rejection, declared_too_large, keeps_header, timeout_millis};
 
@@ -190,7 +191,7 @@ mod wasm {
             &self,
             request: http::Request<Bytes>,
         ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
-            let limit = self.body_limit;
+            let limit = ResponseLimit::of(&request, self.body_limit);
             let timeout = request
                 .extensions()
                 .get::<RequestTimeout>()

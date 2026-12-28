@@ -25,7 +25,9 @@ pub const DEFAULT_BODY_LIMIT: usize = 16 * 1024 * 1024;
 /// A request may carry a [`RequestTimeout`] in its extensions when it needs
 /// another time limit than the transport's own, such as an upload. Honour
 /// it with [`RequestTimeout::over`]; a transport that ignores it works, but
-/// gives every request the same time.
+/// gives every request the same time. In the same way a request may carry a
+/// [`ResponseLimit`], when its response may be larger or must be smaller than
+/// the transport's own limit, such as a file that is downloaded.
 pub trait Transport: MaybeSend + MaybeSync + 'static {
     /// Sends `request` and reads the whole response body.
     fn send(
@@ -118,6 +120,45 @@ impl RequestTimeout {
 /// Whether a body is large enough to need the time of an upload.
 pub(crate) fn is_upload(content_type: &str, length: usize) -> bool {
     content_type.starts_with("multipart/") || length >= UPLOAD_SIZE
+}
+
+/// How large the response body of one request may be when that differs from
+/// the transport's own limit ([`TransportConfig::body_limit`]).
+/// [`Http::download`](crate::client::Http::download) puts it into the
+/// extensions of the [`http::Request`] it hands to a [`Transport`].
+///
+/// ```
+/// use rda_http::transport::ResponseLimit;
+///
+/// let mut request = http::Request::new(bytes::Bytes::new());
+/// assert_eq!(ResponseLimit::of(&request, 1000), 1000);
+/// request.extensions_mut().insert(ResponseLimit::new(5000));
+/// assert_eq!(ResponseLimit::of(&request, 1000), 5000);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResponseLimit(u64);
+
+impl ResponseLimit {
+    /// At most `bytes` bytes.
+    #[must_use]
+    pub const fn new(bytes: u64) -> Self {
+        Self(bytes)
+    }
+
+    /// The number of bytes allowed.
+    #[must_use]
+    pub const fn bytes(self) -> u64 {
+        self.0
+    }
+
+    /// The limit that holds for the response to `request`, on a transport
+    /// whose own limit is `default`.
+    #[must_use]
+    pub fn of<B>(request: &http::Request<B>, default: usize) -> usize {
+        request.extensions().get::<Self>().map_or(default, |limit| {
+            usize::try_from(limit.0).unwrap_or(usize::MAX)
+        })
+    }
 }
 
 /// What went wrong in a [`Transport`].
@@ -223,7 +264,9 @@ pub struct TransportConfig {
     pub timeout: Duration,
     /// How long an unused pooled connection is kept. Default 90 s.
     pub pool_idle_timeout: Duration,
-    /// The largest response body accepted. Default 16 MiB.
+    /// The largest response body accepted. Default 16 MiB. A request with a
+    /// [`ResponseLimit`] of its own, such as the download of a file, may
+    /// get more or less.
     pub body_limit: usize,
     /// The outbound HTTP proxy for `https://` addresses. Default: the one
     /// of the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
@@ -267,7 +310,10 @@ mod native {
 
     use rda_rt::proxy::NetworkProxy;
 
-    use super::{RequestTimeout, Transport, TransportConfig, TransportError, TransportErrorKind};
+    use super::{
+        RequestTimeout, ResponseLimit, Transport, TransportConfig, TransportError,
+        TransportErrorKind,
+    };
 
     /// The operating system's name lookup, as reqwest does by default, with
     /// failures that can be told from other connection errors.
@@ -473,7 +519,7 @@ mod native {
             request: http::Request<Bytes>,
         ) -> BoxFuture<'static, Result<http::Response<Bytes>, TransportError>> {
             let client = self.client.clone();
-            let limit = self.body_limit;
+            let limit = ResponseLimit::of(&request, self.body_limit);
             let timeout = request
                 .extensions()
                 .get::<RequestTimeout>()
@@ -506,7 +552,7 @@ mod native {
                 }
                 let mut body = BytesMut::new();
                 while let Some(chunk) = response.chunk().await.map_err(strip)? {
-                    if body.len() + chunk.len() > limit {
+                    if chunk.len() > limit - body.len() {
                         return Err(TransportError::new(TransportErrorKind::BodyTooLarge, None));
                     }
                     body.extend_from_slice(&chunk);

@@ -102,9 +102,9 @@ let bytes = file.bytes(&ctx).max_size(5 * 1024 * 1024).await?;
 file.save(&ctx, "uploads/report.pdf").await?;              // not on wasm32
 ```
 
-The download goes to Discord's CDN without the bot token. It accepts at
-most the attachment's declared size unless `max_size` says otherwise, and
-a larger file is a user error. Attachment links expire, so download soon
+The download goes to Discord's CDN without the bot token. It accepts files
+up to 20 MiB unless `max_size` says otherwise, and a larger file is a user
+error. Attachment links expire, so download soon
 after receiving the file, or fetch the message again for a fresh link.
 
 To send a file on, `to_upload` downloads it and keeps its name, alt text and

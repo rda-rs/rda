@@ -111,6 +111,12 @@ async fn sizes_are_capped() {
         .unwrap_err();
     assert!(error.is_user());
     assert_eq!(cdn.count(), 1);
+    // Without a cap, one that not everybody could send is refused.
+    let megabytes = |count: u64| attachment(URL, count * 1024 * 1024);
+    let error = megabytes(21).bytes(&http).await.unwrap_err();
+    assert!(error.to_string().contains("20971520"), "{error}");
+    assert_eq!(cdn.count(), 1);
+    assert!(megabytes(18).bytes(&http).await.is_ok());
     // A raised cap accepts it.
     let bytes = attachment(URL, 3).bytes(&http).max_size(10).await.unwrap();
     assert_eq!(bytes.len(), 5);

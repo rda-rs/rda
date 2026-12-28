@@ -658,6 +658,8 @@ need none of it.
 
 ### Added
 
+- `transport::ResponseLimit`: a request to a `Transport` can say how large its
+  response may be.
 - `Resolver::any_channel` and `find_any_channel` look up an ID that may be a
   channel or a thread, and give an `AnyChannel`.
 - `ClientBuilder::shutdown_grace` sets how long the client waits for running
@@ -1613,6 +1615,10 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- Attachments between 16 and 20 MiB can be downloaded, and larger ones with
+  `max_size`. The client read at most 16 MiB whatever it was asked for, and the
+  error named the file's own size as the limit. A large download also has more
+  time than 15 seconds.
 - A connection that could not be made in time fails with
   `TransportErrorKind::Connect` instead of `Timeout`. The request was never
   sent, so it is tried again, also a `POST`.

@@ -640,7 +640,8 @@ impl HttpBuilder {
     }
 
     /// How long one attempt of an upload may take: a request with files,
-    /// or with a body of 256 KiB and more (images travel inside JSON). The
+    /// or with a body of 256 KiB and more (images travel inside JSON), and
+    /// also a [download](Http::download) that may be that large. The
     /// default is 120 seconds, or the transport's limit if that is longer.
     ///
     /// Raise it for a bot that sends large files over a slow connection:
@@ -2810,8 +2811,13 @@ impl Inner {
     /// How long an attempt may take: what the request, then the client,
     /// then the transport says.
     fn timeout(&self, body: Option<&Body>, headers: &ExtraHeaders) -> RequestTimeout {
-        let upload = body.is_some_and(Body::is_upload);
-        let set = headers.timeout.or(if upload {
+        self.time_for(body.is_some_and(Body::is_upload), headers.timeout)
+    }
+
+    /// How long an attempt may take that has a time of its own when it was
+    /// `given` one; `upload` for one that moves a lot of data.
+    fn time_for(&self, upload: bool, given: Option<Duration>) -> RequestTimeout {
+        let set = given.or(if upload {
             self.timeouts.upload
         } else {
             self.timeouts.request
