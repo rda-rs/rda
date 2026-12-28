@@ -684,7 +684,7 @@ impl Responder {
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
         reply
-            .validate_new_for(self.http())
+            .validate_response_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let wanted = reply.is_ephemeral();
@@ -771,7 +771,7 @@ impl Responder {
             .outgoing(OutgoingKind::InteractionResponse, self.with_default(reply))
             .await?;
         reply
-            .validate_new_for(self.http())
+            .validate_response_for(self.http())
             .map_err(ResponseError::Invalid)?;
         let files = reply.take_files();
         let wanted = reply.is_ephemeral();
@@ -1790,6 +1790,24 @@ mod tests {
         )
         .source_message(MessageId::new(9).unwrap());
         Responder::new(http, target, clock, tracker)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_of_stickers_alone_is_refused_before_it_is_sent() {
+        let discord = MockDiscord::new();
+        let responder = strict_click(&discord);
+        let sticker = rda_model::id::StickerId::new(5).unwrap();
+        let stickers = || Reply::new().sticker(sticker);
+        for refused in [
+            responder.reply(stickers()).await,
+            responder.followup(stickers()).await,
+        ] {
+            let Err(ResponseError::Invalid(error)) = refused else {
+                panic!("the stickers were accepted");
+            };
+            assert_eq!(error.path, "sticker_ids");
+        }
+        assert!(discord.calls().is_empty(), "nothing is sent");
     }
 
     #[tokio::test(start_paused = true)]

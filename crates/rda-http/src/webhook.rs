@@ -500,7 +500,8 @@ impl WebhookHttp {
     /// # Errors
     ///
     /// Awaiting it fails before anything is sent for a message Discord would
-    /// refuse, such as one that is empty or too long, or a voice message
+    /// refuse, such as one that is empty or too long, a voice message, or
+    /// one of stickers alone, which webhooks cannot send
     /// ([`HttpError::InvalidBody`]), and with [`HttpError::WebhookGone`] when
     /// the webhook was deleted.
     pub fn send(&self, message: impl Into<Reply>) -> SendWebhookMessage<'_, ()> {
@@ -899,7 +900,7 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         }
         let mut reply = self.reply;
         reply
-            .validate_new_for(&webhook.http)
+            .validate_response_for(&webhook.http)
             .map_err(|error| invalid_message(&route, error))?;
         // discord: developers/resources/webhook.mdx, "Execute Webhook": of
         // the flags only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
@@ -1203,6 +1204,19 @@ mod tests {
         let recording = VoiceMessage::new(vec![0u8; 4], Duration::from_secs(1), vec![0u8; 10]);
         let error = refused(webhook.send(Reply::new().voice_message(recording)));
         assert!(error.to_string().contains("voice message"), "{error}");
+
+        let sticker = rda_model::id::StickerId::new(5).unwrap();
+        let error = refused(webhook.send(Reply::new().sticker(sticker)));
+        assert!(error.to_string().contains("sticker_ids"), "{error}");
+        let with_text = Reply::new().content("hi").sticker(sticker);
+        assert!(webhook.send(with_text).request().is_ok());
+        let theme = crate::api::CustomClientThemeShareRequest::new(
+            58,
+            [rda_model::color::Color::new(1)],
+            0,
+        );
+        let error = refused(webhook.send(Reply::new().shared_client_theme(theme)));
+        assert!(error.to_string().contains("shared_client_theme"), "{error}");
 
         // The strict accessibility check counts for webhooks too.
         let image = |image: EmbedImage| webhook.send(Reply::new().embed(Embed::new().image(image)));

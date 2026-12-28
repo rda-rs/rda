@@ -477,7 +477,8 @@ impl Reply {
     /// over. A message can consist of the theme alone.
     ///
     /// Only new channel messages carry a theme. Answers to interactions,
-    /// webhook messages and forum posts leave it out, an edit cannot add one
+    /// webhook messages and forum posts leave it out (an answer or a webhook
+    /// message that has nothing else is refused), an edit cannot add one
     /// ([`validate_edit`](Self::validate_edit) reports it), and neither can a
     /// Components V2 message have one.
     ///
@@ -508,7 +509,9 @@ impl Reply {
     /// channel or a user, replies to a received message, and the first
     /// message of a forum post. Interaction responses, followups and
     /// webhook messages have no place for them, so those bodies leave the
-    /// stickers out; an edit cannot add any, so
+    /// stickers out, and a reply of stickers alone is refused there
+    /// ([`validate_response_for`](Self::validate_response_for)); an edit
+    /// cannot add any, so
     /// [`validate_edit`](Self::validate_edit) rejects them. A Components
     /// V2 message cannot carry stickers either.
     ///
@@ -750,6 +753,12 @@ impl Reply {
     /// assert!(!Reply::new().content("Hello").is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
+        self.is_empty_as_response() && self.stickers.is_empty() && self.theme.is_none()
+    }
+
+    /// Whether nothing is left to show where stickers and a theme are left
+    /// out: in an answer to an interaction and in a webhook message.
+    fn is_empty_as_response(&self) -> bool {
         self.content
             .as_ref()
             .is_none_or(|content| content.is_empty())
@@ -757,8 +766,6 @@ impl Reply {
             && self.components.is_empty()
             && self.files.is_empty()
             && self.poll.is_none()
-            && self.stickers.is_empty()
-            && self.theme.is_none()
     }
 
     /// Attaches every file of `files`, in order; see [`file`](Self::file).
@@ -1434,6 +1441,53 @@ impl Reply {
             }
         }
         self.check_accessibility(http)
+    }
+
+    /// [`validate_new_for`](Self::validate_new_for), for an answer to an
+    /// interaction, a followup or a webhook message. These have no place for
+    /// stickers and a shared theme: next to other parts they are left out,
+    /// but a reply made of them alone would arrive empty, so it is refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`validate_new_for`](Self::validate_new_for), and a reply that has
+    /// nothing but stickers or a theme.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn run(http: rda_http::client::Http) {
+    /// use rda_http::builders::Reply;
+    /// use rda_model::id::StickerId;
+    ///
+    /// let wave = StickerId::new(749054660769218631).unwrap();
+    /// let reply = Reply::new().sticker(wave);
+    /// assert!(reply.validate_new_for(&http).is_ok());
+    /// assert!(reply.validate_response_for(&http).is_err());
+    /// # }
+    /// ```
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Interaction Callback Data Structure", and developers/resources/
+    // webhook.mdx, "Execute Webhook": the bodies have no `sticker_ids` and
+    // no `shared_client_theme`.
+    pub fn validate_response_for(&self, http: &crate::client::Http) -> Result<(), ValidationError> {
+        if self.is_empty_as_response() {
+            if !self.stickers.is_empty() {
+                return Err(ValidationError::invalid(
+                    "sticker_ids",
+                    "an answer to an interaction or a webhook message cannot have stickers, and \
+                     the reply has nothing else; add text, or send the stickers to the channel",
+                ));
+            }
+            if self.theme.is_some() {
+                return Err(ValidationError::invalid(
+                    "shared_client_theme",
+                    "an answer to an interaction or a webhook message cannot have a theme, and \
+                     the reply has nothing else; add text, or send the theme to the channel",
+                ));
+            }
+        }
+        self.validate_new_for(http)
     }
 
     /// [`validate_edit`](Self::validate_edit), then the accessibility checks
