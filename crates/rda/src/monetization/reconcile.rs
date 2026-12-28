@@ -9,13 +9,16 @@ use rda_http::client::Http;
 use rda_model::id::{ApplicationId, EntitlementId};
 use rda_store::Expect;
 
-use super::events::{EntitlementChange, EntitlementEvents, EntitlementSource};
+use super::events::{EntitlementChange, EntitlementEvents, EntitlementSource, Progress};
 use crate::error::Result;
 use crate::sync::{Either, first};
 
 /// How often reconciliation runs unless
 /// [`EntitlementEvents::reconcile_every`] says otherwise: hourly.
 pub const DEFAULT_RECONCILE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// The shortest time between two passes: a pass lists every entitlement.
+const SHORTEST_INTERVAL: Duration = Duration::from_secs(1);
 
 use rda_http::error::codes::UNKNOWN_ENTITLEMENT;
 
@@ -56,7 +59,7 @@ impl EntitlementEvents {
     /// [`run_reconciliation`](Self::run_reconciliation).
     #[must_use]
     pub fn reconcile_every(mut self, interval: Duration) -> Self {
-        self.reconcile_every = Some(interval.max(Duration::from_secs(1)));
+        self.reconcile_every = Some(interval.max(SHORTEST_INTERVAL));
         self
     }
 
@@ -100,8 +103,10 @@ impl EntitlementEvents {
 
     /// One reconciliation pass: lists the entitlements of `application`
     /// that have not ended, deleted ones included, and delivers each state
-    /// the stream has not seen, as a [`Created`](EntitlementChange::Created)
-    /// change for an entitlement it never saw,
+    /// the stream has not delivered, as a
+    /// [`Created`](EntitlementChange::Created) change for an entitlement
+    /// whose creation no handler finished yet (also because the process
+    /// stopped while they ran),
     /// [`Deleted`](EntitlementChange::Deleted) for a deleted one, and
     /// [`Updated`](EntitlementChange::Updated) otherwise. This closes the
     /// gaps left by a gateway outage, a disabled webhook endpoint or a
@@ -157,16 +162,20 @@ impl EntitlementEvents {
                 current.push(entitlement.id);
             }
             self.repair_cache(EntitlementChange::Updated, &entitlement);
-            let known = self.knows(entitlement.id).await?;
+            let progress = self.progress(entitlement.id).await?;
             let gone = entitlement.deleted || entitlement.consumed == Some(true);
-            if !known && gone {
+            if progress == Progress::Unknown && gone {
                 self.remember(&entitlement).await?;
                 continue;
             }
-            let change = match (entitlement.deleted, known) {
-                (true, _) => EntitlementChange::Deleted,
-                (false, true) => EntitlementChange::Updated,
-                (false, false) => EntitlementChange::Created,
+            let change = if entitlement.deleted {
+                EntitlementChange::Deleted
+            } else if gone || progress == Progress::Delivered {
+                EntitlementChange::Updated
+            } else {
+                // Also when a delivery stopped half-way: for the handlers it
+                // is still a new entitlement.
+                EntitlementChange::Created
             };
             self.deliver_reconciled(http, change, entitlement, &mut report)
                 .await;
@@ -197,11 +206,13 @@ impl EntitlementEvents {
             } else {
                 EntitlementChange::Updated
             };
-            if !self
+            let delivered = self
                 .deliver_reconciled(http, change, entitlement, &mut report)
-                .await
-            {
-                // Kept, so the next pass delivers it again.
+                .await;
+            if !delivered || self.is_claimed(id).await? {
+                // Kept, so the next pass delivers it again: it failed, or
+                // another delivery has the change and may still fail. No
+                // listing would bring it back.
                 current.push(id);
             }
         }
@@ -268,7 +279,7 @@ impl EntitlementEvents {
     }
 
     /// Runs [`reconcile`](Self::reconcile) for `application` every
-    /// `interval` until `stop` resolves. Started by the client when
+    /// `interval` (at least one second) until `stop` resolves. Started by the client when
     /// [`reconcile_every`](Self::reconcile_every) is set; call it yourself
     /// for a stream without a client.
     ///
@@ -284,6 +295,7 @@ impl EntitlementEvents {
         interval: Duration,
         stop: impl Future<Output = ()>,
     ) {
+        let interval = interval.max(SHORTEST_INTERVAL);
         let mut stop = std::pin::pin!(stop);
         loop {
             let wait = match self.take_turn(application, interval).await {

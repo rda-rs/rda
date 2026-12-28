@@ -337,6 +337,99 @@ async fn a_failed_reconciled_change_is_tried_again_by_the_next_pass() {
     assert_eq!(report.delivered, 3);
 }
 
+/// Stores the claim that a process left when it stopped while the handlers
+/// ran for `state`, after the lines `before`.
+async fn leave_claim(setup: &Setup, before: &str, state: &str) {
+    let claimed_at = setup.clock.wall().as_unix_millis();
+    let states = format!("{before}{state} {claimed_at}\n");
+    let key = "rda:entitlement:1019653849998299136";
+    let kv = setup.store.kv();
+    kv.put(key, states.into_bytes(), None, rda_store::Expect::Any)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_purchase_whose_delivery_crashed_is_reconciled_as_created() {
+    use rda_http::route::Method::Get;
+    // Also when it changed since.
+    for fields in ["", CANCELLED] {
+        let setup = setup();
+        let events = setup.stream();
+        leave_claim(&setup, "", "1796083200000/-/--").await;
+        setup
+            .discord
+            .respond_always(Get, LIST, MockResponse::json(200, "[]"));
+        let list_it = || {
+            let page = format!("[{}]", entry("1019653849998299136", fields));
+            setup
+                .discord
+                .respond(Get, LIST, MockResponse::json(200, page));
+        };
+        // The other process may still be at it.
+        list_it();
+        let early = events.reconcile(application()).await.unwrap();
+        assert_eq!((early.listed, early.delivered), (1, 0), "{fields}");
+        setup.clock.advance(DELIVERY_CLAIM).await;
+        list_it();
+        let late = events.reconcile(application()).await.unwrap();
+        assert_eq!((late.listed, late.delivered), (1, 1), "{fields}");
+        // Handlers that credit a purchase look for this change only.
+        assert_eq!(
+            setup.log(),
+            [(Created, EntitlementSource::Reconciliation)],
+            "{fields}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_that_another_delivery_holds_is_looked_at_again() {
+    use rda_http::route::Method::Get;
+    let setup = setup();
+    let events = setup.stream();
+    let page = format!("[{}]", entry("1019653849998299136", ""));
+    setup
+        .discord
+        .respond_always(Get, LIST, MockResponse::json(200, "[]"));
+    setup
+        .discord
+        .respond(Get, LIST, MockResponse::json(200, page));
+    setup.discord.respond_always(
+        Get,
+        GET,
+        MockResponse::json(200, entry("1019653849998299136", CANCELLED)),
+    );
+    assert_eq!(events.reconcile(application()).await.unwrap().delivered, 1);
+    // The event of the end arrived, and its process stopped meanwhile.
+    leave_claim(
+        &setup,
+        "1796083200000/-/-- done\n",
+        "1796083200000/1798761600000/--",
+    )
+    .await;
+    let early = events.reconcile(application()).await.unwrap();
+    assert_eq!((early.vanished, early.delivered), (1, 0));
+    setup.clock.advance(DELIVERY_CLAIM).await;
+    let late = events.reconcile(application()).await.unwrap();
+    assert_eq!((late.vanished, late.delivered), (1, 1));
+    let after = events.reconcile(application()).await.unwrap();
+    assert_eq!(after.vanished, 0, "delivered, so not looked at again");
+    use EntitlementSource::Reconciliation;
+    assert_eq!(
+        setup.log(),
+        [(Created, Reconciliation), (Updated, Reconciliation)]
+    );
+}
+
+/// The entitlement `id` as Discord lists it.
+fn entry(id: &str, fields: &str) -> String {
+    format!(
+        r#"{{"id": "{id}", "sku_id": "9", "application_id": "7", "user_id": "2", "type": 8,
+        "deleted": false, "starts_at": "2026-12-01T00:00:00+00:00"{fields}}}"#
+    )
+}
+
 #[tokio::test(start_paused = true)]
 async fn processes_sharing_a_store_take_turns_to_reconcile() {
     let setup = setup();
@@ -556,6 +649,12 @@ async fn reconciliation_is_on_by_default() {
         events.reconcile_interval(),
         Some(rda::monetization::DEFAULT_RECONCILE_INTERVAL)
     );
+    let minute = std::time::Duration::from_secs(60);
+    let events = events.reconcile_every(minute);
+    assert_eq!(events.reconcile_interval(), Some(minute));
+    let events = events.reconcile_every(std::time::Duration::ZERO);
+    let second = std::time::Duration::from_secs(1);
+    assert_eq!(events.reconcile_interval(), Some(second), "not without end");
     assert_eq!(events.no_reconciliation().reconcile_interval(), None);
 }
 

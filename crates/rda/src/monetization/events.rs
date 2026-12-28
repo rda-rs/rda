@@ -516,9 +516,26 @@ impl EntitlementEvents {
         Ok(())
     }
 
-    /// Whether the merge state knows `entitlement` at all.
-    pub(super) async fn knows(&self, entitlement: EntitlementId) -> Result<bool> {
-        Ok(!self.read(&key(entitlement)).await?.0.is_empty())
+    /// How far the changes of `entitlement` got.
+    pub(super) async fn progress(&self, entitlement: EntitlementId) -> Result<Progress> {
+        let (states, _) = self.read(&key(entitlement)).await?;
+        Ok(if states.is_empty() {
+            Progress::Unknown
+        } else if states.iter().any(|seen| seen.claimed_at.is_none()) {
+            Progress::Delivered
+        } else {
+            Progress::Started
+        })
+    }
+
+    /// Whether a delivery of a change of `entitlement` holds its claim: the
+    /// handlers are running, or their process stopped not long ago.
+    pub(super) async fn is_claimed(&self, entitlement: EntitlementId) -> Result<bool> {
+        let (states, _) = self.read(&key(entitlement)).await?;
+        let now = self.store.kv().now().await?;
+        Ok(states
+            .iter()
+            .any(|seen| seen.claimed_at.is_some_and(|at| !lapsed(at, now))))
     }
 
     /// [`deliver`](Self::deliver) with the REST client to give the event.
@@ -596,9 +613,14 @@ impl EntitlementEvents {
         let now = kv.now().await?;
         for _ in 0..4 {
             let (mut states, expect) = self.read(key).await?;
+            // A state that a stopped process left undelivered does not make
+            // the creation old: no handler was done with it.
             let stale = states.iter().any(|seen| seen.deleted())
                 || (change == EntitlementChange::Created
-                    && states.iter().any(|seen| !same_state(state, &seen.state)));
+                    && states.iter().any(|seen| {
+                        !same_state(state, &seen.state)
+                            && seen.claimed_at.is_none_or(|at| !lapsed(at, now))
+                    }));
             let claim = match states
                 .iter()
                 .position(|seen| same_state(state, &seen.state))
@@ -757,6 +779,19 @@ fn no_rest_client() -> Error {
         "the entitlement stream has no REST client; run it with a client or give it one with \
          `EntitlementEvents::http`",
     )
+}
+
+/// How far the changes of an entitlement got; see
+/// [`EntitlementEvents::progress`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum Progress {
+    /// No change of it was seen.
+    Unknown,
+    /// A change was seen, but no delivery finished: the handlers are
+    /// running, or their process stopped before they were done.
+    Started,
+    /// The handlers finished at least one change of it.
+    Delivered,
 }
 
 /// One state of an entitlement that was delivered (`claimed_at` unset) or
