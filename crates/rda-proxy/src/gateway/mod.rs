@@ -829,6 +829,9 @@ impl Leasing {
     /// with new sessions). `None` once `stop` fired; the leases taken so
     /// far are released then.
     ///
+    /// Without `resume` every lease is held at the end. With it, one may
+    /// have been lost again; the losses given out tell.
+    ///
     /// The leases are renewed from the moment each is taken until the
     /// sessions are saved: waiting for a later shard's lease, restoring a
     /// snapshot and the drain at shutdown may each take longer than a
@@ -848,51 +851,68 @@ impl Leasing {
         let clock = Arc::clone(&self.clock);
         let losses = self.losses.clone();
         async move {
-            let leases = Arc::new(ShardLeases::start(
-                sessions.clone(),
-                SESSION_LEASE,
-                Arc::clone(&clock),
-                Box::new(move |index, _| {
+            loop {
+                let losses = losses.clone();
+                let on_loss: lease::LossHandler = Box::new(move |index, _| {
                     let _ = losses.send((number, index));
-                }),
-            ));
-            let mut slots = Vec::new();
-            for shard in shards.start..shards.end {
-                let leased =
-                    lease::acquire(&sessions, shard, &owner, SESSION_LEASE, &*clock, &stop).await;
-                let Some((lease, asked)) = leased else {
-                    leases.release().await;
-                    return None;
-                };
-                leases.push(lease.clone(), asked);
-                // The range was checked against its total when parsed.
-                let Some(shard) = ShardId::new(shard, shards.total) else {
-                    tracing::error!(
-                        shard,
-                        total = shards.total,
-                        "a shard outside the shard count"
+                });
+                let leases = Arc::new(ShardLeases::start(
+                    sessions.clone(),
+                    SESSION_LEASE,
+                    Arc::clone(&clock),
+                    on_loss,
+                ));
+                let mut slots = Vec::new();
+                for shard in shards.start..shards.end {
+                    let leased =
+                        lease::acquire(&sessions, shard, &owner, SESSION_LEASE, &*clock, &stop)
+                            .await;
+                    let Some((lease, asked)) = leased else {
+                        leases.release().await;
+                        return None;
+                    };
+                    leases.push(lease.clone(), asked);
+                    // The range was checked against its total when parsed.
+                    let Some(shard) = ShardId::new(shard, shards.total) else {
+                        tracing::error!(
+                            shard,
+                            total = shards.total,
+                            "a shard outside the shard count"
+                        );
+                        leases.release().await;
+                        return None;
+                    };
+                    let stored = if resume {
+                        resumable(
+                            &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
+                        )
+                        .await
+                    } else {
+                        discard(&sessions, &snapshots, shard.number(), &lease).await;
+                        None
+                    };
+                    slots.push((shard, stored, SessionPark::new()));
+                }
+                // A generation can only be prepared with every lease: one lost
+                // while waiting for the others would end it for every
+                // process. No shard of it runs yet, so start over instead.
+                if !resume && (0..slots.len()).any(|index| leases.get(index).is_none()) {
+                    tracing::warn!(
+                        generation = number,
+                        "lost a session lease of the new shard generation while waiting for \
+                         the others; taking them again"
                     );
                     leases.release().await;
-                    return None;
-                };
-                let stored = if resume {
-                    resumable(
-                        &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
-                    )
-                    .await
-                } else {
-                    discard(&sessions, &snapshots, shard.number(), &lease).await;
-                    None
-                };
-                slots.push((shard, stored, SessionPark::new()));
+                    continue;
+                }
+                return Some(Taken {
+                    number,
+                    shards,
+                    sessions,
+                    leases,
+                    slots,
+                });
             }
-            Some(Taken {
-                number,
-                shards,
-                sessions,
-                leases,
-                slots,
-            })
         }
     }
 

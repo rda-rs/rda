@@ -29,11 +29,11 @@ use rda_store::{Lease, Memory};
 use super::config::{GatewayConfig, Shards};
 use super::fatal::{Manage, manage};
 use super::leases::ShardLeases;
-use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable};
+use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable, pass};
 use crate::test_redis;
 pub(crate) use crate::test_redis::{cleanup, url as redis_url};
 
-use super::{GatewayStats, SESSION_LEASE, Stopped, resumable, run, save};
+use super::{GatewayStats, Leasing, SESSION_LEASE, Stopped, resumable, run, save};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -626,6 +626,52 @@ async fn a_shard_whose_lease_was_given_up_is_not_saved() {
         None,
         "nothing is written without the lease"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lease_of_a_new_generation_lost_while_waiting_is_taken_again() {
+    let Saving {
+        clock,
+        store,
+        sessions,
+        snapshots,
+        cache,
+        config,
+    } = saving();
+    let next = sessions.clone().generation(1);
+    let other = next
+        .acquire(1, "other", SESSION_LEASE * 10)
+        .await
+        .unwrap()
+        .unwrap();
+    let (losses, _lost) = mpsc::unbounded_channel();
+    let leasing = Leasing {
+        losses,
+        sessions,
+        snapshots,
+        cache,
+        config: Arc::new(config),
+        owner: "proxy".to_owned(),
+        clock: Arc::new(clock.clone()),
+    };
+    let shards = Shards {
+        start: 0,
+        end: 2,
+        total: 2,
+    };
+    let taking = tokio::spawn(leasing.take(1, shards, false, Cancellation::new()));
+    // The lease of shard 0 is lost while another process holds shard 1.
+    pass(&clock, Duration::from_secs(1)).await;
+    store.renew.store(CONFLICT, Ordering::SeqCst);
+    pass(&clock, SESSION_LEASE).await;
+    store.renew.store(RENEW, Ordering::SeqCst);
+    assert!(!taking.is_finished());
+    next.release(&other).await.unwrap();
+    pass(&clock, SESSION_LEASE * 2).await;
+    let taken = timeout(LIMIT, taking).await.unwrap().unwrap().unwrap();
+    assert!(taken.leases.get(0).is_some(), "taken again");
+    assert!(taken.leases.get(1).is_some());
+    taken.leases.release().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
