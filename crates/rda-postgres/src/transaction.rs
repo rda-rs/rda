@@ -155,9 +155,9 @@ impl TransactionalJob {
     /// An `Unavailable` [`StoreError`] when the statement fails (the
     /// transaction is then aborted, as after any failed statement, and
     /// must be rolled back), for example when the client is connected to
-    /// a database without the store's schema; `Corrupt` for data the
-    /// server rejects (a NUL character in the queue or key) or a row of
-    /// the wrong shape.
+    /// a database without the store's schema; `Invalid` for data the
+    /// server rejects (a NUL character in the queue or key); `Corrupt`
+    /// for a row of the wrong shape.
     #[cfg(feature = "tokio-postgres-07")]
     pub async fn execute<C>(&self, client: &C) -> Result<Enqueued, StoreError>
     where
