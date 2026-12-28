@@ -11,7 +11,9 @@ use std::time::Duration;
 use rda::error::ErrorKind;
 use rda::interaction::router::ErrorCtx;
 use rda::prelude::*;
+use rda_http::client::Http;
 use rda_test::client::TestClient;
+use rda_test::mock::MockDiscord;
 
 /// Waits longer than any limit below
 #[command]
@@ -45,4 +47,24 @@ async fn a_command_is_stopped_at_the_limit_of_the_builder() {
         assert_eq!(*limits.lock().unwrap(), [Duration::from_secs(wanted)]);
         bot.stop().await;
     }
+}
+
+#[tokio::test]
+async fn run_with_http_refuses_a_client_with_rest_settings() {
+    let discord = MockDiscord::new();
+    let http = Http::builder(Token::new("abc.def").unwrap())
+        .transport(discord.transport())
+        .build_default()
+        .unwrap();
+    let client = Client::builder(Token::new("abc.def").unwrap())
+        .rest(|http| http.timeout(secs(5)))
+        .build()
+        .unwrap();
+    let error = client
+        .run_with_http(http, std::future::pending())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("rest(..)"), "{error}");
+    // Refused before the client sent anything.
+    assert!(discord.calls().is_empty());
 }

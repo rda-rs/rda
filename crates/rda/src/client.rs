@@ -43,6 +43,7 @@ mod presence;
 mod refresh;
 mod reshard;
 mod reshard_tool;
+mod rest_settings;
 mod serve;
 mod start_up;
 mod tooling;
@@ -56,6 +57,7 @@ const EVENT_SLOTS: usize = 1024;
 pub use self::guild_requests::GatewayRequestError;
 pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;
+pub use self::rest_settings::RestSettings;
 
 use crate::capabilities::Capabilities;
 use crate::interaction::mention::CommandIds;
@@ -204,6 +206,7 @@ pub struct ClientBuilder {
     dry_run: Option<DryRun>,
     /// The REST proxy the client's own REST client sends through.
     rest_proxy: Option<RestProxy>,
+    rest: RestSettings,
     /// The machine's way to the internet, when set in code.
     network_proxy: Option<NetworkProxy>,
     /// The custom ID signing key read by `views_secret_from_env`, or why
@@ -1735,6 +1738,31 @@ impl ClientBuilder {
         self
     }
 
+    /// Changes settings of the REST client that [`run`](Client::run) builds,
+    /// such as its timeouts, the global rate limit and the circuit breakers.
+    ///
+    /// `change` gets the settings and returns them changed. It runs at once;
+    /// a second call goes on with what the first one set. [`RestSettings`]
+    /// lists what can be set, and where to set the rest.
+    ///
+    /// With [`Client::run_with_http`] you build the REST client yourself, so
+    /// it refuses a client that has settings from here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// // One of two processes that run the shards of a bot over a slow line.
+    /// let builder = Client::builder(Token::new("token").unwrap())
+    ///     .rest(|http| http.timeout(secs(30)).global_limit_split(2));
+    /// # let _ = builder;
+    /// ```
+    pub fn rest(mut self, change: impl FnOnce(RestSettings) -> RestSettings) -> Self {
+        self.rest = change(self.rest);
+        self
+    }
+
     /// Reaches Discord through the HTTP proxy of the machine's network,
     /// for a network that allows no direct connections to the internet.
     ///
@@ -2468,6 +2496,7 @@ impl ClientBuilder {
                 recorder: self.recorder,
                 dry_run,
                 rest_proxy: self.rest_proxy,
+                rest: self.rest,
                 network_proxy: self.network_proxy,
                 config,
                 allow_mass_delete: self.allow_mass_delete,
@@ -3302,6 +3331,7 @@ struct Inner {
     dry_run: Option<DryRun>,
     /// The REST proxy of the REST client `run` builds.
     rest_proxy: Option<RestProxy>,
+    rest: RestSettings,
     /// The network's HTTP proxy, when set in code.
     network_proxy: Option<NetworkProxy>,
     health: Arc<HealthMonitor>,
@@ -3536,6 +3566,7 @@ impl Client {
             recorder: None,
             dry_run: None,
             rest_proxy: None,
+            rest: RestSettings::default(),
             network_proxy: None,
             #[cfg(any(feature = "gateway", feature = "flows"))]
             views_secret: None,
@@ -4088,7 +4119,7 @@ impl Client {
         if let Some(dry_run) = inner.dry_run {
             builder = builder.dry_run(dry_run);
         }
-        builder
+        inner.rest.apply(builder)
     }
 
     /// The clock the client was built with.
@@ -4136,12 +4167,20 @@ impl Client {
     /// # Errors
     ///
     /// As for [`run`](Self::run), and at once when the client was built with
-    /// [`ClientBuilder::rest_proxy`]: the proxy belongs on `http` then.
+    /// [`ClientBuilder::rest_proxy`] or has settings from
+    /// [`ClientBuilder::rest`]: they belong on `http` then.
     pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
         if self.inner.rest_proxy.is_some() {
             return Err(Error::setup(
                 "the client has `rest_proxy(..)`, but `run_with_http` uses the REST client it is \
                  given: set the proxy with `HttpBuilder::rest_proxy` on that client instead",
+            ));
+        }
+        if !self.inner.rest.is_default() {
+            return Err(Error::setup(
+                "the client has settings from `rest(..)`, but `run_with_http` uses the REST \
+                 client it is given: call the `HttpBuilder` methods of the same names on that \
+                 client instead",
             ));
         }
         self.run_on(http, TaskTracker::new(), signal).await
@@ -5530,7 +5569,9 @@ mod tests {
     fn a_store_in_memory_takes_the_clock_given_to_the_client() {
         use crate::store::Store;
         let clock = || -> Arc<dyn Clock> {
-            Arc::new(rda_rt::test::TestClock::new(Wall::from_unix_millis(5)))
+            Arc::new(rda_rt::test::TestClock::new(
+                rda_base::time::Wall::from_unix_millis(5),
+            ))
         };
         let store = Store::in_memory();
         assert!(store.clock().wall().as_unix_millis() > 1_000_000);
@@ -5566,6 +5607,15 @@ mod tests {
         assert!(!changed.message_nonces());
         assert!(changed.dry_run().is_some());
 
+        // Settings of the REST client leave those of the bot alone, and a
+        // second call goes on with those of the first.
+        let shared = builder().dry_run(DryRun::new());
+        let shared = shared.rest(|http| http.global_limit(100).timeout(Duration::from_secs(5)));
+        let shared = http(shared.rest(|http| http.global_limit_split(4))).await;
+        assert_eq!(shared.global_limit(), 25);
+        assert!(shared.dry_run().is_some());
+        assert!(shared.message_nonces());
+
         // Both proxies are told apart by what arrives there first.
         for (network, wanted) in [(true, "CONNECT discord.com:443 "), (false, "GET /api/v10/")] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -5578,7 +5628,7 @@ mod tests {
                 builder().rest_proxy(RestProxy::new(address))
             };
             let http = http(builder).await;
-            let request = tokio::spawn(async move { http.api().get_current_user().await });
+            let request = tokio::spawn(async move { http.api().get_my_user().await });
             let (mut arrived, _) = listener.accept().await.unwrap();
             let mut head = [0; 24];
             tokio::io::AsyncReadExt::read_exact(&mut arrived, &mut head)
