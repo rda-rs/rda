@@ -499,8 +499,9 @@ pub fn check_channel(
     bot: &MemberView<'_>,
     channel: ChannelId,
     action: ChannelAction,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Preflight {
+    let now = now.into();
     let granted = match permissions_in(guild, bot, channel, now) {
         ChannelPermissions::Known(granted) => granted,
         ChannelPermissions::Unknown(reason) => return Preflight::Unknown(reason),
@@ -534,8 +535,9 @@ pub fn check_guild(
     guild: &impl GuildView,
     bot: &MemberView<'_>,
     action: GuildAction,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Preflight {
+    let now = now.into();
     let granted = match guild_permissions(guild, bot, now) {
         Ok(granted) => granted,
         Err(reason) => return Preflight::Unknown(reason),
@@ -565,8 +567,9 @@ pub fn check_member(
     bot: &MemberView<'_>,
     target: Target<'_>,
     action: MemberAction,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Preflight {
+    let now = now.into();
     let granted = match guild_permissions(guild, bot, now) {
         Ok(granted) => granted,
         Err(reason) => return Preflight::Unknown(reason),
@@ -584,8 +587,9 @@ pub fn check_role(
     bot: &MemberView<'_>,
     role: RoleId,
     action: RoleAction,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Preflight {
+    let now = now.into();
     // discord: developers/resources/guild.mdx, "Add Guild Member Role",
     // "Remove Guild Member Role", "Modify Guild Role", "Delete Guild Role"
     // (all need MANAGE_ROLES)

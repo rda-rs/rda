@@ -473,6 +473,10 @@ need none of it.
   `ModalSubmitData`, `ModalComponent` and `ResolvedChannel` are `Str`, as in all
   other types Discord sends, instead of `String`. `ModalComponent::values()`
   gives a `&[Str]`. A `Str` reads as a `&str`; `to_string()` makes a `String`.
+- `guild_permissions`, `permissions_in`, `check_moderation` and the `check_…`
+  functions of `rda::model::permissions` take the current time as a `Timestamp`
+  or a `Wall`. Only code that lets the compiler find out the type, such as
+  `now.into()`, has to name it.
 
 ### Added
 

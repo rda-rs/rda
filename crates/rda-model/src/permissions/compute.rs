@@ -422,8 +422,9 @@ const CHANNEL_SCOPED: Permissions = TEXT.union(VOICE).union(STAGE);
 pub fn guild_permissions(
     guild: &impl GuildView,
     member: &MemberView<'_>,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Result<Permissions, UnknownReason> {
+    let now = now.into();
     match base(guild, member)? {
         Base::All => Ok(Permissions::all()),
         Base::Roles(base) if member.timed_out(now) => Ok(base & TIMEOUT_KEEPS),
@@ -443,8 +444,9 @@ pub fn permissions_in(
     guild: &impl GuildView,
     member: &MemberView<'_>,
     channel: ChannelId,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> ChannelPermissions {
+    let now = now.into();
     match compute(guild, member, channel, now) {
         Ok(permissions) => ChannelPermissions::Known(permissions),
         Err(reason) => ChannelPermissions::Unknown(reason),

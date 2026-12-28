@@ -222,8 +222,9 @@ pub fn check_moderation(
     actor: &MemberView<'_>,
     target: &MemberView<'_>,
     action: ModerationAction,
-    now: Wall,
+    now: impl Into<Wall>,
 ) -> Result<Option<ModerationBlock>, UnknownReason> {
+    let now = now.into();
     if actor.user_id == target.user_id {
         return Ok(Some(ModerationBlock::TargetIsSelf));
     }
