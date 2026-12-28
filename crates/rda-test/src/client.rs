@@ -98,9 +98,10 @@ const BOT_ROLE: u64 = 4;
 ///   deleted and reacted to (the reactions are not counted), also the message
 ///   that a click updates;
 /// - servers, their channels, roles and members can be read;
-/// - giving and taking roles, changing a member, a kick and a ban change the
-///   [`TestGuild`]. The events that Discord sends for them do not come by
-///   themselves: use [`dispatch`](Self::dispatch) for a bot that acts on them;
+/// - giving and taking roles, changing a member or the bot's own profile in a
+///   server, a kick and a ban change the [`TestGuild`]. The events that
+///   Discord sends for them do not come by themselves: use
+///   [`dispatch`](Self::dispatch) for a bot that acts on them;
 /// - a direct message channel is opened with everybody.
 ///
 /// Set the answers to other requests with [`MockDiscord::respond`], or other

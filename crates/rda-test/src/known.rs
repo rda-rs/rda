@@ -9,7 +9,7 @@ use rda_http::route::Method;
 use serde_json::{Value, json};
 
 use crate::answers::Answers;
-use crate::bot::sample_user;
+use crate::bot::{APPLICATION_ID, sample_user};
 use crate::mock::{MockCall, MockDiscord, MockResponse, api_path};
 use crate::servers::{Servers, number};
 
@@ -26,6 +26,7 @@ const GUILD: &str = "/guilds/{guild_id}";
 const CHANNELS: &str = "/guilds/{guild_id}/channels";
 const ROLES: &str = "/guilds/{guild_id}/roles";
 const MEMBER: &str = "/guilds/{guild_id}/members/{user_id}";
+const OWN_MEMBER: &str = "/guilds/{guild_id}/members/@me";
 const MEMBER_ROLE: &str = "/guilds/{guild_id}/members/{user_id}/roles/{role_id}";
 const BAN: &str = "/guilds/{guild_id}/bans/{user_id}";
 const USER: &str = "/users/{user_id}";
@@ -33,6 +34,9 @@ const DIRECT: &str = "/users/@me/channels";
 
 /// The ID of the first direct message channel.
 const FIRST_DIRECT: u64 = 3_000_000;
+
+/// The hash of a picture that the bot has uploaded.
+const PICTURE: &str = "0123456789abcdef0123456789abcdef";
 
 /// The direct message channels the bot has opened: channel by user.
 type Direct = Arc<Mutex<BTreeMap<u64, u64>>>;
@@ -64,6 +68,7 @@ pub(crate) fn answer_from_known(discord: &MockDiscord, servers: &Servers, answer
         (Method::Get, ROLES),
         (Method::Get, MEMBER),
         (Method::Patch, MEMBER),
+        (Method::Patch, OWN_MEMBER),
         (Method::Delete, MEMBER),
         (Method::Put, MEMBER_ROLE),
         (Method::Delete, MEMBER_ROLE),
@@ -182,6 +187,28 @@ fn server(servers: &Servers, direct: &Direct, call: &MockCall) -> MockResponse {
             });
             if changed {
                 found(servers.rest_member(id, user), no_member)
+            } else {
+                no_member()
+            }
+        }
+        // "Modify Current Member": the bot's name and pictures in the server.
+        // The text of its profile is not part of a member.
+        (_, Some(OWN_MEMBER)) => {
+            let sent = call.json();
+            let changed = servers.change_member(id, APPLICATION_ID, |member| {
+                if let Some(nick) = sent.get("nick") {
+                    member["nick"] = nick.clone();
+                }
+                for picture in ["avatar", "banner"] {
+                    match sent.get(picture) {
+                        Some(Value::Null) => member[picture] = Value::Null,
+                        Some(_) => member[picture] = PICTURE.into(),
+                        None => {}
+                    }
+                }
+            });
+            if changed {
+                found(servers.rest_member(id, APPLICATION_ID), no_member)
             } else {
                 no_member()
             }

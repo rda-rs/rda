@@ -527,6 +527,33 @@ async fn everyday_requests_are_answered_from_what_the_test_knows() {
     assert_eq!(texts(&bot), ["...", "Welcome!"]);
 }
 
+/// Changes what the bot is called here
+#[command]
+async fn rename(ctx: Ctx, name: Option<String>) -> Result {
+    use rda::http::api::UpdateMyGuildMemberRequest;
+    let (guild, api) = (ctx.guild_id()?, ctx.http().api());
+    let change = match name {
+        Some(name) => UpdateMyGuildMemberRequest::new().nick(name),
+        None => UpdateMyGuildMemberRequest::new().clear_nick(),
+    };
+    let own = api.update_my_guild_member(guild, change).await?;
+    let known = api.get_guild_member(guild, own.user.id).await?;
+    let shown = known.nick.as_deref().unwrap_or("nothing").to_owned();
+    ctx.reply(format!("I am {shown}.")).await?;
+    Ok(())
+}
+
+#[rda::test]
+async fn the_bot_can_change_its_own_name_in_a_server() {
+    let bot = TestClient::start_in([moderated()], |client| client.commands(rename)).await;
+    let called = bot.slash("rename").guild(100).option("name", "Dice");
+    called.send().await.assert_replied_with("I am Dice.");
+    let cleared = bot.slash("rename").guild(100).send().await;
+    cleared.assert_replied_with("I am nothing.");
+    let elsewhere = bot.slash("rename").guild(101).send().await;
+    assert!(elsewhere.error().unwrap().contains("Unknown Guild"));
+}
+
 /// Sends a picture without a description
 #[command]
 async fn picture(ctx: Ctx) -> Result {
