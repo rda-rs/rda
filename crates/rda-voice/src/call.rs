@@ -189,6 +189,8 @@ pub(crate) enum Control {
     /// The shard resumed its session: voice connections are still valid,
     /// but a voice state sent right before the outage may be lost.
     ShardResumed,
+    /// The shard has no session, so that Discord cannot answer.
+    ShardOffline,
     ShardClosed,
     /// The call's own mute or deafen flag changed.
     OwnFlags,
@@ -259,8 +261,10 @@ pub(crate) struct Settings {
     /// Where the mixer thread runs `clock`'s timers: `None` for a runtime
     /// of its own (the real clock).
     pub(crate) runtime: Option<Handle>,
-    /// How long to wait for a voice server after a disconnect.
+    /// How long a join waits for its answer.
     pub(crate) join_timeout: Duration,
+    /// How long to wait for a voice server after a disconnect.
+    pub(crate) reconnect_timeout: Duration,
     /// How long the bot stays alone in the channel.
     pub(crate) leave_when_empty: Option<Duration>,
     /// Connect with `ws://` (tests).
@@ -817,7 +821,8 @@ pub(crate) fn spawn(settings: Settings) -> Call {
         spare_server: None,
         reuse_at: None,
         guess: Guess::None,
-        asked: false,
+        asked: None,
+        offline: false,
         joins: Vec::new(),
         before: None,
         established: false,
@@ -894,9 +899,12 @@ struct Driver {
     reuse_at: Option<Mono>,
     /// Why the server may refuse the connection's token.
     guess: Guess,
-    /// Whether a voice state was sent that asks for a voice server, and
-    /// none came since.
-    asked: bool,
+    /// When a voice state was sent that asks for a voice server, unless one
+    /// came since.
+    asked: Option<Mono>,
+    /// Whether the guild's shard has no session, so that Discord cannot
+    /// answer: `waiting` stands still.
+    offline: bool,
     /// The joins that wait for a connection in `target`.
     joins: Vec<u64>,
     /// Where the call was connected before the move under way, until
@@ -1000,6 +1008,7 @@ impl Driver {
             let wake = self
                 .waiting
                 .as_ref()
+                .filter(|_| !self.offline)
                 .map(|(at, _)| *at)
                 .into_iter()
                 .chain(self.empty_at)
@@ -1089,14 +1098,14 @@ impl Driver {
         self.connection = None;
         self.reuse_at = None;
         self.disconnect_audio();
-        let deadline = self.settings.clock.mono() + self.settings.join_timeout;
+        let deadline = self.settings.clock.mono() + self.settings.reconnect_timeout;
         self.waiting = Some((deadline, reason));
         self.reconnecting();
     }
 
     /// Asks for a new voice session and server in the target channel.
     fn ask_again(&mut self) {
-        self.asked = true;
+        self.asked = Some(self.settings.clock.mono());
         self.send_voice_state(self.target);
     }
 
@@ -1126,8 +1135,14 @@ impl Driver {
         }
         // A connection that is there gets ready, or resumes, by itself.
         let connecting = there && self.connection.is_some();
-        let send = !underway && !connecting && !self.asked;
-        self.asked |= send;
+        // An answer that did not come for this long is not coming, for
+        // example because the channel was full: ask again.
+        let now = self.settings.clock.mono();
+        let asked = (self.asked).is_some_and(|at| now < at + self.settings.join_timeout);
+        let send = !underway && !connecting && !asked;
+        if send {
+            self.asked = Some(now);
+        }
         self.joins.push(number);
         if send { Joining::Send } else { Joining::Wait }
     }
@@ -1157,7 +1172,7 @@ impl Driver {
         self.awaiting_channel = true;
         self.own.awaiting_udp.store(false, Ordering::Relaxed);
         self.established = false;
-        self.asked = false;
+        self.asked = None;
         // They wanted another channel.
         self.joins.clear();
         // A deadline of the old channel is not one of this join, which has
@@ -1194,7 +1209,7 @@ impl Driver {
         self.session_id = before.session_id;
         self.awaiting_channel = false;
         self.established = true;
-        self.asked = false;
+        self.asked = None;
         if self.server.is_some() {
             // One that came meanwhile, without a voice state for the move.
             self.fresh_server = true;
@@ -1310,7 +1325,7 @@ impl Driver {
                 Some(endpoint) => {
                     self.server = Some((token, endpoint));
                     self.fresh_server = true;
-                    self.asked = false;
+                    self.asked = None;
                     let paired = std::mem::take(&mut self.needs_server);
                     if !paired {
                         self.spare_server = Some(self.settings.clock.mono());
@@ -1330,17 +1345,25 @@ impl Driver {
                 self.needs_server = false;
                 self.spare_server = None;
                 self.rejoining = true;
+                self.offline = false;
                 self.before = None;
                 self.wait_for_server(DisconnectReason::Unreachable);
                 self.ask_again();
             }
             Control::ShardResumed => {
+                self.offline = false;
+                if let Some((deadline, _)) = &mut self.waiting {
+                    // Discord can answer from now on.
+                    *deadline = self.settings.clock.mono() + self.settings.reconnect_timeout;
+                }
                 // An answer that came before the outage was replayed by now:
                 // the join never reached Discord.
-                if self.awaiting_channel && self.target.is_some() {
-                    self.send_voice_state(self.target);
+                let unanswered = self.awaiting_channel || self.asked.is_some();
+                if unanswered && self.target.is_some() {
+                    self.ask_again();
                 }
             }
+            Control::ShardOffline => self.offline = true,
             Control::OwnFlags => {
                 // Before the first join there is no channel yet: the join
                 // carries the flags.
@@ -1554,6 +1577,7 @@ impl Driver {
             }
         }
         if let Some((deadline, reason)) = &self.waiting
+            && !self.offline
             && now >= *deadline
         {
             if self.before.is_none() || self.joins.is_empty() {

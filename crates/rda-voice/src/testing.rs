@@ -201,8 +201,9 @@ impl FakeVoice {
     }
 
     /// Takes the voice server of `guild` away: the call is
-    /// [`Reconnecting`](crate::CallState::Reconnecting) and ends after 10
-    /// seconds unless there is a new one ([`reconnect`](Self::reconnect)).
+    /// [`Reconnecting`](crate::CallState::Reconnecting) and ends after 90
+    /// seconds unless there is a new one ([`reconnect`](Self::reconnect)). A
+    /// test on a paused clock does not notice the wait.
     pub fn lose_connection(&self, guild: impl ToId<GuildMarker>) {
         let guild = guild.to_id();
         self.server.server(guild, false);

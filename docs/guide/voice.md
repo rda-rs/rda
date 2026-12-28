@@ -70,6 +70,9 @@ async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
   channel. In the channel it is in already it returns at once, so every
   `/play` can call it. When Discord does not answer a move, `join` fails and
   the call goes on where it was, with its music.
+- A call that loses its connection, for example in a network outage, comes
+  back by itself and keeps its queue. It ends when Discord gives it no new
+  connection for 90 seconds (`Voice::builder().reconnect_timeout(..)`).
 - The bot joins deafened, unless the voice manager receives audio (see
   [Receiving and recording](voice-recording.md)).
 - `call.play(input)` starts a track and returns its `TrackHandle`; see

@@ -1670,6 +1670,14 @@ need none of it.
 
 ### Fixed
 
+- A voice call outlasts a network outage of more than about 25 seconds. A call
+  that lost its voice connection waits for a new one for 90 seconds instead of
+  the join timeout (`VoiceBuilder::reconnect_timeout` sets it), and time in
+  which the guild's shard is offline does not count. After a new gateway
+  session, more than about 110 calls on one shard get enough time to join
+  again.
+- `Voice::join` asks Discord again when an earlier question for the same
+  channel got no answer, instead of waiting for it.
 - Voice calls and Lavalink players go on when the client starts more shards
   while it runs: they join their channel again through the new shards. Before,
   the shard that Discord closed ended its calls, the new shards interrupted

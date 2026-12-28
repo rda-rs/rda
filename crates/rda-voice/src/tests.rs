@@ -104,7 +104,10 @@ pub(crate) struct Setup {
 }
 
 pub(crate) async fn setup(join_timeout: Duration) -> Setup {
-    setup_with(Voice::builder().join_timeout(join_timeout), false).await
+    let builder = Voice::builder()
+        .join_timeout(join_timeout)
+        .reconnect_timeout(join_timeout);
+    setup_with(builder, false).await
 }
 
 pub(crate) async fn setup_with(builder: crate::VoiceBuilder, receive: bool) -> Setup {
@@ -802,6 +805,63 @@ async fn a_join_during_a_shard_outage_reaches_the_channel_once_the_shard_is_back
     until("the rejoin", || sent().len() == 5).await;
     assert_eq!(sent()[4], second);
     until("the connection", || fake.sent(0).len() == 3).await;
+}
+
+#[tokio::test]
+async fn a_call_outlasts_an_outage_of_its_shard() {
+    let builder = Voice::builder()
+        .join_timeout(Duration::from_secs(5))
+        .reconnect_timeout(Duration::from_millis(400));
+    let Setup {
+        fake,
+        gateway,
+        voice,
+    } = setup_with(builder, false).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let mut events = call.events();
+    let clock = RealClock::new();
+
+    // The network is gone: neither gateway answers.
+    gateway.answer.store(false, Ordering::SeqCst);
+    voice.on_shard_session(0, ShardSessionChange::Offline);
+    fake.close(4006);
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    clock.sleep(Duration::from_millis(900)).await;
+    assert_eq!(call.state(), CallState::Reconnecting);
+    // Back: the voice state is sent again.
+    gateway.answer.store(true, Ordering::SeqCst);
+    voice.on_shard_session(0, ShardSessionChange::Resumed);
+    assert_eq!(next(&mut events).await, CallEvent::Connected);
+
+    // With the shard connected, the time runs.
+    gateway.answer.store(false, Ordering::SeqCst);
+    fake.close(4006);
+    assert_eq!(next(&mut events).await, CallEvent::Reconnecting);
+    assert_eq!(
+        next(&mut events).await,
+        CallEvent::Disconnected(DisconnectReason::Unreachable)
+    );
+}
+
+#[tokio::test]
+async fn a_join_asks_again_when_an_earlier_question_got_no_answer() {
+    let builder = Voice::builder().join_timeout(Duration::from_millis(400));
+    let Setup { gateway, voice, .. } = setup_with(builder, false).await;
+    let call = voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    let sent = || gateway.sent.lock().unwrap().len();
+    // The channel filled up while the shard got a new session.
+    gateway.answer.store(false, Ordering::SeqCst);
+    voice.on_shard_session(
+        0,
+        ShardSessionChange::reidentified(UserId::new(USER).unwrap()),
+    );
+    until("the rejoin", || sent() == 2).await;
+    RealClock::new().sleep(Duration::from_millis(500)).await;
+    assert_eq!(call.state(), CallState::Reconnecting);
+    gateway.answer.store(true, Ordering::SeqCst);
+    voice.join(guild(), channel(CHANNEL)).await.unwrap();
+    assert_eq!(sent(), 3);
+    assert_eq!(call.state(), CallState::Connected);
 }
 
 #[tokio::test]

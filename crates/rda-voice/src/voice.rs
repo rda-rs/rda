@@ -36,6 +36,7 @@ struct Inner {
     /// frames on the caller's runtime, where its timers live).
     custom_clock: bool,
     join_timeout: Duration,
+    reconnect_timeout: Duration,
     leave_when_empty: Option<Duration>,
     plain: bool,
     #[cfg(feature = "receive")]
@@ -101,6 +102,7 @@ impl Default for Voice {
 pub struct VoiceBuilder {
     clock: Option<Arc<dyn Clock>>,
     join_timeout: Duration,
+    reconnect_timeout: Duration,
     leave_when_empty: Option<Duration>,
     plain: bool,
     #[cfg(feature = "receive")]
@@ -115,6 +117,7 @@ impl fmt::Debug for VoiceBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("VoiceBuilder")
             .field("join_timeout", &self.join_timeout)
+            .field("reconnect_timeout", &self.reconnect_timeout)
             .finish_non_exhaustive()
     }
 }
@@ -135,11 +138,29 @@ impl VoiceBuilder {
     }
 
     /// How long [`Voice::join`] waits for Discord's answer and the voice
-    /// connection, and how long a call waits for a new voice server after
-    /// a disconnect. Default 10 seconds.
+    /// connection. Default 10 seconds.
+    ///
+    /// A call that was connected and lost its connection has more time: see
+    /// [`reconnect_timeout`](Self::reconnect_timeout).
     #[must_use]
     pub fn join_timeout(mut self, timeout: Duration) -> Self {
         self.join_timeout = timeout;
+        self
+    }
+
+    /// How long a call that lost its voice connection waits for Discord to
+    /// give it a new one, before it ends with
+    /// [`DisconnectReason::Unreachable`]. Default 90 seconds.
+    ///
+    /// Until then the call is [`Reconnecting`](CallState::Reconnecting): its
+    /// tracks and its queue are kept, and go on once it is connected again.
+    /// Time in which the bot knows that it has no connection to Discord's
+    /// gateway does not count, since Discord cannot answer then. A lost
+    /// network is noticed there only after up to one and a half minutes,
+    /// which is why the default is not shorter.
+    #[must_use]
+    pub fn reconnect_timeout(mut self, timeout: Duration) -> Self {
+        self.reconnect_timeout = timeout;
         self
     }
 
@@ -243,6 +264,7 @@ impl VoiceBuilder {
                     .clock
                     .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new())),
                 join_timeout: self.join_timeout,
+                reconnect_timeout: self.reconnect_timeout,
                 leave_when_empty: self.leave_when_empty,
                 plain: self.plain,
                 #[cfg(feature = "receive")]
@@ -268,6 +290,7 @@ impl Voice {
         VoiceBuilder {
             clock: None,
             join_timeout: Duration::from_secs(10),
+            reconnect_timeout: Duration::from_secs(90),
             leave_when_empty: None,
             plain: false,
             #[cfg(feature = "receive")]
@@ -467,6 +490,7 @@ impl Voice {
                 .then(tokio::runtime::Handle::try_current)
                 .and_then(Result::ok),
             join_timeout: self.inner.join_timeout,
+            reconnect_timeout: self.inner.reconnect_timeout,
             leave_when_empty: self.inner.leave_when_empty,
             plain: self.inner.plain,
             #[cfg(feature = "test-util")]
@@ -608,6 +632,7 @@ impl VoiceConnector for Voice {
             // connections: join again for new ones.
             ShardSessionChange::Reidentified { .. } => Some(Control::Rejoin),
             ShardSessionChange::Resumed => Some(Control::ShardResumed),
+            ShardSessionChange::Offline => Some(Control::ShardOffline),
             ShardSessionChange::Closed => Some(Control::ShardClosed),
             _ => None,
         };
