@@ -226,20 +226,20 @@ fn detail(
         None => entry.options.clone(),
     };
     let mut description = entry.description.clone();
-    push_help(&mut description, entry);
-    description.push_str(&format!(
+    let mut rest = format!(
         "\n\n**{}**: `{usage}`",
         translator.show_key(HELP_USAGE, "Usage")
-    ));
+    );
     if !aliases.is_empty() {
         let aliases: Vec<String> = aliases.iter().map(|alias| format!("`{alias}`")).collect();
-        description.push_str(&format!(
+        rest.push_str(&format!(
             "\n**{}**: {}",
             translator.show_key(HELP_ALIASES, "Aliases"),
             aliases.join(", ")
         ));
     }
-    description.push_str(&option_lines(translator, &options));
+    rest.push_str(&option_lines(translator, &options));
+    push_help(&mut description, entry, &rest);
     Embed::new()
         .title(format!("{trigger}{}", entry.name))
         .description(description)

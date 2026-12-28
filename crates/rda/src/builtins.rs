@@ -79,6 +79,7 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::builders::component::{Button, Component, Select, SelectOption};
+use rda_http::builders::embed::MAX_DESCRIPTION_CHARS;
 use rda_http::builders::{Embed, Reply};
 use rda_model::command::{CommandKind, CommandOption, CommandSpec};
 use rda_model::user::Locale;
@@ -421,8 +422,8 @@ async fn help_reply(ctx: &Ctx, query: Option<&str>, mut view: HelpView) -> Reply
                     );
                     description.push_str(&format!("\n\n*{off}*"));
                 }
-                push_help(&mut description, command);
-                description.push_str(&option_lines(&translator, &command.options));
+                let options = option_lines(&translator, &command.options);
+                push_help(&mut description, command, &options);
                 return Embed::new()
                     .title(format!("/{}", command.shown_name()))
                     .description(description)
@@ -521,15 +522,25 @@ fn page_text(translator: &Translator, page: usize, count: usize) -> String {
     })
 }
 
-/// Adds the command's own help text, cut to leave room for the rest of the
-/// embed.
-fn push_help(description: &mut String, command: &CommandInfo) {
-    // discord: developers/resources/message.mdx, "Embed Limits": a description
-    // has at most 4096 characters.
+/// Adds the command's own help text and then `rest` to `description`. The
+/// help text is cut to what `rest` leaves of an embed's description; were
+/// the whole still too long, its end is cut, as a list that lacks its last
+/// lines helps more than an error.
+fn push_help(description: &mut String, command: &CommandInfo, rest: &str) {
     const MAX_HELP: usize = 2000;
+    const GAP: &str = "\n\n";
     if let Some(help) = &command.help {
-        description.push_str("\n\n");
-        description.push_str(&rda_model::format::truncate(help, MAX_HELP));
+        let taken = description.chars().count() + GAP.len() + rest.chars().count();
+        let room = MAX_DESCRIPTION_CHARS.saturating_sub(taken).min(MAX_HELP);
+        let help = rda_model::format::truncate(help, room);
+        if !help.is_empty() {
+            description.push_str(GAP);
+            description.push_str(&help);
+        }
+    }
+    description.push_str(rest);
+    if description.chars().count() > MAX_DESCRIPTION_CHARS {
+        *description = rda_model::format::truncate(description, MAX_DESCRIPTION_CHARS).into_owned();
     }
 }
 
@@ -653,6 +664,37 @@ mod tests {
         let pages = paginate((0..5).map(|_| "x".repeat(1500)));
         assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
         assert_eq!(paginate(std::iter::empty()).len(), 1);
+    }
+
+    #[test]
+    fn a_long_help_text_leaves_room_for_the_options() {
+        let help = |options: usize| {
+            let mut spec = CommandSpec::slash("search", "Searches the archive");
+            for number in 0..options {
+                let name = format!("option-{number}");
+                spec = spec.option(CommandOption::string(name, "x".repeat(100)));
+            }
+            let command = CommandBuilder::from_spec(spec).help("y".repeat(3000));
+            let command = command.handler(async |_: Ctx| Ok(()));
+            let commands = describe(&listed(vec![Arc::new(command)]), None);
+            let mut description = commands[0].description.clone();
+            let options = option_lines(&Translator::default(), &commands[0].options);
+            push_help(&mut description, &commands[0], &options);
+            description
+        };
+        let short = help(1);
+        assert_eq!(short.matches('y').count(), 1999, "cut to 2000 with the `…`");
+        assert!(short.ends_with(&"x".repeat(100)));
+        let long = help(25);
+        assert_eq!(long.chars().count(), MAX_DESCRIPTION_CHARS);
+        assert!(long.contains("yyy…"), "{long}");
+        assert!(long.contains("`option-24`"), "{long}");
+
+        let mut description = "z".repeat(100);
+        let command = CommandBuilder::slash("a", "b").handler(async |_: Ctx| Ok(()));
+        let commands = describe(&listed(vec![Arc::new(command)]), None);
+        push_help(&mut description, &commands[0], &"x".repeat(5000));
+        assert_eq!(description.chars().count(), MAX_DESCRIPTION_CHARS);
     }
 
     fn listed(commands: Vec<std::sync::Arc<dyn Command>>) -> Vec<Listed> {
