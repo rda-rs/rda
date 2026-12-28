@@ -138,8 +138,6 @@ nullable = [
     "GuildWithCountsResponse.widget_enabled",
     "IntegrationApplicationResponse.flags",
     "IntegrationApplicationResponse.flags_new",
-    "InviteApplicationResponse.flags",
-    "InviteApplicationResponse.flags_new",
     "InviteGuildResponse.premium_subscription_count",
     "LobbyMemberResponse.flags",
     "MessageEmbedFieldResponse.inline",
@@ -192,7 +190,6 @@ plain_string = ["TeamMemberResponse.permissions"]
 # `components?`).
 tolerant = [
     "BasicMessageResponse",
-    "CreatedThreadResponse",
     "EmojiResponse",
     "GuildChannelResponse",
     "GuildMemberResponse",
@@ -281,7 +278,7 @@ boxed_field = [
     "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.shared_client_theme",
     "{MessageResponse,BasicMessageResponse,SearchMessageResponse,MessageCreate}.thread",
     "{MessageResponse,SearchMessageResponse,MessageCreate}.referenced_message",
-    "{MessageAttachmentResponse,AttachmentResponse}.application",
+    "AttachmentResponse.application",
     "GuildInviteResponse.guild_scheduled_event",
     "GuildInviteResponse.target_application",
     "GuildInviteResponse.target_user",
@@ -289,7 +286,7 @@ boxed_field = [
     "InviteCreate.target_user",
     "ModalSubmitInteractionMetadataResponse.triggering_interaction_metadata",
     "ThreadMemberResponse.member",
-    "{ThreadResponse,CreatedThreadResponse,ThreadCreate}.member",
+    "{ThreadResponse,ThreadCreate}.member",
     "{ScheduledEventResponse,ExternalScheduledEventResponse,StageScheduledEventResponse,VoiceScheduledEventResponse}.user_rsvp",
 ]
 
@@ -760,6 +757,7 @@ authorizing_integration_owners = "interaction::AuthorizingIntegrationOwners"
 "GuildTemplateRoleResponse.id" = "guild::PlaceholderId"
 "GuildTemplateChannelResponse.id" = "guild::PlaceholderId"
 "GuildTemplateChannelResponse.parent_id" = "guild::PlaceholderId"
+"GuildTemplateChannelTags.id" = "guild::PlaceholderId"
 "GuildTemplateOverwriteResponse.id" = "guild::PlaceholderId"
 "GuildTemplateSnapshotResponse.afk_channel_id" = "guild::PlaceholderId"
 "GuildTemplateSnapshotResponse.system_channel_id" = "guild::PlaceholderId"
@@ -957,9 +955,13 @@ update_guild_member = "never"
 # Fields whose JSON does not suggest their type, by `Schema.field`, with the
 # form Discord sends: `color` (a number), `role_color` (a number, 0 for none),
 # `hex_colors` (`#rrggbb` texts), `bare_hex_colors` (`rrggbb` texts),
-# `pair` (a list of two numbers that are never negative), `unix_secs`, `unix_millis`, or `u32` for a
-# number that is never negative.
+# `pair` (a list of two numbers that are never negative), `unix_secs`, `unix_millis`, `u32` for a
+# number that is never negative, or `u64` for a size in bytes.
 [wire_type]
+# discord: discord-api-docs developers/resources/message.mdx, "Attachment
+# Structure" (`size`: "size of file in bytes"); developers/components/
+# reference.mdx, "File" ("The size of the file in bytes").
+"{AttachmentResponse,FileComponentResponse}.size" = "u64"
 # discord: discord-api-docs developers/resources/message.mdx, "Embed Structure"
 # ("color code of the embed"); developers/components/reference.mdx, "Container
 # Structure"; developers/resources/user.mdx, "User Structure". A template
@@ -970,9 +972,9 @@ update_guild_member = "never"
 # discord: discord-api-docs developers/topics/permissions.mdx, "Role Object"
 # ("Roles without colors (`color == 0`)") and "Role Colors Object".
 "{GuildRoleResponse,GuildTemplateRoleResponse,InviteGuildRoleResponse}.color" = "role_color"
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.primary_color" = "role_color"
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse,RoleColors}.secondary_color" = "color"
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse,RoleColors}.tertiary_color" = "color"
+"GuildRoleColorsResponse.primary_color" = "role_color"
+"{GuildRoleColorsResponse,RoleColors}.secondary_color" = "color"
+"{GuildRoleColorsResponse,RoleColors}.tertiary_color" = "color"
 "{CreateRoleRequest,UpdateRoleRequestPartial}.color" = "color"
 "RoleColors.primary_color" = "color"
 # discord: discord-api-docs developers/resources/message.mdx, "Reaction
@@ -1012,8 +1014,8 @@ update_guild_member = "never"
 "RateLimited.opcode" = "u32"
 # discord: discord-api-docs developers/resources/channel.mdx, "Modify Channel"
 # (`bitrate`: 8000 to 384000, `user_limit`: 0 to 10000).
-"{ThreadCreate,CreatedThreadResponse,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.bitrate" = "u32"
-"{ThreadCreate,CreatedThreadResponse,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.user_limit" = "u32"
+"{ThreadCreate,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.bitrate" = "u32"
+"{ThreadCreate,ThreadResponse,GuildChannelResponse,GuildTemplateChannelResponse,CreateGuildChannelRequest,UpdateGuildChannelRequestPartial,UpdateThreadRequestPartial}.user_limit" = "u32"
 
 # What the keys of an object used as a map are, by field name or
 # `Schema.field`: an ID marker such as `User`, `Locale`, or `module::Type` for
@@ -1060,7 +1062,6 @@ integration_types_config = "application::ApplicationIntegrationType"
 "SDKMessageRequest.flags" = "message::MessageFlags"
 "SearchMessageResponse.flags" = "message::MessageFlags"
 # discord: discord-api-docs developers/resources/channel.mdx, "Channel Flags".
-"CreatedThreadResponse.flags" = "flags::ChannelFlags"
 "GuildChannelResponse.flags" = "flags::ChannelFlags"
 "PrivateChannelResponse.flags" = "flags::ChannelFlags"
 "CreateGuildChannelRequest.flags" = "flags::ChannelFlags"
@@ -1098,14 +1099,12 @@ integration_types_config = "application::ApplicationIntegrationType"
 "ApplicationUpdateFormPartial.flags" = "flags::ApplicationFlags"
 "BasicApplicationResponseWithBot.flags" = "flags::ApplicationFlags"
 "IntegrationApplicationResponse.flags" = "flags::ApplicationFlags"
-"InviteApplicationResponse.flags" = "flags::ApplicationFlags"
 "PartialApplication.flags" = "flags::ApplicationFlags"
 "PrivateApplicationResponse.flags" = "flags::ApplicationFlags"
 "ReadyApplication.flags" = "flags::ApplicationFlags"
 # discord: discord-api-docs developers/resources/message.mdx, "Attachment Flags",
 # "Embed Flags" and "Embed Media Flags".
 "AttachmentResponse.flags" = "flags::AttachmentFlags"
-"MessageAttachmentResponse.flags" = "flags::AttachmentFlags"
 "MessageEmbedResponse.flags" = "flags::EmbedFlags"
 "MessageEmbedImageResponse.flags" = "flags::EmbedMediaFlags"
 "MessageEmbedVideoResponse.flags" = "flags::EmbedMediaFlags"
@@ -1432,37 +1431,37 @@ fields needed to show it (no author, for example)."""
 "MessageCallResponse.ended_timestamp" = "When the call ended; `None` while it is still going on."
 # discord: discord-api-docs developers/resources/message.mdx, "Attachment
 # Structure", "Attachment Flags" and "Voice Messages".
-"{AttachmentResponse,MessageAttachmentResponse}.id" = "The ID of the attachment."
-"{AttachmentResponse,MessageAttachmentResponse}.filename" = "The name of the attached file."
-"{AttachmentResponse,MessageAttachmentResponse}.title" = "The title of the file; `None` when it has none."
-"{AttachmentResponse,MessageAttachmentResponse}.description" = "The alt text of the file (at most 1024 characters); `None` when it has none."
-"{AttachmentResponse,MessageAttachmentResponse}.content_type" = "The media type of the file, such as `image/png`; `None` when Discord does not know it."
-"{AttachmentResponse,MessageAttachmentResponse}.size" = "The size of the file in bytes."
-"{AttachmentResponse,MessageAttachmentResponse}.url" = "The URL the file can be downloaded from."
-"{AttachmentResponse,MessageAttachmentResponse}.proxy_url" = """
+"AttachmentResponse.id" = "The ID of the attachment."
+"AttachmentResponse.filename" = "The name of the attached file."
+"AttachmentResponse.title" = "The title of the file; `None` when it has none."
+"AttachmentResponse.description" = "The alt text of the file (at most 1024 characters); `None` when it has none."
+"AttachmentResponse.content_type" = "The media type of the file, such as `image/png`; `None` when Discord does not know it."
+"AttachmentResponse.size" = "The size of the file in bytes."
+"AttachmentResponse.url" = "The URL the file can be downloaded from."
+"AttachmentResponse.proxy_url" = """
 The URL of the file through Discord's media proxy. The proxy serves images,
 videos and audio files; for other files it answers with an error (415
 Unsupported Media Type)."""
-"{AttachmentResponse,MessageAttachmentResponse}.height" = "The height in pixels, for an image or video; `None` for other files."
-"{AttachmentResponse,MessageAttachmentResponse}.width" = "The width in pixels, for an image or video; `None` for other files."
-"{AttachmentResponse,MessageAttachmentResponse}.placeholder" = "A ThumbHash preview of an image or video, to show while it loads."
-"{AttachmentResponse,MessageAttachmentResponse}.placeholder_version" = "The version of the ThumbHash format of [`placeholder`](Self::placeholder)."
-"{AttachmentResponse,MessageAttachmentResponse}.ephemeral" = """
+"AttachmentResponse.height" = "The height in pixels, for an image or video; `None` for other files."
+"AttachmentResponse.width" = "The width in pixels, for an image or video; `None` for other files."
+"AttachmentResponse.placeholder" = "A ThumbHash preview of an image or video, to show while it loads."
+"AttachmentResponse.placeholder_version" = "The version of the ThumbHash format of [`placeholder`](Self::placeholder)."
+"AttachmentResponse.ephemeral" = """
 Whether the attachment is temporary. Discord removes temporary attachments
 after a while, but keeps those of a message for as long as the message
 exists."""
-"{AttachmentResponse,MessageAttachmentResponse}.duration_secs" = "The length of an audio or video file in seconds, such as the length of a voice message."
-"{AttachmentResponse,MessageAttachmentResponse}.waveform" = """
+"AttachmentResponse.duration_secs" = "The length of an audio or video file in seconds, such as the length of a voice message."
+"AttachmentResponse.waveform" = """
 A preview of a voice message's waveform: base64-encoded bytes, one byte per
 sample and at most 256 samples. Discord treats the format as an
 implementation detail that may change."""
-"{AttachmentResponse,MessageAttachmentResponse}.flags" = """
+"AttachmentResponse.flags" = """
 What the attachment is, such as a clip from a stream
 ([`IS_CLIP`](crate::flags::AttachmentFlags::IS_CLIP)) or a spoiler, and
 what Discord's scanning found in it."""
-"{AttachmentResponse,MessageAttachmentResponse}.clip_participants" = "For a clip from a stream, the users who were in the stream."
-"{AttachmentResponse,MessageAttachmentResponse}.clip_created_at" = "For a clip from a stream, when the clip was made."
-"{AttachmentResponse,MessageAttachmentResponse}.application" = "For a clip from a stream, the application that was streamed, if Discord recognized it."
+"AttachmentResponse.clip_participants" = "For a clip from a stream, the users who were in the stream."
+"AttachmentResponse.clip_created_at" = "For a clip from a stream, when the clip was made."
+"AttachmentResponse.application" = "For a clip from a stream, the application that was streamed, if Discord recognized it."
 # discord: discord-api-docs developers/resources/message.mdx, "Embed
 # Structure", "Embed Types", "Embed Flags", "Embed Media Flags" and "Embed
 # Limits".
@@ -1652,54 +1651,54 @@ characters); Discord always sends it today, but may not in the future."""
 # discord: discord-api-docs developers/resources/channel.mdx, "Channel
 # Structure", "Channel Flags" and "Thread Metadata Structure";
 # developers/topics/threads.mdx.
-"{CreatedThreadResponse,ThreadResponse}.id" = """
+"ThreadResponse.id" = """
 The ID of the thread. A thread started from a message has the same ID as
 that message."""
-"{CreatedThreadResponse,ThreadResponse}.type" = "The kind of thread: an announcement thread, a public thread or a private thread."
-"{CreatedThreadResponse,ThreadResponse}.guild_id" = "The ID of the guild the thread is in."
-"{CreatedThreadResponse,ThreadResponse}.name" = "The name of the thread (1 to 100 characters)."
-"{CreatedThreadResponse,ThreadResponse}.owner_id" = "The ID of the user who created the thread."
-"{CreatedThreadResponse,ThreadResponse}.parent_id" = "The ID of the text, announcement, forum or media channel the thread was created in."
-"{CreatedThreadResponse,ThreadResponse}.last_message_id" = """
+"ThreadResponse.type" = "The kind of thread: an announcement thread, a public thread or a private thread."
+"ThreadResponse.guild_id" = "The ID of the guild the thread is in."
+"ThreadResponse.name" = "The name of the thread (1 to 100 characters)."
+"ThreadResponse.owner_id" = "The ID of the user who created the thread."
+"ThreadResponse.parent_id" = "The ID of the text, announcement, forum or media channel the thread was created in."
+"ThreadResponse.last_message_id" = """
 The ID of the last message sent in the thread; `None` when there is none.
 The message may have been deleted since, so the ID may not resolve."""
-"{CreatedThreadResponse,ThreadResponse}.last_pin_timestamp" = "When a message in the thread was last pinned; `None` when none was."
-"{CreatedThreadResponse,ThreadResponse}.flags" = """
+"ThreadResponse.last_pin_timestamp" = "When a message in the thread was last pinned; `None` when none was."
+"ThreadResponse.flags" = """
 The thread's channel flags;
 [`PINNED`](crate::flags::ChannelFlags::PINNED) marks a post pinned to the
 top of its forum or media channel."""
-"{CreatedThreadResponse,ThreadResponse}.rate_limit_per_user" = """
+"ThreadResponse.rate_limit_per_user" = """
 The slowmode delay: how many seconds a user must wait between two
 messages (0 to 21600). Bots and members with `BYPASS_SLOWMODE` are not
 limited."""
-"{CreatedThreadResponse,ThreadResponse}.bitrate" = """
+"ThreadResponse.bitrate" = """
 The voice bitrate in bits per second; Discord's thread schema lists it,
 but it describes voice channels, so threads normally leave it out."""
-"{CreatedThreadResponse,ThreadResponse}.user_limit" = """
+"ThreadResponse.user_limit" = """
 The most users allowed in voice at once; Discord's thread schema lists
 it, but it describes voice channels, so threads normally leave it out."""
-"{CreatedThreadResponse,ThreadResponse}.rtc_region" = """
+"ThreadResponse.rtc_region" = """
 The voice region ID, `None` for automatic; Discord's thread schema lists
 it, but it describes voice channels, so threads normally leave it out."""
-"{CreatedThreadResponse,ThreadResponse}.video_quality_mode" = """
+"ThreadResponse.video_quality_mode" = """
 The camera video quality; Discord's thread schema lists it, but it
 describes voice channels, so threads normally leave it out."""
-"{CreatedThreadResponse,ThreadResponse}.permissions" = """
+"ThreadResponse.permissions" = """
 The permissions of the user who used an interaction in the thread,
 overwrites included but implicit permissions not; only set in the
 resolved data of an interaction."""
-"{CreatedThreadResponse,ThreadResponse}.thread_metadata" = "The thread-only state: whether it is archived or locked, and when it archives itself."
-"{CreatedThreadResponse,ThreadResponse}.message_count" = """
+"ThreadResponse.thread_metadata" = "The thread-only state: whether it is archived or locked, and when it archives itself."
+"ThreadResponse.message_count" = """
 How many messages the thread has, without its first message and without
 deleted messages. For a thread created before July 2022 it is not exact
 above 50."""
-"{CreatedThreadResponse,ThreadResponse}.member_count" = "About how many users are in the thread; Discord stops counting at 50."
-"{CreatedThreadResponse,ThreadResponse}.total_message_sent" = """
+"ThreadResponse.member_count" = "About how many users are in the thread; Discord stops counting at 50."
+"ThreadResponse.total_message_sent" = """
 How many messages were ever sent in the thread. Unlike
 [`message_count`](Self::message_count), it does not go down when a
 message is deleted."""
-"{CreatedThreadResponse,ThreadResponse}.applied_tags" = "The IDs of the tags of the forum or media channel applied to the thread (a post)."
-"{CreatedThreadResponse,ThreadResponse}.member" = """
+"ThreadResponse.applied_tags" = "The IDs of the tags of the forum or media channel applied to the thread (a post)."
+"ThreadResponse.member" = """
 The bot's own thread member object, if it has joined the thread; only some
 endpoints include it."""
 "ThreadMetadataResponse.archived" = "Whether the thread is archived."
@@ -2217,11 +2216,11 @@ ordinary role."""
 "GuildRoleResponse.flags" = """
 The role's flags; [`IN_PROMPT`](crate::flags::RoleFlags::IN_PROMPT) marks a
 role members can pick in an onboarding prompt."""
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.primary_color" = "The role's main color; `None` when it has none."
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.secondary_color" = """
+"GuildRoleColorsResponse.primary_color" = "The role's main color; `None` when it has none."
+"GuildRoleColorsResponse.secondary_color" = """
 The second color of a gradient role; `None` for a role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
 can set it."""
-"{GuildRoleColorsResponse,GuildTemplateRoleColorsResponse}.tertiary_color" = """
+"GuildRoleColorsResponse.tertiary_color" = """
 The third color, which makes the gradient holographic; `None` when not
 set. Only guilds with the `ENHANCED_ROLE_COLORS`
 feature can set it."""
@@ -3251,53 +3250,53 @@ for yearly events, together with [`by_month`](Self::by_month), one day."""
 # Webhook Status" and "Install Params Structure"; discord-api-spec for
 # the fields the docs leave out (max_participants, explicit_content_filter,
 # eligible_oauth2_scopes, conjure_project_id).
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.id" = "The ID of the application, which is also its OAuth2 client ID."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.name" = "The name of the application."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.icon" = "The hash of the application's icon; `None` when it has none."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.description" = "The description of the application, possibly empty."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.type" = "The kind of application; `None` for an ordinary application."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.cover_image" = "The hash of the application's default Rich Presence invite cover image; `None` when it has none."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord; `None` otherwise."
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags" = """
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.id" = "The ID of the application, which is also its OAuth2 client ID."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.name" = "The name of the application."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.icon" = "The hash of the application's icon; `None` when it has none."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.description" = "The description of the application, possibly empty."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.type" = "The kind of application; `None` for an ordinary application."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.cover_image" = "The hash of the application's default Rich Presence invite cover image; `None` when it has none."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.primary_sku_id" = "The ID of the application's game SKU, for a game sold on Discord; `None` otherwise."
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.flags" = """
 The application's public flags, as far as the legacy number holds them: the
 bits above 30 are missing. Among them are the privileged intents the
 application may use and badges such as for global commands. `None` when
 Discord leaves them out, as it may for a partial application; that does not
 mean that none are set."""
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.flags_new" = """
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.flags_new" = """
 The application's public flags as a decimal string holding every bit,
 including those above 30 that [`flags`](Self::flags) cannot carry; `None`
 when Discord leaves them out."""
-"{ApplicationResponse,BasicApplicationResponseWithBot,InviteApplicationResponse,PrivateApplicationResponse}.bot" = "The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.slug" = "The URL slug of the application's store page, for a game sold on Discord; `None` otherwise."
-"{ApplicationResponse,BasicApplicationResponseWithBot,IntegrationApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
+"{ApplicationResponse,BasicApplicationResponseWithBot,PrivateApplicationResponse}.bot" = "The application's bot user, as a partial user; `None` when it has no bot or Discord leaves it out."
+"{ApplicationResponse,PrivateApplicationResponse}.slug" = "The URL slug of the application's store page, for a game sold on Discord; `None` otherwise."
+"{ApplicationResponse,BasicApplicationResponseWithBot,IntegrationApplicationResponse,PrivateApplicationResponse}.conjure_project_id" = """
 The ID of a project linked to the application; Discord does not document
 it. `None` when left out."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.guild_id" = "The ID of the guild linked to the application, such as its support server; `None` when there is none."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.rpc_origins" = "The RPC origin URLs the application allows; `None` unless RPC is turned on."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.bot_public" = """
+"{ApplicationResponse,PrivateApplicationResponse}.guild_id" = "The ID of the guild linked to the application, such as its support server; `None` when there is none."
+"{ApplicationResponse,PrivateApplicationResponse}.rpc_origins" = "The RPC origin URLs the application allows; `None` unless RPC is turned on."
+"{ApplicationResponse,PrivateApplicationResponse}.bot_public" = """
 Whether anyone, not only the owner, can add the application's bot to a
 guild; `None` when Discord leaves it out."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.bot_require_code_grant" = """
+"{ApplicationResponse,PrivateApplicationResponse}.bot_require_code_grant" = """
 Whether the application's bot joins a guild only after the full OAuth2
 code grant flow is completed; `None` when Discord leaves it out."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.terms_of_service_url" = "The URL of the application's terms of service; `None` when it has none."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.privacy_policy_url" = "The URL of the application's privacy policy; `None` when it has none."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.custom_install_url" = """
+"{ApplicationResponse,PrivateApplicationResponse}.terms_of_service_url" = "The URL of the application's terms of service; `None` when it has none."
+"{ApplicationResponse,PrivateApplicationResponse}.privacy_policy_url" = "The URL of the application's privacy policy; `None` when it has none."
+"{ApplicationResponse,PrivateApplicationResponse}.custom_install_url" = """
 The custom URL the application's "Add App" button leads to; `None` unless
 the application uses a custom install link."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.install_params" = """
+"{ApplicationResponse,PrivateApplicationResponse}.install_params" = """
 The scopes and permissions of the application's default in-app install
 link; `None` unless that link is turned on."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.integration_types_config" = """
+"{ApplicationResponse,PrivateApplicationResponse}.integration_types_config" = """
 The default install settings for each installation context the
 application supports. A context without an entry is not supported. `None`
 when Discord leaves them out."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.verify_key" = """
+"{ApplicationResponse,PrivateApplicationResponse}.verify_key" = """
 The application's public key, hex-encoded, used to check the Ed25519
 signature of interactions Discord sends to an interactions endpoint."""
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.max_participants" = "The most participants the application's embedded Activity allows; `None` when not set."
-"{ApplicationResponse,InviteApplicationResponse,PrivateApplicationResponse}.tags" = "Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none."
+"{ApplicationResponse,PrivateApplicationResponse}.max_participants" = "The most participants the application's embedded Activity allows; `None` when not set."
+"{ApplicationResponse,PrivateApplicationResponse}.tags" = "Tags that describe the application's content and features (at most five, each at most 20 characters); `None` when it has none."
 "PrivateApplicationResponse.redirect_uris" = "The redirect URIs allowed in the application's OAuth2 flows; `None` when Discord leaves them out."
 "PrivateApplicationResponse.interactions_endpoint_url" = """
 The URL Discord sends interactions to over HTTP; `None` when the
@@ -4011,7 +4010,7 @@ SearchableEmbedType = "A kind of embed a message must have to match a message se
 EmbedTypes = "What an embed shows. Bots and webhooks send `rich` embeds; Discord makes the others."
 StickerFormatTypes = "The file format of a sticker."
 StickerTypes = "Whether a sticker is a standard one from a pack or one uploaded to a guild."
-AttachmentResponse = "A file attached to a message, as Discord describes it after the upload."
+AttachmentResponse = "A file attached to a message, or chosen in a command option or a form, as Discord describes it after the upload."
 BasicMessageResponse = """
 A message without its reactions and its own referenced message, as Discord
 sends it in the [`referenced_message`](crate::message::Message::referenced_message)
@@ -4020,7 +4019,6 @@ ContentScanMetadataResponse = "The result of Discord's content scanning of a med
 CustomClientThemeResponse = "A custom client theme shared in a message: its colors, gradient and base mode."
 MessageResponse = "A message sent in a channel, as the HTTP API returns it."
 MessageActivityResponse = "A Rich Presence invitation in a message, such as an invite to join a game party."
-MessageAttachmentResponse = "A file attached to a message."
 MessageCallResponse = "The call a message in a direct message channel is about."
 MessageEmbedResponse = "Rich content shown with a message: sent by a bot or webhook, or generated by Discord from a link."
 MessageEmbedAudioResponse = "The audio of an embed."
@@ -4075,7 +4073,6 @@ ChannelFollowerResponse = "The link created by following an announcement channel
 ChannelPermissionOverwriteResponse = "Permissions granted and taken away for one role or member in a channel, on top of their guild permissions."
 ChannelSelectComponentResponse = "A select menu in a message that lets the user choose channels."
 ChannelSelectDefaultValueResponse = "A channel a channel select menu has selected when it is shown."
-CreatedThreadResponse = "A thread as Discord returns it after creating it."
 DefaultReactionEmojiResponse = "The emoji of the reaction button shown on the posts of a forum or media channel."
 ForumTagResponse = "A tag that can be applied to the posts of a forum or media channel."
 PrivateChannelResponse = "A direct message channel between the bot and one user."
@@ -4140,7 +4137,6 @@ GuildTemplateResponse = "A guild template: a snapshot of a guild's settings, rol
 GuildTemplateChannelResponse = "A channel in a guild template snapshot, with placeholder IDs."
 GuildTemplateChannelTags = "A forum or media channel tag in a guild template snapshot."
 GuildTemplateRoleResponse = "A role in a guild template snapshot, with a placeholder ID."
-GuildTemplateRoleColorsResponse = "The colors of a role in a guild template snapshot."
 GuildTemplateOverwriteResponse = "Permissions granted and taken away for one role in a channel of a guild template."
 GuildTemplateSnapshotResponse = "The guild a template holds: its settings, roles and channels."
 GuildWelcomeScreenResponse = "The welcome screen a Community guild shows to new members."
@@ -4338,7 +4334,6 @@ A metadata field an application registers for linked roles: a value
 each user has, which guilds can require for a role."""
 ApplicationUserRoleConnectionResponse = "The role connection an application stores for a user: the linked platform account and its metadata values."
 BasicApplicationResponseWithBot = "A short form of an application, with its bot user, as attached to a message tied to Rich Presence, such as an Activity invite."
-InviteApplicationResponse = "The embedded application (Activity) an invite opens, with its public details."
 ListApplicationEmojisResponse = "The emojis an application owns, as listed by the application emoji endpoint."
 PrivateApplicationResponse = """
 The current application as its owner sees it: the public fields plus
@@ -5095,7 +5090,6 @@ generic = [
     "GuildProductPurchaseResponse.listing_id",
     "GuildRoleTagsResponse.subscription_listing_id",
     "IntegrationApplicationResponse.conjure_project_id",
-    "InviteApplicationResponse.conjure_project_id",
     "MessageComponentInteractionMetadataResponse.authorizing_integration_owners",
     "MessageRoleSubscriptionDataResponse.role_subscription_listing_id",
     "ModalSubmitInteractionMetadataResponse.authorizing_integration_owners",
@@ -5130,7 +5124,6 @@ ChannelSelectDefaultValueResponse = "Channel"
 ComponentEmojiForRequest = "Emoji"
 ComponentEmojiResponse = "Emoji"
 ConnectedAccountGuildResponse = "Guild"
-CreatedThreadResponse = "Channel"
 DefaultKeywordRuleResponse = "AutoModerationRule"
 DiscordIntegrationResponse = "Integration"
 EmojiResponse = "Emoji"
@@ -5147,7 +5140,6 @@ GuildSubscriptionIntegrationResponse = "Integration"
 GuildWithCountsResponse = "Guild"
 IntegrationApplicationResponse = "Application"
 InteractionResponse = "Interaction"
-InviteApplicationResponse = "Application"
 InviteChannelRecipientResponse = "User"
 InviteChannelResponse = "Channel"
 InviteGuildResponse = "Guild"
@@ -5160,7 +5152,6 @@ LobbyResponse = "Lobby"
 MLSpamRuleResponse = "AutoModerationRule"
 MentionSpamRuleResponse = "AutoModerationRule"
 MessageAttachmentRequest = "Attachment"
-MessageAttachmentResponse = "Attachment"
 MessageComponentInteractionMetadataResponse = "Interaction"
 MessageInteractionResponse = "Interaction"
 MessageMentionChannelResponse = "Channel"
@@ -5173,7 +5164,6 @@ PartialDiscordIntegrationResponse = "Integration"
 PartialExternalConnectionIntegrationResponse = "Integration"
 PartialGuildSubscriptionIntegrationResponse = "Integration"
 PollEmoji = "Emoji"
-PollEmojiCreateRequest = "Emoji"
 PrivateApplicationResponse = "Application"
 PrivateChannelResponse = "Channel"
 PrivateGroupChannelResponse = "Channel"
@@ -5206,7 +5196,6 @@ bulk_update_guild_channels = "Channel"
 
 # Markers for single fields where the field name alone is ambiguous.
 [id_marker.owner_field]
-"CreatedThreadResponse.parent_id" = "Channel"
 "GuildChannelResponse.parent_id" = "Channel"
 "GuildTemplateChannelResponse.parent_id" = "Channel"
 "ThreadResponse.parent_id" = "Channel"

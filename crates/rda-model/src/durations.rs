@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::channel::{CreatedThread, Thread};
+use crate::channel::Thread;
 use crate::gateway::{InviteCreate, ThreadCreate};
 use crate::guild::{GuildChannel, GuildTemplateChannel, IntegrationExpireGracePeriodType};
 use crate::interaction::ResolvedChannel;
@@ -32,13 +32,7 @@ macro_rules! slowmode {
     )+};
 }
 
-slowmode!(
-    CreatedThread,
-    GuildChannel,
-    ResolvedChannel,
-    Thread,
-    ThreadCreate
-);
+slowmode!(GuildChannel, ResolvedChannel, Thread, ThreadCreate);
 
 impl GuildTemplateChannel {
     /// How long a member waits between two messages in the channel

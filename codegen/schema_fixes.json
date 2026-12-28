@@ -1068,5 +1068,452 @@
     "replacement": {
       "$ref": "#/components/schemas/GuildOnboardingResponse"
     }
+  },
+  {
+    "schema": "CreatedThreadResponse",
+    "source": "discord-api-docs developers/resources/channel.mdx, \"Start Thread without Message\" (returns a channel, as reading a thread does)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "type": {
+          "type": "integer",
+          "enum": [
+            10,
+            11,
+            12
+          ],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/ChannelTypes"
+            }
+          ],
+          "format": "int32"
+        },
+        "last_message_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "flags": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "last_pin_timestamp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "guild_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "rate_limit_per_user": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "bitrate": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "user_limit": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "rtc_region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "video_quality_mode": {
+          "$ref": "#/components/schemas/VideoQualityModes"
+        },
+        "permissions": {
+          "type": "string"
+        },
+        "owner_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "thread_metadata": {
+          "$ref": "#/components/schemas/ThreadMetadataResponse"
+        },
+        "message_count": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "member_count": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "total_message_sent": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "applied_tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SnowflakeType"
+          }
+        },
+        "member": {
+          "$ref": "#/components/schemas/ThreadMemberResponse"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "flags",
+        "guild_id",
+        "name",
+        "owner_id",
+        "thread_metadata",
+        "message_count",
+        "member_count",
+        "total_message_sent"
+      ]
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/ThreadResponse"
+    }
+  },
+  {
+    "schema": "MessageAttachmentResponse",
+    "source": "discord-api-docs developers/resources/message.mdx, \"Attachment Structure\"",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "proxy_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "width": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "height": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "duration_secs": {
+          "type": "number",
+          "format": "double"
+        },
+        "waveform": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "content_type": {
+          "type": "string"
+        },
+        "ephemeral": {
+          "type": "boolean"
+        },
+        "flags": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "placeholder_version": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "application": {
+          "$ref": "#/components/schemas/ApplicationResponse"
+        },
+        "clip_created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clip_participants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "filename",
+        "size",
+        "url",
+        "proxy_url"
+      ]
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/AttachmentResponse"
+    }
+  },
+  {
+    "schema": "InviteApplicationResponse",
+    "source": "discord-api-docs developers/resources/invite.mdx, \"Invite Structure\" (`target_application`: a partial application object); developers/resources/message.mdx, \"Attachment Structure\" (`application`: an application object)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/ApplicationTypes"
+            }
+          ]
+        },
+        "cover_image": {
+          "type": "string"
+        },
+        "primary_sku_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "flags": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "flags_new": {
+          "type": "string"
+        },
+        "conjure_project_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "bot": {
+          "$ref": "#/components/schemas/UserResponse"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "guild_id": {
+          "$ref": "#/components/schemas/SnowflakeType"
+        },
+        "rpc_origins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bot_public": {
+          "type": "boolean"
+        },
+        "bot_require_code_grant": {
+          "type": "boolean"
+        },
+        "terms_of_service_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "privacy_policy_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "custom_install_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "install_params": {
+          "$ref": "#/components/schemas/ApplicationOAuth2InstallParamsResponse"
+        },
+        "integration_types_config": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/ApplicationIntegrationTypeConfigurationResponse"
+          }
+        },
+        "verify_key": {
+          "type": "string"
+        },
+        "max_participants": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "icon",
+        "description",
+        "type",
+        "flags",
+        "flags_new",
+        "verify_key"
+      ]
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/ApplicationResponse"
+    }
+  },
+  {
+    "schema": "GuildTemplateRoleColorsResponse",
+    "source": "discord-api-docs developers/topics/permissions.mdx, \"Role Colors Object\"",
+    "published": {
+      "type": "object",
+      "properties": {
+        "primary_color": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "secondary_color": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "tertiary_color": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      },
+      "required": [
+        "primary_color",
+        "secondary_color",
+        "tertiary_color"
+      ]
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/GuildRoleColorsResponse"
+    }
+  },
+  {
+    "schema": "PollEmojiCreateRequest",
+    "source": "discord-api-docs developers/resources/poll.mdx, \"Poll Media Object\" (`emoji`: a partial emoji)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The ID of the custom emoji",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/SnowflakeType"
+            }
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name of the emoji, or the unicode emoji character",
+          "maxLength": 32
+        },
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the emoji is animated"
+        }
+      }
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/PollEmoji"
+    }
+  },
+  {
+    "schema": "PollMediaCreateRequest",
+    "source": "discord-api-docs developers/resources/poll.mdx, \"Poll Media Object\" (the question and every answer)",
+    "published": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The text of the field",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "emoji": {
+          "description": "The emoji of the field",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/PollEmoji"
+            }
+          ]
+        }
+      }
+    },
+    "replacement": {
+      "$ref": "#/components/schemas/PollMedia"
+    }
   }
 ]

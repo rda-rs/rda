@@ -4,7 +4,6 @@
 
 pub use crate::generated::message::*;
 
-mod attachment;
 mod reaction;
 mod system;
 
@@ -368,16 +367,6 @@ impl ContentScanMetadata {
 }
 
 impl Attachment {
-    /// Whether the attachment is blurred until the user clicks it: marked
-    /// with the spoiler flag, or uploaded with a `SPOILER_` file name.
-    pub fn is_spoiler(&self) -> bool {
-        let spoiler = AttachmentFlags::IS_SPOILER;
-        self.flags.is_some_and(|flags| flags.contains(spoiler))
-            || self.filename.starts_with("SPOILER_")
-    }
-}
-
-impl MessageAttachment {
     /// Whether the attachment is blurred until the user clicks it: marked
     /// with the spoiler flag, or uploaded with a `SPOILER_` file name.
     pub fn is_spoiler(&self) -> bool {

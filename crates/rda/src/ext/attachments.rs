@@ -8,14 +8,13 @@ use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::error::HttpError;
 use rda_http::transport::TransportErrorKind;
-use rda_model::message::{Attachment, MessageAttachment};
+use rda_model::message::Attachment;
 
 use super::AsHttp;
 use crate::error::{Error, Result};
 
-/// Methods on an attached file: an interaction's attachment option
-/// ([`Attachment`]) or a message's attachment ([`MessageAttachment`]). In
-/// the prelude.
+/// Methods on an attached file: one of a message, or one that was chosen in
+/// a command option or a form. In the prelude.
 ///
 /// The file is downloaded from Discord's CDN through the bot's HTTP
 /// client, without the bot token (see [`Http::download`]). The download
@@ -94,30 +93,9 @@ pub trait AttachmentExt: crate::sealed::Sealed {
     }
 }
 
-/// The link and declared size of an attachment type.
-fn parts(url: &str, size: i64) -> (String, u64) {
-    (url.to_owned(), u64::try_from(size).unwrap_or(0))
-}
-
 impl AttachmentExt for Attachment {
     fn bytes(&self, via: &impl AsHttp) -> DownloadAttachment {
-        let (url, size) = parts(&self.url, self.size);
-        DownloadAttachment::new(via.as_http().clone(), url, size)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn save(&self, via: &impl AsHttp, path: impl AsRef<std::path::Path>) -> SaveAttachment {
-        SaveAttachment {
-            download: self.bytes(via),
-            path: path.as_ref().to_owned(),
-        }
-    }
-}
-
-impl AttachmentExt for MessageAttachment {
-    fn bytes(&self, via: &impl AsHttp) -> DownloadAttachment {
-        let (url, size) = parts(&self.url, self.size);
-        DownloadAttachment::new(via.as_http().clone(), url, size)
+        DownloadAttachment::new(via.as_http().clone(), self.url.to_string(), self.size)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

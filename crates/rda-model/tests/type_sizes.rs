@@ -4,7 +4,7 @@
 use rda_model::channel::Thread;
 use rda_model::gateway::MessageCreate;
 use rda_model::invite::GuildInvite;
-use rda_model::message::{BasicMessage, Message, MessageAttachment, SearchMessage};
+use rda_model::message::{Attachment, BasicMessage, Message, SearchMessage};
 use rda_model::scheduled_event::ScheduledEvent;
 
 /// An ordinary value has none of the large rare parts, so it must not carry
@@ -16,7 +16,7 @@ fn common_types_stay_small() {
         ("BasicMessage", size_of::<BasicMessage>(), 1200),
         ("SearchMessage", size_of::<SearchMessage>(), 1200),
         ("MessageCreate", size_of::<MessageCreate>(), 1500),
-        ("MessageAttachment", size_of::<MessageAttachment>(), 500),
+        ("Attachment", size_of::<Attachment>(), 500),
         ("Thread", size_of::<Thread>(), 500),
         ("GuildInvite", size_of::<GuildInvite>(), 1600),
         ("ScheduledEvent", size_of::<ScheduledEvent>(), 1000),

@@ -217,21 +217,6 @@ impl crate::json::FromJson for crate::channel::ChannelFollower {
             .map(|boxed| *boxed)
     }
 }
-impl crate::json::FromJson for crate::channel::CreatedThread {
-    fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
-        crate::json::decode::<Box<crate::channel::CreatedThread>>(json, "CreatedThread")
-            .map(|boxed| *boxed)
-    }
-    fn from_json_reported(
-        json: &[u8],
-        report: &mut crate::decode::DecodeReport,
-    ) -> Result<Self, crate::json::JsonError> {
-        crate::json::decode_reported::<
-            Box<crate::channel::CreatedThread>,
-        >(json, "CreatedThread", report)
-            .map(|boxed| *boxed)
-    }
-}
 impl crate::json::FromJson for crate::channel::DmChannel {
     fn from_json(json: &mut [u8]) -> Result<Self, crate::json::JsonError> {
         crate::json::decode::<Box<crate::channel::DmChannel>>(json, "DmChannel")

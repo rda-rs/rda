@@ -20,7 +20,7 @@ use rda_http::builders::Reply;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_model::channel::{
-    Channel, ChannelPermissionOverwrite, ChannelType, CreatedThread, ForumLayout, Thread,
+    Channel, ChannelPermissionOverwrite, ChannelType, ForumLayout, Thread,
     ThreadAutoArchiveDuration, ThreadSortOrder, VideoQualityMode,
 };
 use rda_model::flags::ChannelFlags;
@@ -541,7 +541,7 @@ impl fmt::Debug for CreateThread {
 }
 
 impl IntoFuture for CreateThread {
-    type Output = Result<CreatedThread>;
+    type Output = Result<Thread>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
     /// Creates the thread.
@@ -811,7 +811,7 @@ impl fmt::Debug for CreatePost {
 }
 
 impl IntoFuture for CreatePost {
-    type Output = Result<CreatedThread>;
+    type Output = Result<Thread>;
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
     /// Creates the post with its first message.

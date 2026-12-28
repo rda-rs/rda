@@ -10,7 +10,7 @@ use rda_base::time::Wall;
 use rda_http::builders::upload::Upload;
 use rda_http::client::Http;
 use rda_http::transport::{Transport, TransportError};
-use rda_model::message::{Attachment, MessageAttachment};
+use rda_model::message::Attachment;
 use rda_model::secret::Token;
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
@@ -74,19 +74,17 @@ fn json(url: &str, size: u64) -> Vec<u8> {
     .into_bytes()
 }
 
-fn message_attachment(url: &str, size: u64) -> MessageAttachment {
+fn attachment(url: &str, size: u64) -> Attachment {
     rda_model::json::from_slice(&mut json(url, size)).unwrap()
 }
 
 #[tokio::test(start_paused = true)]
-async fn both_attachment_types_download() {
+async fn an_attachment_downloads_without_the_token() {
     let cdn = Cdn::new(200, b"hello");
     let http = client(&cdn);
-    let file = message_attachment(URL, 5);
+    let file = attachment(URL, 5);
 
     assert_eq!(file.bytes(&http).await.unwrap(), b"hello");
-    let option: Attachment = rda_model::json::from_slice(&mut json(URL, 5)).unwrap();
-    assert_eq!(option.bytes(&http).await.unwrap(), b"hello");
 
     let requests = cdn.requests.lock().unwrap();
     assert_eq!(requests[0].uri().to_string(), URL);
@@ -102,11 +100,11 @@ async fn sizes_are_capped() {
     let http = client(&cdn);
 
     // The body is larger than the declared size.
-    let error = message_attachment(URL, 3).bytes(&http).await.unwrap_err();
+    let error = attachment(URL, 3).bytes(&http).await.unwrap_err();
     assert!(error.is_user(), "{error}");
     assert_eq!(cdn.count(), 1);
     // A cap below the declared size sends nothing.
-    let error = message_attachment(URL, 5)
+    let error = attachment(URL, 5)
         .bytes(&http)
         .max_size(4)
         .await
@@ -114,11 +112,7 @@ async fn sizes_are_capped() {
     assert!(error.is_user());
     assert_eq!(cdn.count(), 1);
     // A raised cap accepts it.
-    let bytes = message_attachment(URL, 3)
-        .bytes(&http)
-        .max_size(10)
-        .await
-        .unwrap();
+    let bytes = attachment(URL, 3).bytes(&http).max_size(10).await.unwrap();
     assert_eq!(bytes.len(), 5);
 }
 
@@ -145,7 +139,7 @@ async fn a_slow_disk_does_not_stop_the_runtime() {
         let _ = wait.recv_timeout(Duration::from_secs(2));
         std::fs::read(pipe).unwrap()
     });
-    let save = message_attachment(URL, 5).save(&http, &path);
+    let save = attachment(URL, 5).save(&http, &path);
     let saving = tokio::spawn(async move { save.await });
     clock.sleep(Duration::from_millis(50)).await;
     let waited = clock.mono().saturating_duration_since(start);
@@ -161,15 +155,12 @@ async fn a_saved_file_holds_the_bytes() {
     let http = client(&cdn);
     let path = std::env::temp_dir().join(format!("rda-attachment-{}.txt", std::process::id()));
 
-    let written = message_attachment(URL, 5).save(&http, &path).await.unwrap();
+    let written = attachment(URL, 5).save(&http, &path).await.unwrap();
     assert_eq!(written, 5);
     assert_eq!(std::fs::read(&path).unwrap(), b"hello");
     std::fs::remove_file(&path).unwrap();
 
-    let refused = message_attachment(URL, 5)
-        .save(&http, &path)
-        .max_size(1)
-        .await;
+    let refused = attachment(URL, 5).save(&http, &path).max_size(1).await;
     assert!(refused.is_err());
     assert!(!path.exists(), "nothing is written for a refused download");
 }
@@ -184,7 +175,7 @@ async fn an_upload_of_an_attachment_keeps_its_details() {
         "description": "A cat", "url": "https://cdn.discordapp.com/attachments/1/2/cat.png",
         "proxy_url": "https://media.discordapp.net/attachments/1/2/cat.png"}"#
         .to_vec();
-    let file: MessageAttachment = rda_model::json::from_slice(&mut json).unwrap();
+    let file: Attachment = rda_model::json::from_slice(&mut json).unwrap();
 
     let upload = file.to_upload(&http).await.unwrap();
     let expected = Upload::bytes("cat.png", &b"hello"[..])

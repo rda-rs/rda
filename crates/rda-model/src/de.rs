@@ -478,6 +478,7 @@ plain!(
     bool,
     i64,
     u32,
+    u64,
     f64,
     Str,
     RawValue,

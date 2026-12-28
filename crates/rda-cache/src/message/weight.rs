@@ -11,7 +11,7 @@ use rda_model::component::{
     ContainerChild, ContainerComponent, FileComponent, MediaGalleryComponent, MessageComponent,
     SectionAccessory, SectionComponent, UnfurledMedia,
 };
-use rda_model::message::{MessageAttachment, MessageEmbed, MessageSnapshot, Poll, PollMedia};
+use rda_model::message::{Attachment, MessageEmbed, MessageSnapshot, Poll, PollMedia};
 use rda_model::str::Str;
 
 /// The longest text a [`Str`] holds in place, without the heap.
@@ -194,7 +194,7 @@ pub(super) fn snapshots(snapshots: &[MessageSnapshot]) -> usize {
     })
 }
 
-fn attachment(attachment: &MessageAttachment) -> usize {
+fn attachment(attachment: &Attachment) -> usize {
     text(&attachment.filename)
         + text(&attachment.url)
         + text(&attachment.proxy_url)

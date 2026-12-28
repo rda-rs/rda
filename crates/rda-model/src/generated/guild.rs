@@ -6787,7 +6787,7 @@ pub struct GuildTemplateChannelTags {
     /// The tag's Unicode emoji; `None` when it has a custom emoji or none.
     pub emoji_name: Option<crate::str::Str>,
     /// The placeholder ID of the tag within the template; `None` when Discord sends `null`.
-    pub id: Option<i64>,
+    pub id: Option<crate::guild::PlaceholderId>,
     /// Whether only members with `MANAGE_THREADS` can add the tag to a post or
     /// remove it; `None` when Discord sends `null`.
     pub moderated: Option<bool>,
@@ -6886,7 +6886,7 @@ impl GuildTemplateChannelTags {
                 let cx = self.0;
                 let mut field_0: Option<crate::id::Id<crate::id::marker::EmojiMarker>> = None;
                 let mut field_1: Option<crate::str::Str> = None;
-                let mut field_2: Option<i64> = None;
+                let mut field_2: Option<crate::guild::PlaceholderId> = None;
                 let mut field_3: Option<bool> = None;
                 let mut field_4: Option<crate::str::Str> = None;
                 let mut extra = crate::de::Extra::default();
@@ -7061,7 +7061,7 @@ pub struct GuildTemplateRole {
     /// [`colors`](Self::colors).
     pub color: Option<crate::color::Color>,
     /// The role's colors; `None` when Discord sends `null`.
-    pub colors: Option<crate::guild::GuildTemplateRoleColors>,
+    pub colors: Option<crate::guild::GuildRoleColors>,
     /// Whether members with the role are shown apart from online members in the member list.
     pub hoist: bool,
     /// The hash of the role's icon; `None` when it has none.
@@ -7176,7 +7176,7 @@ impl GuildTemplateRole {
             ) -> Result<O, A::Error> {
                 let cx = self.0;
                 let mut field_0: Option<Option<crate::color::Color>> = None;
-                let mut field_1: Option<crate::guild::GuildTemplateRoleColors> = None;
+                let mut field_1: Option<crate::guild::GuildRoleColors> = None;
                 let mut field_2: Option<bool> = None;
                 let mut field_3: Option<crate::image_hash::ImageHash> = None;
                 let mut field_4: Option<crate::guild::PlaceholderId> = None;
@@ -7234,162 +7234,6 @@ impl GuildTemplateRole {
                                 "permissions",
                             ))?,
                         unicode_emoji: field_8,
-                        extra: extra.finish(),
-                    }),
-                )
-            }
-        }
-        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
-    }
-}
-/// The colors of a role in a guild template snapshot.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct GuildTemplateRoleColors {
-    /// The role's main color; `None` when it has none.
-    pub primary_color: Option<crate::color::Color>,
-    /// The second color of a gradient role; `None` for a role with one color. Only guilds with the `ENHANCED_ROLE_COLORS` feature
-    /// can set it.
-    pub secondary_color: Option<crate::color::Color>,
-    /// The third color, which makes the gradient holographic; `None` when not
-    /// set. Only guilds with the `ENHANCED_ROLE_COLORS`
-    /// feature can set it.
-    pub tertiary_color: Option<crate::color::Color>,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for GuildTemplateRoleColors {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        state
-            .serialize_entry(
-                "primary_color",
-                &crate::wire::Write::<crate::wire::RoleColor>(&self.primary_color),
-            )?;
-        if let Some(value) = &self.secondary_color {
-            state
-                .serialize_entry(
-                    "secondary_color",
-                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
-                )?;
-        }
-        if let Some(value) = &self.tertiary_color {
-            state
-                .serialize_entry(
-                    "tertiary_color",
-                    &crate::wire::Write::<crate::wire::ColorNumber>(value),
-                )?;
-        }
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for GuildTemplateRoleColors {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        <Self as crate::de::Decode<
-            'de,
-        >>::decode(deserializer, &mut crate::decode::Context::default())
-    }
-}
-impl<'de> crate::de::Decode<'de> for GuildTemplateRoleColors {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-    fn decode_boxed<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Box<Self>, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-}
-impl GuildTemplateRoleColors {
-    /// Parses the object into `O`: the value itself, or a box the
-    /// value is moved into once, where it is built.
-    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<O, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "primary_color" => 0u16,
-                "secondary_color" => 1u16,
-                "tertiary_color" => 2u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor<'c, O>(
-            &'c mut crate::decode::Context,
-            core::marker::PhantomData<fn() -> O>,
-        );
-        impl<
-            'de,
-            O: crate::de::Wrap<GuildTemplateRoleColors>,
-        > serde_core::de::Visitor<'de> for Visitor<'_, O> {
-            type Value = O;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord GuildTemplateRoleColors object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<O, A::Error> {
-                let cx = self.0;
-                let mut field_0: Option<Option<crate::color::Color>> = None;
-                let mut field_1: Option<crate::color::Color> = None;
-                let mut field_2: Option<crate::color::Color> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => {
-                            field_0 = crate::de::next::<
-                                crate::wire::Read<crate::wire::RoleColor>,
-                                _,
-                            >(&mut map, cx)?
-                                .0;
-                        }
-                        1u16 => {
-                            field_1 = crate::de::next::<
-                                crate::wire::Read<crate::wire::ColorNumber>,
-                                _,
-                            >(&mut map, cx)?
-                                .0;
-                        }
-                        2u16 => {
-                            field_2 = crate::de::next::<
-                                crate::wire::Read<crate::wire::ColorNumber>,
-                                _,
-                            >(&mut map, cx)?
-                                .0;
-                        }
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(
-                    O::wrap(GuildTemplateRoleColors {
-                        primary_color: field_0
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "primary_color",
-                            ))?,
-                        secondary_color: field_1,
-                        tertiary_color: field_2,
                         extra: extra.finish(),
                     }),
                 )

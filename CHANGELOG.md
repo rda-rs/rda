@@ -512,6 +512,16 @@ need none of it.
   `rda::http::builders`) and the bodies of endpoints that a bot cannot call.
 - `metadata` of `QuarantineUserAction` and `trigger_metadata` of the rules
   against spam are gone. Discord documents nothing that could be in them.
+- **A thing that had two types has one**: `Attachment` is a file of a message, too
+  (was `MessageAttachment`, and `Attachment::from` is no longer needed), a new
+  thread is a `Thread` (`CreatedThread`), the application of an invite an
+  `Application` (`InviteApplication`), the colors of a role in a template
+  `GuildRoleColors` (`GuildTemplateRoleColors`), and a poll to send is made of
+  `PollMedia` and `PollEmoji` (`PollMediaCreateRequest`,
+  `PollEmojiCreateRequest`).
+- The size of a file in bytes is a `u64`, in `Attachment::size` and
+  `FileComponent::size`. The `id` in `GuildTemplateChannelTags` is a
+  `PlaceholderId` instead of a number.
 
 ### Added
 

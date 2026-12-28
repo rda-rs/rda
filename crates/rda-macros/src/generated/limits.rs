@@ -255,7 +255,7 @@ pub(crate) const POLL_ANSWERS: usize = 10;
 pub(crate) const POLL_DURATION_HOURS: usize = 768;
 /// Characters in the question of a poll.
 ///
-/// Source: OpenAPI `PollMediaCreateRequest.text` `maxLength`.
+/// Source: OpenAPI `PollMedia.text` `maxLength`.
 pub(crate) const POLL_QUESTION: usize = 300;
 /// Tags on one post of a forum or media channel.
 ///

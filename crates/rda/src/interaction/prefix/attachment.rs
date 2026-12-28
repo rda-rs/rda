@@ -20,7 +20,7 @@ fn next(ctx: &Ctx) -> Option<Attachment> {
     let index = source.files_taken.load(Ordering::Relaxed);
     let file = source.message.attachments.get(index)?.clone();
     source.files_taken.store(index + 1, Ordering::Relaxed);
-    Some(file.into())
+    Some(file)
 }
 
 impl PrefixParam<AttachmentMarker> for Attachment {

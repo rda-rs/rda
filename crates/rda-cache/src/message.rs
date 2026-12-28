@@ -453,7 +453,7 @@ impl CachedMessage {
                 .map(|attachment| CachedAttachment {
                     id: attachment.id,
                     filename: attachment.filename.as_str().into(),
-                    size: u64::try_from(attachment.size).unwrap_or(0),
+                    size: attachment.size,
                     content_type: attachment.content_type.as_deref().map(Box::from),
                 })
                 .collect(),

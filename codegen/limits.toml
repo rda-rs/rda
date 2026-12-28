@@ -239,7 +239,7 @@ doc = "Characters in one metadata value of a user's role connection (at least 1)
 # --- Messages: polls and bulk deletes ------------------------------------------
 
 [POLL_QUESTION]
-spec = "PollMediaCreateRequest.text.maxLength"
+spec = "PollMedia.text.maxLength"
 doc = "Characters in the question of a poll."
 
 [POLL_ANSWER]

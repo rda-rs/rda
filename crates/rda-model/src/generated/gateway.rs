@@ -6221,7 +6221,7 @@ pub struct MessageCreate {
     /// The files attached to the message, except those that embeds or components
     /// refer to; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
-    pub attachments: Vec<crate::message::MessageAttachment>,
+    pub attachments: Vec<crate::message::Attachment>,
     /// Who sent the message.
     ///
     /// For a message sent by a webhook this is not a real user: it carries the
@@ -6569,7 +6569,7 @@ impl MessageCreate {
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
-                let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
+                let mut field_4: Option<Vec<crate::message::Attachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_7: Option<

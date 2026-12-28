@@ -11,7 +11,7 @@ use rda_model::component::{
     ContainerChild, ContainerComponent, MessageComponent, SectionAccessory, SectionComponent,
 };
 use rda_model::id::ChannelId;
-use rda_model::message::{Message, MessageAttachment, MessageEmbed, MessageStickerItem, Poll};
+use rda_model::message::{Attachment, Message, MessageEmbed, MessageStickerItem, Poll};
 use rda_model::user::User;
 
 use super::AsHttp;
@@ -313,7 +313,7 @@ impl Extras<'_> {
         self.add("Media", description.unwrap_or("image or video"), link);
     }
 
-    fn files(&mut self, files: &[MessageAttachment], stickers: Option<&[MessageStickerItem]>) {
+    fn files(&mut self, files: &[Attachment], stickers: Option<&[MessageStickerItem]>) {
         for file in files {
             self.add("File", &file.filename, &file.url);
         }

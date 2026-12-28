@@ -1707,7 +1707,7 @@ impl<'de> crate::de::Decode<'de> for StickerType {
         Ok(value)
     }
 }
-/// A file attached to a message, as Discord describes it after the upload.
+/// A file attached to a message, or chosen in a command option or a form, as Discord describes it after the upload.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Attachment {
@@ -1746,7 +1746,7 @@ pub struct Attachment {
     /// Unsupported Media Type).
     pub proxy_url: crate::str::Str,
     /// The size of the file in bytes.
-    pub size: i64,
+    pub size: u64,
     /// The title of the file; `None` when it has none.
     pub title: Option<crate::str::Str>,
     /// The URL the file can be downloaded from.
@@ -1910,7 +1910,7 @@ impl Attachment {
                 let mut field_11: Option<crate::str::Str> = None;
                 let mut field_12: Option<i64> = None;
                 let mut field_13: Option<crate::str::Str> = None;
-                let mut field_14: Option<i64> = None;
+                let mut field_14: Option<u64> = None;
                 let mut field_15: Option<crate::str::Str> = None;
                 let mut field_16: Option<crate::str::Str> = None;
                 let mut field_17: Option<crate::str::Str> = None;
@@ -2007,7 +2007,7 @@ pub struct BasicMessage {
     /// The files attached to the message, except those that embeds or components
     /// refer to; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
-    pub attachments: Vec<crate::message::MessageAttachment>,
+    pub attachments: Vec<crate::message::Attachment>,
     /// Who sent the message.
     ///
     /// For a message sent by a webhook this is not a real user: it carries the
@@ -2324,7 +2324,7 @@ impl BasicMessage {
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
-                let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
+                let mut field_4: Option<Vec<crate::message::Attachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_7: Option<
@@ -2808,7 +2808,7 @@ pub struct Message {
     /// The files attached to the message, except those that embeds or components
     /// refer to; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
-    pub attachments: Vec<crate::message::MessageAttachment>,
+    pub attachments: Vec<crate::message::Attachment>,
     /// Who sent the message.
     ///
     /// For a message sent by a webhook this is not a real user: it carries the
@@ -3137,7 +3137,7 @@ impl Message {
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
-                let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
+                let mut field_4: Option<Vec<crate::message::Attachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<Box<crate::message::MessageCall>> = None;
                 let mut field_7: Option<
@@ -3450,287 +3450,6 @@ impl MessageActivity {
                             .ok_or_else(|| serde_core::de::Error::missing_field(
                                 "type",
                             ))?,
-                        extra: extra.finish(),
-                    }),
-                )
-            }
-        }
-        deserializer.deserialize_map(Visitor(cx, core::marker::PhantomData))
-    }
-}
-/// A file attached to a message.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct MessageAttachment {
-    /// For a clip from a stream, the application that was streamed, if Discord recognized it.
-    pub application: Option<Box<crate::application::Application>>,
-    /// For a clip from a stream, when the clip was made.
-    pub clip_created_at: Option<crate::timestamp::Timestamp>,
-    /// For a clip from a stream, the users who were in the stream.
-    pub clip_participants: Option<Vec<crate::user::User>>,
-    /// The media type of the file, such as `image/png`; `None` when Discord does not know it.
-    pub content_type: Option<crate::str::Str>,
-    /// The alt text of the file (at most 1024 characters); `None` when it has none.
-    pub description: Option<crate::str::Str>,
-    /// The length of an audio or video file in seconds, such as the length of a voice message.
-    pub duration_secs: Option<f64>,
-    /// Whether the attachment is temporary. Discord removes temporary attachments
-    /// after a while, but keeps those of a message for as long as the message
-    /// exists.
-    pub ephemeral: Option<bool>,
-    /// The name of the attached file.
-    pub filename: crate::str::Str,
-    /// What the attachment is, such as a clip from a stream
-    /// ([`IS_CLIP`](crate::flags::AttachmentFlags::IS_CLIP)) or a spoiler, and
-    /// what Discord's scanning found in it.
-    pub flags: Option<crate::flags::AttachmentFlags>,
-    /// The height in pixels, for an image or video; `None` for other files.
-    pub height: Option<i64>,
-    /// The ID of the attachment.
-    pub id: crate::id::Id<crate::id::marker::AttachmentMarker>,
-    /// A ThumbHash preview of an image or video, to show while it loads.
-    pub placeholder: Option<crate::str::Str>,
-    /// The version of the ThumbHash format of [`placeholder`](Self::placeholder).
-    pub placeholder_version: Option<i64>,
-    /// The URL of the file through Discord's media proxy. The proxy serves images,
-    /// videos and audio files; for other files it answers with an error (415
-    /// Unsupported Media Type).
-    pub proxy_url: crate::str::Str,
-    /// The size of the file in bytes.
-    pub size: i64,
-    /// The title of the file; `None` when it has none.
-    pub title: Option<crate::str::Str>,
-    /// The URL the file can be downloaded from.
-    pub url: crate::str::Str,
-    /// A preview of a voice message's waveform: base64-encoded bytes, one byte per
-    /// sample and at most 256 samples. Discord treats the format as an
-    /// implementation detail that may change.
-    pub waveform: Option<crate::str::Str>,
-    /// The width in pixels, for an image or video; `None` for other files.
-    pub width: Option<i64>,
-    /// Keys Discord sent that this version of RDA has no field for, in
-    /// arrival order. Filled only with the `retain-unknown` feature of
-    /// `rda-model` and when at least one such key arrived; `None`
-    /// otherwise. Serializing writes these keys back after the known fields.
-    pub extra: Option<Box<crate::raw::RawObject>>,
-}
-impl serde_core::Serialize for MessageAttachment {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.application {
-            state.serialize_entry("application", value)?;
-        }
-        if let Some(value) = &self.clip_created_at {
-            state.serialize_entry("clip_created_at", value)?;
-        }
-        if let Some(value) = &self.clip_participants {
-            state.serialize_entry("clip_participants", value)?;
-        }
-        if let Some(value) = &self.content_type {
-            state.serialize_entry("content_type", value)?;
-        }
-        if let Some(value) = &self.description {
-            state.serialize_entry("description", value)?;
-        }
-        if let Some(value) = &self.duration_secs {
-            state.serialize_entry("duration_secs", value)?;
-        }
-        if let Some(value) = &self.ephemeral {
-            state.serialize_entry("ephemeral", value)?;
-        }
-        state.serialize_entry("filename", &self.filename)?;
-        if let Some(value) = &self.flags {
-            state.serialize_entry("flags", value)?;
-        }
-        if let Some(value) = &self.height {
-            state.serialize_entry("height", value)?;
-        }
-        state.serialize_entry("id", &self.id)?;
-        if let Some(value) = &self.placeholder {
-            state.serialize_entry("placeholder", value)?;
-        }
-        if let Some(value) = &self.placeholder_version {
-            state.serialize_entry("placeholder_version", value)?;
-        }
-        state.serialize_entry("proxy_url", &self.proxy_url)?;
-        state.serialize_entry("size", &self.size)?;
-        if let Some(value) = &self.title {
-            state.serialize_entry("title", value)?;
-        }
-        state.serialize_entry("url", &self.url)?;
-        if let Some(value) = &self.waveform {
-            state.serialize_entry("waveform", value)?;
-        }
-        if let Some(value) = &self.width {
-            state.serialize_entry("width", value)?;
-        }
-        if let Some(extra) = &self.extra {
-            for (key, value) in extra.iter() {
-                state.serialize_entry(key, value)?;
-            }
-        }
-        state.end()
-    }
-}
-impl<'de> serde_core::Deserialize<'de> for MessageAttachment {
-    fn deserialize<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        <Self as crate::de::Decode<
-            'de,
-        >>::decode(deserializer, &mut crate::decode::Context::default())
-    }
-}
-impl<'de> crate::de::Decode<'de> for MessageAttachment {
-    fn decode<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Self, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-    fn decode_boxed<D: serde_core::Deserializer<'de>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<Box<Self>, D::Error> {
-        Self::decode_as(deserializer, cx)
-    }
-}
-impl MessageAttachment {
-    /// Parses the object into `O`: the value itself, or a box the
-    /// value is moved into once, where it is built.
-    fn decode_as<'de, D: serde_core::Deserializer<'de>, O: crate::de::Wrap<Self>>(
-        deserializer: D,
-        cx: &mut crate::decode::Context,
-    ) -> Result<O, D::Error> {
-        fn field(key: &str) -> u16 {
-            match key {
-                "application" => 0u16,
-                "clip_created_at" => 1u16,
-                "clip_participants" => 2u16,
-                "content_type" => 3u16,
-                "description" => 4u16,
-                "duration_secs" => 5u16,
-                "ephemeral" => 6u16,
-                "filename" => 7u16,
-                "flags" => 8u16,
-                "height" => 9u16,
-                "id" => 10u16,
-                "placeholder" => 11u16,
-                "placeholder_version" => 12u16,
-                "proxy_url" => 13u16,
-                "size" => 14u16,
-                "title" => 15u16,
-                "url" => 16u16,
-                "waveform" => 17u16,
-                "width" => 18u16,
-                _ => crate::de::OTHER_FIELD,
-            }
-        }
-        struct Visitor<'c, O>(
-            &'c mut crate::decode::Context,
-            core::marker::PhantomData<fn() -> O>,
-        );
-        impl<'de, O: crate::de::Wrap<MessageAttachment>> serde_core::de::Visitor<'de>
-        for Visitor<'_, O> {
-            type Value = O;
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a Discord MessageAttachment object")
-            }
-            fn visit_map<A: serde_core::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<O, A::Error> {
-                let cx = self.0;
-                let mut field_0: Option<Box<crate::application::Application>> = None;
-                let mut field_1: Option<crate::timestamp::Timestamp> = None;
-                let mut field_2: Option<Vec<crate::user::User>> = None;
-                let mut field_3: Option<crate::str::Str> = None;
-                let mut field_4: Option<crate::str::Str> = None;
-                let mut field_5: Option<f64> = None;
-                let mut field_6: Option<bool> = None;
-                let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<crate::flags::AttachmentFlags> = None;
-                let mut field_9: Option<i64> = None;
-                let mut field_10: Option<
-                    crate::id::Id<crate::id::marker::AttachmentMarker>,
-                > = None;
-                let mut field_11: Option<crate::str::Str> = None;
-                let mut field_12: Option<i64> = None;
-                let mut field_13: Option<crate::str::Str> = None;
-                let mut field_14: Option<i64> = None;
-                let mut field_15: Option<crate::str::Str> = None;
-                let mut field_16: Option<crate::str::Str> = None;
-                let mut field_17: Option<crate::str::Str> = None;
-                let mut field_18: Option<i64> = None;
-                let mut extra = crate::de::Extra::default();
-                while let Some(key) = map
-                    .next_key_seed(crate::de::Key(field, &mut extra))?
-                {
-                    match key {
-                        0u16 => field_0 = crate::de::next(&mut map, cx)?,
-                        1u16 => field_1 = crate::de::next(&mut map, cx)?,
-                        2u16 => {
-                            field_2 = crate::de::next::<
-                                Option<crate::de::Tolerant<crate::user::User>>,
-                                _,
-                            >(&mut map, cx)?
-                                .map(|list| list.0);
-                        }
-                        3u16 => field_3 = crate::de::next(&mut map, cx)?,
-                        4u16 => field_4 = crate::de::next(&mut map, cx)?,
-                        5u16 => field_5 = crate::de::next(&mut map, cx)?,
-                        6u16 => field_6 = crate::de::next(&mut map, cx)?,
-                        7u16 => field_7 = Some(crate::de::next(&mut map, cx)?),
-                        8u16 => field_8 = crate::de::next(&mut map, cx)?,
-                        9u16 => field_9 = crate::de::next(&mut map, cx)?,
-                        10u16 => field_10 = Some(crate::de::next(&mut map, cx)?),
-                        11u16 => field_11 = crate::de::next(&mut map, cx)?,
-                        12u16 => field_12 = crate::de::next(&mut map, cx)?,
-                        13u16 => field_13 = Some(crate::de::next(&mut map, cx)?),
-                        14u16 => field_14 = Some(crate::de::next(&mut map, cx)?),
-                        15u16 => field_15 = crate::de::next(&mut map, cx)?,
-                        16u16 => field_16 = Some(crate::de::next(&mut map, cx)?),
-                        17u16 => field_17 = crate::de::next(&mut map, cx)?,
-                        18u16 => field_18 = crate::de::next(&mut map, cx)?,
-                        _ => extra.value(&mut map)?,
-                    }
-                }
-                Ok(
-                    O::wrap(MessageAttachment {
-                        application: field_0,
-                        clip_created_at: field_1,
-                        clip_participants: field_2,
-                        content_type: field_3,
-                        description: field_4,
-                        duration_secs: field_5,
-                        ephemeral: field_6,
-                        filename: field_7
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "filename",
-                            ))?,
-                        flags: field_8,
-                        height: field_9,
-                        id: field_10
-                            .ok_or_else(|| serde_core::de::Error::missing_field("id"))?,
-                        placeholder: field_11,
-                        placeholder_version: field_12,
-                        proxy_url: field_13
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "proxy_url",
-                            ))?,
-                        size: field_14
-                            .ok_or_else(|| serde_core::de::Error::missing_field(
-                                "size",
-                            ))?,
-                        title: field_15,
-                        url: field_16
-                            .ok_or_else(|| serde_core::de::Error::missing_field("url"))?,
-                        waveform: field_17,
-                        width: field_18,
                         extra: extra.finish(),
                     }),
                 )
@@ -6354,7 +6073,7 @@ impl MessageStickerItem {
 #[non_exhaustive]
 pub struct MinimalContentMessage {
     /// The files attached to the original message.
-    pub attachments: Vec<crate::message::MessageAttachment>,
+    pub attachments: Vec<crate::message::Attachment>,
     /// The components of the original message.
     pub components: Vec<crate::component::MessageComponent>,
     /// The text of the original message; may be empty.
@@ -6481,7 +6200,7 @@ impl MinimalContentMessage {
                 mut map: A,
             ) -> Result<O, A::Error> {
                 let cx = self.0;
-                let mut field_0: Option<Vec<crate::message::MessageAttachment>> = None;
+                let mut field_0: Option<Vec<crate::message::Attachment>> = None;
                 let mut field_1: Option<Vec<crate::component::MessageComponent>> = None;
                 let mut field_2: Option<crate::str::Str> = None;
                 let mut field_3: Option<crate::timestamp::Timestamp> = None;
@@ -7816,7 +7535,7 @@ pub struct SearchMessage {
     /// The files attached to the message, except those that embeds or components
     /// refer to; empty without the `MESSAGE_CONTENT` intent (see
     /// [`content`](Self::content)).
-    pub attachments: Vec<crate::message::MessageAttachment>,
+    pub attachments: Vec<crate::message::Attachment>,
     /// Who sent the message.
     ///
     /// For a message sent by a webhook this is not a real user: it carries the
@@ -8175,7 +7894,7 @@ impl SearchMessage {
                 let mut field_3: Option<
                     crate::id::Id<crate::id::marker::ApplicationMarker>,
                 > = None;
-                let mut field_4: Option<Vec<crate::message::MessageAttachment>> = None;
+                let mut field_4: Option<Vec<crate::message::Attachment>> = None;
                 let mut field_5: Option<crate::user::User> = None;
                 let mut field_6: Option<i64> = None;
                 let mut field_7: Option<Box<crate::message::MessageCall>> = None;

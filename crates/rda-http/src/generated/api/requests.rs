@@ -11274,7 +11274,7 @@ impl serde_core::Serialize for PartnerSdkUnmergeProvisionalAccountRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct PollAnswerCreateRequest {
-    poll_media: crate::api::PollMediaCreateRequest,
+    poll_media: crate::api::PollMedia,
 }
 impl PollAnswerCreateRequest {
     /// A body with the required fields; set the others with the setters.
@@ -11283,7 +11283,7 @@ impl PollAnswerCreateRequest {
     ///
     /// - `poll_media`: The answer's text and optional emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(poll_media: crate::api::PollMediaCreateRequest) -> Self {
+    pub fn new(poll_media: crate::api::PollMedia) -> Self {
         Self { poll_media }
     }
 }
@@ -11433,69 +11433,7 @@ impl serde_core::Serialize for PollEmoji {
         state.end()
     }
 }
-///Part of a request body: used in [`PollMediaCreateRequest`](crate::api::PollMediaCreateRequest).
-#[derive(Clone, Debug, PartialEq)]
-#[must_use]
-pub struct PollEmojiCreateRequest {
-    animated: Option<bool>,
-    id: Option<rda_model::id::Id<rda_model::id::marker::EmojiMarker>>,
-    name: Option<rda_model::str::Str>,
-}
-impl PollEmojiCreateRequest {
-    /// An empty body; set fields with the setters.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new() -> Self {
-        Self {
-            animated: None,
-            id: None,
-            name: None,
-        }
-    }
-    /// Whether the custom emoji is animated.
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = Some(animated);
-        self
-    }
-    /// The ID of a custom emoji. Set only this for a custom emoji.
-    pub fn id(
-        mut self,
-        id: rda_model::id::Id<rda_model::id::marker::EmojiMarker>,
-    ) -> Self {
-        self.id = Some(id);
-        self
-    }
-    /// The Unicode character of a standard emoji. Set only this for a standard
-    /// emoji.
-    pub fn name(mut self, name: impl Into<rda_model::str::Str>) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-}
-impl Default for PollEmojiCreateRequest {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-impl serde_core::Serialize for PollEmojiCreateRequest {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.animated {
-            state.serialize_entry("animated", value)?;
-        }
-        if let Some(value) = &self.id {
-            state.serialize_entry("id", value)?;
-        }
-        if let Some(value) = &self.name {
-            state.serialize_entry("name", value)?;
-        }
-        state.end()
-    }
-}
-///Part of a request body: used in [`PollCreateRequest`](crate::api::PollCreateRequest).
+///Part of a request body: used in [`PollAnswerCreateRequest`](crate::api::PollAnswerCreateRequest) and [`PollCreateRequest`](crate::api::PollCreateRequest).
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct PollMedia {
@@ -11525,51 +11463,6 @@ impl Default for PollMedia {
     }
 }
 impl serde_core::Serialize for PollMedia {
-    fn serialize<S: serde_core::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        use serde_core::ser::SerializeMap as _;
-        let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.emoji {
-            state.serialize_entry("emoji", value)?;
-        }
-        if let Some(value) = &self.text {
-            state.serialize_entry("text", value)?;
-        }
-        state.end()
-    }
-}
-///Part of a request body: used in [`PollAnswerCreateRequest`](crate::api::PollAnswerCreateRequest).
-#[derive(Clone, Debug, PartialEq)]
-#[must_use]
-pub struct PollMediaCreateRequest {
-    emoji: Option<crate::api::PollEmojiCreateRequest>,
-    text: Option<rda_model::str::Str>,
-}
-impl PollMediaCreateRequest {
-    /// An empty body; set fields with the setters.
-    #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new() -> Self {
-        Self { emoji: None, text: None }
-    }
-    /// An emoji shown with an answer; questions cannot have one.
-    pub fn emoji(mut self, emoji: crate::api::PollEmojiCreateRequest) -> Self {
-        self.emoji = Some(emoji);
-        self
-    }
-    /// The text: up to 300 characters for a question, 55 for an answer.
-    pub fn text(mut self, text: impl Into<rda_model::str::Str>) -> Self {
-        self.text = Some(text.into());
-        self
-    }
-}
-impl Default for PollMediaCreateRequest {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-impl serde_core::Serialize for PollMediaCreateRequest {
     fn serialize<S: serde_core::Serializer>(
         &self,
         serializer: S,

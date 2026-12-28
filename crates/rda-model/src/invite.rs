@@ -4,8 +4,6 @@
 
 pub use crate::generated::invite::*;
 
-crate::flags::all_application_flags!(InviteApplication);
-
 use crate::cdn::CdnUrl;
 use crate::timestamp::Timestamp;
 use crate::user::User;
@@ -122,19 +120,5 @@ impl InviteGuild {
     pub fn banner_url(&self) -> Option<CdnUrl> {
         let hash = self.banner.as_ref()?;
         Some(CdnUrl::guild_banner(self.id, hash))
-    }
-}
-
-impl InviteApplication {
-    /// The URL of the application's icon, or `None` if it has none.
-    pub fn icon_url(&self) -> Option<CdnUrl> {
-        let hash = self.icon.as_ref()?;
-        Some(CdnUrl::application_icon(self.id, hash))
-    }
-
-    /// The URL of the application's cover image, or `None` if it has none.
-    pub fn cover_url(&self) -> Option<CdnUrl> {
-        let hash = self.cover_image.as_ref()?;
-        Some(CdnUrl::application_cover(self.id, hash))
     }
 }

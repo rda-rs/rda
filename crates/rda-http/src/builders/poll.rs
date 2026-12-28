@@ -12,10 +12,7 @@ use rda_model::message::ReactionEmoji;
 use rda_model::str::Str;
 
 use super::ValidationError;
-use crate::api::{
-    PollAnswerCreateRequest, PollCreateRequest, PollEmojiCreateRequest, PollMedia,
-    PollMediaCreateRequest,
-};
+use crate::api::{PollAnswerCreateRequest, PollCreateRequest, PollEmoji, PollMedia};
 
 // discord: developers/resources/poll.mdx, "Poll Media Object" (question up
 // to 300 characters, an answer up to 55), "Poll Answer Object" (at most 10
@@ -236,12 +233,12 @@ impl From<Poll> for PollCreateRequest {
     /// [`Poll::validate`].
     fn from(poll: Poll) -> Self {
         let answers = poll.answers.into_iter().map(|answer| {
-            let mut media = PollMediaCreateRequest::new().text(answer.text);
+            let mut media = PollMedia::new().text(answer.text);
             // discord: developers/resources/poll.mdx, "Poll Media Object":
             // an answer emoji is sent as only `id` (custom) or only `name`
             // (Unicode).
             if let Some(emoji) = answer.emoji {
-                let body = PollEmojiCreateRequest::new();
+                let body = PollEmoji::new();
                 media = media.emoji(match (emoji.id(), emoji.name()) {
                     (Some(id), _) => body.id(id),
                     (None, name) => body.name(name.unwrap_or_default()),

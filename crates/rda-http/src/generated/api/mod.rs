@@ -300,14 +300,6 @@ impl crate::request::FromResponse for rda_model::channel::ChannelFollower {
         crate::request::parse_json(route, response)
     }
 }
-impl crate::request::FromResponse for rda_model::channel::CreatedThread {
-    fn from_response(
-        route: &crate::route::Route,
-        response: crate::client::RawResponse,
-    ) -> Result<Self, crate::error::HttpError> {
-        crate::request::parse_json(route, response)
-    }
-}
 impl crate::request::FromResponse for rda_model::channel::DmChannel {
     fn from_response(
         route: &crate::route::Route,
@@ -4640,7 +4632,7 @@ impl<'a> crate::client::Api<'a> {
         self,
         channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         body: crate::api::CreateThreadRequest,
-    ) -> crate::request::Request<'a, rda_model::channel::CreatedThread> {
+    ) -> crate::request::Request<'a, rda_model::channel::Thread> {
         crate::request::Request::new(
                 self.http,
                 crate::route::Route::new(

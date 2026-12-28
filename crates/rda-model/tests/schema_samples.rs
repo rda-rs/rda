@@ -226,19 +226,6 @@ fn channel_follower() {
     >("{\"channel_id\":\"175928847299117063\",\"webhook_id\":\"175928847299117063\"}");
 }
 #[test]
-fn created_thread() {
-    round_trip::<
-        rda_model::channel::CreatedThread,
-    >(
-        "{\"applied_tags\":[\"175928847299117063\"],\"bitrate\":1,\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"last_message_id\":\"175928847299117063\",\"last_pin_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"flags\":1,\"id\":\"175928847299117063\",\"join_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"member\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"avatar_decoration_data\":{\"asset\":\"text\",\"sku_id\":\"175928847299117063\"},\"banner\":\"a_0123456789abcdef0123456789abcdef\",\"collectibles\":{\"nameplate\":{\"asset\":\"text\",\"label\":\"text\",\"palette\":\"crimson\",\"sku_id\":\"175928847299117063\"}},\"communication_disabled_until\":\"2026-01-02T03:04:05.678+00:00\",\"deaf\":true,\"flags\":1,\"joined_at\":\"2026-01-02T03:04:05.678+00:00\",\"mute\":true,\"nick\":\"text\",\"pending\":true,\"premium_since\":\"2026-01-02T03:04:05.678+00:00\",\"roles\":[\"175928847299117063\"],\"user\":{\"avatar\":\"a_0123456789abcdef0123456789abcdef\",\"discriminator\":\"text\",\"flags\":1,\"global_name\":\"text\",\"id\":\"175928847299117063\",\"primary_guild\":{\"badge\":\"a_0123456789abcdef0123456789abcdef\",\"identity_enabled\":true,\"identity_guild_id\":\"175928847299117063\",\"tag\":\"text\"},\"public_flags\":1,\"username\":\"text\"}},\"user_id\":\"175928847299117063\"},\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"parent_id\":\"175928847299117063\",\"permissions\":\"8\",\"rate_limit_per_user\":1,\"rtc_region\":\"text\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"create_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"invitable\":true,\"locked\":true},\"total_message_sent\":1,\"type\":10,\"user_limit\":1,\"video_quality_mode\":1}",
-    );
-    round_trip::<
-        rda_model::channel::CreatedThread,
-    >(
-        "{\"flags\":1,\"guild_id\":\"175928847299117063\",\"id\":\"175928847299117063\",\"member_count\":1,\"message_count\":1,\"name\":\"text\",\"owner_id\":\"175928847299117063\",\"thread_metadata\":{\"archive_timestamp\":\"2026-01-02T03:04:05.678+00:00\",\"archived\":true,\"auto_archive_duration\":60,\"locked\":true},\"total_message_sent\":1,\"type\":10}",
-    );
-}
-#[test]
 fn dm_channel() {
     round_trip::<
         rda_model::channel::DmChannel,

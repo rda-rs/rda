@@ -2,7 +2,7 @@
 //! later version can add methods to them.
 
 use rda_model::id::{ApplicationId, ChannelId, GuildId, LobbyId, UserId, WebhookId};
-use rda_model::message::{Attachment, MessageAttachment};
+use rda_model::message::Attachment;
 use rda_model::monetization::Entitlement;
 use rda_model::permissions::Permissions;
 
@@ -22,7 +22,6 @@ sealed!(
     Entitlement,
     GuildId,
     LobbyId,
-    MessageAttachment,
     Permissions,
     UserId,
     WebhookId,

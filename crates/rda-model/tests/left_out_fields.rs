@@ -284,7 +284,7 @@ fn counts_and_flags_discord_does_not_document_as_required_read_as_zero() {
 
     // discord: developers/resources/channel.mdx, "Channel Structure":
     // `message_count?`, `member_count?`, `total_message_sent?`, `flags?`.
-    let thread: rda_model::channel::CreatedThread = read(json!({"id": "1", "type": 11,
+    let thread: rda_model::channel::Thread = read(json!({"id": "1", "type": 11,
         "guild_id": "2", "name": "t", "owner_id": "3", "parent_id": "4", "thread_metadata":
         {"archived": false, "auto_archive_duration": 1440, "locked": false,
             "archive_timestamp": "2026-01-01T00:00:00+00:00"}}));

@@ -985,16 +985,16 @@ How the poll is laid out. There is only the default layout so far, which
 is used when it is unset."""
 "PollAnswerCreateRequest.poll_media" = """
 The answer's text and optional emoji."""
-"{PollMedia,PollMediaCreateRequest}.text" = """
+"PollMedia.text" = """
 The text: up to 300 characters for a question, 55 for an answer."""
-"{PollMedia,PollMediaCreateRequest}.emoji" = """
+"PollMedia.emoji" = """
 An emoji shown with an answer; questions cannot have one."""
-"{PollEmoji,PollEmojiCreateRequest}.id" = """
+"PollEmoji.id" = """
 The ID of a custom emoji. Set only this for a custom emoji."""
-"{PollEmoji,PollEmojiCreateRequest}.name" = """
+"PollEmoji.name" = """
 The Unicode character of a standard emoji. Set only this for a standard
 emoji."""
-"{PollEmoji,PollEmojiCreateRequest}.animated" = """
+"PollEmoji.animated" = """
 Whether the custom emoji is animated."""
 
 # ---------------------------------------------------------------------------

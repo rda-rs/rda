@@ -1590,7 +1590,7 @@ pub struct FileComponent {
     /// The name of the file, filled in by Discord; `None` when Discord does not know it.
     pub name: Option<crate::str::Str>,
     /// The size of the file in bytes, filled in by Discord; `None` when Discord does not know it.
-    pub size: Option<i64>,
+    pub size: Option<u64>,
     /// Whether the file is blurred until the user reveals it.
     pub spoiler: bool,
     /// The component type; always the file (13).
@@ -1685,7 +1685,7 @@ impl FileComponent {
                 let mut field_0: Option<crate::component::UnfurledMedia> = None;
                 let mut field_1: Option<u32> = None;
                 let mut field_2: Option<crate::str::Str> = None;
-                let mut field_3: Option<i64> = None;
+                let mut field_3: Option<u64> = None;
                 let mut field_4: Option<bool> = None;
                 let mut field_5: Option<crate::component::MessageComponentType> = None;
                 let mut extra = crate::de::Extra::default();
@@ -5118,7 +5118,7 @@ impl CollapsibleChild {
                 let mut field_2: Option<crate::component::MessageComponentType> = None;
                 let mut field_3: Option<crate::component::UnfurledMedia> = None;
                 let mut field_4: Option<crate::str::Str> = None;
-                let mut field_5: Option<i64> = None;
+                let mut field_5: Option<u64> = None;
                 let mut field_6: Option<bool> = None;
                 let mut field_7: Option<Vec<crate::component::MediaGalleryItem>> = None;
                 let mut field_8: Option<crate::component::SectionAccessory> = None;
@@ -5527,7 +5527,7 @@ impl ContainerChild {
                 let mut field_3_1: Option<Vec<crate::component::MediaGalleryItem>> = None;
                 let mut field_4: Option<crate::component::UnfurledMedia> = None;
                 let mut field_5: Option<crate::str::Str> = None;
-                let mut field_6: Option<i64> = None;
+                let mut field_6: Option<u64> = None;
                 let mut field_7: Option<bool> = None;
                 let mut field_8: Option<crate::component::SectionAccessory> = None;
                 let mut field_9: Option<bool> = None;
@@ -6191,7 +6191,7 @@ impl MessageComponent {
                 let mut field_5: Option<bool> = None;
                 let mut field_6: Option<crate::component::UnfurledMedia> = None;
                 let mut field_7: Option<crate::str::Str> = None;
-                let mut field_8: Option<i64> = None;
+                let mut field_8: Option<u64> = None;
                 let mut field_9: Option<crate::component::SectionAccessory> = None;
                 let mut field_10: Option<bool> = None;
                 let mut field_11: Option<
