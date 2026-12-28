@@ -39,7 +39,7 @@ const COMMAND_PERMISSIONS_LIMIT: usize = 100;
 /// The most messages one `GET /lobbies/{lobby_id}/messages` returns.
 // discord: developers/resources/lobby.mdx, "Get Lobby Messages" (limit
 // 1-200)
-const LOBBY_MESSAGES_LIMIT: u8 = 200;
+const LOBBY_MESSAGES_LIMIT: u16 = 200;
 
 // The role connection endpoints take only a bearer token, so the
 // generated bot-token endpoints do not provide this impl.
@@ -396,35 +396,19 @@ impl OAuthHttp {
     }
 
     /// `GET /lobbies/{lobby_id}/messages` (`get_lobby_messages`): the latest
-    /// messages of the lobby `lobby_id`, at most `limit` of them (1 to 200).
-    /// The user must be a member of the lobby. Needs the `sdk.social_layer`
-    /// scope.
-    ///
-    /// # Errors
-    ///
-    /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
-    /// anything when `limit` is outside 1 to 200.
+    /// messages of the lobby `lobby_id`, 50 unless
+    /// [`limit`](GetLobbyMessages::limit) says otherwise. The user must be a
+    /// member of the lobby. Needs the `sdk.social_layer` scope.
     // discord: developers/resources/lobby.mdx, "Get Lobby Messages"
-    pub fn get_lobby_messages(
-        &self,
-        lobby_id: LobbyId,
-        limit: u8,
-    ) -> BearerRequest<'_, Vec<LobbyMessage>> {
-        let mut request = self
-            .request(
+    pub fn get_lobby_messages(&self, lobby_id: LobbyId) -> GetLobbyMessages<'_> {
+        GetLobbyMessages(
+            self.request(
                 Method::Get,
                 "/lobbies/{lobby_id}/messages",
                 join(&[&"/lobbies/", &lobby_id.get(), &"/messages"]),
             )
-            .needs(OAuth2Scope::SdkSocialLayer);
-        request.request = if (1..=LOBBY_MESSAGES_LIMIT).contains(&limit) {
-            request.request.query("limit", limit)
-        } else {
-            request.request.fail(format!(
-                "the message limit must be 1 to {LOBBY_MESSAGES_LIMIT}, not {limit}"
-            ))
-        };
-        request
+            .needs(OAuth2Scope::SdkSocialLayer),
+        )
     }
 
     /// Sends `request` with the user's access token instead of the bot
@@ -652,6 +636,50 @@ impl<'a> ListMyGuilds<'a> {
 
 impl<'a> IntoFuture for ListMyGuilds<'a> {
     type Output = Result<Vec<MyGuild>, HttpError>;
+    type IntoFuture = BoxFuture<'a, Self::Output>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.0.into_future()
+    }
+}
+
+/// The request built by [`OAuthHttp::get_lobby_messages`]; set how many
+/// messages to read, then await it.
+#[must_use = "a request does nothing until it is awaited"]
+#[derive(Debug)]
+pub struct GetLobbyMessages<'a>(BearerRequest<'a, Vec<LobbyMessage>>);
+
+impl GetLobbyMessages<'_> {
+    /// Returns at most `limit` messages, 1 to 200 (50 by default).
+    ///
+    /// # Errors
+    ///
+    /// Awaiting it fails with [`HttpError::InvalidBody`] without sending
+    /// anything when `limit` is outside 1 to 200.
+    pub fn limit(mut self, limit: u16) -> Self {
+        self.0.request = if (1..=LOBBY_MESSAGES_LIMIT).contains(&limit) {
+            self.0.request.query("limit", limit)
+        } else {
+            self.0.request.fail(format!(
+                "the message limit must be 1 to {LOBBY_MESSAGES_LIMIT}, not {limit}"
+            ))
+        };
+        self
+    }
+
+    /// How long to wait for the rate limit; see [`BearerRequest::max_wait`].
+    pub fn max_wait(self, max_wait: Duration) -> Self {
+        Self(self.0.max_wait(max_wait))
+    }
+
+    /// Sets the request's [`Priority`].
+    pub fn priority(self, priority: Priority) -> Self {
+        Self(self.0.priority(priority))
+    }
+}
+
+impl<'a> IntoFuture for GetLobbyMessages<'a> {
+    type Output = Result<Vec<LobbyMessage>, HttpError>;
     type IntoFuture = BoxFuture<'a, Self::Output>;
 
     fn into_future(self) -> Self::IntoFuture {

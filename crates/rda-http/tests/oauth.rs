@@ -586,13 +586,18 @@ async fn lobby_messages_are_read_with_the_user_token() {
     let script = Script::new([response(200, "[]")]);
     let user = OAuthHttp::from_grant(&bot(&script), &grant("sdk.social_layer"));
     let lobby = LobbyId::new(9).unwrap();
-    assert!(user.get_lobby_messages(lobby, 20).await.unwrap().is_empty());
+    let messages = user.get_lobby_messages(lobby).limit(20).await.unwrap();
+    assert!(messages.is_empty());
     assert_eq!(
         script.seen()[0].uri(),
         "https://discord.test/api/v10/lobbies/9/messages?limit=20"
     );
     for limit in [0, 201] {
-        let error = user.get_lobby_messages(lobby, limit).await.unwrap_err();
+        let error = user
+            .get_lobby_messages(lobby)
+            .limit(limit)
+            .await
+            .unwrap_err();
         assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
     }
 }

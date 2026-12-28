@@ -477,6 +477,8 @@ need none of it.
   functions of `rda::model::permissions` take the current time as a `Timestamp`
   or a `Wall`. Only code that lets the compiler find out the type, such as
   `now.into()`, has to name it.
+- `OAuthHttp::get_lobby_messages(lobby)` returns a builder with `.limit(50)`
+  instead of a second argument.
 
 ### Added
 
