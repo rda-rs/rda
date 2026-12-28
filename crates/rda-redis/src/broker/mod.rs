@@ -97,6 +97,9 @@
 //! - Workers: those, and `XPENDING`, `XCLAIM`, `XRANGE`, `XINFO`, `EXISTS`,
 //!   `DEL`, `INCR`, `PEXPIRE`, `HGETALL`, `HSET`, `HMGET`, `ZADD`, `ZRANGE`,
 //!   `ZREM` and `ZREMRANGEBYSCORE`.
+//! - A process that looks after the quarantine
+//!   ([`RedisBroker::quarantined`], [`RedisBroker::replay`],
+//!   [`RedisBroker::discard`]): `XRANGE`, `XADD` and `XDEL`.
 //! - Both: `EVALSHA`, `SCRIPT` and `TIME` for the scripts, and `CLUSTER` and
 //!   `READONLY` on a Redis Cluster.
 //!
