@@ -498,12 +498,21 @@ pub fn code(text: &str) -> String {
     }
 }
 
-/// A code block, highlighted as `language` (empty for none). A ``` in
-/// `text` is broken with a zero-width space so it cannot end the block.
+/// A code block, highlighted as `language` (empty for none). Three or more
+/// backticks in a row in `text` are broken with zero-width spaces, so they
+/// cannot end the block.
 pub fn code_block(language: &str, text: &str) -> String {
-    let text = text.replace("```", "`\u{200b}``");
+    let mut broken = String::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        broken.push(c);
+        // Looked at from every backtick: what is left of a longer run has
+        // to be broken again.
+        if text[at..].starts_with("```") {
+            broken.push('\u{200b}');
+        }
+    }
     let newline = if text.ends_with('\n') { "" } else { "\n" };
-    format!("```{language}\n{text}{newline}```")
+    format!("```{language}\n{broken}{newline}```")
 }
 
 /// Every line of `text` as a block quote (`> `).
@@ -934,6 +943,15 @@ mod tests {
         assert_eq!(code("a`b"), "``a`b``");
         assert_eq!(code("`a"), "`` `a ``");
         assert_eq!(code_block("rs", "x```y"), "```rs\nx`\u{200b}``y\n```");
+        for count in 3..10 {
+            let block = code_block("", &"`".repeat(count));
+            let inside = block
+                .strip_prefix("```\n")
+                .and_then(|rest| rest.strip_suffix("\n```"))
+                .unwrap();
+            assert!(!inside.contains("```"), "{count}");
+            assert_eq!(inside.matches('`').count(), count);
+        }
     }
 
     #[test]

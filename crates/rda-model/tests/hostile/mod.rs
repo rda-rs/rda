@@ -73,7 +73,9 @@ fn arguments(steps: &[u8], text: &str) {
 
 fn formatting(text: &str) {
     let _ = format::strip_markdown(text);
-    let _ = format::code_block("rs", text);
+    let block = format::code_block("rs", text);
+    let inside = &block["```rs\n".len()..block.len() - "```".len()];
+    assert!(!inside.contains("```"), "{text:?}");
     let _ = format::isolate(text);
     let mentions = format::escape_mentions(text);
     for mention in ["@everyone", "@here"] {
