@@ -476,3 +476,31 @@ async fn the_armed_defer_ends_once_the_interaction_is_answered() {
     assert_eq!(tracker.len(), 0, "the armed defer is still waiting");
     assert_eq!(discord.calls_to(Method::Post, CALLBACK).len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_click_answered_with_a_message_updates_the_clicked_one_only_after_it() {
+    for slow in [false, true] {
+        let discord = MockDiscord::new();
+        discord.respond_always(Method::Post, CALLBACK, MockResponse::no_content());
+        discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(200, MESSAGE));
+        discord.respond_always(
+            Method::Patch,
+            WEBHOOK_MESSAGE,
+            MockResponse::json(200, MESSAGE),
+        );
+        let responder = responder(&discord, InteractionKind::Component, true);
+        responder.arm_auto_defer_reply(false);
+        if slow {
+            RealClock::new().sleep(Duration::from_secs(3)).await;
+        }
+        let error = responder.update("changed".into()).await.unwrap_err();
+        assert!(error.to_string().contains("defer = reply"), "{error}");
+        responder.reply("done".into()).await.unwrap();
+        responder.update("changed".into()).await.unwrap();
+        assert_eq!(
+            bodies(&discord, Method::Patch, WEBHOOK_MESSAGE).len(),
+            1,
+            "slow: {slow}"
+        );
+    }
+}

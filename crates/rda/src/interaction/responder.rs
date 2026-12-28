@@ -127,6 +127,14 @@ pub enum ResponseState {
     Expired,
 }
 
+/// Refuses an update of the clicked message by a handler that owes the user a
+/// new one.
+const NO_UPDATE_YET: ResponseError = ResponseError::InvalidResponse(
+    "this handler defers with a new message (`defer = reply`, or `ctx.defer()`), so it has to \
+     send that message before it can update the clicked one; to update the clicked one instead, \
+     leave `defer = reply` out",
+);
+
 impl ResponseState {
     fn is_pending(self) -> bool {
         self == Self::Pending
@@ -349,6 +357,9 @@ struct Inner {
     ephemeral: std::sync::atomic::AtomicBool,
     /// Whether the automatic defer is armed.
     armed: std::sync::atomic::AtomicBool,
+    /// Whether the automatic defer of a click shows a new message, so its
+    /// answer is one.
+    defers_message: std::sync::atomic::AtomicBool,
     /// Whether the placeholder of the automatic defer is ephemeral.
     ephemeral_defer: std::sync::atomic::AtomicBool,
     /// Whether a message was sent after the initial response.
@@ -519,6 +530,7 @@ impl Responder {
                 answered,
                 ephemeral: std::sync::atomic::AtomicBool::new(false),
                 armed: std::sync::atomic::AtomicBool::new(false),
+                defers_message: std::sync::atomic::AtomicBool::new(false),
                 ephemeral_defer: std::sync::atomic::AtomicBool::new(false),
                 followed_up: std::sync::atomic::AtomicBool::new(false),
                 updated: std::sync::OnceLock::new(),
@@ -782,11 +794,17 @@ impl Responder {
     /// Files attached to `reply` ([`Reply::file`]) replace the message's
     /// attachments; without files the attachments are kept.
     ///
+    /// A handler that defers with a new message
+    /// ([`Defer::Reply`](super::command::Defer::Reply), or
+    /// [`defer`](Self::defer)) has to send that message first. An update
+    /// before it is an error, whether the handler deferred already or not, so
+    /// it fails in the first test and not only when the handler is slow once.
+    ///
     /// # Errors
     ///
     /// [`ResponseError::InvalidResponse`] for an interaction without a
-    /// source message or after a deferred message response; otherwise as
-    /// for [`reply`](Self::reply).
+    /// source message, and before the new message was sent as described
+    /// above; otherwise as for [`reply`](Self::reply).
     pub async fn update(&self, reply: Reply) -> Result<ReplyHandle, ResponseError> {
         let components = reply.sets_components();
         let sent = self.send_update(reply).await?;
@@ -823,7 +841,12 @@ impl Responder {
             ));
         };
         let mut state = self.lock().await?;
+        let answers_with_message = self
+            .inner
+            .defers_message
+            .load(std::sync::atomic::Ordering::Relaxed);
         match *state {
+            ResponseState::Pending if answers_with_message => Err(NO_UPDATE_YET),
             ResponseState::Pending => {
                 let data = reply.into();
                 let body = UpdateMessageInteractionCallbackRequest::new(
@@ -835,9 +858,7 @@ impl Responder {
                     .await?;
                 Ok(ReplyHandle::original(self.clone(), false, message))
             }
-            ResponseState::Deferred { .. } => Err(ResponseError::InvalidResponse(
-                "after a deferred message response the source message cannot be updated",
-            )),
+            ResponseState::Deferred { filled: false, .. } => Err(NO_UPDATE_YET),
             ResponseState::DeferredUpdate | ResponseState::Updated => {
                 let (application, token) = self.credentials()?;
                 *state = ResponseState::Updated;
@@ -1106,6 +1127,7 @@ impl Responder {
             self.inner
                 .ephemeral_defer
                 .store(ephemeral, Ordering::Relaxed);
+            self.inner.defers_message.store(reply, Ordering::Relaxed);
         }
         let responder = self.clone();
         let target = &self.inner.target;

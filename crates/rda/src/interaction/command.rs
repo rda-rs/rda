@@ -69,13 +69,15 @@ pub enum Defer {
     /// new message wants [`Reply`](Self::Reply).
     Auto,
     /// Deferred after 2.5 seconds with a placeholder only the user sees;
-    /// the answer that replaces it is then ephemeral too. For a click it is a
-    /// new message as well.
+    /// the answer that replaces it is then ephemeral too. A click is
+    /// acknowledged as with [`Auto`](Self::Auto); for a new message that only
+    /// the user sees, use [`Reply`](Self::Reply) with ephemeral answers.
     Ephemeral,
     /// Deferred after 2.5 seconds with a new "thinking…" message, also
     /// for a component click (where [`Auto`](Self::Auto) acknowledges the
     /// click and leaves its message as it is). For a click whose answer is
-    /// a new message rather than a change of the clicked one.
+    /// a new message rather than a change of the clicked one: `ctx.update`
+    /// is an error until that message was sent.
     Reply,
 }
 

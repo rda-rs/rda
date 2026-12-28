@@ -1393,6 +1393,10 @@ need none of it.
 
 ### Changed
 
+- `ctx.update` in a click handler with `defer = reply` is an error until the
+  handler sent its new message, whatever the time. It worked in a fast handler
+  and failed in one that took over 2.5 seconds. After the message it always
+  works.
 - People no longer wait for each other on a persistent View that anyone may
   click, also while one of them fills in a form its action opened. One person
   who closed such a form kept a ticket panel busy for everybody for up to ten
