@@ -14,10 +14,10 @@ use rda::prelude::*;
 // discord: developers/resources/audit-log.mdx, "Audit Log Entry Object".
 const REASON_MAX: usize = 512;
 
-/// The member's name as plain text: people choose it themselves, and in a
+/// Someone's name as plain text: people choose it themselves, and in a
 /// message of the bot it could look like a link or a mention.
-fn name(member: &Member) -> String {
-    escape_mentions(&escape_markdown(member.display_name()))
+fn plain(name: &str) -> String {
+    escape_mentions(&escape_markdown(name))
 }
 
 /// The audit log reason: who did it, and why, cut to Discord's limit.
@@ -29,7 +29,7 @@ fn audit_reason(moderator: &str, reason: Option<&str>) -> String {
         .collect()
 }
 
-/// Bans a member
+/// Bans someone, also after they left the server
 // `default_permissions` decides who sees the command by default (server
 // admins can change it); `user_permissions` is checked on every use and
 // `bot_permissions` is what the bot needs in the channel.
@@ -41,21 +41,25 @@ fn audit_reason(moderator: &str, reason: Option<&str>) -> String {
 )]
 pub async fn ban(
     ctx: Ctx,
-    #[option(desc = "Who to ban")] member: Member,
+    #[option(desc = "Who to ban")] user: UserOrMember,
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
-    check_target(&ctx, &member, ModerationAction::Ban).await?;
-    let question = format!("Ban {}?", name(&member));
+    // Who is not in the server has no place in the role hierarchy.
+    if let Some(member) = &user.member {
+        check_target(&ctx, member, ModerationAction::Ban).await?;
+    }
+    let question = format!("Ban {}?", plain(user.display_name()));
     // Waits for the moderator's click; no answer within a minute is "no".
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
-        .ban(&ctx, member.id())
+        .ban(&ctx, user.id())
         .reason(audit_reason(&ctx.user().username, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Banned {}.", name(&member))).await?;
+    ctx.followup(format!("Banned {}.", plain(user.display_name())))
+        .await?;
     Ok(())
 }
 
@@ -72,7 +76,7 @@ pub async fn kick(
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
     check_target(&ctx, &member, ModerationAction::Kick).await?;
-    let question = format!("Kick {}?", name(&member));
+    let question = format!("Kick {}?", plain(member.display_name()));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
         return Ok(());
@@ -81,7 +85,8 @@ pub async fn kick(
         .kick(&ctx, member.id())
         .reason(audit_reason(&ctx.user().username, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Kicked {}.", name(&member))).await?;
+    ctx.followup(format!("Kicked {}.", plain(member.display_name())))
+        .await?;
     Ok(())
 }
 
@@ -109,7 +114,7 @@ pub async fn timeout(
     let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
         .or_user("That is too far in the future.")?
         .format(TimestampStyle::Relative);
-    let question = format!("Time out {}? It ends {ends}.", name(&member));
+    let question = format!("Time out {}? It ends {ends}.", plain(member.display_name()));
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
@@ -118,8 +123,11 @@ pub async fn timeout(
         .timeout(&ctx, member.id(), duration)
         .reason(audit_reason(&ctx.user().username, reason.as_deref()))
         .await?;
-    ctx.followup(format!("Timed out {}; it ends {ends}.", name(&member)))
-        .await?;
+    ctx.followup(format!(
+        "Timed out {}; it ends {ends}.",
+        plain(member.display_name())
+    ))
+    .await?;
     Ok(())
 }
 
