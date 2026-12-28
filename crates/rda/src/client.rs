@@ -3896,7 +3896,9 @@ impl Client {
 
     /// Connects and serves until Ctrl-C, SIGTERM (on Unix: what systemd,
     /// Docker and Kubernetes send to stop a process) or
-    /// [`shutdown`](Self::shutdown); each starts a graceful shutdown.
+    /// [`shutdown`](Self::shutdown); each starts a graceful shutdown. So do
+    /// Ctrl-Break and closing the console window on Windows; see
+    /// [`shutdown_signal`](crate::shutdown_signal).
     ///
     /// It reads the application, checks the intents against what the
     /// developer portal allows, syncs the commands (to the dev guild in
@@ -3970,7 +3972,8 @@ impl Client {
     }
 
     /// [`run`](Self::run), stopping when `signal` completes instead of on
-    /// Ctrl-C or SIGTERM.
+    /// Ctrl-C, SIGTERM and the others of
+    /// [`shutdown_signal`](crate::shutdown_signal).
     ///
     /// # Errors
     ///
