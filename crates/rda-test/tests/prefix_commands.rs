@@ -1175,7 +1175,9 @@ async fn objects_are_read_by_mention_id_or_name() {
     send(&mut running, 107, 40, "!role_info admins", &here).await;
     send(&mut running, 108, 40, "!whois alex", "").await;
     send(&mut running, 109, 40, "!greet alex hi", "").await;
-    let bodies = posted(&running, 10).await;
+    send(&mut running, 110, 40, "!whois @alex", &here).await;
+    send(&mut running, 111, 40, "!role_info @moderators", &here).await;
+    let bodies = posted(&running, 12).await;
     assert_eq!(
         reply_to(&bodies, "100"),
         "member 80351110224678912 Mod Alex"
@@ -1208,6 +1210,52 @@ async fn objects_are_read_by_mention_id_or_name() {
         "nobody: alex hi",
         "outside a server an optional member is absent"
     );
+    assert_eq!(
+        reply_to(&bodies, "110"),
+        "member 80351110224678912 Mod Alex",
+        "a mention typed without picking the name"
+    );
+    assert_eq!(reply_to(&bodies, "111"), "role 30 Moderators");
+    let searches = running.discord.calls_to(Method::Get, SEARCH);
+    assert!(
+        searches
+            .iter()
+            .all(|call| !call.path_and_query.contains("%40") && !call.path_and_query.contains('@')),
+        "the search is for the name alone"
+    );
+    running.stop_within(LIMIT).await;
+}
+
+#[tokio::test]
+async fn a_role_is_looked_up_at_discord_during_an_outage() {
+    const ROLES: &str = "/guilds/{guild_id}/roles";
+    let client = builder(PrefixConfig::new().prefix("!"))
+        .commands(role_info)
+        .build()
+        .unwrap();
+    let mut running = start_client(client).await;
+    running
+        .connection
+        .dispatch("GUILD_CREATE", FIXTURE)
+        .await
+        .unwrap();
+    // The cache keeps the server as it was, without the new role.
+    let outage = format!(r#"{{"id": "{GUILD}", "unavailable": true}}"#);
+    running
+        .connection
+        .dispatch("GUILD_DELETE", &outage)
+        .await
+        .unwrap();
+    let roles = r#"[{"id":"30","name":"Moderators","color":0,
+        "colors":{"primary_color":0,"secondary_color":null,"tertiary_color":null},"hoist":false,
+        "position":1,"permissions":"0","managed":false,"mentionable":false,"flags":0}]"#;
+    running
+        .discord
+        .respond_always(Method::Get, ROLES, MockResponse::json(200, roles));
+    let here = in_guild(&[]);
+    send(&mut running, 100, 40, "!role_info moderators", &here).await;
+    let bodies = posted(&running, 1).await;
+    assert_eq!(reply_to(&bodies, "100"), "role 30 Moderators");
     running.stop_within(LIMIT).await;
 }
 
