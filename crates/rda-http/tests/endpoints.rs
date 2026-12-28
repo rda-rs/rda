@@ -369,6 +369,75 @@ async fn list_bodies_are_sent_as_json_arrays() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn roles_are_moved_with_one_request_and_returned() {
+    use rda_http::positions::RolePosition;
+
+    // discord: developers/topics/permissions.mdx, "Role Structure".
+    let (http, transport) = client(
+        200,
+        r#"[{"id": "11", "name": "Mods", "color": 0,
+            "colors": {"primary_color": 0, "secondary_color": null, "tertiary_color": null},
+            "hoist": false, "icon": null, "unicode_emoji": null, "position": 2,
+            "permissions": "0", "managed": false, "mentionable": false, "flags": 0}]"#,
+    );
+    let positions = vec![
+        RolePosition::new(RoleId::new(11).unwrap(), 2),
+        RolePosition::new(RoleId::new(12).unwrap(), 1),
+    ];
+    let roles = http
+        .api()
+        .bulk_update_guild_roles(GuildId::new(10).unwrap(), positions)
+        .reason("New order")
+        .await
+        .unwrap();
+    assert_eq!(roles.len(), 1);
+    assert_eq!((roles[0].id.get(), roles[0].position), (11, 2));
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, "PATCH");
+    assert_eq!(seen[0].1, "https://discord.test/api/v10/guilds/10/roles");
+    assert_eq!(
+        seen[0].2.as_ref(),
+        br#"[{"id":"11","position":2},{"id":"12","position":1}]"#
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn channels_are_moved_with_one_request() {
+    use rda_http::positions::ChannelPosition;
+
+    // discord: developers/resources/guild.mdx, "Modify Guild Channel
+    // Positions": a 204 without a body.
+    let (http, transport) = client(204, "");
+    let channel = |id| ChannelId::new(id).unwrap();
+    let positions = vec![
+        ChannelPosition::new(channel(20)).position(0),
+        ChannelPosition::new(channel(21))
+            .position(1)
+            .parent(Some(channel(30)))
+            .lock_permissions(),
+        ChannelPosition::new(channel(22)).parent(None),
+    ];
+    http.api()
+        .bulk_update_guild_channels(GuildId::new(10).unwrap(), positions)
+        .await
+        .unwrap();
+    let seen = transport.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, "PATCH");
+    assert_eq!(seen[0].1, "https://discord.test/api/v10/guilds/10/channels");
+    let body: serde_json::Value = serde_json::from_slice(&seen[0].2).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!([
+            {"id": "20", "position": 0},
+            {"id": "21", "position": 1, "lock_permissions": true, "parent_id": "30"},
+            {"id": "22", "parent_id": null},
+        ])
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn edit_bodies_tell_cleared_fields_from_untouched_ones() {
     let (http, transport) = client(
         200,
