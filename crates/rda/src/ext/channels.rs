@@ -864,7 +864,7 @@ impl IntoFuture for CreatePost {
             gate.channel(channel, ChannelAction::SendMessage)?;
             let files = message.take_files();
             let mut body =
-                CreateForumThreadRequest::new(BaseCreateMessageCreateRequest::from(message), name);
+                CreateForumThreadRequest::new(name, BaseCreateMessageCreateRequest::from(message));
             if !tags.is_empty() {
                 body = body.applied_tags(tags);
             }
@@ -1529,8 +1529,7 @@ impl IntoFuture for CreateChannel {
             if !self.overwrites.is_empty() {
                 body = body.permission_overwrites(self.overwrites.iter().map(|(target, edit)| {
                     let merged = edit.apply(Permissions::empty(), Permissions::empty());
-                    ChannelPermissionOverwriteRequest::new(target.id())
-                        .kind(target.kind())
+                    ChannelPermissionOverwriteRequest::new(target.id(), target.kind())
                         .allow(merged.allow)
                         .deny(merged.deny)
                 }));
@@ -1841,8 +1840,7 @@ impl EditChannel {
         current: Option<&GuildChannel>,
     ) -> Vec<ChannelPermissionOverwriteRequest> {
         let request = |id, kind, allow, deny| {
-            ChannelPermissionOverwriteRequest::new(id)
-                .kind(kind)
+            ChannelPermissionOverwriteRequest::new(id, kind)
                 .allow(allow)
                 .deny(deny)
         };

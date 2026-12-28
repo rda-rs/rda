@@ -118,7 +118,7 @@ impl IntoFuture for CreateEmoji {
         Box::pin(async move {
             check_name(&self.name)?;
             let image = image_data(&self.image, IMAGE_MAX, "emoji image")?;
-            let mut body = CreateGuildEmojiRequest::new(image, self.name);
+            let mut body = CreateGuildEmojiRequest::new(self.name, image);
             if !self.roles.is_empty() {
                 body = body.roles(unique_roles(self.roles));
             }
@@ -306,7 +306,7 @@ pub(crate) async fn create_application_emoji(
 ) -> Result<Emoji> {
     check_name(&name)?;
     let image = image_data(&image, IMAGE_MAX, "emoji image")?;
-    let body = CreateApplicationEmojiRequest::new(image, name);
+    let body = CreateApplicationEmojiRequest::new(name, image);
     Ok(http
         .api()
         .create_application_emoji(application, body)

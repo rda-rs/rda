@@ -123,8 +123,7 @@ pub(super) fn approve(
     request: JoinRequestId,
 ) -> BoxFuture<'static, Result<GuildJoinRequest>> {
     Box::pin(async move {
-        let body = ActionGuildJoinRequestRequest::new()
-            .action(GuildJoinRequestApplicationStatus::Approved);
+        let body = ActionGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Approved);
         Ok(http
             .api()
             .action_guild_join_request(guild, request, body)
@@ -183,8 +182,8 @@ impl IntoFuture for RejectJoinRequest {
     /// when Discord rejects it.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let mut body = ActionGuildJoinRequestRequest::new()
-                .action(GuildJoinRequestApplicationStatus::Rejected);
+            let mut body =
+                ActionGuildJoinRequestRequest::new(GuildJoinRequestApplicationStatus::Rejected);
             if let Some(because) = self.because {
                 if because.chars().count() > REJECTION_MAX {
                     return Err(Error::user(

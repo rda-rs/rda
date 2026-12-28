@@ -27,6 +27,8 @@ pub enum RustType {
     Int,
     /// `u32`, for a schema integer that is never negative (`[wire_type]`).
     UInt32,
+    /// `u64`, for a size in bytes (`[wire_type]`).
+    UInt64,
     /// `f64`.
     Float,
     /// `RawValue`: untyped JSON, for open-ended fields and unions not typed yet.
@@ -79,6 +81,7 @@ impl RustType {
             Self::Str
                 | Self::Int
                 | Self::UInt32
+                | Self::UInt64
                 | Self::Float
                 | Self::Bool
                 | Self::Raw
@@ -104,6 +107,7 @@ impl RustType {
             Self::Bool => quote! { bool },
             Self::Int => quote! { i64 },
             Self::UInt32 => quote! { u32 },
+            Self::UInt64 => quote! { u64 },
             Self::Float => quote! { f64 },
             Self::Wire(form) => form.value(),
             Self::Raw => quote! { crate::raw::RawValue },
@@ -179,20 +183,19 @@ impl Context<'_> {
     /// so that a new field gets its type before it is published.
     fn id_marker(&self) -> Result<String, String> {
         let markers = &self.overrides.id_marker;
-        let marker = if let Some(marker) = markers
-            .owner_field
-            .get(&format!("{}.{}", self.owner, self.field))
-        {
+        let place = format!("{}.{}", self.owner, self.field);
+        // An entry for this one field wins over those for a field name.
+        let marker = if let Some(marker) = markers.owner_field.get(&place) {
             Some(marker)
+        } else if markers.generic.contains(&place) {
+            return Ok("Generic".to_owned());
         } else if self.field == "id" {
             markers.owner.get(self.owner)
         } else {
             markers.field.get(self.field)
         };
-        let place = format!("{}.{}", self.owner, self.field);
         match marker {
             Some(marker) => Ok(marker.clone()),
-            None if markers.generic.contains(&place) => Ok("Generic".to_owned()),
             None => Err(format!(
                 "`{place}` is an ID of an unknown kind; give it a marker under [id_marker], or \
                  list it in `generic` there"
@@ -353,7 +356,8 @@ mod tests {
     fn try_resolve(field: &str, schema: &Schema) -> Result<(RustType, bool), String> {
         let overrides: Overrides = toml::from_str(
             "[field_type]\navatar = \"image_hash\"\n\
-             [id_marker]\ngeneric = [\"UserResponse.target_id\"]\n[id_marker.field]\nguild_id = \"Guild\"\n\
+             [id_marker]\ngeneric = [\"UserResponse.target_id\", \"UserResponse.owner_id\"]\n\
+             [id_marker.field]\nguild_id = \"Guild\"\nowner_id = \"User\"\n\
              [id_marker.owner]\nUserResponse = \"User\"\n",
         )
         .unwrap();
@@ -389,6 +393,11 @@ mod tests {
         );
         assert_eq!(
             resolve_field("target_id", &snowflake),
+            (RustType::Id("Generic".to_owned()), false)
+        );
+        // The entry of one field wins over that of its name.
+        assert_eq!(
+            resolve_field("owner_id", &snowflake),
             (RustType::Id("Generic".to_owned()), false)
         );
         // An ID nobody decided about is an error, not a generic one.

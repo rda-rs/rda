@@ -94,8 +94,7 @@ fn overwrites_of(
 ) -> impl Iterator<Item = ChannelPermissionOverwriteRequest> + '_ {
     let overwrites = channel.permission_overwrites.iter().flatten();
     overwrites.map(|overwrite| {
-        ChannelPermissionOverwriteRequest::new(overwrite.id)
-            .kind(overwrite.kind)
+        ChannelPermissionOverwriteRequest::new(overwrite.id, overwrite.kind)
             .allow(overwrite.allow)
             .deny(overwrite.deny)
     })

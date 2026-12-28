@@ -512,8 +512,8 @@ fn emit_one(
         .contains(&def.name.as_str())
         .then(|| quote! { pub(crate) });
     let mut fields = Vec::new();
-    let mut params = Vec::new();
-    // The docs of the required fields `new` takes, one list item each.
+    // The required fields `new` takes: where each stands among the
+    // arguments, its parameter, and its list item in the docs.
     let mut arguments = Vec::new();
     // The fields with one legal value, which `new` fills in by itself.
     let mut filled = Vec::new();
@@ -596,8 +596,11 @@ fn emit_one(
                 let variant = format_ident!("{variant}");
                 inits.push(quote! { #field: #inner::#variant, });
             } else {
-                params.push(quote! { #field: #arg });
-                arguments.push(argument_doc(&rust, text));
+                arguments.push((
+                    argument_place(&rust, &ty),
+                    quote! { #field: #arg },
+                    argument_doc(&rust, text),
+                ));
                 if field == convert.to_string() {
                     inits.push(quote! { #field, });
                 } else {
@@ -667,6 +670,11 @@ fn emit_one(
             }
         }
     }
+    arguments.sort_by(|(a, ..), (b, ..)| a.cmp(b));
+    let (params, arguments): (Vec<_>, Vec<_>) = arguments
+        .into_iter()
+        .map(|(_, param, doc)| (param, doc))
+        .unzip();
     let mut new_doc = if params.is_empty() {
         "An empty body; set fields with the setters.".to_owned()
     } else {
@@ -812,6 +820,31 @@ fn field_type(ty: RustType, item: &str, overrides: &Overrides) -> Result<RustTyp
     }
 }
 
+/// Where the field `rust` of the type `ty` stands among the arguments of
+/// `new`, as a sort key. Every constructor takes its arguments in the same
+/// order: IDs (`id` before the others, and a `custom_id` among them), the
+/// kind, the key, the name, the title, the description, then the rest by
+/// name, a start before its end. Several of them take text, so only a common
+/// order tells a caller which is which.
+fn argument_place(rust: &str, ty: &RustType) -> (usize, String) {
+    let place = match rust {
+        "id" => 0,
+        "custom_id" => 1,
+        _ if matches!(ty, RustType::Id(_)) => 1,
+        "kind" => 2,
+        _ if rust.ends_with("_type") => 2,
+        "key" => 3,
+        "name" => 4,
+        "title" => 5,
+        "description" => 6,
+        // A start and an end time are two times of the same type.
+        _ if rust.ends_with("_start_time") => 8,
+        _ if rust.ends_with("_end_time") => 9,
+        _ => 7,
+    };
+    (place, rust.to_owned())
+}
+
 /// A list item for the `# Arguments` section of `new`: the argument name
 /// and the first paragraph of its field doc, with continuation lines
 /// indented so they stay in the item.
@@ -890,7 +923,7 @@ fn request_type(
             RustType::Wire(_) => {
                 return Err(format!(
                     "[wire_type] {owner}.{json}: a request writes only `color`, \
-                     `bare_hex_colors` and `u32`"
+                     `bare_hex_colors`, `u32` and `u64`"
                 ));
             }
             other => other,
@@ -1016,6 +1049,7 @@ pub fn http_tokens(ty: &RustType) -> TokenStream {
         RustType::Bool | RustType::Presence => quote! { bool },
         RustType::Int => quote! { i64 },
         RustType::UInt32 => quote! { u32 },
+        RustType::UInt64 => quote! { u64 },
         RustType::Float => quote! { f64 },
         RustType::Raw => quote! { rda_model::raw::RawValue },
         RustType::Wire(crate::wire::Form::BareHexColors) => {
@@ -1118,7 +1152,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A spec with one `PATCH /shapes` operation whose inline body has a
+    /// A spec with one `PATCH /shapes` operation for bots, whose inline body has a
     /// required `name`, a clearable `color` and an optional `label`.
     pub(crate) fn shape_spec() -> Spec {
         let body = Schema::Object {
@@ -1141,11 +1175,91 @@ pub(crate) mod tests {
             params: Vec::new(),
             success: None,
             may_be_empty: false,
-            security: Vec::new(),
+            security: vec![vec!["BotToken".to_owned()]],
             scopes: Vec::new(),
             content_types: vec!["application/json".to_owned()],
         });
         spec
+    }
+
+    /// The shape operation, whose body also has the required `fields`.
+    fn shape_spec_with(fields: &[(&str, Schema)]) -> Spec {
+        let mut spec = shape_spec();
+        let operation = &mut spec.operations[0];
+        let Schema::Object {
+            properties,
+            required,
+            ..
+        } = &mut operation.request[0]
+        else {
+            unreachable!("the body is an object");
+        };
+        for (name, schema) in fields {
+            properties.push(((*name).to_owned(), schema.clone()));
+            required.push((*name).to_owned());
+        }
+        spec
+    }
+
+    /// Overrides with a doc for each of `fields`.
+    fn documented(fields: &[&str], more: &str) -> Overrides {
+        let docs: String = fields
+            .iter()
+            .map(|field| format!("\"{field}\" = \"A doc.\"\n"))
+            .collect();
+        toml::from_str(&format!("{more}\n[field_doc]\n{docs}")).unwrap()
+    }
+
+    #[test]
+    fn constructors_take_their_arguments_in_one_order() {
+        let id = Schema::Ref("SnowflakeType".to_owned());
+        let spec = shape_spec_with(&[
+            ("a_end_time", text(false)),
+            ("a_start_time", text(false)),
+            ("about", text(false)),
+            ("description", text(false)),
+            ("key", text(false)),
+            ("title", text(false)),
+            ("type", text(false)),
+            ("a_guild_id", id.clone()),
+            ("id", id),
+        ]);
+        let order = [
+            "id",
+            "a_guild_id",
+            "kind",
+            "key",
+            "name",
+            "title",
+            "description",
+            "about",
+            "a_start_time",
+            "a_end_time",
+        ];
+        let docs: Vec<String> = ["type", "color", "label"]
+            .iter()
+            .chain(&order)
+            .filter(|name| **name != "kind")
+            .map(|name| format!("update_shape.{name}"))
+            .collect();
+        let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
+        let markers = "[id_marker.owner_field]\n\"update_shape.id\" = \"Role\"\n\
+                       \"update_shape.a_guild_id\" = \"Guild\"\n";
+        let overrides = documented(&docs, markers);
+        let requests = collect(&spec, &BTreeMap::new(), &BTreeSet::new(), &overrides).unwrap();
+        let code = emit(&requests, &spec, &Unions::new(), &overrides)
+            .unwrap()
+            .to_string();
+        let new = code.split("pub fn new (").nth(1).unwrap();
+        let new = new.split("-> Self").next().unwrap();
+        let places: Vec<usize> = order
+            .iter()
+            .map(|name| {
+                new.find(&format!("{name} :"))
+                    .unwrap_or_else(|| panic!("{name}: {new}"))
+            })
+            .collect();
+        assert!(places.is_sorted(), "{new}");
     }
 
     #[test]
@@ -1261,7 +1375,7 @@ pub(crate) mod tests {
     fn a_field_with_a_choice_is_an_argument() {
         let code = shape_with_type(&[1, 2]).unwrap();
         assert!(
-            code.contains("kind : rda_model :: shape :: ShapeTypes) -> Self"),
+            code.contains("pub fn new (kind : rda_model :: shape :: ShapeTypes , name"),
             "{code}"
         );
         let error = shape_with_type(&[3]).unwrap_err();

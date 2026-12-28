@@ -186,7 +186,7 @@ pub struct PromptDraft {
     id: Option<OnboardingPromptId>,
     title: String,
     options: Vec<PromptOptionDraft>,
-    kind: Option<OnboardingPromptType>,
+    kind: OnboardingPromptType,
     single_select: Option<bool>,
     required: Option<bool>,
     in_onboarding: Option<bool>,
@@ -200,7 +200,7 @@ impl PromptDraft {
             id: None,
             title: title.into(),
             options: Vec::new(),
-            kind: None,
+            kind: OnboardingPromptType::MultipleChoice,
             single_select: None,
             required: None,
             in_onboarding: None,
@@ -227,7 +227,7 @@ impl PromptDraft {
 
     /// Shows the options as a dropdown instead of buttons.
     pub fn dropdown(mut self) -> Self {
-        self.kind = Some(OnboardingPromptType::Dropdown);
+        self.kind = OnboardingPromptType::Dropdown;
         self
     }
 
@@ -260,10 +260,7 @@ impl PromptDraft {
             .into_iter()
             .map(PromptOptionDraft::request)
             .collect::<Result<Vec<_>>>()?;
-        let mut prompt = UpdateOnboardingPromptRequest::new(id, options, self.title);
-        if let Some(kind) = self.kind {
-            prompt = prompt.kind(kind);
-        }
+        let mut prompt = UpdateOnboardingPromptRequest::new(id, self.kind, self.title, options);
         if let Some(single_select) = self.single_select {
             prompt = prompt.single_select(single_select);
         }
@@ -283,7 +280,7 @@ impl From<&OnboardingPrompt> for PromptDraft {
             id: Some(prompt.id),
             title: prompt.title.to_string(),
             options: prompt.options.iter().map(PromptOptionDraft::from).collect(),
-            kind: Some(prompt.kind),
+            kind: prompt.kind,
             single_select: Some(prompt.single_select),
             required: Some(prompt.required),
             in_onboarding: Some(prompt.in_onboarding),

@@ -831,16 +831,31 @@ guild_role_member_counts = "Role"
 # Request fields whose schema is wrong about whether they are required.
 # discord: discord-api-docs developers/resources/user.mdx, "Modify Current
 # User" ("All parameters to this endpoint are optional");
-# developers/resources/channel.mdx, "Edit Channel Permissions" (`type`).
+# developers/resources/channel.mdx, "Edit Channel Permissions" and "Overwrite
+# Structure" (`type`); developers/resources/auto-moderation.mdx, "Action
+# Metadata" (`duration_seconds`); developers/resources/guild.mdx, "Onboarding
+# Prompt Structure" (`type`); developers/resources/guild-scheduled-event.mdx,
+# "Field Requirements By Entity Type" (`channel_id`, `scheduled_end_time`).
+# The decision on a join request (`action`) is in the schema only; a request
+# without it decides nothing.
 [request_required]
+"action_guild_join_request.action" = true
 "BotAccountPatchRequest.username" = false
+"ChannelPermissionOverwriteRequest.type" = true
+"ExternalScheduledEventCreateRequest.scheduled_end_time" = true
+"StageScheduledEventCreateRequest.channel_id" = true
+"UpdateOnboardingPromptRequest.type" = true
+"UserCommunicationDisabledActionMetadata.duration_seconds" = true
+"VoiceScheduledEventCreateRequest.channel_id" = true
 "set_channel_permission_overwrite.type" = true
 
 # Request fields that Discord takes and ignores, so that no setter offers them.
 # discord: discord-api-docs developers/resources/guild-scheduled-event.mdx,
 # "Field Requirements By Entity Type" (`entity_metadata` is null for stage and
-# voice events).
+# voice events, `channel_id` for external ones; an edit that makes an event
+# external still has to clear its channel).
 [request_ignored]
+"ExternalScheduledEventCreateRequest.channel_id" = "external events have no channel"
 "StageScheduledEventCreateRequest.entity_metadata" = "stage events have none"
 "StageScheduledEventPatchRequestPartial.entity_metadata" = "stage events have none"
 "VoiceScheduledEventCreateRequest.entity_metadata" = "voice events have none"

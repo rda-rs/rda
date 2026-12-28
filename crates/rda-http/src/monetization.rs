@@ -29,12 +29,12 @@ pub(crate) static ROUTES: &[crate::route::Template] = &[(
 impl CreateEntitlementRequestData {
     /// A test entitlement to `sku` for the server `guild`.
     pub fn for_guild(guild: GuildId, sku: SkuId) -> Self {
-        Self::new(guild.cast(), EntitlementOwnerType::Guild, sku)
+        Self::new(guild.cast(), sku, EntitlementOwnerType::Guild)
     }
 
     /// A test entitlement to `sku` for `user`.
     pub fn for_user(user: UserId, sku: SkuId) -> Self {
-        Self::new(user.cast(), EntitlementOwnerType::User, sku)
+        Self::new(user.cast(), sku, EntitlementOwnerType::User)
     }
 }
 

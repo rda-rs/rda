@@ -32,7 +32,7 @@ pub struct Spec {
 }
 
 /// One HTTP operation, such as `POST /channels/{channel_id}/messages`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Operation {
     /// The `operationId` (for example `create_message`).
     pub id: String,
@@ -66,7 +66,7 @@ pub struct Operation {
 }
 
 /// A path or query parameter of an operation.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Param {
     /// The parameter's name (`channel_id`, `limit`).
     pub name: String,

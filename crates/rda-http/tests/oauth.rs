@@ -558,8 +558,8 @@ async fn command_permissions_are_set_with_the_user_token() {
     let rule = || {
         ApplicationCommandPermission::new(
             RoleId::new(6).unwrap().cast(),
-            true,
             ApplicationCommandPermissionType::Role,
+            true,
         )
     };
 

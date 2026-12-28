@@ -426,9 +426,6 @@ impl CreateScheduledEvent {
         macro_rules! fill {
             ($body:expr) => {{
                 let mut body = $body;
-                if let Some(end) = self.end {
-                    body = body.scheduled_end_time(end);
-                }
                 if let Some(description) = self.description {
                     body = body.description(description);
                 }
@@ -439,6 +436,16 @@ impl CreateScheduledEvent {
                     body = body.recurrence_rule(rule);
                 }
                 body.into()
+            }};
+        }
+        // An external event has an end; for the others it is optional.
+        macro_rules! with_end {
+            ($body:expr) => {{
+                let body = $body;
+                match self.end {
+                    Some(end) => body.scheduled_end_time(end),
+                    None => body,
+                }
             }};
         }
         let body = match self.location {
@@ -452,10 +459,9 @@ impl CreateScheduledEvent {
                             | Permissions::MOVE_MEMBERS,
                     ),
                 )?;
-                fill!(
-                    StageScheduledEventCreateRequest::new(self.name, privacy, self.start,)
-                        .channel_id(channel)
-                )
+                fill!(with_end!(StageScheduledEventCreateRequest::new(
+                    channel, self.name, privacy, self.start,
+                )))
             }
             EventLocation::Voice(channel) => {
                 self.gate.channel(
@@ -466,23 +472,23 @@ impl CreateScheduledEvent {
                             | Permissions::CONNECT,
                     ),
                 )?;
-                fill!(
-                    VoiceScheduledEventCreateRequest::new(self.name, privacy, self.start,)
-                        .channel_id(channel)
-                )
+                fill!(with_end!(VoiceScheduledEventCreateRequest::new(
+                    channel, self.name, privacy, self.start,
+                )))
             }
             EventLocation::External(location) => {
-                if self.end.is_none() {
+                let Some(end) = self.end else {
                     return Err(Error::user(
                         "An external scheduled event needs an end time; set it with `end`.",
                     ));
-                }
+                };
                 self.gate.guild(self.guild, Permissions::CREATE_EVENTS)?;
                 fill!(ExternalScheduledEventCreateRequest::new(
-                    EntityMetadataExternal::new(location),
                     self.name,
+                    EntityMetadataExternal::new(location),
                     privacy,
                     self.start,
+                    end,
                 ))
             }
         };

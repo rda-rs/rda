@@ -20,7 +20,7 @@ use super::ValidationError;
 /// use rda_http::builders::ImageData;
 ///
 /// let image = ImageData::new(std::fs::read("wave.png")?)?;
-/// let body = CreateGuildEmojiRequest::new(image, "wave");
+/// let body = CreateGuildEmojiRequest::new("wave", image);
 /// # let _ = body;
 /// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```

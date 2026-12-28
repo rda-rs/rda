@@ -68,6 +68,7 @@ impl Form {
 pub fn named(name: &str) -> Result<RustType, String> {
     Ok(RustType::Wire(match name {
         "u32" => return Ok(RustType::UInt32),
+        "u64" => return Ok(RustType::UInt64),
         "color" => Form::ColorNumber,
         "role_color" => Form::RoleColor,
         "hex_colors" => Form::HexColors,

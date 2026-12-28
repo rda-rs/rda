@@ -38,7 +38,7 @@ need none of it.
   `WidgetMember::status` and `ApplicationIdentity::provider_type`.
 - **`new` of a request body no longer asks for a value Discord fixes**:
   `BlockMessageAction::new()`,
-  `ApplicationCommandStringOption::new("Why", "reason")`.
+  `ApplicationCommandStringOption::new("reason", "Why")`.
 - Lists of IDs are taken as IDs: `sku_ids` of `get_entitlements`,
   `include_roles` of both prune requests, `role_ids` and `target_user_ids` of
   `CreateGuildInviteRequest`. The `description` of
@@ -479,6 +479,33 @@ need none of it.
   `now.into()`, has to name it.
 - `OAuthHttp::get_lobby_messages(lobby)` returns a builder with `.limit(50)`
   instead of a second argument.
+- **`new` of a request type takes its values in one order**: IDs, the kind, the
+  key, the name, the title, the description, then the rest. **Check every call
+  with two texts: with the texts swapped it still compiles**, and the bot sends
+  the description as the name. This goes for the options of a command:
+
+  ```rust
+  // Before
+  ApplicationCommandStringOption::new("Why", "reason")
+  // Now
+  ApplicationCommandStringOption::new("reason", "Why")
+  ```
+
+  The types whose texts changed places are the eleven
+  `ApplicationCommand…Option`s, now `new(name, description)`, and
+  `GithubRepository`, `GithubIssue`, `GithubDiscussion` and `GithubCheckRun`,
+  which begin with the ID, the name or the title. For all other types the
+  compiler finds the calls to change, such as
+  `ModalInteractionCallbackRequestData::new(custom_id, title, components)`,
+  `ApplicationCommandPermission::new(id, kind, permission)` and
+  `CreateGuildEmojiRequest::new(name, image)`. The builders of `rda` and
+  `rda::ext` stay as they were.
+- `new` of a request type also takes what Discord requires in practice, and
+  the setter is gone: the kind of a `ChannelPermissionOverwriteRequest` and of an
+  onboarding prompt, the duration of a
+  `UserCommunicationDisabledActionMetadata`, the `action` on a join request, the
+  channel of a stage or voice event and the end of an external event. An external
+  event no longer has a `channel_id` to set.
 
 ### Added
 

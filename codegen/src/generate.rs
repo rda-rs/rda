@@ -559,6 +559,7 @@ fn check_entries(
     unions: &Unions,
     overrides: &Overrides,
 ) -> Result<(), String> {
+    overrides.check_generic()?;
     for schema in &overrides.tolerant {
         if !locations.contains_key(schema) {
             return Err(format!("[tolerant] `{schema}` is not a generated schema"));

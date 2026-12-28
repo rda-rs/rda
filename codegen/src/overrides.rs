@@ -64,7 +64,7 @@ pub struct Overrides {
     pub flags_type: BTreeMap<String, String>,
     /// Forms of fields whose JSON does not suggest their type, by
     /// `Schema.field` (or `{A,B}.field`): `color`, `role_color`,
-    /// `hex_colors`, `bare_hex_colors`, `shard`, `unix_secs`, `unix_millis` or `u32`;
+    /// `hex_colors`, `bare_hex_colors`, `shard`, `unix_secs`, `unix_millis`, `u32` or `u64`;
     /// see [`crate::wire`].
     #[serde(default, deserialize_with = "expanded_wire_types")]
     pub wire_type: BTreeMap<String, String>,
@@ -560,15 +560,43 @@ impl Overrides {
     /// An ID of an unknown kind.
     pub fn query_marker(&self, operation: &str, name: &str) -> Result<Option<&str>, String> {
         let key = format!("{operation}.{name}");
-        let named = self.query_marker.get(&key);
-        match named.or_else(|| self.id_marker.field.get(name)) {
+        if let Some(marker) = self.query_marker.get(&key) {
+            return Ok(Some(marker));
+        }
+        if self.id_marker.generic.contains(&key) {
+            return Ok(None);
+        }
+        match self.id_marker.field.get(name) {
             Some(marker) => Ok(Some(marker)),
-            None if self.id_marker.generic.contains(&key) => Ok(None),
             None => Err(format!(
                 "the query parameter `{key}` is an ID of an unknown kind; give it a marker \
                  under [query_marker], or list it in `generic`"
             )),
         }
+    }
+
+    /// Checks that no ID is both listed in [`IdMarkers::generic`] and given
+    /// a marker of its own, so that no entry is silently without effect.
+    ///
+    /// # Errors
+    ///
+    /// The first entry that is.
+    pub fn check_generic(&self) -> Result<(), String> {
+        let markers = &self.id_marker;
+        for entry in &markers.generic {
+            let table = match entry.split_once('.') {
+                _ if markers.owner_field.contains_key(entry) => "id_marker.owner_field",
+                _ if self.query_marker.contains_key(entry) => "query_marker",
+                Some((owner, "id")) if markers.owner.contains_key(owner) => "id_marker.owner",
+                None if markers.field.contains_key(entry) => "id_marker.field",
+                _ => continue,
+            };
+            return Err(format!(
+                "[id_marker] `{entry}` is listed in `generic` and has a marker in [{table}]; \
+                 remove one of the two"
+            ));
+        }
+        Ok(())
     }
 
     /// The type of the keys of the map field `json` of schema `owner`.
@@ -734,6 +762,30 @@ mod tests {
         let contains: Overrides =
             toml::from_str("[[domain.rule]]\ncontains = \"Emoji\"\nmodule = \"guild\"\n").unwrap();
         assert_eq!(contains.domain_of("SettingsEmojiResponse"), Some("guild"));
+    }
+
+    #[test]
+    fn an_id_is_generic_or_has_a_marker() {
+        let check = |tables: &str| toml::from_str::<Overrides>(tables).unwrap().check_generic();
+        // An entry for a field name leaves room for exceptions.
+        let field =
+            "[id_marker]\ngeneric = [\"A.owner_id\"]\n[id_marker.field]\nowner_id = \"User\"\n";
+        assert_eq!(check(field), Ok(()));
+        for (entry, table, line) in [
+            ("A.owner_id", "id_marker.owner_field", "\"A.owner_id\""),
+            ("list.before", "query_marker", "\"list.before\""),
+            ("A.id", "id_marker.owner", "A"),
+            ("overwrite_id", "id_marker.field", "overwrite_id"),
+        ] {
+            let error = check(&format!(
+                "[id_marker]\ngeneric = [\"{entry}\"]\n[{table}]\n{line} = \"User\"\n"
+            ))
+            .unwrap_err();
+            assert!(
+                error.contains(entry) && error.contains(&format!("[{table}]")),
+                "{error}"
+            );
+        }
     }
 
     #[test]

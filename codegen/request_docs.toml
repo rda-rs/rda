@@ -504,7 +504,7 @@ The permissions the overwrite takes away. Unset means none (`0`)."""
 The role or user the overwrite applies to; [`kind`](Self::kind) says
 which."""
 "ChannelPermissionOverwriteRequest.type" = """
-Whether `id` names a role or a member."""
+Whether `id` is the ID of a role or of a member."""
 "set_channel_permission_overwrite.type" = """
 Whether the overwrite is for a role or for a member, matching the ID in
 the request path."""
@@ -1837,8 +1837,7 @@ When the event is planned to start."""
 "{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_start_time" = """
 When the event is planned to start."""
 "ExternalScheduledEventCreateRequest.scheduled_end_time" = """
-When the event is planned to end. Discord requires it for external
-events even though the request schema marks it optional."""
+When the event is planned to end."""
 "{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.scheduled_end_time" = """
 When the event is planned to end. Optional for stage and voice events."""
 "{ExternalScheduledEventPatchRequestPartial,StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.scheduled_end_time" = """
@@ -1858,13 +1857,8 @@ the entity metadata and a [`scheduled_end_time`](Self::scheduled_end_time)."""
 "{StageScheduledEventPatchRequestPartial,VoiceScheduledEventPatchRequestPartial}.entity_type" = """
 Set to move the event into a channel of this kind; then
 [`channel_id`](Self::channel_id) must name a matching channel."""
-"ExternalScheduledEventCreateRequest.channel_id" = """
-External events have no channel; Discord expects this to stay unset or
-`null`."""
 "{StageScheduledEventCreateRequest,VoiceScheduledEventCreateRequest}.channel_id" = """
-The stage or voice channel the event takes place in. Discord requires it
-for these event types even though the request schema marks it
-optional."""
+The stage or voice channel the event takes place in."""
 "ExternalScheduledEventPatchRequestPartial.channel_id" = """
 The event's channel. When the event becomes external this must be sent
 as `null`."""

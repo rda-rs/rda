@@ -288,7 +288,7 @@ fn request_unions_serialize_their_variant() {
     use rda_http::builders::component::{Button, Component};
     use rda_model::message::Nonce;
 
-    let option = ApplicationCommandStringOption::new("Why", "reason");
+    let option = ApplicationCommandStringOption::new("reason", "Why");
     let command = ApplicationCommandCreateRequest::new("ban-member").options([option]);
     assert_eq!(
         serde_json::to_string(&command).unwrap(),

@@ -353,13 +353,13 @@ impl OAuthHttp {
     /// let rules = [
     ///     ApplicationCommandPermission::new(
     ///         guild.cast(),
-    ///         false,
     ///         ApplicationCommandPermissionType::Role,
+    ///         false,
     ///     ),
     ///     ApplicationCommandPermission::new(
     ///         moderators.cast(),
-    ///         true,
     ///         ApplicationCommandPermissionType::Role,
+    ///         true,
     ///     ),
     /// ];
     /// user.set_guild_application_command_permissions(app, guild, command, rules)

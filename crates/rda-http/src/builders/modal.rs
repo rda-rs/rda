@@ -1038,9 +1038,9 @@ impl From<Form> for ModalInteractionCallbackRequest {
     /// The callback that opens the modal.
     fn from(modal: Form) -> Self {
         let data = ModalInteractionCallbackRequestData::new(
-            modal.components,
             modal.custom_id,
             modal.title,
+            modal.components,
         );
         Self::new(data)
     }

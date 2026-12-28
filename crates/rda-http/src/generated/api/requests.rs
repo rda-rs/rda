@@ -5,26 +5,22 @@
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ActionGuildJoinRequestRequest {
-    action: Option<rda_model::guild::GuildJoinRequestApplicationStatus>,
+    action: rda_model::guild::GuildJoinRequestApplicationStatus,
     rejection_reason: rda_model::patch::Patch<rda_model::str::Str>,
 }
 impl ActionGuildJoinRequestRequest {
-    /// An empty body; set fields with the setters.
+    /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `action`: The decision on the join request: approve it to let the applicant in, or
+    ///   reject it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new() -> Self {
+    pub fn new(action: rda_model::guild::GuildJoinRequestApplicationStatus) -> Self {
         Self {
-            action: None,
+            action,
             rejection_reason: rda_model::patch::Patch::Absent,
         }
-    }
-    /// The decision on the join request: approve it to let the applicant in, or
-    /// reject it.
-    pub fn action(
-        mut self,
-        action: rda_model::guild::GuildJoinRequestApplicationStatus,
-    ) -> Self {
-        self.action = Some(action);
-        self
     }
     /// Why the request was rejected, up to 160 characters. Only used when
     /// [`action`](Self::action) rejects the request.
@@ -42,11 +38,6 @@ impl ActionGuildJoinRequestRequest {
         self
     }
 }
-impl Default for ActionGuildJoinRequestRequest {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 impl serde_core::Serialize for ActionGuildJoinRequestRequest {
     fn serialize<S: serde_core::Serializer>(
         &self,
@@ -54,9 +45,7 @@ impl serde_core::Serialize for ActionGuildJoinRequestRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.action {
-            state.serialize_entry("action", value)?;
-        }
+        state.serialize_entry("action", &self.action)?;
         if !self.rejection_reason.is_absent() {
             state.serialize_entry("rejection_reason", &self.rejection_reason)?;
         }
@@ -337,13 +326,13 @@ impl ApplicationCommandAttachmentOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -478,13 +467,13 @@ impl ApplicationCommandBooleanOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -570,13 +559,13 @@ impl ApplicationCommandChannelOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             channel_types: None,
@@ -895,13 +884,13 @@ impl ApplicationCommandIntegerOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -1033,13 +1022,13 @@ impl ApplicationCommandMentionableOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -1128,13 +1117,13 @@ impl ApplicationCommandNumberOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -1707,13 +1696,13 @@ impl ApplicationCommandPermission {
     ///
     /// - `id`: The role, user or channel the overwrite is for. The guild ID stands for
     ///   `@everyone`, and the guild ID minus 1 for all channels.
-    /// - `permission`: `true` allows the command for the target, `false` denies it.
     /// - `kind`: Whether `id` names a role, a user or a channel.
+    /// - `permission`: `true` allows the command for the target, `false` denies it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-        permission: bool,
         kind: rda_model::interaction::ApplicationCommandPermissionType,
+        permission: bool,
     ) -> Self {
         Self { id, permission, kind }
     }
@@ -1754,13 +1743,13 @@ impl ApplicationCommandRoleOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -1849,13 +1838,13 @@ impl ApplicationCommandStringOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             autocomplete: None,
@@ -1986,13 +1975,13 @@ impl ApplicationCommandSubcommandGroupOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -2090,13 +2079,13 @@ impl ApplicationCommandSubcommandOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -2423,13 +2412,13 @@ impl ApplicationCommandUserOption {
     ///
     /// # Arguments
     ///
-    /// - `description`: What the option is for, 1 to 100 characters.
     /// - `name`: The option name, 1 to 32 characters, following the slash command name
     ///   rules. Unique within its list.
+    /// - `description`: What the option is for, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -3088,20 +3077,20 @@ impl ApplicationRoleConnectionsMetadataItemRequest {
     ///
     /// # Arguments
     ///
-    /// - `description`: The field's description, 1 to 200 characters.
+    /// - `kind`: How a user's value is compared with the value a guild configures:
+    ///   integer comparisons, date comparisons in days before today, or boolean
+    ///   equality.
     /// - `key`: The key of the field in users' role connection metadata, 1 to 50
     ///   characters of `a-z`, `0-9` and `_`. An application can define at most 5
     ///   fields.
     /// - `name`: The field's name, 1 to 100 characters.
-    /// - `kind`: How a user's value is compared with the value a guild configures:
-    ///   integer comparisons, date comparisons in days before today, or boolean
-    ///   equality.
+    /// - `description`: The field's description, 1 to 200 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        description: impl Into<rda_model::str::Str>,
+        kind: rda_model::application::MetadataItemType,
         key: impl Into<rda_model::str::Str>,
         name: impl Into<rda_model::str::Str>,
-        kind: rda_model::application::MetadataItemType,
+        description: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             description: description.into(),
@@ -4642,7 +4631,7 @@ pub struct ChannelPermissionOverwriteRequest {
     allow: Option<rda_model::permissions::Permissions>,
     deny: Option<rda_model::permissions::Permissions>,
     id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
-    kind: Option<rda_model::channel::PermissionOverwriteType>,
+    kind: rda_model::channel::PermissionOverwriteType,
 }
 impl ChannelPermissionOverwriteRequest {
     /// A body with the required fields; set the others with the setters.
@@ -4651,13 +4640,17 @@ impl ChannelPermissionOverwriteRequest {
     ///
     /// - `id`: The role or user the overwrite applies to; [`kind`](Self::kind) says
     ///   which.
+    /// - `kind`: Whether `id` is the ID of a role or of a member.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new(id: rda_model::id::Id<rda_model::id::marker::GenericMarker>) -> Self {
+    pub fn new(
+        id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
+        kind: rda_model::channel::PermissionOverwriteType,
+    ) -> Self {
         Self {
             allow: None,
             deny: None,
             id,
-            kind: None,
+            kind,
         }
     }
     /// The permissions the overwrite grants. Unset means none (`0`).
@@ -4668,11 +4661,6 @@ impl ChannelPermissionOverwriteRequest {
     /// The permissions the overwrite takes away. Unset means none (`0`).
     pub fn deny(mut self, deny: rda_model::permissions::Permissions) -> Self {
         self.deny = Some(deny);
-        self
-    }
-    /// Whether `id` names a role or a member.
-    pub fn kind(mut self, kind: rda_model::channel::PermissionOverwriteType) -> Self {
-        self.kind = Some(kind);
         self
     }
 }
@@ -4690,9 +4678,7 @@ impl serde_core::Serialize for ChannelPermissionOverwriteRequest {
             state.serialize_entry("deny", value)?;
         }
         state.serialize_entry("id", &self.id)?;
-        if let Some(value) = &self.kind {
-            state.serialize_entry("type", value)?;
-        }
+        state.serialize_entry("type", &self.kind)?;
         state.end()
     }
 }
@@ -5511,14 +5497,14 @@ impl CreateApplicationEmojiRequest {
     ///
     /// # Arguments
     ///
-    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
-    ///   256 KiB; a GIF makes an animated emoji.
     /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
     ///   in `:name:`.
+    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        image: crate::builders::ImageData,
         name: impl Into<rda_model::str::Str>,
+        image: crate::builders::ImageData,
     ) -> Self {
         Self { image, name: name.into() }
     }
@@ -5539,7 +5525,7 @@ impl serde_core::Serialize for CreateApplicationEmojiRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct CreateEntitlementRequestData {
-    owner_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
+    owner_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
     owner_type: rda_model::monetization::EntitlementOwnerType,
     sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
 }
@@ -5549,13 +5535,13 @@ impl CreateEntitlementRequestData {
     /// # Arguments
     ///
     /// - `owner_id`: The guild or user that receives the entitlement.
-    /// - `owner_type`: Whether the owner ID names a guild or a user.
     /// - `sku_id`: The SKU the test entitlement grants.
+    /// - `owner_type`: Whether the owner ID names a guild or a user.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        owner_id: rda_model::id::Id<rda_model::id::marker::UserMarker>,
-        owner_type: rda_model::monetization::EntitlementOwnerType,
+        owner_id: rda_model::id::Id<rda_model::id::marker::GenericMarker>,
         sku_id: rda_model::id::Id<rda_model::id::marker::SkuMarker>,
+        owner_type: rda_model::monetization::EntitlementOwnerType,
     ) -> Self {
         Self {
             owner_id,
@@ -5592,14 +5578,14 @@ impl CreateForumThreadRequest {
     ///
     /// # Arguments
     ///
+    /// - `name`: The thread name, 1 to 100 characters.
     /// - `message`: The first message of the post. It needs at least one of content, embeds,
     ///   stickers, components or files; only the `SUPPRESS_EMBEDS`,
     ///   `SUPPRESS_NOTIFICATIONS` and `IS_COMPONENTS_V2` flags may be set.
-    /// - `name`: The thread name, 1 to 100 characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        message: crate::api::BaseCreateMessageCreateRequest,
         name: impl Into<rda_model::str::Str>,
+        message: crate::api::BaseCreateMessageCreateRequest,
     ) -> Self {
         Self {
             applied_tags: None,
@@ -5989,14 +5975,14 @@ impl CreateGuildEmojiRequest {
     ///
     /// # Arguments
     ///
-    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
-    ///   256 KiB; a GIF makes an animated emoji.
     /// - `name`: The emoji's name, 2 to 32 characters; it is what goes between the colons
     ///   in `:name:`.
+    /// - `image`: The emoji image, 128x128 pixels. The file may be at most
+    ///   256 KiB; a GIF makes an animated emoji.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        image: crate::builders::ImageData,
         name: impl Into<rda_model::str::Str>,
+        image: crate::builders::ImageData,
     ) -> Self {
         Self {
             image,
@@ -7648,7 +7634,6 @@ impl serde_core::Serialize for EntityMetadataExternal {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct ExternalScheduledEventCreateRequest {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
     description: Option<rda_model::str::Str>,
     entity_metadata: crate::api::EntityMetadataExternal,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
@@ -7656,7 +7641,7 @@ pub struct ExternalScheduledEventCreateRequest {
     name: rda_model::str::Str,
     privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
     recurrence_rule: Option<crate::api::RecurrenceRule>,
-    scheduled_end_time: Option<rda_model::timestamp::Timestamp>,
+    scheduled_end_time: rda_model::timestamp::Timestamp,
     scheduled_start_time: rda_model::timestamp::Timestamp,
 }
 impl ExternalScheduledEventCreateRequest {
@@ -7667,19 +7652,20 @@ impl ExternalScheduledEventCreateRequest {
     ///
     /// # Arguments
     ///
-    /// - `entity_metadata`: Where the event takes place.
     /// - `name`: The event's name, up to 100 characters.
+    /// - `entity_metadata`: Where the event takes place.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
+    /// - `scheduled_end_time`: When the event is planned to end.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        entity_metadata: crate::api::EntityMetadataExternal,
         name: impl Into<rda_model::str::Str>,
+        entity_metadata: crate::api::EntityMetadataExternal,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
+        scheduled_end_time: rda_model::timestamp::Timestamp,
     ) -> Self {
         Self {
-            channel_id: None,
             description: None,
             entity_metadata,
             entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::External,
@@ -7687,18 +7673,9 @@ impl ExternalScheduledEventCreateRequest {
             name: name.into(),
             privacy_level,
             recurrence_rule: None,
-            scheduled_end_time: None,
+            scheduled_end_time,
             scheduled_start_time,
         }
-    }
-    /// External events have no channel; Discord expects this to stay unset or
-    /// `null`.
-    pub fn channel_id(
-        mut self,
-        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> Self {
-        self.channel_id = Some(channel_id);
-        self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
@@ -7718,15 +7695,6 @@ impl ExternalScheduledEventCreateRequest {
         self.recurrence_rule = Some(recurrence_rule);
         self
     }
-    /// When the event is planned to end. Discord requires it for external
-    /// events even though the request schema marks it optional.
-    pub fn scheduled_end_time(
-        mut self,
-        scheduled_end_time: rda_model::timestamp::Timestamp,
-    ) -> Self {
-        self.scheduled_end_time = Some(scheduled_end_time);
-        self
-    }
 }
 impl serde_core::Serialize for ExternalScheduledEventCreateRequest {
     fn serialize<S: serde_core::Serializer>(
@@ -7735,9 +7703,6 @@ impl serde_core::Serialize for ExternalScheduledEventCreateRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
-        }
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
@@ -7751,9 +7716,7 @@ impl serde_core::Serialize for ExternalScheduledEventCreateRequest {
         if let Some(value) = &self.recurrence_rule {
             state.serialize_entry("recurrence_rule", value)?;
         }
-        if let Some(value) = &self.scheduled_end_time {
-            state.serialize_entry("scheduled_end_time", value)?;
-        }
+        state.serialize_entry("scheduled_end_time", &self.scheduled_end_time)?;
         state.serialize_entry("scheduled_start_time", &self.scheduled_start_time)?;
         state.end()
     }
@@ -8342,14 +8305,14 @@ impl GithubCheckRun {
     ///
     /// # Arguments
     ///
+    /// - `name`: The check's name.
     /// - `check_suite`: The suite the check run belongs to.
     /// - `html_url`: The link to the item on GitHub.
-    /// - `name`: The check's name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        name: impl Into<rda_model::str::Str>,
         check_suite: crate::api::GithubCheckSuite,
         html_url: impl Into<rda_model::str::Str>,
-        name: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             check_suite,
@@ -8540,15 +8503,15 @@ impl GithubComment {
     ///
     /// # Arguments
     ///
+    /// - `id`: The numeric GitHub ID.
     /// - `body`: The comment text, in GitHub Markdown.
     /// - `html_url`: The link to the item on GitHub.
-    /// - `id`: The numeric GitHub ID.
     /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        id: i64,
         body: impl Into<rda_model::str::Str>,
         html_url: impl Into<rda_model::str::Str>,
-        id: i64,
         user: crate::api::GithubUser,
     ) -> Self {
         Self {
@@ -8596,14 +8559,14 @@ impl GithubCommit {
     ///
     /// # Arguments
     ///
-    /// - `author`: The commit's author.
     /// - `id`: The commit hash.
+    /// - `author`: The commit's author.
     /// - `message`: The commit message.
     /// - `url`: The link to the commit.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        author: crate::api::GithubAuthor,
         id: impl Into<rda_model::str::Str>,
+        author: crate::api::GithubAuthor,
         message: impl Into<rda_model::str::Str>,
         url: impl Into<rda_model::str::Str>,
     ) -> Self {
@@ -8645,15 +8608,15 @@ impl GithubDiscussion {
     ///
     /// # Arguments
     ///
+    /// - `title`: The title.
     /// - `html_url`: The link to the item on GitHub.
     /// - `number`: The number shown after `#` in the repository.
-    /// - `title`: The title.
     /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        title: impl Into<rda_model::str::Str>,
         html_url: impl Into<rda_model::str::Str>,
         number: i64,
-        title: impl Into<rda_model::str::Str>,
         user: crate::api::GithubUser,
     ) -> Self {
         Self {
@@ -8716,17 +8679,17 @@ impl GithubIssue {
     ///
     /// # Arguments
     ///
-    /// - `html_url`: The link to the item on GitHub.
     /// - `id`: The numeric GitHub ID.
-    /// - `number`: The number shown after `#` in the repository.
     /// - `title`: The title.
+    /// - `html_url`: The link to the item on GitHub.
+    /// - `number`: The number shown after `#` in the repository.
     /// - `user`: The GitHub user who wrote it.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        html_url: impl Into<rda_model::str::Str>,
         id: i64,
-        number: i64,
         title: impl Into<rda_model::str::Str>,
+        html_url: impl Into<rda_model::str::Str>,
+        number: i64,
         user: crate::api::GithubUser,
     ) -> Self {
         Self {
@@ -8786,15 +8749,15 @@ impl GithubRelease {
     ///
     /// # Arguments
     ///
+    /// - `id`: The numeric GitHub ID.
     /// - `author`: The GitHub user who published the release.
     /// - `html_url`: The link to the item on GitHub.
-    /// - `id`: The numeric GitHub ID.
     /// - `tag_name`: The tag the release is for.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        id: i64,
         author: crate::api::GithubUser,
         html_url: impl Into<rda_model::str::Str>,
-        id: i64,
         tag_name: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
@@ -8833,16 +8796,16 @@ impl GithubRepository {
     ///
     /// # Arguments
     ///
-    /// - `full_name`: The repository's name with its owner, as `owner/name`.
-    /// - `html_url`: The link to the repository.
     /// - `id`: The repository's numeric GitHub ID.
     /// - `name`: The repository's name.
+    /// - `full_name`: The repository's name with its owner, as `owner/name`.
+    /// - `html_url`: The link to the repository.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
-        full_name: impl Into<rda_model::str::Str>,
-        html_url: impl Into<rda_model::str::Str>,
         id: i64,
         name: impl Into<rda_model::str::Str>,
+        full_name: impl Into<rda_model::str::Str>,
+        html_url: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             full_name: full_name.into(),
@@ -8932,15 +8895,15 @@ impl GithubUser {
     ///
     /// # Arguments
     ///
+    /// - `id`: The user's numeric GitHub ID.
     /// - `avatar_url`: The URL of the user's avatar.
     /// - `html_url`: The link to the user's GitHub profile.
-    /// - `id`: The user's numeric GitHub ID.
     /// - `login`: The user's GitHub login name.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        id: i64,
         avatar_url: impl Into<rda_model::str::Str>,
         html_url: impl Into<rda_model::str::Str>,
-        id: i64,
         login: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
@@ -12940,18 +12903,18 @@ impl ModalInteractionCallbackRequestData {
     ///
     /// # Arguments
     ///
-    /// - `components`: The modal's components. Discord's response documentation allows 1 to 5;
-    ///   the request schema allows up to 40.
     /// - `custom_id`: An ID of the bot's choice, 1 to 100 characters, sent back with the modal
     ///   submit interaction.
     /// - `title`: The title at the top of the modal, 1 to 45 characters.
+    /// - `components`: The modal's components. Discord's response documentation allows 1 to 5;
+    ///   the request schema allows up to 40.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        custom_id: impl Into<rda_model::str::Str>,
+        title: impl Into<rda_model::str::Str>,
         components: impl IntoIterator<
             Item = impl Into<crate::builders::modal::ModalComponent>,
         >,
-        custom_id: impl Into<rda_model::str::Str>,
-        title: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             components: components.into_iter().map(Into::into).collect(),
@@ -13212,16 +13175,16 @@ impl PartnerSdkTokenRequest {
     /// # Arguments
     ///
     /// - `client_id`: The application's client ID.
-    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
-    ///   characters.
     /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
     ///   Apple, PlayStation Network or a bot issued token. The identity provider
     ///   must be configured for the application first.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        external_auth_token: impl Into<rda_model::str::Str>,
         external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
+        external_auth_token: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             client_id,
@@ -13281,16 +13244,16 @@ impl PartnerSdkUnmergeProvisionalAccountRequest {
     /// # Arguments
     ///
     /// - `client_id`: The application's client ID.
-    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
-    ///   characters.
     /// - `external_auth_type`: The kind of external token: OIDC, Steam, Epic Online Services, Unity,
     ///   Apple, PlayStation Network or a bot issued token. The identity provider
     ///   must be configured for the application first.
+    /// - `external_auth_token`: The token issued by the external identity provider, 1 to 10240
+    ///   characters.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         client_id: rda_model::id::Id<rda_model::id::marker::ApplicationMarker>,
-        external_auth_token: impl Into<rda_model::str::Str>,
         external_auth_type: rda_model::application::ApplicationIdentityProviderAuthType,
+        external_auth_token: impl Into<rda_model::str::Str>,
     ) -> Self {
         Self {
             client_id,
@@ -15938,7 +15901,7 @@ impl serde_core::Serialize for SoundboardSoundSendRequest {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct StageScheduledEventCreateRequest {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
+    channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     description: Option<rda_model::str::Str>,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
     image: Option<crate::builders::ImageData>,
@@ -15956,17 +15919,19 @@ impl StageScheduledEventCreateRequest {
     ///
     /// # Arguments
     ///
+    /// - `channel_id`: The stage or voice channel the event takes place in.
     /// - `name`: The event's name, up to 100 characters.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         name: impl Into<rda_model::str::Str>,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
     ) -> Self {
         Self {
-            channel_id: None,
+            channel_id,
             description: None,
             entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::StageInstance,
             image: None,
@@ -15976,16 +15941,6 @@ impl StageScheduledEventCreateRequest {
             scheduled_end_time: None,
             scheduled_start_time,
         }
-    }
-    /// The stage or voice channel the event takes place in. Discord requires it
-    /// for these event types even though the request schema marks it
-    /// optional.
-    pub fn channel_id(
-        mut self,
-        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> Self {
-        self.channel_id = Some(channel_id);
-        self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
@@ -16021,9 +15976,7 @@ impl serde_core::Serialize for StageScheduledEventCreateRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
-        }
+        state.serialize_entry("channel_id", &self.channel_id)?;
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }
@@ -18221,7 +18174,7 @@ pub struct UpdateOnboardingPromptRequest {
     required: Option<bool>,
     single_select: Option<bool>,
     title: rda_model::str::Str,
-    kind: Option<rda_model::guild::OnboardingPromptType>,
+    kind: rda_model::guild::OnboardingPromptType,
 }
 impl UpdateOnboardingPromptRequest {
     /// A body with the required fields; set the others with the setters.
@@ -18229,13 +18182,15 @@ impl UpdateOnboardingPromptRequest {
     /// # Arguments
     ///
     /// - `id`: The prompt's ID; use the existing ID to keep or change a prompt.
-    /// - `options`: The answers to choose from, 1 to 50.
+    /// - `kind`: How the prompt is shown: as multiple choice buttons or as a dropdown.
     /// - `title`: The question, 1 to 100 characters.
+    /// - `options`: The answers to choose from, 1 to 50.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
         id: rda_model::id::Id<rda_model::id::marker::OnboardingPromptMarker>,
-        options: impl IntoIterator<Item = crate::api::OnboardingPromptOptionRequest>,
+        kind: rda_model::guild::OnboardingPromptType,
         title: impl Into<rda_model::str::Str>,
+        options: impl IntoIterator<Item = crate::api::OnboardingPromptOptionRequest>,
     ) -> Self {
         Self {
             id,
@@ -18244,7 +18199,7 @@ impl UpdateOnboardingPromptRequest {
             required: None,
             single_select: None,
             title: title.into(),
-            kind: None,
+            kind,
         }
     }
     /// Whether the prompt is part of the onboarding flow. When `false` it only
@@ -18261,11 +18216,6 @@ impl UpdateOnboardingPromptRequest {
     /// Whether a member may pick only one option.
     pub fn single_select(mut self, single_select: bool) -> Self {
         self.single_select = Some(single_select);
-        self
-    }
-    /// How the prompt is shown: as multiple choice buttons or as a dropdown.
-    pub fn kind(mut self, kind: rda_model::guild::OnboardingPromptType) -> Self {
-        self.kind = Some(kind);
         self
     }
 }
@@ -18288,9 +18238,7 @@ impl serde_core::Serialize for UpdateOnboardingPromptRequest {
             state.serialize_entry("single_select", value)?;
         }
         state.serialize_entry("title", &self.title)?;
-        if let Some(value) = &self.kind {
-            state.serialize_entry("type", value)?;
-        }
+        state.serialize_entry("type", &self.kind)?;
         state.end()
     }
 }
@@ -19299,23 +19247,17 @@ impl serde_core::Serialize for UserCommunicationDisabledAction {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct UserCommunicationDisabledActionMetadata {
-    duration_seconds: Option<i64>,
+    duration_seconds: i64,
 }
 impl UserCommunicationDisabledActionMetadata {
-    /// An empty body; set fields with the setters.
+    /// A body with the required fields; set the others with the setters.
+    ///
+    /// # Arguments
+    ///
+    /// - `duration_seconds`: The timeout length in seconds, at most 2419200 (4 weeks).
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
-    pub fn new() -> Self {
-        Self { duration_seconds: None }
-    }
-    /// The timeout length in seconds, at most 2419200 (4 weeks).
-    pub fn duration_seconds(mut self, duration_seconds: i64) -> Self {
-        self.duration_seconds = Some(duration_seconds);
-        self
-    }
-}
-impl Default for UserCommunicationDisabledActionMetadata {
-    fn default() -> Self {
-        Self::new()
+    pub fn new(duration_seconds: i64) -> Self {
+        Self { duration_seconds }
     }
 }
 impl serde_core::Serialize for UserCommunicationDisabledActionMetadata {
@@ -19325,9 +19267,7 @@ impl serde_core::Serialize for UserCommunicationDisabledActionMetadata {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.duration_seconds {
-            state.serialize_entry("duration_seconds", value)?;
-        }
+        state.serialize_entry("duration_seconds", &self.duration_seconds)?;
         state.end()
     }
 }
@@ -19921,7 +19861,7 @@ impl serde_core::Serialize for UserSelectDefaultValue {
 #[derive(Clone, Debug, PartialEq)]
 #[must_use]
 pub struct VoiceScheduledEventCreateRequest {
-    channel_id: Option<rda_model::id::Id<rda_model::id::marker::ChannelMarker>>,
+    channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
     description: Option<rda_model::str::Str>,
     entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType,
     image: Option<crate::builders::ImageData>,
@@ -19939,17 +19879,19 @@ impl VoiceScheduledEventCreateRequest {
     ///
     /// # Arguments
     ///
+    /// - `channel_id`: The stage or voice channel the event takes place in.
     /// - `name`: The event's name, up to 100 characters.
     /// - `privacy_level`: Who can see the event; currently only guild members.
     /// - `scheduled_start_time`: When the event is planned to start.
     #[allow(clippy::new_without_default, clippy::too_many_arguments)]
     pub fn new(
+        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
         name: impl Into<rda_model::str::Str>,
         privacy_level: rda_model::scheduled_event::GuildScheduledEventPrivacyLevel,
         scheduled_start_time: rda_model::timestamp::Timestamp,
     ) -> Self {
         Self {
-            channel_id: None,
+            channel_id,
             description: None,
             entity_type: rda_model::scheduled_event::GuildScheduledEventEntityType::Voice,
             image: None,
@@ -19959,16 +19901,6 @@ impl VoiceScheduledEventCreateRequest {
             scheduled_end_time: None,
             scheduled_start_time,
         }
-    }
-    /// The stage or voice channel the event takes place in. Discord requires it
-    /// for these event types even though the request schema marks it
-    /// optional.
-    pub fn channel_id(
-        mut self,
-        channel_id: rda_model::id::Id<rda_model::id::marker::ChannelMarker>,
-    ) -> Self {
-        self.channel_id = Some(channel_id);
-        self
     }
     /// A description of the event, up to 1000 characters.
     pub fn description(mut self, description: impl Into<rda_model::str::Str>) -> Self {
@@ -20004,9 +19936,7 @@ impl serde_core::Serialize for VoiceScheduledEventCreateRequest {
     ) -> Result<S::Ok, S::Error> {
         use serde_core::ser::SerializeMap as _;
         let mut state = serializer.serialize_map(None)?;
-        if let Some(value) = &self.channel_id {
-            state.serialize_entry("channel_id", value)?;
-        }
+        state.serialize_entry("channel_id", &self.channel_id)?;
         if let Some(value) = &self.description {
             state.serialize_entry("description", value)?;
         }

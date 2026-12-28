@@ -145,7 +145,7 @@ async fn execute(
             // discord: resources/entitlement.mdx, "Create Test
             // Entitlement": owner_type 1 is a guild, 2 a user; a guild ID
             // goes in owner_id too.
-            let body = CreateEntitlementRequestData::new(owner_id, owner_type, sku_id);
+            let body = CreateEntitlementRequestData::new(owner_id, sku_id, owner_type);
             http.api()
                 .create_entitlement(application, body)
                 .await

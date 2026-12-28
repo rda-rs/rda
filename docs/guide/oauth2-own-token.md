@@ -26,8 +26,8 @@ let grant = oauth.client_credentials([scope]).await?;
 let owner = OAuthHttp::from_grant(&http, &grant);
 let allow = ApplicationCommandPermission::new(
     role.cast(),
-    true,
     ApplicationCommandPermissionType::Role,
+    true,
 );
 owner
     .set_guild_application_command_permissions(app, guild, command.cast(), [allow])

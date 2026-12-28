@@ -381,9 +381,9 @@ impl AutoModAction {
                     ));
                 }
                 let seconds = whole_seconds(*duration);
-                UserCommunicationDisabledAction::new(
-                    UserCommunicationDisabledActionMetadata::new().duration_seconds(seconds),
-                )
+                UserCommunicationDisabledAction::new(UserCommunicationDisabledActionMetadata::new(
+                    seconds,
+                ))
                 .into()
             }
             Self::BlockInteractions => QuarantineUserAction::new().into(),
