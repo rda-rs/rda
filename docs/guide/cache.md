@@ -72,12 +72,11 @@ let policy = CachePolicy::default()
 Client::from_env()?.cache(policy)
 ```
 
-Discord sends no channel update for every message or pin: a cached
-channel's `last_message_id` and `last_pin_timestamp`, a thread's message
-count and a scheduled event's `user_count` are those of the last event
-about the channel, thread or scheduled event itself. To find quiet
-channels, note the time of each `MessageCreate` yourself or fetch the
-channel.
+Discord sends no channel update for every message: a cached channel's
+`last_message_id`, a thread's message count and a scheduled event's
+`user_count` are those of the last event about the channel, thread or
+scheduled event itself. To find quiet channels, note the time of each
+`MessageCreate` yourself or fetch the channel.
 
 Messages are what members wrote, so keep no more than you need. `.only(..)`
 says which messages enter, for example those of servers with a message log,
