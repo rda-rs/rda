@@ -1670,6 +1670,8 @@ need none of it.
 
 ### Fixed
 
+- After a long stall, such as a suspended machine, a voice call goes on at
+  once where it was, instead of preparing and dropping every frame it missed.
 - A song from a finished HLS playlist no longer ends when one of its pieces
   fails to load once: the piece is asked for up to three times.
 - Songs of a voice queue that repeats as a whole stay in it when

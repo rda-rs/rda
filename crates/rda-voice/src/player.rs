@@ -241,6 +241,12 @@ impl Player {
 
     /// The hot path: one frame.
     fn tick(&mut self, tick: Tick) {
+        if let Tick::Stalled(missed) = tick {
+            if let Some(transport) = &mut self.transport {
+                transport.rtp.skip(missed);
+            }
+            self.counters.late.fetch_add(missed, Ordering::Relaxed);
+        }
         let audio = self.mixer.frame();
         let underruns = std::mem::take(&mut self.mixer.underruns);
         if underruns > 0 {
@@ -254,7 +260,7 @@ impl Player {
             self.silence_left = SILENCE_FRAMES;
             if tick == Tick::Late {
                 if let Some(transport) = &mut self.transport {
-                    transport.rtp.skip();
+                    transport.rtp.skip(1);
                 }
                 self.counters.late.fetch_add(1, Ordering::Relaxed);
             } else {

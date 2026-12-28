@@ -65,11 +65,13 @@ impl RtpState {
         Ok(())
     }
 
-    /// Advances the timestamp by one frame without sending one: a frame
-    /// that was dropped because it was late leaves a gap in time, not in
-    /// the sequence.
-    pub(crate) fn skip(&mut self) {
-        self.timestamp = self.timestamp.wrapping_add(FRAME_SAMPLES);
+    /// Advances the timestamp by `frames` without sending any: frames that
+    /// were dropped because they were late leave a gap in time, not in the
+    /// sequence.
+    pub(crate) fn skip(&mut self, frames: u64) {
+        // The timestamp wraps around, so only the low bits matter.
+        let frames = frames as u32;
+        self.timestamp = (self.timestamp).wrapping_add(frames.wrapping_mul(FRAME_SAMPLES));
     }
 }
 
@@ -167,7 +169,7 @@ mod tests {
         rtp.write(&cipher, &SILENCE_FRAME, &mut packet).unwrap();
         assert_eq!(&packet[2..8], &[0, 0, 0, 0, 0, 0]);
         assert_eq!(&packet[packet.len() - 4..], &[0, 0, 0, 1]);
-        rtp.skip();
+        rtp.skip(1);
         rtp.write(&cipher, b"x", &mut packet).unwrap();
         assert_eq!(&packet[2..4], &[0, 1]);
         assert_eq!(&packet[4..8], &(2 * FRAME_SAMPLES).to_be_bytes());

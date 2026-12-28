@@ -3,7 +3,10 @@
 //! Deadlines are absolute (start + n × 20 ms), so waking up a little late
 //! does not shift every later frame: there is no accumulated drift. A tick
 //! that is more than 40 ms late drops its frame, so a stalled sender
-//! catches up with real time instead of delaying the audio for good.
+//! catches up with real time instead of delaying the audio for good. After
+//! a stall of more than a second (a suspended machine, for example) the
+//! clock starts again at the present: making and dropping every frame since
+//! would hold up the other calls of the thread.
 
 use std::time::Duration;
 
@@ -24,6 +27,9 @@ pub(crate) const LATE_LIMIT: Duration = Duration::from_millis(40);
 #[cfg(test)]
 pub(crate) const TEST_LATE_LIMIT: Duration = Duration::from_secs(2);
 
+/// How late a tick may be before the missed ones are left out altogether.
+const STALL: Duration = Duration::from_secs(1);
+
 /// What to do at a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tick {
@@ -31,6 +37,9 @@ pub(crate) enum Tick {
     Send,
     /// The tick is too late: drop the next frame.
     Late,
+    /// So many ticks were missed that they are left out: go on with the next
+    /// frame as if there had been none in between.
+    Stalled(u64),
 }
 
 /// The frame clock of one stream.
@@ -58,7 +67,13 @@ impl Pacer {
     /// Takes the due tick at `now` and schedules the next one, 20 ms after
     /// the due one (not after `now`).
     pub(crate) fn tick(&mut self, now: Mono) -> Tick {
-        let late = now.saturating_duration_since(self.next) > self.late_limit;
+        let behind = now.saturating_duration_since(self.next);
+        if behind > STALL.max(self.late_limit) {
+            let missed = u64::try_from(behind.as_nanos() / FRAME.as_nanos()).unwrap_or(u64::MAX);
+            self.next = now.saturating_add(FRAME);
+            return Tick::Stalled(missed);
+        }
+        let late = behind > self.late_limit;
         self.next = self.next.saturating_add(FRAME);
         if late { Tick::Late } else { Tick::Send }
     }
@@ -94,5 +109,15 @@ mod tests {
             [Tick::Late, Tick::Late, Tick::Late, Tick::Send, Tick::Send]
         );
         assert_eq!(pacer.deadline(), ms(100));
+    }
+
+    #[test]
+    fn a_long_stall_starts_the_clock_again() {
+        let mut pacer = Pacer::start(ms(0), LATE_LIMIT);
+        assert_eq!(pacer.tick(ms(1_000)), Tick::Late);
+        // Five minutes later, 14,999 ticks are missing.
+        assert_eq!(pacer.tick(ms(300_000)), Tick::Stalled(14_999));
+        assert_eq!(pacer.deadline(), ms(300_020));
+        assert_eq!(pacer.tick(ms(300_020)), Tick::Send);
     }
 }
