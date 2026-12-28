@@ -1236,6 +1236,9 @@ impl Run {
                         match create_groups(&self.config.broker, &self.config.group).await {
                             Ok(()) => continue,
                             Err(error) => {
+                                let Some(error) = self.passing(error) else {
+                                    return;
+                                };
                                 tracing::warn!(%error, "cannot create the consumer group yet");
                             }
                         }
@@ -1384,7 +1387,7 @@ impl Run {
                         held.recheck = claimed;
                         held.claim_at = self.clock.mono().saturating_add(RETRY);
                     }
-                    if lost_group(&error) {
+                    if lost_group(&error) || !is_passing(&error) {
                         return Err(error);
                     }
                     tracing::warn!(
@@ -1713,8 +1716,11 @@ impl Run {
                         )
                         .await
                     {
-                        // It stays pending and is read again from there.
-                        tracing::warn!(%error, "cannot quarantine a broker entry yet");
+                        // It stays pending and is read again from there, by
+                        // this consumer or, when this ends the run, the next.
+                        if let Some(error) = self.passing(error) {
+                            tracing::warn!(%error, "cannot quarantine a broker entry yet");
+                        }
                         if let Some(held) = self.held().get_mut(&entry.partition) {
                             held.recheck = true;
                             held.claim_at = self.clock.mono().saturating_add(RETRY);
@@ -3066,6 +3072,66 @@ mod tests {
         assert_eq!(stats.quarantined(), 1);
         drop(second);
         running.stop().await;
+        delete(&store, &prefix).await;
+    }
+
+    /// Without the right to claim, the events of a partition would stay
+    /// unread for as long as the consumer goes on trying.
+    #[tokio::test]
+    async fn a_missing_right_to_claim_ends_the_run() {
+        const USER: &str = "rda-test-no-claims";
+        let Some(url) = crate::test_url() else {
+            return;
+        };
+        let Some((scheme, address)) = url.split_once("://") else {
+            return;
+        };
+        if scheme.contains("cluster") {
+            // Every node would need the user.
+            return;
+        }
+        let address = address.rsplit_once('@').map_or(address, |(_, host)| host);
+        let (store, prefix) = connect(&url, "broker-no-claims").await;
+        let () = redis::cmd("ACL")
+            .arg("SETUSER")
+            .arg(USER)
+            .arg(&["reset", "on", "nopass", "~*", "&*", "+@all", "-xclaim"])
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+        let broker = RedisBroker::new(store.clone()).partitions(1);
+        broker.publish(&[event(1, 0)]).await.unwrap();
+        // A consumer that is gone left the event pending.
+        create_groups(&broker, "bot").await.unwrap();
+        let _: Value = redis::cmd("XREADGROUP")
+            .arg(&["GROUP", "bot", "gone", "STREAMS"])
+            .arg(broker.stream(0))
+            .arg(">")
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
+
+        let limited = RedisStore::builder(&format!("{scheme}://{USER}:any@{address}"))
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap();
+        let consumer = RedisBroker::new(limited)
+            .partitions(1)
+            .consumer("bot")
+            .name("a")
+            .poll(Duration::from_millis(50));
+        let running = start(consumer);
+        let ended = timeout(LIMIT, running.task).await.unwrap().unwrap();
+        let error = ended.unwrap_err().to_string();
+        assert!(error.contains("xclaim"), "{error}");
+
+        let () = redis::cmd("ACL")
+            .arg("DELUSER")
+            .arg(USER)
+            .query_async(&mut store.connection())
+            .await
+            .unwrap();
         delete(&store, &prefix).await;
     }
 }
