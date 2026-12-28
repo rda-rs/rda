@@ -8,9 +8,10 @@ use std::sync::Arc;
 use http::HeaderValue;
 use rda_base::rt::{BoxFuture, Runtime, TaskHandle};
 use rda_base::time::Clock;
-use rda_model::application::OAuth2Scope;
+use rda_model::application::{ApplicationIdentityProviderAuthType, OAuth2Scope};
 use rda_model::id::ApplicationId;
 use rda_model::oauth::TokenResponse;
+use rda_model::secret::Secret;
 
 use super::pkce::base64;
 use super::{
@@ -285,6 +286,8 @@ impl OAuth {
             code: code.clone(),
             verifier: None,
             redirect_uri: self.redirect_uri.clone(),
+            no_redirect: false,
+            external: None,
         }
     }
 
@@ -443,6 +446,26 @@ pub struct ExchangeCode<'a> {
     code: AuthorizationCode,
     verifier: Option<CodeVerifier>,
     redirect_uri: Option<String>,
+    /// Whether the code came without a redirect.
+    no_redirect: bool,
+    external: Option<ExternalAuth>,
+}
+
+/// The provisional account to merge into the one that logs in.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ExternalAuth {
+    pub(super) kind: ApplicationIdentityProviderAuthType,
+    pub(super) token: Secret<String>,
+}
+
+impl ExternalAuth {
+    // discord: developers/discord-social-sdk/development-guides/
+    // provisional-accounts/merging-accounts.mdx, "Merging Provisional
+    // Accounts for Servers"
+    pub(super) fn push_to(&self, form: &mut Form) {
+        form.push("external_auth_type", self.kind.value());
+        form.push("external_auth_token", self.token.expose_secret());
+    }
 }
 
 impl ExchangeCode<'_> {
@@ -459,6 +482,54 @@ impl ExchangeCode<'_> {
     /// authorization URL used.
     pub fn redirect_uri(mut self, redirect_uri: impl Into<String>) -> Self {
         self.redirect_uri = Some(redirect_uri.into());
+        self.no_redirect = false;
+        self
+    }
+
+    /// Sends no redirect URI, also when the client has one: for a code that
+    /// came without a redirect. That is the login of an Activity, whose page
+    /// gets the code from the `authorize` command of the Embedded App SDK
+    /// and hands it to your server.
+    ///
+    /// ```no_run
+    /// # async fn login(oauth: rda_http::oauth::OAuth, code: String)
+    /// #     -> Result<(), rda_http::error::HttpError> {
+    /// use rda_http::oauth::AuthorizationCode;
+    ///
+    /// // `code` is what the page of the Activity sent.
+    /// let grant = oauth
+    ///     .exchange(&AuthorizationCode::new(code))
+    ///     .without_redirect_uri()
+    ///     .await?;
+    /// // The page needs it for the SDK's `authenticate` command.
+    /// let access_token = grant.access_token().expose_secret();
+    /// # let _ = access_token; Ok(()) }
+    /// ```
+    // discord: developers/activities/building-an-activity.mdx, "Step 5:
+    // Authorizing & authenticating users" (the token request of the server
+    // has no `redirect_uri`)
+    pub fn without_redirect_uri(mut self) -> Self {
+        self.redirect_uri = None;
+        self.no_redirect = true;
+        self
+    }
+
+    /// Merges a provisional account into the account of the user who logs
+    /// in: `kind` and `token` are the identity the provisional account was
+    /// made with. For an account made with your bot's token, that is
+    /// `DiscordBotIssuedAccessToken` and the access token you got for it.
+    ///
+    /// For a login on another device, see
+    /// [`DeviceCode::external_auth`](super::DeviceCode::external_auth).
+    pub fn external_auth(
+        mut self,
+        kind: ApplicationIdentityProviderAuthType,
+        token: impl Into<String>,
+    ) -> Self {
+        self.external = Some(ExternalAuth {
+            kind,
+            token: Secret::new(token.into()),
+        });
         self
     }
 }
@@ -478,14 +549,18 @@ impl<'a> IntoFuture for ExchangeCode<'a> {
         if let Some(verifier) = &self.verifier {
             form.push("code_verifier", verifier.expose_secret());
         }
+        if let Some(external) = &self.external {
+            external.push_to(&mut form);
+        }
         let mut request = oauth.token_request(TOKEN, form);
         // discord: developers/topics/oauth2.mdx, "Authorization Code Grant"
         // (`redirect_uri` is a parameter of the exchange; RFC 6749, section
         // 4.1.3, requires it when the authorization request had one)
-        if self.redirect_uri.is_none() {
+        if self.redirect_uri.is_none() && !self.no_redirect {
             request = request.fail(
                 "the code exchange needs the redirect URI the authorization URL used; set it \
-                 with `OAuth::redirect_uri` or `ExchangeCode::redirect_uri`",
+                 with `OAuth::redirect_uri` or `ExchangeCode::redirect_uri` (or say with \
+                 `ExchangeCode::without_redirect_uri` that the code came from an Activity)",
             );
         }
         // discord: developers/topics/oauth2.mdx, "OAuth2 URLs" (`none` only
@@ -508,6 +583,7 @@ impl fmt::Debug for ExchangeCode<'_> {
             .field("client_id", &self.oauth.client_id)
             .field("pkce", &self.verifier.is_some())
             .field("redirect_uri", &self.redirect_uri)
+            .field("merge", &self.external.is_some())
             .finish_non_exhaustive()
     }
 }

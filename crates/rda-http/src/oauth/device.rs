@@ -8,12 +8,12 @@ use std::time::Duration;
 use rda_base::error::RetryClass;
 use rda_base::rt::BoxFuture;
 use rda_base::time::{Clock as _, Wall};
-use rda_model::application::OAuth2Scope;
+use rda_model::application::{ApplicationIdentityProviderAuthType, OAuth2Scope};
 use rda_model::oauth::DeviceAuthorizationResponse;
 use rda_model::secret::Secret;
 use rda_model::timestamp::Timestamp;
 
-use super::client::{DEVICE, Form, TOKEN, TokenRequest};
+use super::client::{DEVICE, ExternalAuth, Form, TOKEN, TokenRequest};
 use super::{OAuth, ScopeSet, TokenError, TokenGrant};
 use crate::client::RawResponse;
 use crate::error::HttpError;
@@ -55,9 +55,28 @@ pub struct DeviceCode {
     verification_uri_complete: Option<String>,
     expires_at: Wall,
     interval: Duration,
+    external: Option<ExternalAuth>,
 }
 
 impl DeviceCode {
+    /// Merges a provisional account into the account of the user who logs
+    /// in with this code: `kind` and `token` are the identity the
+    /// provisional account was made with. Call it before
+    /// [`OAuth::wait_for_device`]; see also
+    /// [`ExchangeCode::external_auth`](super::ExchangeCode::external_auth).
+    #[must_use]
+    pub fn external_auth(
+        mut self,
+        kind: ApplicationIdentityProviderAuthType,
+        token: impl Into<String>,
+    ) -> Self {
+        self.external = Some(ExternalAuth {
+            kind,
+            token: Secret::new(token.into()),
+        });
+        self
+    }
+
     /// The short code the user enters on the
     /// [page](Self::verification_uri).
     pub fn user_code(&self) -> &str {
@@ -126,6 +145,7 @@ impl<'a> IntoFuture for DeviceCodeRequest<'a> {
                     .map(|uri| uri.to_string()),
                 expires_at: requested_at.saturating_add(lifetime),
                 interval: Duration::from_secs(response.interval.max(1)),
+                external: None,
             })
         })
     }
@@ -239,6 +259,9 @@ impl OAuth {
             let mut form = Form::default();
             form.push("grant_type", GRANT);
             form.push("device_code", code.device_code.expose_secret());
+            if let Some(external) = &code.external {
+                external.push_to(&mut form);
+            }
             let request = TokenRequest::new(self, self.token_request(TOKEN, form));
             let error = match request.await {
                 Ok(grant) => return Ok(grant),

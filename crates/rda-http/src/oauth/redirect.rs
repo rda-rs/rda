@@ -210,7 +210,8 @@ pub struct AuthorizationCode(Secret<String>);
 
 impl AuthorizationCode {
     /// Wraps a code obtained some other way, for example from the Embedded
-    /// App SDK's `authorize` command.
+    /// App SDK's `authorize` command. Exchange that one
+    /// [without a redirect URI](super::ExchangeCode::without_redirect_uri).
     pub fn new(code: impl Into<String>) -> Self {
         Self(Secret::new(code.into()))
     }

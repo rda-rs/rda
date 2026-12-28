@@ -677,6 +677,12 @@ need none of it.
 
 ### Added
 
+- `ExchangeCode::without_redirect_uri` exchanges the code an Activity gets
+  from the Embedded App SDK. The exchange refused it before, since that code
+  comes without a redirect URI.
+- `ExchangeCode::external_auth` and `DeviceCode::external_auth` merge a
+  provisional account of the Social SDK into the account of the user who logs
+  in.
 - `StoreError::message`: what went wrong, without the kind of the error.
 - `Embed` implements `Serialize` and `Deserialize` in Discord's own JSON
   shape, so an embed can be a field of a settings file, a database column or

@@ -17,7 +17,7 @@ use rda_http::oauth::{
 };
 use rda_http::route::Method;
 use rda_http::transport::{Transport, TransportError};
-use rda_model::application::{MetadataItemType, OAuth2Scope};
+use rda_model::application::{ApplicationIdentityProviderAuthType, MetadataItemType, OAuth2Scope};
 use rda_model::id::{ApplicationId, CommandId, GuildId, LobbyId, RoleId, SkuId, WebhookId};
 use rda_model::interaction::ApplicationCommandPermissionType;
 use rda_model::secret::Token;
@@ -201,6 +201,43 @@ async fn a_code_exchange_without_a_redirect_uri_fails_before_sending() {
     assert!(matches!(error, HttpError::InvalidBody { .. }), "{error}");
     assert!(error.to_string().contains("redirect URI"), "{error}");
     assert!(script.seen().is_empty(), "the single-use code was spent");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_of_an_activity_is_exchanged_without_a_redirect_uri() {
+    let script = Script::new([response(200, TOKEN_RESPONSE)]);
+    // The client's own redirect URI, for logins on its website, stays out.
+    standalone(&script)
+        .exchange(&AuthorizationCode::new("the-code"))
+        .without_redirect_uri()
+        .await
+        .unwrap();
+    assert_eq!(
+        body(&script.seen()[0]),
+        "grant_type=authorization_code&code=the-code"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_exchange_can_merge_a_provisional_account() {
+    let script = Script::new([response(200, TOKEN_RESPONSE)]);
+    let request = standalone(&script);
+    let request = request
+        .exchange(&AuthorizationCode::new("the-code"))
+        .external_auth(
+            ApplicationIdentityProviderAuthType::DiscordBotIssuedAccessToken,
+            "provisional-token",
+        );
+    assert!(!format!("{request:?}").contains("provisional-token"));
+    request.await.unwrap();
+    let sent = body(&script.seen()[0]).to_owned();
+    assert!(
+        sent.ends_with(
+            "&external_auth_type=DISCORD_BOT_ISSUED_ACCESS_TOKEN\
+             &external_auth_token=provisional-token"
+        ),
+        "{sent}"
+    );
 }
 
 /// Delays every answer by 5 seconds of (paused) time, like a slow
@@ -810,6 +847,26 @@ async fn a_login_on_another_device_is_waited_for() {
         body(&seen[1]),
         "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code\
          &device_code=device-secret"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_on_another_device_can_merge_a_provisional_account() {
+    let script = Script::new([
+        response(200, DEVICE_RESPONSE),
+        response(200, TOKEN_RESPONSE),
+    ]);
+    let oauth = standalone(&script);
+    let code = oauth.device_code([OAuth2Scope::Identify]).await.unwrap();
+    let code = code.external_auth(ApplicationIdentityProviderAuthType::Oidc, "id-token");
+    assert!(!format!("{code:?}").contains("id-token"));
+    oauth.wait_for_device(&code).await.unwrap();
+    let sent = body(&script.seen()[1]).to_owned();
+    assert!(
+        sent.ends_with(
+            "&device_code=device-secret&external_auth_type=OIDC&external_auth_token=id-token"
+        ),
+        "{sent}"
     );
 }
 

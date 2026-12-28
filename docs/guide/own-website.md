@@ -156,3 +156,21 @@ let user = proxy.verify(
 )?; // an error: answer with status 401
 println!("{} asks", user.user_id);
 ```
+
+To act for the person, for example to read their servers, let the page call
+`authorize` of Discord's Embedded App SDK and send your server the code it gets.
+That code comes without a redirect, so exchange it like this:
+
+```rust
+use rda::http::oauth::{AuthorizationCode, OAuth};
+# let (oauth, code): (OAuth, String) = any();
+
+let grant = oauth
+    .exchange(&AuthorizationCode::new(code))
+    .without_redirect_uri()
+    .await?;
+let access_token = grant.access_token().expose_secret(); // the page's `authenticate` needs it
+# let _ = access_token;
+```
+
+[OAuth2](oauth2.md) shows how to make the `OAuth` client.
