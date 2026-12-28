@@ -16,7 +16,7 @@ use rda_gateway::source::{
     is_passing,
 };
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
+use rda_store::{Hold, Lease, LeaseStore, Renewal, StoreError};
 use redis::{Script, Value};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinSet;
@@ -476,7 +476,10 @@ impl EventSource for RedisConsumer {
 
 /// A partition this consumer holds.
 struct Held {
-    lease: Lease,
+    /// The lease and since when it lasts. Past 0.6 of the TTL without a
+    /// renewal, the partition is not read (self-fencing): another consumer
+    /// may take it once the lease runs out.
+    hold: Hold,
     /// When the lease was taken. For the [handover window](Run::handover)
     /// after it, reads look for entries a late read of the previous owner
     /// took.
@@ -495,11 +498,6 @@ struct Held {
     /// Whether this consumer's own pending entries must be read again: an
     /// acknowledgement failed, so handled events may still be pending.
     recheck: bool,
-    /// When the lease was last asked for, by taking or renewing it. Past
-    /// 0.6 of the TTL without a renewal, the partition is not read
-    /// (self-fencing): another consumer may take it once the lease runs
-    /// out.
-    renewed: Mono,
     /// Whether the partition is fenced now (counted once per fencing).
     fenced: bool,
     /// Whether the hooks were told about the partition (always, without
@@ -871,7 +869,7 @@ impl Run {
         let count = u32::try_from(members.len()).unwrap_or(u32::MAX);
         let index = u32::try_from(index).unwrap_or(0);
         let mine = |partition: u32| partition % count == index;
-        let now = self.clock.mono();
+        let (now, asked) = (self.clock.mono(), self.clock.boot());
         let partitions: Vec<u32> = self.held().keys().copied().collect();
         let mut renewing = JoinSet::new();
         for partition in partitions {
@@ -902,7 +900,7 @@ impl Run {
                     !entry.reading
                         && (entry.in_flight.load(Ordering::Acquire) == 0 || now >= deadline)
                 });
-                let lease = entry.lease.clone();
+                let lease = entry.hold.lease().clone();
                 if release {
                     held.remove(&partition);
                 }
@@ -924,23 +922,22 @@ impl Run {
         }
         let mut failed = None;
         while let Some(done) = renewing.join_next().await {
-            let Ok((partition, renewed)) = done else {
+            let Ok((partition, answer)) = done else {
                 continue;
             };
-            match renewed {
-                Ok(lease) => {
-                    if let Some(held) = self.held().get_mut(&partition) {
-                        held.lease = lease;
-                        held.renewed = now;
-                    }
-                }
-                Err(error) if error.kind() == StoreErrorKind::Conflict => {
+            let renewal = match self.held().get_mut(&partition) {
+                Some(held) => held.hold.renewed(asked, ttl, answer),
+                None => continue,
+            };
+            match renewal {
+                Renewal::Held => {}
+                Renewal::Lost(_) => {
                     tracing::warn!(partition, "lost a broker partition's lease; stopping there");
                     self.held().remove(&partition);
                     self.leaving.notify_waiters();
                     self.released(partition);
                 }
-                Err(error) => {
+                Renewal::Failed(error) => {
                     failed.get_or_insert(error);
                 }
             }
@@ -954,7 +951,7 @@ impl Run {
             }
             // Before the call, like a renewal: the lease runs from some time
             // before the answer, which can take long.
-            let asked = self.clock.mono();
+            let asked = self.clock.boot();
             let lease = store
                 .acquire(&self.lease_key(partition), &self.name, ttl)
                 .await?;
@@ -970,14 +967,13 @@ impl Run {
                 self.held().insert(
                     partition,
                     Held {
-                        lease,
+                        hold: Hold::new(lease, asked, ttl),
                         taken: now,
                         in_flight: Arc::default(),
                         reading: false,
                         claimed: false,
                         claim_at: now,
                         recheck: false,
-                        renewed: asked,
                         fenced: false,
                         warm: self.config.hooks.is_none(),
                         warming: false,
@@ -1006,7 +1002,7 @@ impl Run {
 
     /// Starts the hooks of the partitions taken since the last read, side by
     /// side in `warming`, and marks those readable whose hooks are done.
-    fn warm_up(&self, warming: &mut Warming, now: Mono) {
+    fn warm_up(&self, warming: &mut Warming) {
         let Some(hooks) = &self.config.hooks else {
             return;
         };
@@ -1017,10 +1013,10 @@ impl Run {
         let cold: Vec<(u32, u64)> = self
             .held()
             .iter_mut()
-            .filter(|(_, held)| !held.warm && !held.warming && self.live(held, now))
+            .filter(|(_, held)| !held.warm && !held.warming && self.live(held))
             .map(|(&partition, held)| {
                 held.warming = true;
-                (partition, held.lease.fence)
+                (partition, held.hold.lease().fence)
             })
             .collect();
         for (partition, fence) in cold {
@@ -1047,7 +1043,7 @@ impl Run {
         let task = done.map_or_else(|error| error.id(), |(id, ())| id);
         if let Some((partition, fence)) = warming.of.remove(&task)
             && let Some(held) = self.held().get_mut(&partition)
-            && held.lease.fence == fence
+            && held.hold.lease().fence == fence
         {
             held.warm = true;
         }
@@ -1055,32 +1051,23 @@ impl Run {
 
     /// Whether `held` may be read now: [live](Self::live), and the hooks
     /// were told about it.
-    fn readable(&self, held: &Held, now: Mono) -> bool {
-        held.warm && self.live(held, now)
+    fn readable(&self, held: &Held) -> bool {
+        held.warm && self.live(held)
     }
 
     /// Whether `held` may be read: not being given up, and its lease
     /// renewed recently enough that no other consumer can have it.
-    fn live(&self, held: &Held, now: Mono) -> bool {
-        held.leaving.is_none() && now < self.fence_at(held)
-    }
-
-    /// When `held` is fenced unless its lease is renewed before.
-    fn fence_at(&self, held: &Held) -> Mono {
-        // 0.6 of the TTL, as shard leases use: the rest is margin for
-        // clock drift between this process and Redis.
-        held.renewed
-            .saturating_add(self.config.lease_ttl.mul_f64(0.6))
+    fn live(&self, held: &Held) -> bool {
+        held.leaving.is_none() && held.hold.is_live(self.clock.boot())
     }
 
     /// Shares the partitions held now with the command sink and the stats.
     fn publish_owned(&self) {
-        let now = self.clock.mono();
         let (count, live) = {
             let held = self.held();
             let live: BTreeSet<u32> = held
                 .iter()
-                .filter(|(_, held)| self.live(held, now))
+                .filter(|(_, held)| self.live(held))
                 .map(|(&partition, _)| partition)
                 .collect();
             (held.len(), live)
@@ -1230,7 +1217,7 @@ impl Run {
     async fn read_once(&self, warming: &mut Warming) -> Result<Option<Batch<'_>>, StoreError> {
         let now = self.clock.mono();
         for (&partition, held) in self.held().iter_mut() {
-            let fenced = held.leaving.is_none() && !self.live(held, now);
+            let fenced = held.leaving.is_none() && !self.live(held);
             if fenced && !held.fenced {
                 tracing::warn!(
                     partition,
@@ -1242,14 +1229,12 @@ impl Run {
         }
         // A partition taken over is read only once the consumer's state
         // (its cache) has caught up with it. The others are read meanwhile.
-        self.warm_up(warming, now);
+        self.warm_up(warming);
         let unclaimed = {
             let mut held = self.held();
             held.iter_mut()
                 .find(|(_, held)| {
-                    (!held.claimed || held.recheck)
-                        && now >= held.claim_at
-                        && self.readable(held, now)
+                    (!held.claimed || held.recheck) && now >= held.claim_at && self.readable(held)
                 })
                 .map(|(&partition, held)| {
                     held.reading = true;
@@ -1299,7 +1284,7 @@ impl Run {
         let partitions: Vec<u32> = self
             .held()
             .iter_mut()
-            .filter(|(_, held)| held.claimed && !held.recheck && self.readable(held, now))
+            .filter(|(_, held)| held.claimed && !held.recheck && self.readable(held))
             .map(|(&partition, held)| {
                 held.reading = true;
                 partition
@@ -1713,21 +1698,21 @@ impl Run {
                 return true;
             };
             let partition = item.envelope.partition;
-            let now = self.clock.mono();
-            // The earliest time a partition of `items` is fenced; `None`
+            // How long until the first partition of `items` is fenced; `None`
             // when one of them is not to be handed out any more (it may have
             // been given up before this wait registered for the news).
-            let fence_at = {
+            let left = {
                 let held = self.held();
-                items.iter().flatten().try_fold(None, |earliest, item| {
+                let now = self.clock.boot();
+                items.iter().flatten().try_fold(None, |least, item| {
                     let held = held
                         .get(&item.envelope.partition)
-                        .filter(|held| self.live(held, now))?;
-                    let fence_at = self.fence_at(held);
-                    Some(Some(earliest.map_or(fence_at, |at: Mono| at.min(fence_at))))
+                        .filter(|held| self.live(held))?;
+                    let left = held.hold.time_left(now);
+                    Some(Some(least.map_or(left, |least: Duration| least.min(left))))
                 })
             };
-            let Some(Some(fence_at)) = fence_at else {
+            let Some(Some(left)) = left else {
                 self.stop(items, reading).await;
                 continue;
             };
@@ -1758,7 +1743,7 @@ impl Run {
                 biased;
                 () = cancel.cancelled() => return false,
                 () = &mut leaving => None,
-                () = self.clock.sleep_until(fence_at) => None,
+                () = self.clock.sleep(left) => None,
                 slot = deliveries.reserve() => Some(slot),
             };
             let Some(slot) = slot else {
@@ -1771,13 +1756,11 @@ impl Run {
             };
             // Looked at again with the slot held: given up, lost or fenced
             // meanwhile, the entry stays pending (stopped on the next turn).
-            let in_flight = {
-                let now = self.clock.mono();
-                self.held()
-                    .get(&partition)
-                    .filter(|held| self.live(held, now))
-                    .map(|held| Arc::clone(&held.in_flight))
-            };
+            let in_flight = self
+                .held()
+                .get(&partition)
+                .filter(|held| self.live(held))
+                .map(|held| Arc::clone(&held.in_flight));
             let Some(in_flight) = in_flight else {
                 continue;
             };
@@ -1820,7 +1803,6 @@ impl Run {
     /// [`leave_pending`](Self::leave_pending)), and the partition's mark in
     /// `reading` is cleared.
     async fn stop(&self, items: &mut [Option<Item>], reading: &mut Option<Reading<'_>>) {
-        let now = self.clock.mono();
         let partitions: BTreeSet<u32> = items
             .iter()
             .flatten()
@@ -1830,7 +1812,7 @@ impl Run {
             let why = match self.held().get(&partition) {
                 None => Stop::Lost,
                 Some(held) if held.leaving.is_some() => Stop::Leaving,
-                Some(held) if !self.live(held, now) => Stop::Fenced,
+                Some(held) if !self.live(held) => Stop::Fenced,
                 Some(_) => continue,
             };
             let rest: Vec<(String, u32)> = items
@@ -2067,7 +2049,7 @@ impl Run {
         let store = &self.config.broker.store;
         let leases: Vec<Lease> = std::mem::take(&mut *self.held())
             .into_values()
-            .map(|held| held.lease)
+            .map(|held| held.hold.lease().clone())
             .collect();
         for lease in leases {
             if let Err(error) = store.release(&lease).await {
