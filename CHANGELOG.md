@@ -244,8 +244,9 @@ need none of it.
   that was set can be taken away again (`Patch::Null`).
 - `rda-test`: `member_roles` of the test bot takes role IDs or numbers in
   anything that can be iterated: `[1, 2]` instead of `&[1, 2]`.
-- `Player::play` and `play_with` of `rda-lavalink` return a builder. Nothing
-  changes for `.await`; write `.into_future()` where a future is needed.
+- `Player::play` of `rda-lavalink` returns a builder. Nothing changes for
+  `.await`; write `.into_future()` where a future is needed. In place of
+  `play_with(&track, data)`, write `play(&track).user_data(data)`.
 - **A `match` on the fields of an error or event needs `..`**, as in
   `ErrorKind::Cooldown { remaining, .. }`: they can get more fields later. This
   goes for `ErrorKind`, `ChunkError`, `GatewayRequestError`, `SyncError`,
@@ -352,6 +353,8 @@ need none of it.
 - **Lavalink names things as `rda::voice` does**: `LavalinkBuilder::voice_timeout`
   is `join_timeout`, `recv()` of its events is `next()`, and
   `Queue::push_front` is `push_next`.
+- `rda-lavalink` had two types named `PlayerUpdate`: what a node reports about a
+  player is a `PlayerStateUpdate` now, also as a variant of `Incoming`.
 
 ### Added
 

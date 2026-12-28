@@ -1492,7 +1492,7 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                 }
             }
             Signal::Message { node, message } => match message {
-                Incoming::PlayerUpdate(update) => {
+                Incoming::PlayerStateUpdate(update) => {
                     let now = client.inner.clock.mono();
                     // Only the player's own node reports on it: a node it
                     // moved away from may still run a copy until that copy

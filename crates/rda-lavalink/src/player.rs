@@ -222,7 +222,8 @@ impl Player {
     /// Its [`user_data`](Track::user_data) is sent along. When this fails,
     /// the current track plays on.
     ///
-    /// Await it, or say first where to start and to end:
+    /// Await it, or say first where to start and to end, or what to attach
+    /// to the track ([`Play::user_data`]):
     ///
     /// ```no_run
     /// # async fn run(player: rda_lavalink::Player, track: rda_lavalink::model::Track)
@@ -240,13 +241,6 @@ impl Player {
             end_at: None,
             paused: false,
         }
-    }
-
-    /// Plays `track` like [`play`](Self::play) with `user_data` attached,
-    /// which comes back in the track's events (for example who asked for
-    /// it), instead of the track's own.
-    pub fn play_with(&self, track: &Track, user_data: Value) -> Play<'_> {
-        self.play(track).user_data(user_data)
     }
 
     /// Sends `track`, which is the current one already, to the node.

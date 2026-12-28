@@ -23,7 +23,7 @@ pub enum Incoming {
     Ready(Ready),
     /// A player's position and connection, sent every few seconds while it
     /// plays.
-    PlayerUpdate(PlayerUpdate),
+    PlayerStateUpdate(PlayerStateUpdate),
     /// The node's load, sent every minute.
     Stats(Stats),
     /// Something happened to a player.
@@ -51,7 +51,7 @@ impl Incoming {
         let op = serde_json::from_str::<Op>(text)?.op;
         Ok(match op.as_str() {
             "ready" => Self::Ready(serde_json::from_str(text)?),
-            "playerUpdate" => Self::PlayerUpdate(serde_json::from_str(text)?),
+            "playerUpdate" => Self::PlayerStateUpdate(serde_json::from_str(text)?),
             "stats" => Self::Stats(serde_json::from_str(text)?),
             "event" => Self::Event(serde_json::from_str(text)?),
             _ => Self::Unknown { op },
@@ -72,12 +72,12 @@ pub struct Ready {
     pub session_id: String,
 }
 
-/// The `playerUpdate` message.
+/// The `playerUpdate` message: what a player is doing now.
 // lavalink: lavalink.dev/api/websocket, "Player Update OP": guildId, state.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct PlayerUpdate {
+pub struct PlayerStateUpdate {
     /// The player's guild.
     pub guild_id: GuildId,
     /// The player's state.
@@ -412,7 +412,8 @@ mod tests {
         assert!(ready.resumed);
         assert_eq!(ready.session_id, "abc");
 
-        let Incoming::PlayerUpdate(update) = parse(json!({"op": "playerUpdate", "guildId": "7",
+        let Incoming::PlayerStateUpdate(update) =
+            parse(json!({"op": "playerUpdate", "guildId": "7",
             "state": {"time": 1, "position": 1500, "connected": false, "ping": -1}}))
         else {
             panic!("player update");

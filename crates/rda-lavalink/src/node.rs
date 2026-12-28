@@ -570,7 +570,7 @@ mod tests {
         assert!(matches!(
             received.recv().await,
             Some(Signal::Message {
-                message: Incoming::PlayerUpdate(_),
+                message: Incoming::PlayerStateUpdate(_),
                 ..
             })
         ));

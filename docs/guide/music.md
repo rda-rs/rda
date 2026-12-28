@@ -148,11 +148,11 @@ async fn play(
 - `enqueue` plays the track when nothing plays, and otherwise puts it at
   the end of the server's [queue](music-queue.md).
 
-The `Player` handles playback: `pause(true)`, `pause(false)`,
+The `Player` handles playback: `pause()`, `resume()`,
 `seek(secs(30))`, `set_volume(50)` (100 is normal, up to 1000), `stop()`,
 and `destroy()` (same as `lavalink.leave(guild)`), which leaves the
 channel. `play(&track)` plays a track right away, replacing the current
-one; `play_with(&track, data)` attaches your own JSON (such as who asked
+one; `play(&track).user_data(data)` attaches your own JSON (such as who asked
 for the song), which comes back in the track's events.
 `player.snapshot()` tells what is playing and the position. Commands for
 a server where the bot is not in voice get no player:
