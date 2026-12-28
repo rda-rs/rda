@@ -1040,20 +1040,7 @@ async fn broker(
 
 /// Connects to the proxy's Redis server; the message of a failure otherwise.
 pub(crate) async fn connect(config: &GatewayConfig) -> Result<RedisStore, String> {
-    let (roots, identity) = config
-        .redis_tls
-        .read()
-        .map_err(|error| format!("cannot use TLS for Redis: {error}"))?;
-    let mut store = RedisStore::builder(&config.redis_url).prefix(&config.prefix);
-    if let Some(roots) = roots {
-        store = store.tls_roots(roots);
-    }
-    if let Some(identity) = identity {
-        store = store.tls_identity(identity);
-    }
-    // The error never holds the URL, so never its password.
-    let store = store.connect().await;
-    store.map_err(|error| format!("cannot connect to Redis: {error}"))
+    crate::redis_store(&config.redis_url, &config.prefix, &config.redis_tls).await
 }
 
 /// The log broker on `log`, coordinated through `store`.

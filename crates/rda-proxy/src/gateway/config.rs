@@ -12,10 +12,9 @@ use rda_http::proxy::ProxySecret;
 use rda_model::gateway::Intents;
 use rda_model::secret::Token;
 use rda_redis::broker::DEFAULT_MAX_LEN;
-use rda_rt::tls::{Identity, TlsError, TrustRoots};
 
 use crate::config::{ConfigError, Sources, check_environment, given, in_range, token_from_env};
-use crate::tls::{ClientCa, ServerTls};
+use crate::tls::{ClientCa, ServerTls, TlsFiles, redis_tls_files, tls_files};
 
 /// The options of `rda-proxy gateway`: flag, environment variable, help.
 pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
@@ -272,38 +271,6 @@ pub(crate) enum BrokerChoice {
     },
 }
 
-/// The PEM texts for TLS connections to a server, already checked.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub(crate) struct TlsFiles {
-    /// The authorities; the operating system's when `None`.
-    pub(crate) ca: Option<String>,
-    /// The client's certificate chain and private key; never shown.
-    pub(crate) identity: Option<(String, String)>,
-}
-
-impl TlsFiles {
-    /// The authorities and the client certificate, for a client.
-    pub(crate) fn read(&self) -> Result<(Option<TrustRoots>, Option<Identity>), TlsError> {
-        let roots = self
-            .ca
-            .as_ref()
-            .map(|ca| TrustRoots::from_pem(ca.as_bytes()));
-        let identity = self.identity.as_ref();
-        let identity =
-            identity.map(|(chain, key)| Identity::from_pem(chain.as_bytes(), key.as_bytes()));
-        Ok((roots.transpose()?, identity.transpose()?))
-    }
-}
-
-impl fmt::Debug for TlsFiles {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TlsFiles")
-            .field("own_ca", &self.ca.is_some())
-            .field("client_certificate", &self.identity.is_some())
-            .finish()
-    }
-}
-
 /// A SASL mechanism for Kafka.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KafkaSasl {
@@ -493,14 +460,7 @@ impl GatewayConfig {
                     .to_owned(),
             ));
         }
-        let redis_tls = tls_files(REDIS_TLS, &value, &read)?;
-        if !redis_url.starts_with("rediss")
-            && let Some((source, _)) = REDIS_TLS.iter().find_map(|flag| value(flag))
-        {
-            return Err(ConfigError::Invalid(format!(
-                "`{source}` only applies to a Redis server with TLS; start its URL with rediss://"
-            )));
-        }
+        let redis_tls = redis_tls_files(&redis_url, &value, &read)?;
         let prefix = value("--redis-prefix").map_or_else(|| "rda:".to_owned(), |(_, p)| p);
         if prefix.contains(['{', '}']) {
             return Err(ConfigError::Invalid(
@@ -834,46 +794,6 @@ const KAFKA_TLS: [&str; 3] = ["--kafka-ca-file", "--kafka-cert-file", "--kafka-k
 
 /// The same for the NATS broker.
 const NATS_TLS: [&str; 3] = ["--nats-ca-file", "--nats-cert-file", "--nats-key-file"];
-
-/// The same for the Redis server.
-const REDIS_TLS: [&str; 3] = ["--redis-ca-file", "--redis-cert-file", "--redis-key-file"];
-
-/// Reads the files that `flags` (authorities, certificate, key) name and checks
-/// them.
-fn tls_files(
-    flags: [&str; 3],
-    value: &dyn Fn(&str) -> Option<(String, String)>,
-    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
-) -> Result<TlsFiles, ConfigError> {
-    let [_, cert_flag, key_flag] = flags;
-    let [ca, cert, key] = flags.map(value);
-    let invalid = |source: &str, error: TlsError| {
-        ConfigError::Invalid(format!("the file named by `{source}`: {error}"))
-    };
-    let ca = match ca {
-        Some((source, path)) => {
-            let pem = read(&source, &path)?;
-            TrustRoots::from_pem(pem.as_bytes()).map_err(|error| invalid(&source, error))?;
-            Some(pem)
-        }
-        None => None,
-    };
-    let identity = match (cert, key) {
-        (None, None) => None,
-        (Some(cert), Some(key)) => {
-            let (chain, private) = (read(&cert.0, &cert.1)?, read(&key.0, &key.1)?);
-            Identity::from_pem(chain.as_bytes(), private.as_bytes())
-                .map_err(|error| invalid(&format!("{}` / `{}", cert.0, key.0), error))?;
-            Some((chain, private))
-        }
-        (Some((source, _)), None) | (None, Some((source, _))) => {
-            return Err(ConfigError::Invalid(format!(
-                "`{source}` needs its pair; set both `{cert_flag}` and `{key_flag}`"
-            )));
-        }
-    };
-    Ok(TlsFiles { ca, identity })
-}
 
 /// The Kafka broker of the URL `rest` (after `kafka://` or `kafka+tls://`):
 /// `[user:password@]host:port[,host:port...]`.

@@ -479,6 +479,23 @@ fn rest(args: &[String]) -> u8 {
     code
 }
 
+/// Connects to the Redis server at `url`; the message of a failure otherwise.
+async fn redis_store(url: &str, prefix: &str, tls: &tls::TlsFiles) -> Result<RedisStore, String> {
+    let (roots, identity) = tls
+        .read()
+        .map_err(|error| format!("cannot use TLS for Redis: {error}"))?;
+    let mut store = RedisStore::builder(url).prefix(prefix);
+    if let Some(roots) = roots {
+        store = store.tls_roots(roots);
+    }
+    if let Some(identity) = identity {
+        store = store.tls_identity(identity);
+    }
+    // The error never holds the URL, so never its password.
+    let store = store.connect().await;
+    store.map_err(|error| format!("cannot connect to Redis: {error}"))
+}
+
 /// Serves until a shutdown signal, then drains. The proxy's counters are
 /// forwarded to `metrics`, if set (the OTLP export).
 async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
@@ -514,11 +531,7 @@ async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
     );
     let proxy = proxy.with_metrics(Metrics::new(metrics));
     let proxy = match &config.shared {
-        Some(shared) => match RedisStore::builder(&shared.url)
-            .prefix(&shared.prefix)
-            .connect()
-            .await
-        {
+        Some(shared) => match redis_store(&shared.url, &shared.prefix, &shared.tls).await {
             Ok(store) => {
                 tracing::info!(counter = %shared.name, "sharing the invalid request count in Redis");
                 let proxy = match config.cluster {
@@ -534,8 +547,7 @@ async fn run(config: RestConfig, metrics: Option<Arc<dyn MetricsSink>>) -> u8 {
                 proxy.with_shared_counters(Arc::new(RedisSharedCounters::new(store, &shared.name)))
             }
             Err(error) => {
-                // The error never holds the URL, so never its password.
-                tracing::error!(%error, "cannot connect to Redis for the shared counter");
+                tracing::error!("{error}");
                 return EXIT_FAILED;
             }
         },

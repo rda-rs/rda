@@ -7,10 +7,13 @@
 //! certificate that CA issued during the handshake; the gateway proxy
 //! lets health checks and metric scrapes in without one and requires it
 //! for `/snapshot/{partition}` only.
+//!
+//! [`TlsFiles`] are the certificates of the other direction: what the proxy
+//! trusts and shows when it connects to Redis or to a broker.
 
 use std::fmt;
 
-use rda_rt::tls::{ClientCertificates, Identity, TrustRoots};
+use rda_rt::tls::{ClientCertificates, Identity, TlsError, TrustRoots};
 use tokio_rustls::TlsAcceptor;
 
 use crate::config::ConfigError;
@@ -84,7 +87,7 @@ pub(crate) fn load(
             )));
         }
     };
-    let invalid = |source: &str, error: rda_rt::tls::TlsError| {
+    let invalid = |source: &str, error: TlsError| {
         let cause = std::error::Error::source(&error)
             .map(|cause| format!(" ({cause})"))
             .unwrap_or_default();
@@ -113,6 +116,97 @@ pub(crate) fn load(
         acceptor,
         client_ca: roots.is_some(),
     }))
+}
+
+/// The PEM texts for TLS connections to a server, already checked.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct TlsFiles {
+    /// The authorities; the operating system's when `None`.
+    pub(crate) ca: Option<String>,
+    /// The client's certificate chain and private key; never shown.
+    pub(crate) identity: Option<(String, String)>,
+}
+
+impl TlsFiles {
+    /// The authorities and the client certificate, for a client.
+    pub(crate) fn read(&self) -> Result<(Option<TrustRoots>, Option<Identity>), TlsError> {
+        let roots = self
+            .ca
+            .as_ref()
+            .map(|ca| TrustRoots::from_pem(ca.as_bytes()));
+        let identity = self.identity.as_ref();
+        let identity =
+            identity.map(|(chain, key)| Identity::from_pem(chain.as_bytes(), key.as_bytes()));
+        Ok((roots.transpose()?, identity.transpose()?))
+    }
+}
+
+impl fmt::Debug for TlsFiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsFiles")
+            .field("own_ca", &self.ca.is_some())
+            .field("client_certificate", &self.identity.is_some())
+            .finish()
+    }
+}
+
+/// The options for the TLS connection to Redis: authorities, certificate, key.
+pub(crate) const REDIS_FLAGS: [&str; 3] =
+    ["--redis-ca-file", "--redis-cert-file", "--redis-key-file"];
+
+/// The files for the Redis server at `url`, which must use TLS when one is
+/// given.
+pub(crate) fn redis_tls_files(
+    url: &str,
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
+) -> Result<TlsFiles, ConfigError> {
+    let with_tls = url
+        .get(..6)
+        .is_some_and(|start| start.eq_ignore_ascii_case("rediss"));
+    if !with_tls && let Some((source, _)) = REDIS_FLAGS.iter().find_map(|flag| value(flag)) {
+        return Err(ConfigError::Invalid(format!(
+            "`{source}` only applies to a Redis server with TLS; start its URL with rediss://"
+        )));
+    }
+    tls_files(REDIS_FLAGS, value, read)
+}
+
+/// Reads the files that `flags` (authorities, certificate, key) name and checks
+/// them.
+pub(crate) fn tls_files(
+    flags: [&str; 3],
+    value: &dyn Fn(&str) -> Option<(String, String)>,
+    read: &dyn Fn(&str, &str) -> Result<String, ConfigError>,
+) -> Result<TlsFiles, ConfigError> {
+    let [_, cert_flag, key_flag] = flags;
+    let [ca, cert, key] = flags.map(value);
+    let invalid = |source: &str, error: TlsError| {
+        ConfigError::Invalid(format!("the file named by `{source}`: {error}"))
+    };
+    let ca = match ca {
+        Some((source, path)) => {
+            let pem = read(&source, &path)?;
+            TrustRoots::from_pem(pem.as_bytes()).map_err(|error| invalid(&source, error))?;
+            Some(pem)
+        }
+        None => None,
+    };
+    let identity = match (cert, key) {
+        (None, None) => None,
+        (Some(cert), Some(key)) => {
+            let (chain, private) = (read(&cert.0, &cert.1)?, read(&key.0, &key.1)?);
+            Identity::from_pem(chain.as_bytes(), private.as_bytes())
+                .map_err(|error| invalid(&format!("{}` / `{}", cert.0, key.0), error))?;
+            Some((chain, private))
+        }
+        (Some((source, _)), None) | (None, Some((source, _))) => {
+            return Err(ConfigError::Invalid(format!(
+                "`{source}` needs its pair; set both `{cert_flag}` and `{key_flag}`"
+            )));
+        }
+    };
+    Ok(TlsFiles { ca, identity })
 }
 
 #[cfg(test)]

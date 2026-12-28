@@ -16,7 +16,7 @@ use rda_http::ratelimit::{DEFAULT_GLOBAL_PER_SECOND, INVALID_REQUEST_LIMIT};
 use rda_model::secret::{TOKEN_VARIABLES, Token};
 
 use crate::cluster::Unavailable;
-use crate::tls::{ClientCa, ServerTls};
+use crate::tls::{ClientCa, REDIS_FLAGS, ServerTls, TlsFiles, redis_tls_files};
 
 /// The most bot tokens one proxy forwards for: far more than one IP
 /// address serves well, but a wrong file must not start a limiter for every
@@ -96,6 +96,21 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
         "File with the Redis URL, when it holds a password (instead of --redis)",
     ),
     (
+        "--redis-ca-file",
+        "RDA_PROXY_REDIS_CA_FILE",
+        "PEM certificates of the only authorities trusted for a rediss:// server [default: the operating system's]",
+    ),
+    (
+        "--redis-cert-file",
+        "RDA_PROXY_REDIS_CERT_FILE",
+        "PEM client certificate chain shown to a rediss:// server (with --redis-key-file)",
+    ),
+    (
+        "--redis-key-file",
+        "RDA_PROXY_REDIS_KEY_FILE",
+        "PEM private key of --redis-cert-file",
+    ),
+    (
         "--redis-counter",
         "RDA_PROXY_REDIS_COUNTER",
         "Name of the shared counter; one per egress IP address [default: default]",
@@ -153,6 +168,8 @@ pub(crate) struct SharedCounter {
     pub(crate) name: String,
     /// The prefix of the shared keys.
     pub(crate) prefix: String,
+    /// Own certificates for a `rediss://` server.
+    pub(crate) tls: TlsFiles,
 }
 
 impl fmt::Debug for SharedCounter {
@@ -384,8 +401,9 @@ fn shared_counter(
         (Some((_, url)), None) => url,
         (None, Some((source, path))) => read(&source, &path)?,
         (None, None) => {
-            if let Some((source, _)) = value("--redis-counter").or_else(|| value("--redis-prefix"))
-            {
+            let needs_url = ["--redis-counter", "--redis-prefix"];
+            let needs_url = needs_url.iter().chain(&REDIS_FLAGS);
+            if let Some((source, _)) = needs_url.into_iter().find_map(|flag| value(flag)) {
                 return Err(ConfigError::Invalid(format!(
                     "`{source}` needs a Redis URL; set `--redis` or `--redis-file`"
                 )));
@@ -416,7 +434,13 @@ fn shared_counter(
             "`--redis-prefix` must not contain `{` or `}`".to_owned(),
         ));
     }
-    Ok(Some(SharedCounter { url, name, prefix }))
+    let tls = redis_tls_files(&url, value, read)?;
+    Ok(Some(SharedCounter {
+        url,
+        name,
+        prefix,
+        tls,
+    }))
 }
 
 /// The cluster settings from `--cluster-size` and `--redis-unavailable`.
@@ -724,6 +748,34 @@ mod tests {
         let error = load(&[], &[("RDA_TOKEN", "has space")]).unwrap_err();
         assert!(!error.to_string().contains("has space"), "{error}");
         assert!(load(&[], &[]).is_err(), "a token is required");
+    }
+
+    #[test]
+    fn redis_takes_its_own_certificates() {
+        let base = [("RDA_TOKEN", "abc.def")];
+        let files = [
+            "--redis-ca-file",
+            "ca.pem",
+            "--redis-cert-file",
+            "client.pem",
+            "--redis-key-file",
+            "client-key.pem",
+        ];
+        let with = |url: &str| load(&[&["--redis", url], &files[..]].concat(), &base);
+        let tls = with("rediss://h").unwrap().shared.unwrap().tls;
+        assert!(tls.ca.is_some() && tls.identity.is_some());
+        tls.read().unwrap();
+        assert!(with("REDISS+cluster://h:7000").is_ok());
+        // A plain connection would ignore them.
+        let error = with("redis://h").unwrap_err().to_string();
+        assert!(error.contains("--redis-ca-file"), "{error}");
+        let error = load(&files, &base).unwrap_err().to_string();
+        assert!(error.contains("needs a Redis URL"), "{error}");
+        let error = load(
+            &["--redis", "rediss://h", "--redis-key-file", "ca.pem"],
+            &base,
+        );
+        assert!(error.unwrap_err().to_string().contains("needs its pair"));
     }
 
     #[test]

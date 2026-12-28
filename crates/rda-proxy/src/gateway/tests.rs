@@ -61,7 +61,7 @@ fn config_for(url: &str, prefix: &str, gateway_url: &str) -> GatewayConfig {
             total: 1,
         }),
         redis_url: url.to_owned(),
-        redis_tls: super::config::TlsFiles::default(),
+        redis_tls: crate::tls::TlsFiles::default(),
         broker: super::config::BrokerChoice::Redis,
         prefix: prefix.to_owned(),
         partitions: 4,

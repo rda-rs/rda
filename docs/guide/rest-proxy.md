@@ -38,6 +38,8 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--shutdown-grace` | `RDA_PROXY_SHUTDOWN_GRACE` | 30 seconds |
 | `--redis` | `RDA_PROXY_REDIS_URL` | none: the invalid request count is not shared |
 | `--redis-file` | `RDA_PROXY_REDIS_URL_FILE` | none (a file with the Redis URL, for one with a password) |
+| `--redis-ca-file` | `RDA_PROXY_REDIS_CA_FILE` | the authorities the operating system trusts (for `rediss://`) |
+| `--redis-cert-file`, `--redis-key-file` | `RDA_PROXY_REDIS_CERT_FILE`, `RDA_PROXY_REDIS_KEY_FILE` | none (a certificate for a Redis server that asks for one) |
 | `--redis-counter` | `RDA_PROXY_REDIS_COUNTER` | `default` |
 | `--redis-prefix` | `RDA_PROXY_REDIS_PREFIX` | `rda:` |
 | `--cluster-size` | `RDA_PROXY_CLUSTER_SIZE` | none: buckets and the global limit stay in this proxy |

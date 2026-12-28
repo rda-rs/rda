@@ -364,6 +364,9 @@ need none of it.
 
 ### Added
 
+- **`rda-proxy rest` connects to a Redis server with certificates of its own**:
+  `--redis-ca-file`, `--redis-cert-file` and `--redis-key-file`, as
+  `rda-proxy gateway` does.
 - **Signed requests for the tests of an HTTP endpoint**:
   `rda_test::signed::RequestSigner` signs a body as Discord does. Build the
   `HttpBot` or `WebhookEvents` with its `public_key()` and send the `headers`
