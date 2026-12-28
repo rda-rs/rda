@@ -311,3 +311,94 @@ async fn a_wait_takes_no_click_before_its_user_filter_is_set() {
     settle().await;
     assert_eq!(*clicked_by.lock().unwrap(), Some(42));
 }
+
+type Log = Arc<Mutex<Vec<String>>>;
+
+fn note(log: &Log, text: impl Into<String>) {
+    log.lock().unwrap().push(text.into());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_idle_time_of_clicks_runs_on_in_a_select_loop() {
+    let log = Log::default();
+    let setup = setup({
+        let log = Arc::clone(&log);
+        move |router: Router| {
+            router.command("ask", move |interaction: IncomingInteraction| {
+                let log = Arc::clone(&log);
+                async move {
+                    let ctx = Ctx::new(interaction)?;
+                    let clock = RealClock::new();
+                    let mut clicks = ctx
+                        .collect_components("ask-yes")
+                        .idle(Duration::from_secs(10))
+                        .stream()?;
+                    loop {
+                        tokio::select! {
+                            biased;
+                            click = clicks.next() => {
+                                if click.is_none() {
+                                    break;
+                                }
+                                note(&log, "click");
+                            }
+                            () = clock.sleep(Duration::from_secs(4)) => note(&log, "tick"),
+                        }
+                    }
+                    note(&log, format!("{:?}", clicks.end_reason()));
+                    Ok(())
+                }
+            })
+        }
+    });
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "ask"));
+    settle().await;
+    setup.worker.accept(click(&*clock, 12, 42, "ask-yes"));
+    clock.sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["click", "tick", "tick", "Some(Idle)"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_click_that_came_while_the_handler_was_busy_is_given() {
+    let log = Log::default();
+    let setup = setup({
+        let log = Arc::clone(&log);
+        move |router: Router| {
+            router.command("ask", move |interaction: IncomingInteraction| {
+                let log = Arc::clone(&log);
+                async move {
+                    let ctx = Ctx::new(interaction)?;
+                    let clock = RealClock::new();
+                    let mut clicks = ctx
+                        .collect_components("ask-yes")
+                        .idle(Duration::from_secs(10))
+                        .stream()?;
+                    // Longer than the idle time.
+                    clock.sleep(Duration::from_secs(15)).await;
+                    let first = clicks.next().await.is_some();
+                    let given = clock.mono();
+                    let second = clicks.next().await.is_some();
+                    note(&log, format!("given: {first}, {second}"));
+                    let waited = clock.mono().saturating_duration_since(given);
+                    note(&log, format!("{:?}", clicks.end_reason()));
+                    note(&log, format!("after {} s", waited.as_secs()));
+                    Ok(())
+                }
+            })
+        }
+    });
+    let clock = Arc::clone(&setup.clock);
+    setup.worker.accept(command(&*clock, 8, "ask"));
+    // The idle time is over, but the handler has not looked yet.
+    clock.sleep(Duration::from_secs(12)).await;
+    setup.worker.accept(click(&*clock, 12, 42, "ask-yes"));
+    clock.sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["given: true, false", "Some(Idle)", "after 10 s"]
+    );
+}

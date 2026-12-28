@@ -581,6 +581,27 @@ async fn the_buttons_go_away_when_nobody_clicks() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_time_for_a_click_starts_when_the_page_is_shown() {
+    let (setup, ended) = paginate_setup(|| {
+        Paginator::lazy(3, |index| async move {
+            if index > 0 {
+                RealClock::new().sleep(Duration::from_millis(1500)).await;
+            }
+            Ok(format!("entry {index}"))
+        })
+        .timeout(Duration::from_secs(2))
+    });
+    setup.run();
+    settle().await;
+    setup.click(11, INVOKER, "rda:page:8:next");
+    RealClock::new().sleep(Duration::from_secs(3)).await;
+    assert!(setup.answer(11).contains("entry 1"));
+    assert!(ended.lock().unwrap().is_none(), "still running");
+    RealClock::new().sleep(Duration::from_secs(1)).await;
+    assert!(matches!(*ended.lock().unwrap(), Some(Ok(()))));
+}
+
+#[tokio::test(start_paused = true)]
 async fn only_the_invoker_turns_the_pages() {
     let (setup, _) = paginate_setup(three_pages);
     setup.run();

@@ -953,6 +953,9 @@ async fn next_step(
     clicks: &mut ComponentStream,
     forms: Option<&mut Subscription<IncomingInteraction>>,
 ) -> Option<Step> {
+    // The user has the whole time for each page, however long it took to
+    // show it, and a form counts like a click.
+    clicks.restart_idle();
     let Some(forms) = forms else {
         return clicks.next().await.map(Step::Click);
     };

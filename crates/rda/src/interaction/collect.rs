@@ -559,8 +559,10 @@ impl CollectComponents {
         self
     }
 
-    /// Ends when no click came for `idle`; the time restarts on every
-    /// click.
+    /// Ends when no click came for `idle`, counted from the start of the
+    /// wait (the `.await` or [`stream`](Self::stream)) and again from each
+    /// click taken from it ([`ComponentStream::next`] tells what that means
+    /// for a slow handler).
     pub fn idle(mut self, idle: Duration) -> Self {
         self.idle = Some(idle);
         self
@@ -629,6 +631,8 @@ pub struct ComponentStream {
     clock: Arc<dyn Clock>,
     deadline: Mono,
     idle: Option<Duration>,
+    /// When the idle time is over, unless a click comes before.
+    idle_end: Option<Mono>,
     left: u32,
     taker: Taker,
     run: Option<Run>,
@@ -668,6 +672,7 @@ impl ComponentStream {
             deadline: now.saturating_add(crate::waiting::capped(left)),
             clock,
             idle,
+            idle_end: idle.map(|idle| now.saturating_add(idle)),
             left: max,
             taker,
             run,
@@ -723,20 +728,28 @@ impl ComponentStream {
         }
     }
 
+    /// Starts the idle time again, as a click does.
+    pub(crate) fn restart_idle(&mut self) {
+        let now = self.clock.mono();
+        self.idle_end = self.idle.map(|idle| now.saturating_add(idle));
+    }
+
     /// The next click, or `None` once the collection ended (see
     /// [`end_reason`](Self::end_reason)); later calls give `None` too.
+    ///
+    /// The [`idle`](CollectComponents::idle) time starts again when this
+    /// gives a click, not when it is called, so it also runs out in a
+    /// `select!` that calls `next` again and again. What the handler does
+    /// between two calls counts. A click that came meanwhile is given all
+    /// the same, even when the time is over by then.
     pub async fn next(&mut self) -> Option<ComponentCtx> {
         loop {
             let clock = &self.clock;
-            let idle_time = self.idle;
-            let deadline = self.deadline;
-            let subscription = self.subscription.as_mut()?;
-            let idle = async {
-                match idle_time {
-                    Some(idle) => clock.sleep(idle).await,
-                    None => std::future::pending().await,
-                }
+            let (end, reason) = match self.idle_end {
+                Some(idle_end) if idle_end < self.deadline => (idle_end, EndReason::Idle),
+                _ => (self.deadline, EndReason::Timeout),
             };
+            let subscription = self.subscription.as_mut()?;
             let run = self.run.as_ref();
             let superseded = async {
                 match run {
@@ -751,8 +764,7 @@ impl ComponentStream {
                     // handlers.
                     biased;
                     item = subscription.next() => Next::Item(item),
-                    () = clock.sleep_until(deadline) => Next::Ended(EndReason::Timeout),
-                    () = idle => Next::Ended(EndReason::Idle),
+                    () = clock.sleep_until(end) => Next::Ended(reason),
                     () = superseded => Next::Ended(EndReason::Timeout),
                 }
             })
@@ -769,6 +781,7 @@ impl ComponentStream {
                     return None;
                 }
             };
+            self.restart_idle();
             self.taker.hand_over(&mut interaction);
             self.left = self.left.saturating_sub(1);
             if self.left == 0 {

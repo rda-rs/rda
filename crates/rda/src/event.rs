@@ -3551,7 +3551,9 @@ impl<E> Collect<E> {
         self
     }
 
-    /// Stops when no matching event came for `idle`.
+    /// Stops when no matching event came for `idle`, counted from the call
+    /// that started the collection and again from each event taken from it
+    /// ([`CollectStream::next`] tells what that means for a slow handler).
     pub fn idle(mut self, idle: Duration) -> Self {
         self.idle = Some(idle);
         self
@@ -3603,6 +3605,7 @@ impl<E: Send + 'static> Collect<E> {
             clock,
             deadline,
             idle: self.idle,
+            idle_end: self.idle.map(|idle| started.saturating_add(idle)),
             left: self.max.unwrap_or(usize::MAX),
             overflowed,
         };
@@ -3650,6 +3653,8 @@ pub struct CollectStream<E> {
     clock: Arc<dyn Clock>,
     deadline: BoxFuture<'static, ()>,
     idle: Option<Duration>,
+    /// When the idle time is over, unless an event comes before.
+    idle_end: Option<rda_base::time::Mono>,
     left: usize,
     overflowed: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -3658,13 +3663,19 @@ impl<E> CollectStream<E> {
     /// The next matching event, or `None` once the collection reached its
     /// maximum, its timeout or an idle gap, or overflowed; later calls
     /// give `None` too.
+    ///
+    /// The [`idle`](Collect::idle) time starts again when this gives an
+    /// event, not when it is called, so it also runs out in a `select!`
+    /// that calls `next` again and again. What the handler does between two
+    /// calls counts. An event that came meanwhile is given all the same,
+    /// even when the time is over by then.
     pub async fn next(&mut self) -> Option<E> {
         let clock = &self.clock;
-        let idle_time = self.idle;
+        let idle_end = self.idle_end;
         let receiver = self.receiver.as_mut()?;
         let idle = async {
-            match idle_time {
-                Some(idle) => clock.sleep(idle).await,
+            match idle_end {
+                Some(end) => clock.sleep_until(end).await,
                 None => std::future::pending().await,
             }
         };
@@ -3682,6 +3693,8 @@ impl<E> CollectStream<E> {
         .await;
         match event {
             Some(_) => {
+                let now = self.clock.mono();
+                self.idle_end = self.idle.map(|idle| now.saturating_add(idle));
                 self.left -= 1;
                 if self.left == 0 {
                     self.finish();
@@ -4368,6 +4381,67 @@ mod tests {
         let events = collection.await.unwrap();
         assert!(events.is_empty());
         assert_eq!(clock.mono(), started, "no further wait at the `.await`");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_idle_time_of_a_collection_runs_on_in_a_select_loop() {
+        let (states, clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let (http, outgoing) = (test_http(), Chain::default());
+        let mut stream = collect(&states, |_: &AnyEvent| true)
+            .idle(Duration::from_secs(10))
+            .stream()
+            .unwrap();
+        let started = clock.mono();
+        let (mut events, mut ticks) = (0, 0);
+        loop {
+            tokio::select! {
+                biased;
+                event = stream.next() => match event {
+                    Some(_) => events += 1,
+                    None => break,
+                },
+                () = clock.sleep(Duration::from_secs(4)) => {
+                    ticks += 1;
+                    assert!(ticks < 10, "the idle time never runs out");
+                    if ticks == 2 {
+                        waiters.feed(&guild_delete(0, 1), false, &http, &outgoing);
+                    }
+                }
+            }
+        }
+        // The event came after 8 seconds.
+        assert_eq!((events, ticks), (1, 4));
+        let took = clock.mono().saturating_duration_since(started);
+        assert_eq!(took.as_secs(), 18);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_event_that_came_while_the_handler_was_busy_is_given() {
+        let (states, clock) = waiting_states();
+        let waiters = states.get::<EventWaiters>().unwrap();
+        let (http, outgoing) = (test_http(), Chain::default());
+        let mut stream = collect(&states, |_: &AnyEvent| true)
+            .idle(Duration::from_secs(10))
+            .stream()
+            .unwrap();
+        clock.advance(Duration::from_secs(12)).await;
+        waiters.feed(&guild_delete(0, 1), false, &http, &outgoing);
+        clock.advance(Duration::from_secs(3)).await;
+        assert!(stream.next().await.is_some(), "the idle time is over");
+        let given = clock.mono();
+        assert!(stream.next().await.is_none());
+        let waited = clock.mono().saturating_duration_since(given);
+        assert_eq!(waited.as_secs(), 10, "counted from the event");
+
+        let mut stream = collect(&states, |_: &AnyEvent| true)
+            .idle(Duration::from_secs(10))
+            .stream()
+            .unwrap();
+        clock.advance(Duration::from_secs(12)).await;
+        let called = clock.mono();
+        assert!(stream.next().await.is_none());
+        assert_eq!(clock.mono(), called, "nothing came, and the time is over");
     }
 
     #[cfg(feature = "cache")]
