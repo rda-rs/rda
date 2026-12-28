@@ -379,6 +379,9 @@ fn the_community_template_has_one_file_per_feature() {
     assert!(manifest.contains("\"local-store\""), "{manifest}");
     let readme = file(&files, "README.md");
     assert!(readme.contains("Server Members and Message Content"));
+    // It says who sees which command.
+    assert!(readme.contains("`/server-log` only as administrators"));
+    assert!(file(&files, "src/server_log.rs").contains("default_permissions = ADMINISTRATOR"));
     // Discord sends audit log entries only to bots with this permission.
     assert!(file(&files, "src/server_log.rs").contains("bot_permissions = VIEW_AUDIT_LOG"));
 }

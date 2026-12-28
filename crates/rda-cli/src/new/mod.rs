@@ -270,7 +270,8 @@ fn try_it(template: Template) -> &'static str {
              Developer Portal; the bot does not start without them. Then set the features up \
              with `/welcome`, `/server-log`, `/starboard` and `/ticket-panel`, and start a \
              giveaway with `/giveaway start`. Members see these commands only with the Manage \
-             Server permission. Each feature is one file in `src`: change it as you like, or \
+             Server permission, and `/server-log` only as administrators: it shows messages \
+             of every channel. Each feature is one file in `src`: change it as you like, or \
              delete it together with its two lines in `src/main.rs`."
         }
         Template::Music => {
