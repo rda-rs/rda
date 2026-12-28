@@ -513,6 +513,40 @@ fn the_bots_membership_gives_its_permissions_and_follows_member_updates() {
 }
 
 #[test]
+fn a_user_update_changes_the_bots_cached_user() {
+    let update = |name: &str| {
+        event(
+            EventKind::UserUpdate,
+            &format!(
+                r#"{{"id":"{BOT}","username":"{name}","discriminator":"0","global_name":null,"avatar":null}}"#
+            ),
+        )
+    };
+    let cache = bot_cache();
+    cache.apply(&update("renamed"));
+    let member = cache.current_member(guild_id()).unwrap();
+    assert_eq!(&*member.user().username, "renamed");
+
+    // The member update that tells the same change still has the old user.
+    let update_member = event(
+        EventKind::GuildMemberUpdate,
+        &format!(
+            r#"{{"guild_id":"{GUILD}","roles":[],"user":{{"id":"{BOT}","username":"again","discriminator":"0","global_name":null,"avatar":null}},"nick":null,"avatar":null,"premium_since":null,"pending":false,"deaf":false,"mute":false,"flags":0}}"#
+        ),
+    );
+    cache.apply(&update("again"));
+    let Some(OldValue::Member(old)) = cache.old_value(&update_member, None) else {
+        panic!("expected the old member");
+    };
+    assert_eq!(&*old.user().username, "renamed");
+
+    // A user no cached membership uses is not added.
+    let empty = Cache::new();
+    empty.apply(&update("renamed"));
+    assert_eq!(empty.user_count(), 0);
+}
+
+#[test]
 fn a_member_update_keeps_the_fields_it_leaves_out() {
     let cache = bot_cache();
     let user = format!(

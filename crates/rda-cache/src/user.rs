@@ -172,15 +172,30 @@ pub(crate) fn merge_presence_user(
     Some((current, merged))
 }
 
+/// Makes `user`, a full user, the cached one, if there is one. Nothing is
+/// written when nothing changed; returns the user before and after when
+/// something did.
+pub(crate) fn replace_known(users: &Users, user: &User) -> Option<(Arc<User>, Arc<User>)> {
+    let users = users.pin();
+    let entry = users.get(&user.id)?;
+    let before = entry.user.load_full();
+    if *before == *user {
+        return None;
+    }
+    let after = Arc::new(user.clone());
+    entry.user.store(Arc::clone(&after));
+    Some((before, after))
+}
+
 /// How many changes [`Renames`] remembers.
 const RENAMES: usize = 256;
 
-/// The latest changes of users that presence updates brought. Discord sends
-/// a change of a user's name or avatar as a presence update and as a member
-/// update for each guild; when the presence comes first, the member update
-/// finds the new user in the cache already, and this has the one it
-/// replaced. The oldest are dropped, so a bot that gets no member updates
-/// keeps a bounded number.
+/// The latest changes of users that presence updates, and `USER_UPDATE` for
+/// the bot, brought. Discord sends a change of a user's name or avatar as a
+/// presence update and as a member update for each guild; when the presence
+/// comes first, the member update finds the new user in the cache already,
+/// and this has the one it replaced. The oldest are dropped, so a bot that
+/// gets no member updates keeps a bounded number.
 #[derive(Debug, Default)]
 pub(crate) struct Renames(parking_lot::Mutex<VecDeque<Rename>>);
 

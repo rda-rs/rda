@@ -391,6 +391,14 @@ impl Cache {
                     self.with_guild(guild, |cache| self.store_presence(cache, presence));
                 }
             }
+            // discord: developers/events/gateway-events.mdx, "User Update":
+            // always the bot's own user. A member update may tell the same
+            // change, before or after this.
+            DispatchEvent::UserUpdate(bot) => {
+                if let Some((before, after)) = user::replace_known(&self.users, bot) {
+                    self.renames.remember(before, after);
+                }
+            }
             DispatchEvent::GuildBanAdd(ban) => self.with_guild(ban.guild_id, |cache| {
                 if self.policy.bans {
                     cache
