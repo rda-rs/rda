@@ -107,9 +107,9 @@ impl Surroundings {
 
 impl Handlers {
     /// Makes `handler` hear of the errors of the handlers of `scope` and
-    /// what is inside it; `None` is the bot. A second one replaces it.
-    pub(crate) fn set_on_failure(&mut self, scope: Option<usize>, handler: OnFailure) {
-        self.failures.insert(scope, handler);
+    /// what is inside it; `None` is the bot. A second one replaces it: `true`.
+    pub(crate) fn set_on_failure(&mut self, scope: Option<usize>, handler: OnFailure) -> bool {
+        self.failures.insert(scope, handler).is_some()
     }
 
     /// Works out what applies to each plugin's handlers, now that every
@@ -134,8 +134,8 @@ impl Handlers {
 }
 
 /// An error of an event handler, for
-/// [`ClientBuilder::on_event_failure`](crate::client::ClientBuilder::on_event_failure)
-/// and [`App::on_event_failure`](crate::plugin::App::on_event_failure).
+/// [`ClientBuilder::on_event_error`](crate::client::ClientBuilder::on_event_error)
+/// and [`App::on_event_error`](crate::plugin::App::on_event_error).
 ///
 /// The handler may have returned the error, panicked or run longer than its
 /// [limit](crate::client::ClientBuilder::event_handler_timeout); the last

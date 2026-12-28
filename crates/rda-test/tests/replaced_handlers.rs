@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use rda::client::{Client, ClientBuilder};
+use rda::event::EventErrorCtx;
 use rda::interaction::router::ErrorCtx;
 use rda_model::secret::Token;
 use tracing::field::{Field, Visit};
@@ -53,9 +54,13 @@ async fn default_answer(ctx: ErrorCtx) -> rda::Result {
     Ok(())
 }
 
+async fn ignore(_: EventErrorCtx) -> rda::Result {
+    Ok(())
+}
+
 #[test]
 fn a_replaced_error_handler_is_reported() {
-    let one = warnings(|client| client.on_error(default_answer).on_event_error(|_, _| {}));
+    let one = warnings(|client| client.on_error(default_answer).on_event_error(ignore));
     assert!(one.is_empty(), "{one:?}");
 
     let two = warnings(|client| client.on_error(default_answer).on_error(default_answer));
@@ -65,7 +70,7 @@ fn a_replaced_error_handler_is_reported() {
         "{two:?}"
     );
 
-    let events = warnings(|client| client.on_event_error(|_, _| {}).on_event_error(|_, _| {}));
+    let events = warnings(|client| client.on_event_error(ignore).on_event_error(ignore));
     assert_eq!(events.len(), 1, "{events:?}");
     assert!(events[0].contains("`on_event_error`"), "{events:?}");
 }

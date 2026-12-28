@@ -173,7 +173,7 @@ use rda::event::EventErrorCtx;
 
 # let log = ChannelId::new(20).unwrap();
 # Client::from_env()?
-.on_event_failure(move |failed: EventErrorCtx| async move {
+.on_event_error(move |failed: EventErrorCtx| async move {
     let module = failed.plugin().unwrap_or("the bot");
     let text = format!("{} failed in {module}: {}", failed.event(), failed.error());
     log.send(failed.ctx(), text).await?;
@@ -182,7 +182,7 @@ use rda::event::EventErrorCtx;
 ```
 
 With `failed.propagate()` the error is logged as well; with `Ok(())` it is
-dealt with. A [plugin](plugins.md#plugins) can set `app.on_event_failure(..)`
+dealt with. A [plugin](plugins.md#plugins) can set `app.on_event_error(..)`
 for its own handlers, which hears of their errors first.
 
 A common cause is a missing permission: a welcome message in a channel where the

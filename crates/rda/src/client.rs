@@ -83,7 +83,7 @@ use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
 use rda_store::identify::{IdentifyQueue, MemoryIdentifyQueue};
 
-use crate::event::{ClientSignal, Dispatcher, Event, EventErrorHandler, EventFn, Handlers};
+use crate::event::{ClientSignal, Dispatcher, Event, EventFn, Handlers};
 pub use crate::executor::{DEFAULT_HANDLER_TIMEOUT, DEFAULT_MAX_CONCURRENT_HANDLERS};
 use crate::executor::{Executor, ExecutorConfig};
 use crate::health::{Health, HealthMonitor};
@@ -138,7 +138,6 @@ pub struct ClientBuilder {
     /// Who registered what, for the checks of `build`.
     pub(crate) registered: Registered,
     pub(crate) events: Handlers,
-    on_event_error: Option<EventErrorHandler>,
     event_handler_timeout: Duration,
     max_concurrent_handlers: NonZeroUsize,
     max_concurrent_interactions: NonZeroUsize,
@@ -911,44 +910,27 @@ impl ClientBuilder {
         self
     }
 
-    /// Calls `handler` with each error an event handler returns, and the
-    /// event's Discord name, such as `MESSAGE_CREATE`. A handler that
-    /// panics or runs longer than
+    /// Calls `handler` with each error of an event handler, to post it in a
+    /// channel for example: what [`on_error`](Self::on_error) is for commands.
+    /// [`EventErrorCtx`](crate::event::EventErrorCtx) has the error, the event,
+    /// the plugin and the function, the shared values and the REST client. A
+    /// handler that panics or runs longer than
     /// [`event_handler_timeout`](Self::event_handler_timeout) comes as an
     /// error too (the latter as
     /// [`ErrorKind::HandlerTimeout`](crate::error::ErrorKind::HandlerTimeout)).
     ///
     /// Without it they are logged, like the errors of commands: errors made
     /// for a user at INFO, all others at WARN, or on standard error when no
-    /// `tracing` subscriber is installed. With it they are not, so log them
-    /// in `handler` if you want both.
+    /// `tracing` subscriber is installed. With it, an error is dealt with when
+    /// `handler` returns `Ok`; one that it returns, such as with
+    /// [`propagate`](crate::event::EventErrorCtx::propagate), is logged. So is
+    /// a panic of `handler`, with the text of the error it was given.
     ///
-    /// A client has one such handler: a second call replaces the first, and
+    /// A plugin's own [`App::on_event_error`](crate::plugin::App::on_event_error)
+    /// comes first. The next event of the same channel, server or member waits
+    /// for `handler`, which has the time limit of an event handler. A client
+    /// has one such handler: a second call replaces the first, and
     /// [`build`](Self::build) logs a warning.
-    pub fn on_event_error(
-        mut self,
-        handler: impl Fn(&Error, &str) + Send + Sync + 'static,
-    ) -> Self {
-        if self.on_event_error.replace(Arc::new(handler)).is_some() {
-            self.replaced.push("on_event_error");
-        }
-        self
-    }
-
-    /// Calls `handler` with each error of an event handler, like
-    /// [`on_event_error`](Self::on_event_error), but `async` and with more to
-    /// go by: [`EventErrorCtx`](crate::event::EventErrorCtx) tells the event,
-    /// the plugin and the function, and has the shared values and the REST
-    /// client, to post the error in a channel for example.
-    ///
-    /// An error it returns, such as with
-    /// [`propagate`](crate::event::EventErrorCtx::propagate), goes to
-    /// `on_event_error`, or is logged when there is none; with `Ok` the error
-    /// is dealt with and not logged. A plugin's own
-    /// [`App::on_event_failure`](crate::plugin::App::on_event_failure) comes
-    /// first. The next event of the same channel, server or member waits for
-    /// `handler`, which has the time limit of an event handler. A second call
-    /// replaces the handler.
     ///
     /// ```
     /// use rda::event::EventErrorCtx;
@@ -956,7 +938,7 @@ impl ClientBuilder {
     ///
     /// # let builder = Client::builder(Token::new("token").unwrap());
     /// let log = ChannelId::new(20).unwrap();
-    /// let builder = builder.on_event_failure(move |failed: EventErrorCtx| async move {
+    /// let builder = builder.on_event_error(move |failed: EventErrorCtx| async move {
     ///     let module = failed.plugin().unwrap_or("the bot");
     ///     let text = format!("{} failed in {module}: {}", failed.event(), failed.error());
     ///     log.send(failed.ctx(), text).await?;
@@ -965,13 +947,15 @@ impl ClientBuilder {
     /// });
     /// # let _ = builder;
     /// ```
-    pub fn on_event_failure<F, Fut>(mut self, handler: F) -> Self
+    pub fn on_event_error<F, Fut>(mut self, handler: F) -> Self
     where
         F: Fn(crate::event::EventErrorCtx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,
     {
         let handler = crate::event::owned::on_failure(handler);
-        self.events.set_on_failure(None, handler);
+        if self.events.set_on_failure(None, handler) {
+            self.replaced.push("on_event_error");
+        }
         self
     }
 
@@ -2344,7 +2328,6 @@ impl ClientBuilder {
                 events: Arc::new(Dispatcher::new(
                     self.events.clone(),
                     router.states(),
-                    self.on_event_error,
                     self.include_own_messages,
                     router.middleware_chain(),
                     router.middleware_chain(),
@@ -3305,7 +3288,6 @@ impl Client {
             modals: Vec::new(),
             registered: Registered::default(),
             events: Handlers::default(),
-            on_event_error: None,
             event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,
             max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
             max_concurrent_interactions:

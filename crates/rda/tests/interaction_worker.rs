@@ -288,7 +288,7 @@ async fn a_collector_claims_a_click_before_the_handler_sees_it() {
 
     let mut theirs = clicks_of(Some(42), 60);
     worker.accept(frame(&*clock, CLICK));
-    let click = waiting.await.unwrap().expect("the click");
+    let click = theirs.next().await.expect("the click");
     assert_eq!(click.core.custom_id.as_deref(), Some("yes"));
     assert_eq!(click.core.user_id, Some(UserId::new(42).unwrap()));
     assert_eq!(worker.stats().claimed, 1);

@@ -687,7 +687,7 @@ async fn a_failed_event_handler_names_its_plugin() {
         client
             .plugin(failing("levels"))
             .plugin(named("quiet", move |app| {
-                app.on_event_failure(move |_: EventErrorCtx| {
+                app.on_event_error(move |_: EventErrorCtx| {
                     let heard = Arc::clone(&plugin_heard);
                     async move {
                         heard.lock().unwrap().push("quiet deals with it".to_owned());
@@ -697,11 +697,11 @@ async fn a_failed_event_handler_names_its_plugin() {
                 .on(async |_: MessageCreate| -> Result { panic!("no luck either") });
             }))
             .plugin(named("outer", |app| {
-                app.on_event_failure(async |failed: EventErrorCtx| failed.propagate())
+                app.on_event_error(async |failed: EventErrorCtx| failed.propagate())
                     .plugin(failing("inner"));
             }))
             .on(async |_: MessageCreate| -> Result { Err(Error::internal("my own")) })
-            .on_event_failure(move |failed: EventErrorCtx| {
+            .on_event_error(move |failed: EventErrorCtx| {
                 let heard = Arc::clone(&bot_heard);
                 async move {
                     let plugin = failed.plugin().unwrap_or("the bot");
@@ -726,15 +726,19 @@ async fn a_failed_event_handler_names_its_plugin() {
 }
 
 #[rda::test]
-async fn an_error_nobody_deals_with_reaches_on_event_error() {
+async fn a_plugins_error_handler_that_panics_hands_the_first_error_on() {
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
     let sink = Arc::clone(&heard);
     let bot = TestClient::start(|client| {
         client
-            .plugin(failing("levels"))
-            .on_event_failure(async |_: EventErrorCtx| -> Result { panic!("broken too") })
-            .on_event_error(move |error, event| {
-                sink.lock().unwrap().push(format!("{event}: {error}"));
+            .plugin(named("levels", |app| {
+                app.on_event_error(async |_: EventErrorCtx| -> Result { panic!("broken too") })
+                    .on(async |_: MessageCreate| -> Result { Err(Error::internal("no luck")) });
+            }))
+            .on_event_error(move |failed: EventErrorCtx| {
+                let line = format!("{}: {}", failed.event(), failed.error());
+                sink.lock().unwrap().push(line);
+                async { Ok(()) }
             })
     })
     .await;

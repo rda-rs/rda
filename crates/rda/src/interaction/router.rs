@@ -101,7 +101,7 @@ where
 ///
 /// Prefix commands (`#[command(prefix)]`) go through the same chain, so
 /// an error handler may see a use without an interaction:
-/// [`interaction`](Self::interaction) and [`responder`](Self::responder)
+/// [`core`](Self::core) and [`responder`](Self::responder)
 /// are `None` then, and [`message`](Self::message) gives the invoking
 /// message. [`reply`](Self::reply) and
 /// [`reply_default`](Self::reply_default) answer either kind.
@@ -1294,35 +1294,51 @@ impl Router {
     /// When several prefixes match, the longest wins.
     pub fn register_component(mut self, component: impl Component) -> Self {
         let prefix = component.prefix();
-        let settings = component.settings();
         let mut needs = StateNeeds::of(prefix);
         component.needs_states(&mut needs);
         self.needs
             .add(needs, |path| format!("the component `{path}`"));
+        let (settings, scope) = (component.settings(), component.scope());
         self.defer_hints
             .push((DeferTarget::Component(prefix.into()), Some(settings)));
-        let mut route =
-            self.route(move |interaction: IncomingInteraction| component.call(interaction));
-        route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
+        let route = self.routed(settings, scope, move |interaction: IncomingInteraction| {
+            component.call(interaction)
+        });
         self.components.push((prefix.into(), Arc::new(route)));
         self
     }
 
-    /// Registers a routed modal handler (from `#[rda::modal]`): submissions
+    /// Registers a routed form handler (from `#[rda::modal]`): submissions
     /// whose custom ID starts with its template's static prefix reach it.
     pub fn register_modal(mut self, handler: impl ModalHandler) -> Self {
         let prefix = handler.prefix();
-        let settings = handler.settings();
         let mut needs = StateNeeds::of(prefix);
         handler.needs_states(&mut needs);
         self.needs.add(needs, |path| format!("the modal `{path}`"));
+        let (settings, scope) = (handler.settings(), handler.scope());
         self.defer_hints
             .push((DeferTarget::Modal(prefix.into()), Some(settings)));
-        let mut route =
-            self.route(move |interaction: IncomingInteraction| handler.call(interaction));
-        route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
+        let route = self.routed(settings, scope, move |interaction: IncomingInteraction| {
+            handler.call(interaction)
+        });
         self.modals.push((prefix.into(), Arc::new(route)));
         self
+    }
+
+    /// The route of a component or form handler with its own `settings` and
+    /// `scope`.
+    fn routed(
+        &self,
+        settings: ResponseSettings,
+        scope: Scope,
+        handler: impl RouteHandler,
+    ) -> Route {
+        let mut route = self.route(handler);
+        route.settings = Some(Box::new(move |_: &IncomingInteraction| settings));
+        if !scope.is_empty() {
+            route.scopes = Some(Arc::new(move |_: &IncomingInteraction| vec![scope.clone()]));
+        }
+        route
     }
 
     /// Replaces every command definition with `change(definition)`; the

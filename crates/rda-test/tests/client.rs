@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rda::client::Client;
+use rda::event::EventErrorCtx;
 use rda::interaction::command::Command as _;
 use rda::interaction::ctx::Ctx;
 use rda_base::time::{Clock, Wall};
@@ -400,8 +401,9 @@ fn telling_client(
     let errors = tell.clone();
     let builder = Client::builder(Token::new("test.token").unwrap())
         .event_handler_timeout(Duration::from_millis(300))
-        .on_event_error(move |error, event| {
-            let _ = errors.send(format!("{event}: {:?}", error.kind()));
+        .on_event_error(move |failed: EventErrorCtx| {
+            let _ = errors.send(format!("{}: {:?}", failed.event(), failed.error().kind()));
+            async { Ok(()) }
         })
         .dev_guild(GuildId::new(5).unwrap());
     (build(builder, tell).build().unwrap(), told)
@@ -804,8 +806,9 @@ async fn unknown_dispatches_reach_their_handler_and_errors_name_the_event() {
                 Err(rda::Error::internal("handler failed"))
             }
         })
-        .on_event_error(move |_error, name| {
-            let _ = errors.send(format!("error in {name}"));
+        .on_event_error(move |failed: EventErrorCtx| {
+            let _ = errors.send(format!("error in {}", failed.event()));
+            async { Ok(()) }
         })
         .dev_guild(GuildId::new(5).unwrap())
         .build()
@@ -922,8 +925,9 @@ async fn messages_over_the_limit_reach_oversized_handlers_and_streams() {
                 Err(rda::Error::internal("handler failed"))
             }
         })
-        .on_event_error(move |_error, name| {
-            let _ = errors.send(format!("error in {name}"));
+        .on_event_error(move |failed: EventErrorCtx| {
+            let _ = errors.send(format!("error in {}", failed.event()));
+            async { Ok(()) }
         })
         .listen::<MessageCreate>()
         .dev_guild(GuildId::new(5).unwrap())
@@ -1430,8 +1434,9 @@ async fn event_middleware_run_in_order_and_can_stop_an_event() {
                 Ok(())
             }
         })
-        .on_event_error(move |_error, name| {
-            let _ = errors.send(format!("error in {name}"));
+        .on_event_error(move |failed: EventErrorCtx| {
+            let _ = errors.send(format!("error in {}", failed.event()));
+            async { Ok(()) }
         })
         .dev_guild(GuildId::new(5).unwrap())
         .build()

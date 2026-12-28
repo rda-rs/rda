@@ -61,7 +61,7 @@
 //!
 //! | Registered with | Applies to |
 //! |---|---|
-//! | [`App::on_error`]; [`App::on_event_failure`]; [`App::middleware`]; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
+//! | [`App::on_error`]; [`App::on_event_error`]; [`App::middleware`]; [`App::toggleable`] | what this plugin and the plugins it adds register, and the Views and flows opened from there |
 //! | [`App::middleware`] of the point `Interaction` | every interaction of the bot |
 //! | [`App::state`], [`App::jobs`] | the whole bot: one value per type, one name per job |
 //! | [`App::tasks`] | the whole bot; a taken name gets the plugin's in front, and the registry's `on_error` stays with its tasks |
@@ -817,7 +817,7 @@ impl App<'_> {
     /// plugin it adds) registers: what [`on_error`](Self::on_error) is for
     /// commands. An error `handler` returns goes on to the plugin around this
     /// one and then to the bot
-    /// ([`ClientBuilder::on_event_failure`], where the rest is described).
+    /// ([`ClientBuilder::on_event_error`], where the rest is described).
     ///
     /// ```
     /// use rda::event::EventErrorCtx;
@@ -827,7 +827,7 @@ impl App<'_> {
     ///
     /// impl Plugin for Starboard {
     ///     fn build(self, app: &mut App) -> Result {
-    ///         app.on_event_failure(async |failed: EventErrorCtx| {
+    ///         app.on_event_error(async |failed: EventErrorCtx| {
     ///             // Somebody deleted the message meanwhile.
     ///             if failed.error().is_not_found() {
     ///                 return Ok(());
@@ -838,7 +838,7 @@ impl App<'_> {
     ///     }
     /// }
     /// ```
-    pub fn on_event_failure<F, Fut>(&mut self, handler: F) -> &mut Self
+    pub fn on_event_error<F, Fut>(&mut self, handler: F) -> &mut Self
     where
         F: Fn(crate::event::EventErrorCtx) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result> + Send + 'static,

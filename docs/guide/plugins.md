@@ -64,7 +64,7 @@ one into a bot you have.
 
 | Registered with | Applies to |
 |---|---|
-| `app.on_error(..)`, `app.on_event_failure(..)`, `app.middleware(..)`, `app.toggleable(..)` | what this plugin and the plugins it adds register, also the Views and flows opened from there |
+| `app.on_error(..)`, `app.on_event_error(..)`, `app.middleware(..)`, `app.toggleable(..)` | what this plugin and the plugins it adds register, also the Views and flows opened from there |
 | `app.middleware(..)` for the point `Interaction` | every interaction of the bot, since it runs before it is known whose command or button was used |
 | `app.on(..)` | every event of the bot, also in servers where the plugin is off; `app.on_enabled(..)` skips those |
 | `app.state(..)` | the whole bot: there is one value per type, so use types of your own |

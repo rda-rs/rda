@@ -552,9 +552,41 @@ fn event_time(text: &str) -> Option<Timestamp> {
 /// A registered handler, taking every event and running only for its type.
 type Handler = Arc<dyn Fn(&WebhookEvent) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
 
-/// What happens to an error a handler returns (or a panic): the error and
-/// the event type.
-type ErrorHandler = Arc<dyn Fn(&Error, &ApplicationWebhookEventType) + Send + Sync>;
+/// What happens to an error a handler returns (or a panic).
+type ErrorHandler = Arc<dyn Fn(WebhookEventErrorCtx) -> BoxFuture<'static, Result> + Send + Sync>;
+
+/// An error of a webhook event handler, for [`WebhookEvents::on_error`].
+#[derive(Debug)]
+pub struct WebhookEventErrorCtx {
+    error: Error,
+    event: ApplicationWebhookEventType,
+}
+
+impl WebhookEventErrorCtx {
+    /// The error.
+    pub fn error(&self) -> &Error {
+        &self.error
+    }
+
+    /// The type of the event; its `value()` is Discord's name for it.
+    pub fn event(&self) -> &ApplicationWebhookEventType {
+        &self.event
+    }
+
+    /// Hands the error on: it is logged, as without a handler.
+    ///
+    /// # Errors
+    ///
+    /// Always: the error itself.
+    pub fn propagate(self) -> Result {
+        Err(self.error)
+    }
+
+    /// The error, to keep or to hand on with more context.
+    pub fn into_error(self) -> Error {
+        self.error
+    }
+}
 
 /// Receives webhook events and runs their handlers. See the
 /// [module docs](self) for the setup and what happens to each request.
@@ -566,7 +598,7 @@ pub struct WebhookEvents {
     clock: Option<Arc<dyn Clock>>,
     window: Option<Duration>,
     handlers: Vec<Handler>,
-    on_error: ErrorHandler,
+    on_error: Option<ErrorHandler>,
     /// The entitlement streams fed by these events, which an `HttpBot`
     /// gives its REST client.
     #[cfg(feature = "framework")]
@@ -592,9 +624,7 @@ impl WebhookEvents {
             clock: None,
             window: None,
             handlers: Vec::new(),
-            on_error: Arc::new(|error, kind| {
-                tracing::error!(event = kind.value(), %error, "a webhook event handler failed");
-            }),
+            on_error: None,
             #[cfg(feature = "framework")]
             entitlement_streams: Vec::new(),
         }
@@ -673,13 +703,30 @@ impl WebhookEvents {
     }
 
     /// Handles the errors handlers return, the panics of handlers, and
-    /// events whose data has an unexpected shape: `handler` gets the error
-    /// and the event type. Default: an error-level log line.
-    pub fn on_error(
-        mut self,
-        handler: impl Fn(&Error, &ApplicationWebhookEventType) + Send + Sync + 'static,
-    ) -> Self {
-        self.on_error = Arc::new(handler);
+    /// events whose data has an unexpected shape. An error is dealt with when
+    /// `handler` returns `Ok`; one that it returns, such as with
+    /// [`propagate`](WebhookEventErrorCtx::propagate), is logged at the error
+    /// level, as every error is without a handler. A second call replaces the
+    /// handler.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::webhook_events::{WebhookEventErrorCtx, WebhookEvents};
+    ///
+    /// # fn setup(key: rda::crypto::PublicKey) -> WebhookEvents {
+    /// WebhookEvents::new(key).on_error(async |failed: WebhookEventErrorCtx| {
+    ///     eprintln!("{} failed: {}", failed.event().value(), failed.error());
+    ///     Ok(())
+    /// })
+    /// # }
+    /// ```
+    pub fn on_error<F, Fut>(mut self, handler: F) -> Self
+    where
+        F: Fn(WebhookEventErrorCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result> + Send + 'static,
+    {
+        self.on_error = Some(Arc::new(move |failed| Box::pin(handler(failed))));
         self
     }
 
@@ -1035,7 +1082,7 @@ struct Receiver {
     verifier: RequestVerifier,
     refusals: Refusals,
     handlers: Arc<[Handler]>,
-    on_error: ErrorHandler,
+    on_error: Option<ErrorHandler>,
     seen: Mutex<Seen>,
     clock: Arc<dyn Clock>,
     tracker: TaskTracker,
@@ -1089,22 +1136,43 @@ impl Receiver {
             let Some(work) = handler(event) else {
                 continue;
             };
-            let (on_error, kind) = (Arc::clone(&self.on_error), event.kind.clone());
+            let (on_error, kind) = (self.on_error.clone(), event.kind.clone());
             drop(self.tracker.spawn(async move {
-                match CatchPanic(work).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => on_error(&error, &kind),
-                    Err(panic) => on_error(
-                        &Error::internal(format!(
-                            "the handler for {} panicked{panic}",
-                            kind.value()
-                        )),
-                        &kind,
-                    ),
-                }
+                let error = match CatchPanic(work).await {
+                    Ok(Ok(())) => return,
+                    Ok(Err(error)) => error,
+                    Err(panic) => {
+                        Error::internal(format!("the handler for {} panicked{panic}", kind.value()))
+                    }
+                };
+                report(on_error, error, kind).await;
             }));
         }
     }
+}
+
+/// Gives `error` of a handler of `event` to `on_error`; what it does not deal
+/// with is logged.
+async fn report(
+    on_error: Option<ErrorHandler>,
+    mut error: Error,
+    event: ApplicationWebhookEventType,
+) {
+    if let Some(on_error) = on_error {
+        let text = error.to_string();
+        let failed = WebhookEventErrorCtx {
+            error,
+            event: event.clone(),
+        };
+        error = match CatchPanic::call(|| on_error(failed)).await {
+            Ok(Ok(())) => return,
+            Ok(Err(error)) => error,
+            Err(panic) => Error::internal(format!(
+                "the `on_error` handler panicked{panic} while it dealt with: {text}"
+            )),
+        };
+    }
+    tracing::error!(event = event.value(), %error, "a webhook event handler failed");
 }
 
 impl Endpoint for Receiver {

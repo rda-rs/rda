@@ -90,7 +90,10 @@ async fn main() -> Result {
         })
         // What happens to an error an event handler returns. Without this,
         // it is written to the log.
-        .on_event_error(|error, event| println!("{event} handler failed: {error}"))
+        .on_event_error(async |failed: EventErrorCtx| {
+            println!("{} handler failed: {}", failed.event(), failed.error());
+            Ok(())
+        })
         .run()
         .await
 }

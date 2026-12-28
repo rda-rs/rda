@@ -461,6 +461,38 @@ impl HttpBotBuilder {
         self
     }
 
+    /// Gives the bot a durable [`Store`](crate::store::Store), for the
+    /// features that keep state, such as `GuildConfig`, and as a
+    /// `State<Store>` parameter; like `ClientBuilder::store`.
+    ///
+    /// The check for requests sent twice has a store of its own, see
+    /// [`replay_store`](Self::replay_store).
+    ///
+    /// ```
+    /// use rda::http_mode::HttpBot;
+    /// use rda::prelude::*;
+    ///
+    /// # fn setup(key: rda::crypto::PublicKey, store: Store) {
+    /// let bot = HttpBot::builder(key).store(store);
+    /// # }
+    /// ```
+    pub fn store(self, store: crate::store::Store) -> Self {
+        self.state(store)
+    }
+
+    /// Adds a middleware: code that runs around every command, component
+    /// click, form or outgoing reply, depending on its point; like
+    /// `ClientBuilder::middleware`. See the
+    /// [`middleware`](crate::middleware) module. One for events never runs,
+    /// as no events arrive over HTTP.
+    pub fn middleware<I: crate::middleware::Invocation>(
+        mut self,
+        middleware: impl crate::middleware::Middleware<I>,
+    ) -> Self {
+        self.router = self.router.middleware(middleware);
+        self
+    }
+
     /// Gives the resolver chain an external store, such as the cache
     /// projection a gateway proxy writes to Redis; see
     /// [`Router::external_store`]. HTTP mode has no gateway cache, so
@@ -491,7 +523,7 @@ impl HttpBotBuilder {
     }
 
     /// Changes the router directly, for what the builder has no method
-    /// for: middleware, scopes, plain route handlers.
+    /// for: scopes, plain route handlers.
     ///
     /// # Examples
     ///

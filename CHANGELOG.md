@@ -653,9 +653,6 @@ need none of it.
 - `App::requires_state`, `App::requires_cache` and `App::guild_config` say
   what a plugin needs; the client's `build` fails and names the plugin
   otherwise. `ClientBuilder::guild_config` declares the bot's own settings.
-- `on_event_failure` on `ClientBuilder` and `App` hears of the errors of event
-  handlers, `async` and with an `EventErrorCtx` that names the event, the
-  plugin and the function. A plugin's own comes first.
 - The `handler` span of an interaction has a `command` field with the whole
   command, subcommands included.
 - `GuildJoined`: an event for the bot being added to a server. `GuildCreate`

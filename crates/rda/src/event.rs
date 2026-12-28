@@ -98,6 +98,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::Instrument as _;
 
+use crate::context::FromContext;
 use crate::departures::{Note, Told};
 use crate::error::{Error, Result};
 use crate::executor::EventHandler;
@@ -912,6 +913,24 @@ impl MessageReply {
     /// Adds a top-level component; see [`Reply::component`].
     pub fn component(self, component: impl Into<rda_http::builders::component::Component>) -> Self {
         self.with(|reply| reply.component(component))
+    }
+
+    /// Adds a button, next to the one before it; see [`Reply::button`].
+    pub fn button(self, button: rda_http::builders::component::Button) -> Self {
+        self.with(|reply| reply.button(button))
+    }
+
+    /// Adds buttons in a row of their own; see [`Reply::buttons`].
+    pub fn buttons(
+        self,
+        buttons: impl IntoIterator<Item = rda_http::builders::component::Button>,
+    ) -> Self {
+        self.with(|reply| reply.buttons(buttons))
+    }
+
+    /// Adds a select menu; see [`Reply::select`].
+    pub fn select(self, select: rda_http::builders::component::Select) -> Self {
+        self.with(|reply| reply.select(select))
     }
 
     /// Adds every component of `components`, in order; see
@@ -2131,14 +2150,15 @@ impl fmt::Debug for EventCtx {
 }
 
 /// A value an event handler can take after the event: [`EventCtx`],
-/// [`State<T>`] or [`Http`]. Implement it for your own types built from
-/// the context.
+/// [`State<T>`], [`Http`] or a type of your own that implements
+/// [`FromContext`]. Implement this trait only for a value that needs the
+/// [`EventCtx`] itself, such as its shard, or that makes a request.
 #[diagnostic::on_unimplemented(
     message = "an event handler can't take `{Self}`",
     label = "not available in an event handler",
     note = "after the event, a handler takes up to six of `EventCtx`, `State<T>`, `Http`, and with the \
             `cache` feature `Arc<Cache>` and `Resolver`; `Ctx` is only for commands. Implement \
-            `FromEventCtx` for a type of your own"
+            `FromContext` for a type of your own"
 )]
 pub trait FromEventCtx: Sized + Send {
     /// Builds the value for one event.
@@ -2163,36 +2183,15 @@ impl FromEventCtx for EventCtx {
     }
 }
 
-impl<T: Send + Sync + 'static> FromEventCtx for State<T> {
+/// What every context has: [`State<T>`], the REST client, the cache, the
+/// resolver and your own [`FromContext`] types.
+impl<T: FromContext + Send> FromEventCtx for T {
     async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
-        ctx.state()
+        T::from_context(ctx)
     }
 
     fn needs_states(needs: &mut StateNeeds) {
-        needs.state::<T>();
-    }
-}
-
-/// The client's in-memory cache; see the `Extract` impl for commands.
-#[cfg(feature = "cache")]
-impl FromEventCtx for Arc<rda_cache::Cache> {
-    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
-        crate::interaction::ctx::cache_from(&ctx.states)
-    }
-}
-
-/// The resolver chain (cache, external store, REST); the same as
-/// [`EventCtx::resolve`].
-#[cfg(feature = "cache")]
-impl FromEventCtx for crate::resolve::Resolver {
-    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
-        Ok(ctx.resolve())
-    }
-}
-
-impl FromEventCtx for Http {
-    async fn from_event_ctx(ctx: &EventCtx) -> Result<Self> {
-        Ok(ctx.http.clone())
+        <T as FromContext>::needs_states(needs);
     }
 }
 
@@ -2271,9 +2270,6 @@ fn event_in<E: Event>(
 }
 
 type Erased = Arc<dyn Fn(&Envelope, EventCtx) -> Option<BoxFuture<'static, Result>> + Send + Sync>;
-
-/// What happens to an error an event handler returns.
-pub type EventErrorHandler = Arc<dyn Fn(&Error, &str) + Send + Sync>;
 
 /// The registered event handlers, by event kind.
 #[derive(Clone, Default)]
@@ -2406,7 +2402,6 @@ pub(crate) struct Dispatcher {
     handlers: Handlers,
     http: Option<Http>,
     states: States,
-    on_error: Option<EventErrorHandler>,
     own: OwnMessages,
     /// What bounds the handlers of this run; `None` before one starts.
     limits: Option<run::Limits>,
@@ -2437,7 +2432,6 @@ impl Dispatcher {
     pub(crate) fn new(
         handlers: Handlers,
         states: States,
-        on_error: Option<EventErrorHandler>,
         include_own_messages: bool,
         middleware: Chain<point::Event>,
         outgoing: Chain<point::Outgoing>,
@@ -2446,7 +2440,6 @@ impl Dispatcher {
             handlers,
             http: None,
             states,
-            on_error,
             own: OwnMessages {
                 included: include_own_messages,
                 bot: Arc::default(),
@@ -2473,7 +2466,6 @@ impl Dispatcher {
             handlers: self.handlers.clone(),
             http: Some(http),
             states: self.states.clone(),
-            on_error: self.on_error.clone(),
             own: self.own.clone(),
             limits: self.limits.clone(),
             guild_notes: self.guild_notes.clone(),
@@ -2608,7 +2600,6 @@ impl Dispatcher {
             told: None,
             ctx,
             surroundings: self.handlers.surroundings.clone(),
-            on_error: self.on_error.clone(),
         };
         Some(Box::pin(async move {
             for handler in work {
@@ -2838,7 +2829,6 @@ impl Dispatcher {
             told,
             ctx,
             surroundings: self.handlers.surroundings.clone(),
-            on_error: self.on_error.clone(),
         };
         Box::pin(async move {
             for handler in before {
@@ -2913,7 +2903,6 @@ struct Report {
     told: Option<Arc<Told>>,
     ctx: EventCtx,
     surroundings: Surroundings,
-    on_error: Option<EventErrorHandler>,
 }
 
 impl Report {
@@ -2958,8 +2947,7 @@ impl Report {
     }
 
     /// Gives `error` to the plugin of `source`, those around it and the bot,
-    /// until one deals with it. Nobody did: to `on_event_error`, or the log
-    /// when there is none.
+    /// until one deals with it. An error nobody dealt with is logged.
     async fn error(&self, mut error: Error, source: Source) {
         crate::observe::handler_error(&self.ctx.http, &self.name, &error);
         for on_failure in self.surroundings.failures(source) {
@@ -2979,16 +2967,12 @@ impl Report {
                 run::Ended::Returned(Ok(())) => return,
                 run::Ended::Returned(Err(error)) => error,
                 run::Ended::Panicked => Error::internal(format!(
-                    "an `on_event_failure` handler panicked while it dealt with: {text}"
+                    "an `on_event_error` handler panicked while it dealt with: {text}"
                 )),
                 run::Ended::TimedOut | run::Ended::Stopped => Error::internal(format!(
-                    "an `on_event_failure` handler did not end while it dealt with: {text}"
+                    "an `on_event_error` handler did not end while it dealt with: {text}"
                 )),
             };
-        }
-        if let Some(on_error) = &self.on_error {
-            on_error(&error, &self.name);
-            return;
         }
         let label = match source.owner.plugin {
             Some(plugin) => format!("{} of the plugin `{plugin}`", self.name),
@@ -4106,7 +4090,6 @@ mod tests {
         let dispatcher = Dispatcher::new(
             handlers,
             states.clone(),
-            None,
             false,
             Chain::default(),
             Chain::default(),
@@ -4221,7 +4204,6 @@ mod tests {
         let dispatcher = Dispatcher::new(
             handlers,
             waiting_states().0,
-            None,
             false,
             Chain::default(),
             Chain::default(),
