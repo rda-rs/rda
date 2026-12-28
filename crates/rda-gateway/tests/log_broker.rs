@@ -15,7 +15,7 @@ use rda_gateway::source::conformance::{
 use rda_gateway::source::log::{LogBroker, MemoryLog, Topic};
 use rda_gateway::source::{Deliveries, Delivery, EventSource};
 use rda_rt::tokio::{Cancellation, RealClock};
-use rda_store::{Lease, LeaseStore, Memory, StoreError};
+use rda_store::{Expect, Kv, Lease, LeaseStore, Memory, StoreError};
 use tokio::sync::mpsc;
 
 fn clock() -> Arc<dyn Clock> {
@@ -88,6 +88,33 @@ async fn a_quarantined_event_lands_in_the_quarantine_log() {
     conformance::quarantine(&LogTestBroker::new(broker(&log)), &clock()).await;
     let partition = conformance::envelope(1, 5).partition;
     assert_eq!(log.len(Topic::Quarantine, partition), 1);
+}
+
+/// Progress that cannot be read stays that way however often it is read, so
+/// the source ends with the reason instead of waiting without a word.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_source_ends_with_an_error_that_does_not_pass() {
+    let clock = clock();
+    let store = Memory::new(clock.clone());
+    let broker = LogBroker::new(
+        Arc::new(MemoryLog::new()),
+        Arc::new(store.clone()),
+        Arc::new(store.clone()),
+    )
+    .partitions(1)
+    .clock(clock.clone());
+    let garbage = store.put("broker:bot:commit:0", b"?".to_vec(), None, Expect::Any);
+    garbage.await.expect("the memory store takes it");
+
+    let (sender, _receiver) = Deliveries::channel(8);
+    let consumer = broker.consumer("bot").lease_ttl(Duration::from_secs(1));
+    let running = Box::new(consumer).run(sender, Cancellation::new());
+    let error = tokio::select! {
+        ended = running => ended.expect_err("the record is damaged"),
+        () = clock.sleep(Duration::from_secs(30)) => panic!("the source went on"),
+    };
+    let text = error.to_string();
+    assert!(text.contains("commit record does not decode"), "{text}");
 }
 
 /// The next delivery of `receiver`, within 30 seconds.

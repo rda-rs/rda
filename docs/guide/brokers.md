@@ -16,6 +16,10 @@ after three failed deliveries, signed envelopes and gateway commands.
 | Progress kept in | the consumer group's pending lists | the store, per group and partition | the store, per group and partition |
 | Good for | bots that already run Redis | high event rates, clustered and replicated storage | teams that already run Kafka |
 
+**Errors.** While a broker cannot be reached, workers and proxy try again. An
+error that trying again cannot heal, such as a wrong password, ends the
+worker's `run` with that error.
+
 The NATS and Kafka brokers still need a shared store for coordination: partition
 leases, each group's progress, the member list, the shard count and the
 last presence of each shard. The proxy keeps them in its Redis (with its

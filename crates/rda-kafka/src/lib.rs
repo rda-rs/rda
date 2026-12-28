@@ -417,10 +417,12 @@ impl KafkaLogBuilder {
     /// # Errors
     ///
     /// [`StoreError`]: `Unavailable` when no bootstrap broker can be
-    /// reached within about 30 seconds, authentication fails, or a topic
-    /// cannot be created. A broker whose certificate is refused counts as one
-    /// that cannot be reached. `Invalid` when TLS cannot be set up, for
-    /// example because the key does not belong to the client certificate.
+    /// reached within about 30 seconds, or a topic cannot be created for now.
+    /// A broker whose certificate is refused counts as one that cannot be
+    /// reached. `Invalid` when TLS cannot be set up, for example because the
+    /// key does not belong to the client certificate, the brokers refuse the
+    /// login, or they do not allow or accept a topic; trying again does not
+    /// help then.
     pub async fn connect(self) -> Result<KafkaLog, StoreError> {
         let mut builder = ClientBuilder::new(self.bootstrap)
             .client_id("rda")
@@ -444,7 +446,7 @@ impl KafkaLogBuilder {
                 })?;
             builder = builder.tls_config(Arc::new(config));
         }
-        let client = builder.build().await.map_err(unavailable)?;
+        let client = builder.build().await.map_err(connect_error)?;
         let inner = Inner {
             client,
             prefix: self.prefix,
@@ -463,7 +465,7 @@ impl KafkaLogBuilder {
             {
                 Ok(()) => {}
                 Err(error) if code(&error) == Some(ProtocolError::TopicAlreadyExists) => {}
-                Err(error) => return Err(unavailable(error)),
+                Err(error) => return Err(topic_error(error)),
             }
         }
         Ok(KafkaLog {
@@ -751,6 +753,38 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Why connecting failed. A refused login stays one until somebody changes
+/// the settings, but the client only passes it on as text, inside the error of
+/// its last attempt.
+fn connect_error(error: KafkaError) -> StoreError {
+    let text = error.to_string();
+    let refused = [
+        ProtocolError::SaslAuthenticationFailed.to_string(),
+        ProtocolError::UnsupportedSaslMechanism.to_string(),
+        "unsupported sasl mechanism".to_owned(),
+    ];
+    if refused.iter().any(|reason| text.contains(reason)) {
+        return StoreError::invalid(format!("kafka: {text}")).with_source(error);
+    }
+    unavailable(error)
+}
+
+/// Why a topic could not be created: `Invalid` for what only another setting
+/// or another access rule changes.
+fn topic_error(error: KafkaError) -> StoreError {
+    match code(&error) {
+        Some(
+            ProtocolError::TopicAuthorizationFailed
+            | ProtocolError::ClusterAuthorizationFailed
+            | ProtocolError::InvalidTopicException
+            | ProtocolError::InvalidPartitions
+            | ProtocolError::InvalidConfig
+            | ProtocolError::PolicyViolation,
+        ) => StoreError::invalid(format!("kafka: {error}")).with_source(error),
+        _ => unavailable(error),
+    }
 }
 
 /// A Kafka failure as a store error. The client's errors hold broker

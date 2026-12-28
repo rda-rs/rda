@@ -303,9 +303,10 @@ impl NatsLogBuilder {
     ///
     /// # Errors
     ///
-    /// [`StoreError`] (`Unavailable`) when the credentials file cannot be
-    /// read, the server cannot be reached, JetStream is not enabled on it,
-    /// or a stream cannot be created.
+    /// [`StoreError`]: `Invalid` when the URL is wrong, the credentials file
+    /// cannot be read, the server refuses the login, or it refuses the
+    /// settings of a stream; trying again does not help then. `Unavailable`
+    /// when the server cannot be reached or JetStream does not answer on it.
     pub async fn connect(self) -> Result<NatsLog, StoreError> {
         // TLS where a `tls://` or `wss://` URL or the server asks for it,
         // always with RDA's configuration (`rda_rt::tls`), never with
@@ -326,13 +327,13 @@ impl NatsLogBuilder {
         };
         if let Some(path) = &self.credentials {
             options = options.credentials_file(path).await.map_err(|error| {
-                StoreError::unavailable("cannot read the NATS credentials file").with_source(error)
+                StoreError::invalid("cannot read the NATS credentials file").with_source(error)
             })?;
         }
         let client = options
             .connect(servers(&self.url))
             .await
-            .map_err(unavailable)?;
+            .map_err(connect_error)?;
         let names = Names {
             stream: self.stream,
             subject: self.subject,
@@ -356,7 +357,7 @@ impl NatsLogBuilder {
             context
                 .get_or_create_stream(config)
                 .await
-                .map_err(unavailable)?;
+                .map_err(stream_error)?;
         }
         Ok(NatsLog {
             context,
@@ -549,6 +550,30 @@ fn publish_error(error: jetstream::context::PublishError) -> StoreError {
         );
     }
     unavailable(error)
+}
+
+/// Why connecting failed: a refused login or a wrong setting stays one until
+/// somebody changes it.
+fn connect_error(error: async_nats::ConnectError) -> StoreError {
+    use async_nats::ConnectErrorKind as Kind;
+    match error.kind() {
+        Kind::ServerParse
+        | Kind::Authentication
+        | Kind::AuthorizationViolation
+        | Kind::Configuration => StoreError::invalid(format!("nats: {error}")),
+        _ => unavailable(error),
+    }
+}
+
+/// Why a stream could not be opened or created. JetStream answers settings
+/// it does not take with a code of 400, as HTTP does.
+fn stream_error(error: jetstream::context::CreateStreamError) -> StoreError {
+    match error.kind() {
+        jetstream::context::CreateStreamErrorKind::JetStream(refused) if refused.code() == 400 => {
+            StoreError::invalid(format!("nats: {error}"))
+        }
+        _ => unavailable(error),
+    }
 }
 
 /// A NATS failure as a store error that never shows the URL. The client's

@@ -115,7 +115,7 @@ use rda_gateway::shard::outbound::GatewayCommandError;
 use rda_gateway::source::EventSource;
 use rda_gateway::source::command::{CommandSink, ShardCommand};
 #[cfg(feature = "broker")]
-use rda_gateway::source::{Deliveries, SourceError};
+use rda_gateway::source::{Deliveries, SourceError, is_passing};
 #[cfg(feature = "broker")]
 use rda_http::proxy::{ProxySecret, ProxyTls};
 #[cfg(feature = "broker")]
@@ -189,7 +189,9 @@ impl Broker {
     /// the key prefix `rda:` unless changed.
     ///
     /// Nothing connects until the client runs; while Redis cannot be
-    /// reached, the worker keeps retrying and receives no events.
+    /// reached, the worker keeps retrying and receives no events. When trying
+    /// again cannot help, as with a wrong password, the client's `run` ends
+    /// with the error.
     #[cfg(feature = "broker")]
     pub fn redis(url: &str) -> RedisSource {
         RedisSource {
@@ -412,6 +414,7 @@ impl EventSource for RedisSource {
                 };
                 match connected {
                     Ok(store) => break store,
+                    Err(error) if !is_passing(&error) => return Err(error.into()),
                     // The error never holds the URL, so never its password.
                     Err(error) => tracing::warn!(%error, "cannot reach the broker yet; retrying"),
                 }

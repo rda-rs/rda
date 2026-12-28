@@ -280,6 +280,11 @@ need none of it.
   `ApplicationId` instead of two numbers that could be swapped.
 - `rda-gateway`: the notices with fields in `Lifecycle` need `..` in a `match`.
   Make one with `Lifecycle::disconnected(..)`, `guild_left(..)` and so on.
+- **A broker error that cannot heal ends the bot.** With a wrong password, an
+  invalid URL or damaged records, a worker tried again for ever and received
+  no events; now `run` returns the error. A broker that cannot be reached is
+  tried again as before. `rda_gateway::source::is_passing` tells the two apart
+  for sources of your own.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 
@@ -1134,7 +1139,8 @@ need none of it.
 - The Redis and Postgres stores report a wrong URL, a missing TLS or cluster
   feature and values the server refuses (a NUL in a key, a number above
   `i64::MAX`) as `StoreErrorKind::Invalid`, not as `Unavailable` or
-  `Corrupt`: trying again does not help.
+  `Corrupt`: trying again does not help. So do Redis, NATS and Kafka when the
+  server refuses the login, and NATS when the credentials file cannot be read.
 - An edit without changes is no error for members, incident actions and event
   occurrences either, so a command whose options are all optional needs no
   check of its own.

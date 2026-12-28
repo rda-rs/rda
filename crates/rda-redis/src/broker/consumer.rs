@@ -13,6 +13,7 @@ use rda_gateway::pipeline::watermark::SeqToken;
 use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::{
     Deliveries, Delivery, EventEnvelope, EventSource, PartitionHooks, SourceError, codec,
+    is_passing,
 };
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::{Lease, LeaseStore, StoreError, StoreErrorKind};
@@ -410,16 +411,21 @@ impl EventSource for RedisConsumer {
                 .clock
                 .clone()
                 .unwrap_or_else(|| Arc::new(RealClock::new()));
-            let Some((run, received)) = Run::start(*self, clock, &cancel).await else {
+            let Some((run, received)) = Run::start(*self, clock, &cancel).await? else {
                 return Ok(());
             };
             tokio::join!(
-                run.assign(&cancel),
-                run.read(&deliveries, &cancel),
-                run.acknowledge(received, &cancel),
+                run.assign(&run.stop),
+                run.read(&deliveries, &run.stop),
+                run.acknowledge(received, &run.stop),
             );
             run.leave().await;
-            Ok(())
+            let failed = run
+                .failed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            failed.map_or(Ok(()), |error| Err(error.into()))
         })
     }
 
@@ -667,6 +673,10 @@ struct Run {
     /// the delivering loop then stops handing out its entries, also while
     /// it waits for room in a full pipeline.
     leaving: Notify,
+    /// Stops the run: the client stopping it, or [`passing`](Self::passing).
+    stop: Cancellation,
+    /// The error that ended the run, when trying again could not help.
+    failed: Mutex<Option<StoreError>>,
 }
 
 impl Run {
@@ -677,7 +687,7 @@ impl Run {
         config: RedisConsumer,
         clock: Arc<dyn Clock>,
         cancel: &Cancellation,
-    ) -> Option<(Self, mpsc::UnboundedReceiver<Ack>)> {
+    ) -> Result<Option<(Self, mpsc::UnboundedReceiver<Ack>)>, StoreError> {
         loop {
             let attempt = async {
                 let name = match &config.name {
@@ -700,7 +710,7 @@ impl Run {
                 Ok::<_, StoreError>((name, reader))
             };
             let result = tokio::select! {
-                () = cancel.cancelled() => return None,
+                () = cancel.cancelled() => return Ok(None),
                 result = attempt => result,
             };
             match result {
@@ -719,18 +729,35 @@ impl Run {
                         reader,
                         cluster_poll: AtomicU64::new(0),
                         leaving: Notify::new(),
+                        stop: cancel.child(),
+                        failed: Mutex::default(),
                     };
-                    return Some((run, received));
+                    return Ok(Some((run, received)));
                 }
+                Err(error) if !is_passing(&error) => return Err(error),
                 Err(error) => {
                     tracing::warn!(%error, "cannot join the broker yet; retrying");
                     tokio::select! {
-                        () = cancel.cancelled() => return None,
+                        () = cancel.cancelled() => return Ok(None),
                         () = clock.sleep(RETRY) => {}
                     }
                 }
             }
         }
+    }
+
+    /// `error` when the caller should try again; otherwise ends the run with
+    /// it.
+    fn passing(&self, error: StoreError) -> Option<StoreError> {
+        if is_passing(&error) {
+            return Some(error);
+        }
+        self.failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(error);
+        self.stop.cancel();
+        None
     }
 
     fn held(&self) -> MutexGuard<'_, BTreeMap<u32, Held>> {
@@ -752,6 +779,9 @@ impl Run {
         let every = self.config.lease_ttl / 3;
         while !cancel.is_cancelled() {
             if let Err(error) = self.rebalance().await {
+                let Some(error) = self.passing(error) else {
+                    return;
+                };
                 tracing::warn!(%error, "assigning the broker's partitions failed; retrying");
             }
             tokio::select! {
@@ -994,6 +1024,9 @@ impl Run {
                             }
                         }
                     } else {
+                        let Some(error) = self.passing(error) else {
+                            return;
+                        };
                         tracing::warn!(%error, "reading from the broker failed; retrying");
                     }
                     tokio::select! {

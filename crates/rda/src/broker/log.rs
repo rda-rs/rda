@@ -10,7 +10,7 @@ use rda_base::time::Clock;
 use rda_gateway::source::command::CommandSink;
 use rda_gateway::source::log::{LogBroker, PartitionLog};
 use rda_gateway::source::partition::DEFAULT_PARTITIONS;
-use rda_gateway::source::{Deliveries, EventSource, SourceError};
+use rda_gateway::source::{Deliveries, EventSource, SourceError, is_passing};
 use rda_http::proxy::{ProxySecret, ProxyTls};
 use rda_rt::tokio::{Cancellation, RealClock};
 use rda_store::StoreError;
@@ -53,7 +53,9 @@ impl Broker {
     /// `Store::redis` uses).
     ///
     /// Nothing connects until the client runs; while NATS cannot be
-    /// reached, the worker keeps retrying and receives no events.
+    /// reached, the worker keeps retrying and receives no events. When trying
+    /// again cannot help, as with a wrong password, the client's `run` ends
+    /// with the error.
     #[cfg(feature = "nats")]
     pub fn nats(url: &str, store: &Store) -> LogSource {
         Self::nats_with(rda_nats::NatsLog::builder(url), store)
@@ -85,7 +87,9 @@ impl Broker {
     /// store on the proxy's Redis server with the proxy's `--redis-prefix`.
     ///
     /// Nothing connects until the client runs; while Kafka cannot be
-    /// reached, the worker keeps retrying and receives no events.
+    /// reached, the worker keeps retrying and receives no events. When trying
+    /// again cannot help, as with a wrong password, the client's `run` ends
+    /// with the error.
     #[cfg(feature = "kafka")]
     pub fn kafka<I, S>(bootstrap: I, store: &Store) -> LogSource
     where
@@ -297,6 +301,7 @@ impl EventSource for LogSource {
                 };
                 match connected {
                     Ok(log) => break log,
+                    Err(error) if !is_passing(&error) => return Err(error.into()),
                     Err(error) => tracing::warn!(%error, "cannot reach the broker yet; retrying"),
                 }
                 tokio::select! {
@@ -427,5 +432,28 @@ mod tests {
         cancel.cancel();
         running.await.unwrap().unwrap();
         assert_eq!(commands.shard_count().await, None, "stopped again");
+    }
+
+    /// A setting that is wrong stays wrong: the client has to hear of it.
+    #[tokio::test(start_paused = true)]
+    async fn only_errors_that_pass_are_tried_again() {
+        let clock: Arc<dyn Clock> = Arc::new(rda_rt::test::TestClock::new(Wall::UNIX_EPOCH));
+        let store = Store::memory(Arc::clone(&clock));
+        let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counted = Arc::clone(&tries);
+        let connect: Connect = Arc::new(move || {
+            let first = counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+            Box::pin(std::future::ready(Err(if first {
+                StoreError::unavailable("no broker answers")
+            } else {
+                StoreError::invalid("the password is wrong")
+            })))
+        });
+        let source = LogSource::new(connect, &store).clock(clock);
+        let (deliveries, _received) = Deliveries::channel(8);
+        let ended = Box::new(source).run(deliveries, Cancellation::new()).await;
+        let error = ended.unwrap_err().to_string();
+        assert!(error.contains("the password is wrong"), "{error}");
+        assert_eq!(tries.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 }

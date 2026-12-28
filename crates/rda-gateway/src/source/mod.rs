@@ -45,6 +45,7 @@ use bytes::Bytes;
 use rda_base::rt::BoxFuture;
 use rda_base::time::Wall;
 use rda_rt::tokio::Cancellation;
+use rda_store::{StoreError, StoreErrorKind};
 use tokio::sync::mpsc;
 
 pub use codec::{DecodeError, EnvelopeKeys};
@@ -217,6 +218,28 @@ impl SourceError {
     }
 }
 
+/// The error of a source that a failure of its log or store stopped; see
+/// [`is_passing`].
+impl From<StoreError> for SourceError {
+    fn from(error: StoreError) -> Self {
+        Self::new(format!("the broker cannot be used: {error}")).with_source(error)
+    }
+}
+
+/// Whether a source goes on after `error` of its log or store, by trying
+/// again, instead of stopping with it.
+///
+/// A backend that cannot be reached comes back, and after a lost conditional
+/// write the next round reads again. Everything else stays as it is until
+/// somebody changes a setting or repairs the data: a source that kept trying
+/// would look as if it ran while it handles nothing.
+pub fn is_passing(error: &StoreError) -> bool {
+    matches!(
+        error.kind(),
+        StoreErrorKind::Unavailable | StoreErrorKind::Conflict
+    )
+}
+
 impl fmt::Display for SourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
@@ -293,7 +316,7 @@ impl Deliveries {
 /// [`run`](Self::run) delivers events until `cancel` fires or the source
 /// fails for good. A source that loses its connection reconnects by itself;
 /// it returns an error only when retrying cannot help (for example the
-/// configuration is wrong).
+/// configuration is wrong); [`is_passing`] tells the two apart.
 ///
 /// # Contract
 ///

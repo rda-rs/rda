@@ -182,8 +182,8 @@ use std::time::Duration;
 
 use rda_base::time::{Clock, Wall};
 use rda_store::StoreError;
-use redis::Value;
 use redis::aio::ConnectionManagerConfig;
+use redis::{ErrorKind, Value};
 
 use crate::connection::Connection;
 
@@ -256,9 +256,10 @@ impl RedisStore {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid, needs a feature
-    /// that is off, or is a plain one that names a node of a cluster;
-    /// (`Unavailable`) when the server cannot be reached; (`Corrupt`) when the data under the prefix was written in a newer
-    /// format (see [`RedisStoreBuilder::connect`]).
+    /// that is off, or is a plain one that names a node of a cluster, or when
+    /// the server refuses the login; (`Unavailable`) when the server cannot
+    /// be reached; (`Corrupt`) when the data under the prefix was written in
+    /// a newer format (see [`RedisStoreBuilder::connect`]).
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
         Self::builder(url).connect().await
     }
@@ -469,8 +470,8 @@ impl RedisStoreBuilder {
     /// # Errors
     ///
     /// [`StoreError`] (`Invalid`) when the URL is invalid or needs a feature
-    /// that is off; (`Unavailable`) when the server cannot be reached;
-    /// (`Corrupt`) when the data under the prefix was
+    /// that is off, or the server refuses the login; (`Unavailable`) when the
+    /// server cannot be reached; (`Corrupt`) when the data under the prefix was
     /// written in a newer format by a later release of rda-redis (the
     /// message names it), or its format record is damaged.
     pub async fn connect(self) -> Result<RedisStore, StoreError> {
@@ -517,7 +518,7 @@ impl RedisStoreBuilder {
                 let connection = client
                     .get_connection_manager_with_config(single_config(RESPONSE_TIMEOUT))
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(connect_error)?;
                 let mut connection = Connection::Single(connection);
                 refuse_cluster_node(&mut connection).await?;
                 (Opener::Single(client), connection)
@@ -535,7 +536,7 @@ impl RedisStoreBuilder {
                     None => builder,
                 };
                 let client = builder.build().map_err(invalid)?;
-                let connection = client.get_async_connection().await.map_err(unavailable)?;
+                let connection = client.get_async_connection().await.map_err(connect_error)?;
                 (Opener::Cluster(client), Connection::Cluster(connection))
             }
             #[cfg(not(feature = "cluster"))]
@@ -688,6 +689,15 @@ enum Opener {
     Single(redis::Client),
     #[cfg(feature = "cluster")]
     Cluster(redis::cluster::ClusterClient),
+}
+
+/// Why the first connection failed: a refused login or a wrong setting stays
+/// one until somebody changes it.
+fn connect_error(error: redis::RedisError) -> StoreError {
+    match error.kind() {
+        ErrorKind::AuthenticationFailed | ErrorKind::InvalidClientConfig => invalid(error),
+        _ => unavailable(error),
+    }
 }
 
 /// A Redis error as a store error.
