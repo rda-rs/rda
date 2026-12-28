@@ -49,7 +49,7 @@ use rda_http::route::Method;
 use rda_http::transport::Transport;
 use rda_model::channel::ChannelType;
 use rda_model::gateway::Intents;
-use rda_model::id::marker::{ChannelMarker, GuildMarker, MessageMarker, RoleMarker, UserMarker};
+use rda_model::id::marker::{ChannelMarker, GuildMarker, RoleMarker, UserMarker};
 use rda_model::id::{MessageId, ToId};
 use rda_model::permissions::Permissions;
 use rda_model::secret::Token;
@@ -495,6 +495,9 @@ impl TestClient {
     /// a Unicode emoji, or a custom one as written in a message
     /// (`<:name:id>`).
     ///
+    /// The numbers come in the order of [`say`](Self::say), and the message is
+    /// a [`MessageId`], such as the one `say` returns.
+    ///
     /// Without the `GUILD_MESSAGE_REACTIONS` intent nothing arrives.
     ///
     /// # Panics
@@ -504,8 +507,8 @@ impl TestClient {
         &self,
         guild: impl ToId<GuildMarker>,
         channel: impl ToId<ChannelMarker>,
-        message: impl ToId<MessageMarker>,
         user: impl ToId<UserMarker>,
+        message: MessageId,
         emoji: &str,
     ) {
         let (guild, user) = (guild.to_id(), user.to_id());
@@ -514,7 +517,7 @@ impl TestClient {
         // Add Event Fields".
         let data = json!({
             "user_id": user.to_string(), "channel_id": channel.to_id().to_string(),
-            "message_id": message.to_id().to_string(), "guild_id": guild.to_string(),
+            "message_id": message.to_string(), "guild_id": guild.to_string(),
             "member": member, "emoji": reaction(emoji), "burst": false, "type": 0,
         });
         self.dispatch_with(
@@ -534,15 +537,15 @@ impl TestClient {
         &self,
         guild: impl ToId<GuildMarker>,
         channel: impl ToId<ChannelMarker>,
-        message: impl ToId<MessageMarker>,
         user: impl ToId<UserMarker>,
+        message: MessageId,
         emoji: &str,
     ) {
         // discord: developers/events/gateway-events.mdx, "Message Reaction
         // Remove Event Fields".
         let data = json!({
             "user_id": user.to_id().to_string(), "channel_id": channel.to_id().to_string(),
-            "message_id": message.to_id().to_string(), "guild_id": guild.to_id().to_string(),
+            "message_id": message.to_string(), "guild_id": guild.to_id().to_string(),
             "emoji": reaction(emoji), "burst": false, "type": 0,
         });
         let name = "MESSAGE_REACTION_REMOVE";

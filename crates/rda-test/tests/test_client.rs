@@ -348,8 +348,9 @@ async fn everyday_events_have_a_method() {
     })
     .await;
     bot.member_join(100, 7).await;
-    bot.react(100, LOG, 5, 7, "⭐").await;
-    bot.react(100, LOG, 5, 7, "<:blob:77>").await;
+    let post = MessageId::new(5).unwrap();
+    bot.react(100, LOG, 7, post, "⭐").await;
+    bot.react(100, LOG, 7, post, "<:blob:77>").await;
     bot.say_with(100, LOG, 7, "look", |message| {
         message["attachments"] = json!([{"id": "1", "filename": "a.png", "size": 9,
             "url": "https://example.com/a.png", "proxy_url": "https://example.com/a.png"}]);
@@ -374,7 +375,8 @@ async fn an_event_without_its_intent_does_not_arrive() {
     let server = TestGuild::new(100).channel(LOG, "log");
     let bot = TestClient::start_in([server], |client| client.on(joined)).await;
     bot.member_join(100, 7).await;
-    bot.react(100, LOG, 5, 7, "⭐").await;
+    let post = MessageId::new(5).unwrap();
+    bot.react(100, LOG, 7, post, "⭐").await;
     assert_eq!(texts(&bot).len(), 1, "the one for the server");
     bot.stop().await;
 }

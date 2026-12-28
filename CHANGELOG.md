@@ -302,6 +302,9 @@ need none of it.
   `ConfirmAnswer`; `Answer` is the one of a flow.
 - `LocalTime::weekday` is a `Weekday` (`Weekday::Monday`) instead of a number;
   `weekday.number()` gives that.
+- `TestClient::react` and `unreact` take the user before the message, as `say`
+  does, and the message as a `MessageId`: the two could be swapped without
+  anybody noticing.
 - `Router::flows` replaces `Router::flow`, as on the client.
 - **One trait for the parameters of every handler**: a type of your own that
   implements `FromContext` is a parameter of commands (also with a prefix form),
