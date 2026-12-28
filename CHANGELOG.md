@@ -1670,6 +1670,13 @@ need none of it.
 
 ### Fixed
 
+- A voice connection that a Lavalink node did not take is sent again: a few
+  times when the node answers with an error, and when a node that was away for
+  a moment is back. Before, the player went on without being heard.
+- A Lavalink player whose guild got a new gateway session, and whose channel
+  Discord did not let the bot join again, is removed after 90 seconds with a
+  `PlayerDisconnected` event (`LavalinkBuilder::reconnect_timeout` sets the
+  time). Before, it stayed for ever, and joins of the same channel failed.
 - A voice call outlasts a network outage of more than about 25 seconds. A call
   that lost its voice connection waits for a new one for 90 seconds instead of
   the join timeout (`VoiceBuilder::reconnect_timeout` sets it), and time in

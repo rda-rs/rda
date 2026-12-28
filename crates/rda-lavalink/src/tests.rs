@@ -74,11 +74,17 @@ struct Setup {
 }
 
 async fn setup(nodes: usize) -> Setup {
+    setup_with(nodes, Duration::from_secs(3)).await
+}
+
+/// As [`setup`], with how long a rejoin may take.
+async fn setup_with(nodes: usize, reconnect_timeout: Duration) -> Setup {
     let net = Arc::new(FakeNet::default());
     let mut builder = Lavalink::builder()
         .user_id(UserId::new(42).unwrap())
         .transport(Arc::clone(&net) as Arc<dyn Transport>)
-        .join_timeout(Duration::from_secs(3));
+        .join_timeout(Duration::from_secs(3))
+        .reconnect_timeout(reconnect_timeout);
     let mut fakes = Vec::new();
     for index in 0..nodes {
         let (address, fake) = net.start_node().await;
@@ -1214,4 +1220,91 @@ async fn a_shard_that_stops_ends_its_players() {
         }
     }
     assert!(player_on(&setup.nodes[0]).is_none());
+}
+
+#[tokio::test]
+async fn a_voice_connection_the_node_missed_is_sent_again() {
+    let setup = setup(1).await;
+    let fake = &setup.nodes[0];
+    let _player = join(&setup).await;
+
+    // The node answers with an error once.
+    fake.state().busy = 1;
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-2"));
+    until("the second try", || {
+        player_on(fake).unwrap()["voice"]["token"] == "token-2"
+    })
+    .await;
+    assert_eq!(fake.state().busy, 0);
+
+    // The voice server changes while the node is away for a moment.
+    fake.state().down = true;
+    fake.drop_connection();
+    until("the node is down", || !setup.lavalink.nodes()[0].connected).await;
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-3"));
+    pause_briefly().await;
+    fake.state().down = false;
+    until("the voice connection after the resume", || {
+        player_on(fake).unwrap()["voice"]["token"] == "token-3"
+    })
+    .await;
+    assert_eq!(fake.state().session.as_deref(), Some("session-1"));
+}
+
+#[tokio::test]
+async fn a_rejoin_discord_does_not_answer_ends_the_player() {
+    let setup = setup(1).await;
+    let mut events = setup.lavalink.events();
+    let player = join(&setup).await;
+    let session = |change| setup.lavalink.on_shard_session(0, change);
+    let wait = |millis| async move {
+        rda_rt::tokio::RealClock::new()
+            .sleep(Duration::from_millis(millis))
+            .await;
+    };
+    // The channel filled up while the shard got a new session, and then the
+    // shard goes away: that time does not count.
+    session(ShardSessionChange::reidentified(UserId::new(42).unwrap()));
+    assert_eq!(setup.sender.sent().len(), 2);
+    session(ShardSessionChange::Offline);
+    wait(3_500).await;
+    assert!(player.snapshot().is_some());
+    session(ShardSessionChange::Resumed);
+    assert_eq!(setup.sender.sent().len(), 3);
+    loop {
+        if let LavalinkEvent::PlayerDisconnected { guild_id } = events.next().await.unwrap() {
+            assert_eq!(guild_id, guild());
+            break;
+        }
+    }
+    assert!(setup.lavalink.player(guild()).is_none());
+    assert_eq!(setup.sender.sent().last(), Some(&(guild(), None, false)));
+}
+
+#[tokio::test]
+async fn a_join_asks_again_when_a_rejoin_got_no_answer() {
+    let setup = setup_with(1, Duration::from_secs(30)).await;
+    let player = join(&setup).await;
+    setup.lavalink.on_shard_session(
+        0,
+        ShardSessionChange::reidentified(UserId::new(42).unwrap()),
+    );
+    assert_eq!(setup.sender.sent().len(), 2);
+    rda_rt::tokio::RealClock::new()
+        .sleep(Duration::from_millis(3_100))
+        .await;
+    assert!(player.snapshot().is_some());
+    let waiting = joining(&setup, channel()).await;
+    assert_eq!(setup.sender.sent().len(), 3);
+    let mut rejoined = voice_state(Some("9"));
+    rejoined.session_id = "voice-session-2".into();
+    setup.lavalink.on_voice_state(&rejoined);
+    setup
+        .lavalink
+        .on_voice_server(&voice_server_with("token-2"));
+    waiting.await.unwrap().unwrap();
 }

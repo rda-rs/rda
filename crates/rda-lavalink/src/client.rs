@@ -71,8 +71,9 @@ pub enum LavalinkEvent {
         /// The node it plays on now.
         to: String,
     },
-    /// The bot left voice in a guild (it was disconnected or the channel
-    /// was deleted); its player was destroyed.
+    /// The bot left voice in a guild (it was disconnected, the channel was
+    /// deleted, or Discord did not let it back in after a new gateway
+    /// session); its player was destroyed.
     #[non_exhaustive]
     PlayerDisconnected {
         /// The guild.
@@ -114,6 +115,7 @@ pub struct LavalinkBuilder {
     transport: Option<Arc<dyn Transport>>,
     clock: Option<Arc<dyn Clock>>,
     join_timeout: Duration,
+    reconnect_timeout: Duration,
     self_deaf: bool,
     client_name: String,
     metrics: Option<Arc<dyn MetricsSink>>,
@@ -164,6 +166,17 @@ impl LavalinkBuilder {
     /// connection details. Default 10 seconds.
     pub fn join_timeout(mut self, timeout: Duration) -> Self {
         self.join_timeout = timeout;
+        self
+    }
+
+    /// How long a player whose guild got a new gateway session waits for
+    /// Discord to let it back into its channel, before it is removed and
+    /// [`LavalinkEvent::PlayerDisconnected`] is sent. Default 90 seconds.
+    ///
+    /// Time in which the guild's shard has no connection to Discord does not
+    /// count, since Discord cannot answer then.
+    pub fn reconnect_timeout(mut self, timeout: Duration) -> Self {
+        self.reconnect_timeout = timeout;
         self
     }
 
@@ -237,6 +250,7 @@ impl LavalinkBuilder {
                     .clock
                     .unwrap_or_else(|| Arc::new(RealClock::new()) as Arc<dyn Clock>),
                 join_timeout: self.join_timeout,
+                reconnect_timeout: self.reconnect_timeout,
                 self_deaf: self.self_deaf,
                 client_name: self.client_name,
                 fake: self.fake,
@@ -279,6 +293,14 @@ pub(crate) struct Slot {
     /// with a channel came since. One without a channel is then about the
     /// old session.
     rejoining: bool,
+    /// When that voice state was sent.
+    rejoin_asked: Option<Mono>,
+    /// Whether the guild's shard has no session, so that Discord cannot
+    /// answer.
+    offline: bool,
+    /// Counts what the shard said about its session: a timer that waits for
+    /// Discord starts again.
+    shard_changes: u64,
     /// Whether a voice state came whose voice server update did not.
     needs_server: bool,
     /// When a voice server update came that belongs to no voice state yet:
@@ -380,8 +402,8 @@ const STABLE_AFTER: Duration = Duration::from_secs(30);
 /// The players restored on, or removed from, one node at the same time.
 const NODE_REQUESTS: usize = 16;
 
-/// How often the next queued track is tried when its node does not answer,
-/// waiting 1, 2, 4, ... seconds in between.
+/// How often the next queued track, or a voice connection, is tried when its
+/// node does not answer, waiting 1, 2, 4, ... seconds in between.
 const PLAY_ATTEMPTS: u32 = 5;
 
 /// Whether `error` is the node's answer about the track itself. A node (or
@@ -405,6 +427,9 @@ impl Slot {
             before: None,
             established: false,
             rejoining: false,
+            rejoin_asked: None,
+            offline: false,
+            shard_changes: 0,
             needs_server: false,
             spare_server: None,
             outdated_server: false,
@@ -485,11 +510,18 @@ impl Slot {
             })
     }
 
-    /// Prepares for a join of `channel` with this number. Returns whether to
-    /// send the voice state: not when one for the channel is on its way.
-    fn join(&mut self, channel: ChannelId, number: u64) -> bool {
+    /// Prepares for a join of `channel` with this number, which waits until
+    /// `now + within`. Returns whether to send the voice state: not when one
+    /// for the channel is on its way.
+    fn join(&mut self, channel: ChannelId, number: u64, now: Mono, within: Duration) -> bool {
         let same = self.channel == Some(channel);
-        let underway = same && (self.rejoining || self.awaiting_channel && !self.joins.is_empty());
+        // An answer that did not come for this long is not coming, for
+        // example because the channel was full: ask again.
+        let rejoining = self.rejoining && self.rejoin_asked.is_some_and(|at| now < at + within);
+        let underway = same && (rejoining || self.awaiting_channel && !self.joins.is_empty());
+        if same && self.rejoining && !rejoining {
+            self.rejoin_asked = Some(now);
+        }
         if !same {
             if self.established && !self.awaiting_channel {
                 self.before = Some(Before {
@@ -629,6 +661,7 @@ pub(crate) struct Inner {
     metrics: Arc<Metrics>,
     pub(crate) clock: Arc<dyn Clock>,
     join_timeout: Duration,
+    reconnect_timeout: Duration,
     self_deaf: bool,
     client_name: String,
     /// Whether the node is the one of `testing`, which has no connection and
@@ -694,6 +727,7 @@ impl Lavalink {
             metrics: None,
             clock: None,
             join_timeout: Duration::from_secs(10),
+            reconnect_timeout: Duration::from_secs(90),
             client_name: format!("rda-lavalink/{}", env!("CARGO_PKG_VERSION")),
             self_deaf: true,
             fake: false,
@@ -872,7 +906,8 @@ impl Lavalink {
             if slot.is_connected_in(channel) {
                 return Ok(Player::new(self.clone(), guild));
             }
-            let send = slot.join(channel, number);
+            let now = self.inner.clock.mono();
+            let send = slot.join(channel, number, now, self.inner.join_timeout);
             let sent = slot.voice_sent.subscribe();
             let pending = Pending {
                 client: self,
@@ -1177,47 +1212,56 @@ impl Lavalink {
         };
         let client = self.clone();
         tokio::spawn(async move {
-            let _turn = turn.lock().await;
-            let latest = |client: &Lavalink| {
-                client
-                    .state()
-                    .players
-                    .get(&guild)
-                    .is_some_and(|slot| slot.voice_generation == generation)
-            };
-            if !latest(&client) {
-                return;
-            }
             let node = &client.inner.nodes[node];
-            let result = match node.session() {
-                Some(session) => {
-                    let update = PlayerUpdate {
-                        voice: Some(voice),
-                        ..PlayerUpdate::default()
+            let update = PlayerUpdate {
+                voice: Some(voice),
+                ..PlayerUpdate::default()
+            };
+            for attempt in 0.. {
+                let result = {
+                    let _turn = turn.lock().await;
+                    let latest = client.with_slot(guild, |slot| slot.voice_generation);
+                    if latest != Some(generation) {
+                        return;
+                    }
+                    match node.session() {
+                        Some(session) => (node.rest)
+                            .update_player(&session, guild, &update)
+                            .await
+                            .map(drop),
+                        None => Err(Error::NoSession),
+                    }
+                };
+                {
+                    let mut state = client.state();
+                    let Some(slot) = state
+                        .players
+                        .get_mut(&guild)
+                        .filter(|slot| slot.voice_generation == generation)
+                    else {
+                        return;
                     };
-                    node.rest
-                        .update_player(&session, guild, &update)
-                        .await
-                        .map(drop)
-                }
-                None => Err(Error::NoSession),
-            };
-            let mut state = client.state();
-            let Some(slot) = state
-                .players
-                .get_mut(&guild)
-                .filter(|slot| slot.voice_generation == generation)
-            else {
-                return;
-            };
-            slot.voice_pending = false;
-            match result {
-                Ok(()) => slot.voice_accepted(),
-                Err(error) => {
-                    // Sent again with the next voice event.
-                    slot.voice_latest = None;
+                    let Err(error) = result else {
+                        slot.voice_pending = false;
+                        slot.voice_accepted();
+                        return;
+                    };
                     tracing::warn!(node = node.config.name(), %guild, %error, "could not send the voice connection to Lavalink");
+                    // A node without a session gets it when it is back, or
+                    // the player moves to another one.
+                    let down = matches!(error, Error::NoSession);
+                    if down || is_refused(&error) || attempt + 1 >= PLAY_ATTEMPTS {
+                        slot.voice_pending = false;
+                        slot.voice_latest = None;
+                        return;
+                    }
                 }
+                // Not while the turn is held: a newer one goes first.
+                client
+                    .inner
+                    .clock
+                    .sleep(Duration::from_secs(1 << attempt))
+                    .await;
             }
         });
     }
@@ -1492,6 +1536,14 @@ async fn handle_signals(inner: Weak<Inner>, mut signals: mpsc::UnboundedReceiver
                     here.into_iter().map(|(_, guild)| guild).collect()
                 };
                 if resumed {
+                    // What came for its players in the meantime.
+                    let missing: Vec<GuildId> = (client.state().players.iter())
+                        .filter(|(_, slot)| slot.node == node && slot.voice_latest.is_none())
+                        .map(|(guild, _)| *guild)
+                        .collect();
+                    for guild in missing {
+                        client.send_voice(guild);
+                    }
                     for guild in left_behind {
                         let (client, limit) = (client.clone(), Arc::clone(&limits[node]));
                         tokio::spawn(async move {
@@ -1652,17 +1704,21 @@ impl Lavalink {
     /// has not answered. An answer from before the outage was replayed by
     /// now, so they never reached Discord.
     fn ask_again(&self, shard: u32) {
+        let now = self.inner.clock.mono();
         let (sender, joins) = {
-            let state = self.state();
+            let mut state = self.state();
             let Some(sender) = state.sender.clone() else {
                 return;
             };
             let joins: Vec<(GuildId, ChannelId, bool)> = state
                 .players
-                .iter()
+                .iter_mut()
                 .filter(|(guild, _)| sender.shard_of(**guild).is_none_or(|of| of == shard))
                 .filter(|(_, slot)| slot.awaiting_channel || slot.rejoining)
-                .filter_map(|(guild, slot)| Some((*guild, slot.channel?, slot.self_deaf)))
+                .filter_map(|(guild, slot)| {
+                    slot.rejoin_asked = Some(now);
+                    Some((*guild, slot.channel?, slot.self_deaf))
+                })
                 .collect();
             (sender, joins)
         };
@@ -1671,6 +1727,19 @@ impl Lavalink {
                 sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(deaf))
             {
                 tracing::warn!(%guild, %error, "could not ask to join voice again after an outage");
+            }
+        }
+    }
+
+    /// The shard `shard` lost its session for now, or has it back.
+    fn shard_offline(&self, shard: u32, offline: bool) {
+        let mut state = self.state();
+        let sender = state.sender.clone();
+        for (guild, slot) in &mut state.players {
+            let of = sender.as_ref().and_then(|sender| sender.shard_of(*guild));
+            if of.is_none_or(|of| of == shard) {
+                slot.offline = offline;
+                slot.shard_changes += 1;
             }
         }
     }
@@ -1706,11 +1775,24 @@ impl Lavalink {
     }
 
     /// Ends the player of `guild` unless a voice state with a channel, after
-    /// the first `states` ones, says in time that the bot joined again.
+    /// the first `states` ones, says in time that the bot joined again. The
+    /// time starts again whenever the shard was away or got a new session.
     fn expect_rejoin(&self, guild: GuildId, states: u64) {
         let client = self.clone();
         tokio::spawn(async move {
-            client.inner.clock.sleep(client.inner.join_timeout).await;
+            let shard = |slot: &Slot| (slot.shard_changes, slot.offline);
+            let mut before = client.with_slot(guild, shard);
+            loop {
+                tokio::select! {
+                    () = client.inner.clock.sleep(client.inner.reconnect_timeout) => {}
+                    () = client.inner.cancel.cancelled() => return,
+                }
+                let now = client.with_slot(guild, shard);
+                if now.is_none_or(|(_, offline)| !offline) && now == before {
+                    break;
+                }
+                before = now;
+            }
             let (node, sender) = {
                 let mut state = client.state();
                 let gone = state
@@ -1898,10 +1980,15 @@ impl VoiceConnector for Lavalink {
         }
         let user_id = match change {
             ShardSessionChange::Reidentified { user_id, .. } => user_id,
-            ShardSessionChange::Resumed => return self.ask_again(shard),
+            ShardSessionChange::Resumed => {
+                self.shard_offline(shard, false);
+                return self.ask_again(shard);
+            }
+            ShardSessionChange::Offline => return self.shard_offline(shard, true),
             ShardSessionChange::Closed => return self.shard_closed(shard),
             _ => return,
         };
+        let now = self.inner.clock.mono();
         let (sender, rejoin) = {
             let mut state = self.state();
             state.user_id = Some(user_id);
@@ -1913,7 +2000,7 @@ impl VoiceConnector for Lavalink {
             // A new main gateway session ends the voice connections of the
             // old one: join the channels again to get new ones.
             // The rejoin brings a new voice session and server.
-            let rejoin: Vec<(GuildId, ChannelId, bool)> = state
+            let rejoin: Vec<(GuildId, ChannelId, bool, u64)> = state
                 .players
                 .iter_mut()
                 .filter(|(guild, _)| sender.shard_of(**guild).is_none_or(|of| of == shard))
@@ -1921,18 +2008,24 @@ impl VoiceConnector for Lavalink {
                     slot.forget_voice();
                     slot.before = None;
                     slot.rejoining = slot.channel.is_some();
-                    Some((*guild, slot.channel?, slot.self_deaf))
+                    slot.rejoin_asked = Some(now);
+                    slot.offline = false;
+                    slot.shard_changes += 1;
+                    Some((*guild, slot.channel?, slot.self_deaf, slot.voice_states))
                 })
                 .collect();
             (sender, rejoin)
         };
         self.start();
-        for (guild, channel, deaf) in rejoin {
+        for (guild, channel, deaf, states) in rejoin {
             if let Err(error) =
                 sender.update_voice_state(VoiceStateRequest::join(guild, channel).self_deaf(deaf))
             {
                 tracing::warn!(%guild, %error, "could not rejoin voice after a new gateway session");
             }
+            // discord: voice-connections.mdx: a join of a full channel is
+            // not answered.
+            self.expect_rejoin(guild, states);
         }
     }
 }

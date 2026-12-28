@@ -46,8 +46,8 @@ pub(crate) struct State {
     pub(crate) down: bool,
     /// Player updates that play one of these encoded tracks are refused.
     pub(crate) refused: Vec<String>,
-    /// How many of the next player updates that play a track fail with a
-    /// 503, as from a proxy in front of a node that restarts.
+    /// How many of the next player updates that play a track or carry a voice
+    /// connection fail with a 503, as from a proxy in front of a node that restarts.
     pub(crate) busy: usize,
     /// These encoded tracks fail to load: the node says so with an event
     /// before it answers the player update.
@@ -202,7 +202,8 @@ impl FakeNode {
                 (StatusCode::OK, body)
             }
             (&Method::PATCH, ["", "v4", "sessions", _, "players", _])
-                if state.busy > 0 && body["track"]["encoded"].is_string() =>
+                if state.busy > 0
+                    && (body["track"]["encoded"].is_string() || body["voice"].is_object()) =>
             {
                 state.busy -= 1;
                 (StatusCode::SERVICE_UNAVAILABLE, error(503, "Restarting"))
