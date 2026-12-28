@@ -189,6 +189,38 @@ async fn push_refreshes_the_stored_token_first() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn unlinking_removes_the_connection_and_keeps_the_token() {
+    let setup = Setup::new();
+    let manager = token_manager(&setup);
+    let linked = linked(manager.clone());
+    store(&setup, &manager, 43, "role_connections.write", 3600).await;
+    // discord: discord-api-spec, `delete_application_user_role_connection`:
+    // 204 without a body.
+    setup.script.push(204, "");
+    linked.unlink(user(43)).await.unwrap();
+    let seen = setup.script.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].method(), http::Method::DELETE);
+    assert_eq!(seen[0].uri(), ROLE_CONNECTION_URI);
+    assert_eq!(
+        seen[0].headers()["authorization"].to_str().unwrap(),
+        "Bearer old-access"
+    );
+    assert!(manager.stored(user(43)).await.unwrap().is_some());
+
+    // Without a token there is nothing to do it with.
+    let error = linked.unlink(user(44)).await.unwrap_err();
+    assert!(
+        matches!(
+            error.downcast_ref::<crate::oauth::OAuthError>(),
+            Some(crate::oauth::OAuthError::Reauthorize { .. })
+        ),
+        "{error:?}"
+    );
+    assert_eq!(setup.script.seen().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn push_refuses_a_token_without_the_scope_locally() {
     let setup = Setup::new();
     let manager = token_manager(&setup);

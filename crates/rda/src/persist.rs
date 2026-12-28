@@ -1078,4 +1078,36 @@ mod tests {
         assert!(started.resume[0].is_some(), "the session is resumed");
         new.finish(started, false).await;
     }
+
+    #[cfg(feature = "cache")]
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_is_kept_for_the_time_that_was_set() {
+        use rda_store::session::SnapshotStore;
+
+        let minutes = |minutes: u64| Duration::from_secs(minutes * 60);
+        let clock = TestClock::new(Wall::from_unix_millis(1_700_000_000_000));
+        let store = Store::in_memory_with_clock(Arc::new(clock.clone()));
+        let persister = Arc::new(Persister::new(
+            &store,
+            Persistence::new()
+                .lease_ttl(TTL)
+                .max_snapshot_age(minutes(20)),
+            Arc::new(clock.clone()),
+            "test-owner".to_owned(),
+            Token::new("a.b").unwrap(),
+            Intents::GUILDS,
+            Some(Arc::new(rda_cache::Cache::new())),
+        ));
+        let started = start_shards(&persister, ShardRange::full(1).unwrap()).await;
+        park(&started, 0, 3, &clock);
+        persister.finish(started, true).await;
+        let sessions = SessionStore::new(Arc::clone(store.kv()), Arc::clone(store.leases()));
+        let record = sessions.load(0).await.unwrap().unwrap();
+        let id = record.snapshot.unwrap();
+        let snapshots = SnapshotStore::new(Arc::clone(store.kv()));
+        clock.advance(minutes(19)).await;
+        assert!(snapshots.get(0, id).await.unwrap().is_some());
+        clock.advance(minutes(2)).await;
+        assert_eq!(snapshots.get(0, id).await.unwrap(), None);
+    }
 }

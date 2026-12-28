@@ -386,6 +386,48 @@ async fn enqueued_jobs_run_and_complete() {
     assert!(s.queued().await.is_empty());
 }
 
+/// Fails every run, and notes its nonces for two messages and whether it was
+/// the last attempt.
+struct AttemptProbe(Arc<Mutex<Vec<(String, String, bool)>>>);
+
+impl JobHandler for AttemptProbe {
+    type Payload = u32;
+    const NAME: &'static str = "attempt-probe";
+
+    fn options(&self) -> JobOptions {
+        fast().max_attempts(3)
+    }
+
+    fn run(&self, ctx: JobCtx, _: u32) -> BoxFuture<'static, Result> {
+        self.0.lock().unwrap().push((
+            ctx.idempotency_nonce("first"),
+            ctx.idempotency_nonce("second"),
+            ctx.is_last_attempt(),
+        ));
+        Box::pin(async { Err(Error::internal("not this time")) })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_attempt_has_the_same_nonces_and_knows_the_last_one() {
+    let clock = TestClock::new(Wall::from_unix_millis(START));
+    let seen = Arc::<Mutex<Vec<_>>>::default();
+    let jobs = Jobs::new(Store::in_memory_with_clock(Arc::new(clock.clone())))
+        .register(AttemptProbe(Arc::clone(&seen)));
+    let (_stop, _worker) = spawn(jobs.worker(test_http()));
+    jobs.enqueue_as::<AttemptProbe>(1).await.unwrap();
+    clock.sleep(secs(30)).await;
+    jobs.enqueue_as::<AttemptProbe>(1).await.unwrap();
+    clock.sleep(secs(30)).await;
+    let seen = seen.lock().unwrap();
+    let last: Vec<bool> = seen.iter().map(|(_, _, last)| *last).collect();
+    assert_eq!(last, [false, false, true, false, false, true]);
+    let nonces: Vec<_> = seen.iter().map(|(a, b, _)| (a, b)).collect();
+    assert_eq!((nonces[0], nonces[0]), (nonces[1], nonces[2]));
+    assert_ne!(nonces[0].0, nonces[0].1, "another message, another nonce");
+    assert_ne!(nonces[0].0, nonces[3].0, "another job, another nonce");
+}
+
 /// Notes the default request priority its runs see.
 struct PriorityProbe(Arc<Mutex<Vec<Option<Priority>>>>);
 
