@@ -1,7 +1,7 @@
 # Coming from another library
 
-If you have written a bot with discord.js, discord.py, Serenity or Poise,
-most of what you know carries over: the Discord concepts are the same,
+If you have written a bot with discord.js, discord.py, Serenity, Poise or
+Twilight, most of what you know carries over: the Discord concepts are the same,
 and only the names and the shape of the code change. This page maps the
 concepts of those libraries to RDA's, with links to the chapters that
 explain each one.
@@ -10,7 +10,7 @@ All RDA examples assume `use rda::prelude::*;`.
 
 ## What is different everywhere
 
-A few things work differently from all four libraries. Knowing them saves
+A few things work differently from all of these libraries. Knowing them saves
 the most surprises:
 
 - **Commands are functions with an attribute.** `#[command]` turns an
@@ -163,19 +163,61 @@ The keys mostly keep their meaning:
 | `check = "fn"`, `FrameworkOptions::command_check` | `check = fn`; a global check is command [middleware](middleware.md) on the client |
 | `required_permissions`, `required_bot_permissions`, `default_member_permissions` | `user_permissions`, `bot_permissions`, `default_permissions` |
 | `owners_only`, `guild_only`, `hide_in_help` | `owners_only`, `guild_only`, `hidden` |
-| `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10))`, `cooldown = per_guild(secs(60))` |
+| `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10)), cooldown = per_guild(secs(60))` |
+| `FrameworkOptions::manual_cooldowns` | Leave the key out and call `ctx.check_cooldown(&cooldown)` where the use should count |
+| `FrameworkOptions::skip_checks_for_owners` | `.owners_skip_permissions(true)` for `user_permissions` only ([Owner-only commands](command-permissions.md#owner-only-commands)); a `check` lets owners through itself |
+| `category = ".."`, `help_text_fn` | `category = ".."`, `help = ".."` ([Ready-made commands](ready-made-commands.md)) |
+| `broadcast_typing` | `typing`, next to `prefix` |
+| `discard_spare_arguments` | A last parameter `#[option(rest)] _rest: Option<String>` |
+| `case_insensitive_commands`, `mention_as_prefix` | `.case_insensitive(..)`, `.mention(..)` on `PrefixConfig` ([Choose the prefix](prefix-triggers.md)) |
 | `on_error = "fn"` on a command, `FrameworkOptions::on_error` | `on_error = fn` on a command or group, `.on_error(..)` on the client. Poise calls the command's handler instead of the global one; RDA calls the command's first and hands the error on when it returns `ctx.propagate()` ([Errors](command-errors.md)) |
 | `pre_command`, `post_command` | Command [middleware](middleware.md), which runs around the handler |
 | `ctx.set_invocation_data(..)`, `ctx.invocation_data::<T>()` | `ctx.insert_extension(..)`, an `Extension<T>` parameter ([Hand a value to the command](checks.md#hand-a-value-to-the-command)) |
 | `subcommand_required` | Always so: a group itself does nothing, and `!tag` alone lists its subcommands. `default = show` on the group runs a subcommand instead ([A default subcommand](prefix-commands.md#a-default-subcommand)) |
 | `track_edits`, `EditTracker`, `invoke_on_edit` | `.edit_tracking(EditTracking::new(..))` for the whole bot, and `rerun_on_edit` on each command that runs again ([Re-running edited commands](prefix-edits.md)) |
 | `track_deletion` | `EditTracking::track_deletion()` |
+| `?` in a function with an error type of your own | `.map_err(rda::Error::into_boxed)?`, or the feature `anyhow` ([Errors](command-errors.md)) |
 | `PrefixFrameworkOptions::ignore_bots = false` | `.allow_bots([..])` with the IDs of the bots and webhooks ([Choose the prefix](prefix-triggers.md)) |
 | `#[autocomplete = "fn"]` | `#[option(autocomplete = fn)]` |
 | `#[derive(poise::ChoiceParameter)]`, `#[derive(poise::Modal)]` | `#[derive(Choice)]`, `#[derive(Modal)]` |
 | `poise::builtins::register_globally`, `register_application_commands_buttons` | Automatic sync at start-up; `rda::builtins::register()` for an owner-only command that syncs on demand ([Ready-made commands](ready-made-commands.md)) |
 | `poise::builtins::paginate` | `ctx.paginate(..)` with a `Paginator` ([Confirmations and pages](prompts.md)) |
 | `serenity::ComponentInteractionCollector` inside a command | `handle.wait_for_click()` and `handle.clicks()` |
+
+### songbird
+
+The feature `voice` of `rda` ([Voice](voice.md)):
+
+| songbird | RDA |
+|---|---|
+| `register_songbird()`, `songbird::get(ctx)` | `.voice(Voice::new())` on the client, a `State<Voice>` parameter |
+| `manager.join(guild, channel)`, `Call` | `voice.join(guild, channel)`, `Call`: cheap to clone, with no lock |
+| `play_input`, `play_only_input` | `call.play(input)`, `call.play_only(input)` |
+| `File::new(path)`, `HttpRequest::new(client, url)` | `Input::file(path)`, `Input::url(&fetcher, url)`, `Input::stream(..)` for live audio ([Audio inputs](voice-inputs.md)) |
+| `YoutubeDl` | None, on purpose. [Lavalink](music.md) with a source plugin plays such links |
+| The `builtin-queue` feature, `TrackQueue` | `call.queue()`, with repeat, shuffle and crossfade ([The queue](voice-queue.md)) |
+| `TrackHandle::add_event(Event::Delayed(..), ..)`, `TrackEvent::End` | `track.reached(position).await`, `track.ended().await`; `call.events()` for the whole call |
+| `Driver` events `SpeakingStateUpdate`, `ClientDisconnect` | `CallEvent::SpeakingStart`, `SpeakingEnd`, `ClientDisconnect`, once receiving is on |
+| `DecodeMode`, `VoiceTick` | `Voice::builder().receive()` and a `Recording`, which needs consent ([Receive and record voice](voice-recording.md)) |
+
+## From Twilight
+
+Twilight gives you the parts and you write the loop; RDA's client is the
+loop. Its parts are crates of their own too, for programs that need only
+one of them.
+
+| Twilight | RDA |
+|---|---|
+| `while let Some(item) = shard.next_event(..)`, `create_iterator` | `.on(..)` handlers on the client, which starts the shards Discord recommends; `rda_gateway::shard::task::run` for a shard of your own |
+| `twilight_http::Client`, `client.create_message(id).content(..)` | `Http` with a method per route: `http.api().create_message(id, body)`; `channel.send(&http, ..)` for the common ones ([REST without a bot](rest-only.md)) |
+| `InMemoryCache`, `ResourceType` | `Arc<Cache>`, kept up to date by the client; `CachePolicy` ([The cache](cache.md)) |
+| `Standby::wait_for_message(..)` | `ctx.wait_for(..)`, `ctx.collect(..)` ([Waiting](waiting.md)) |
+| `twilight-interactions`: `CommandModel`, `CreateCommand` | `#[command]`, or `#[derive(Args)]` for a group of options |
+| `twilight_mention::Mention` | `id.mention()`; `timestamp.relative()` ([Formatting](formatting.md)) |
+| `twilight-util`: `EmbedBuilder`, `CommandBuilder`, `PermissionCalculator` | `Embed`, `CommandBuilder`, `cache.permissions_in(..)` |
+| `twilight-gateway-queue` | Built in; Redis shares it between processes ([Several processes](several-processes.md)) |
+| `twilight-lavalink` | The feature `lavalink` ([Music](music.md)) |
+| The containers `http-proxy` and `gateway-proxy` | `rda-proxy rest` and `rda-proxy gateway`, which are no drop-in replacements ([The REST proxy](rest-proxy.md), [the gateway proxy](gateway-proxy.md)) |
 
 ## Where to go next
 

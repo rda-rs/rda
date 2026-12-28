@@ -8,7 +8,8 @@ processes. `rda-proxy gateway` holds the gateway sessions and publishes
 every event to Redis Streams; any number of *workers* run the bot's
 handlers on those events. Workers can be restarted, scaled and deployed
 without touching a gateway session, and a worker that crashes loses no
-events.
+events. Workers are RDA programs: the proxy speaks to the broker, not
+Discord's WebSocket protocol, so bots of other libraries cannot connect.
 
 ```sh
 RDA_TOKEN_FILE=/run/secrets/bot-token rda-proxy gateway \

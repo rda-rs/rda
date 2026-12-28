@@ -45,6 +45,10 @@ can also be set with its `RDA_PROXY_*` variable:
 | `--cluster-size` | `RDA_PROXY_CLUSTER_SIZE` | none: buckets and the global limit stay in this proxy |
 | `--redis-unavailable` | `RDA_PROXY_REDIS_UNAVAILABLE` | `local` (only with `--cluster-size`) |
 
+It is no drop-in replacement for other REST proxies: it keeps the
+`/api/v10` prefix, has to know the tokens, and refuses what it does not
+know.
+
 Security rules, all on by default:
 
 - **Only the bot tokens it is given.** The proxy forwards requests that

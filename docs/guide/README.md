@@ -24,7 +24,7 @@ async fn main() -> Result {
   "Start here", beginning with [Create your app](create-app.md). In about
   half an hour you have a bot with a command, buttons and a form, running
   on a server.
-- **Coming from discord.js, discord.py, Serenity or Poise:** see what your
+- **Coming from discord.js, discord.py, Serenity, Poise or Twilight:** see what your
   usual tools are called here in
   [Coming from another library](coming-from.md).
 - **Looking for something specific:** use the menu or the search (press
