@@ -1294,7 +1294,12 @@ impl Run {
             if warming.of.is_empty() {
                 return Ok(None);
             }
-            self.warmed_next(warming).await;
+            // Partitions taken since, and ones that become readable again, do
+            // not wait for a hook that hangs.
+            tokio::select! {
+                () = self.warmed_next(warming) => {}
+                () = self.clock.sleep(self.config.block) => {}
+            }
             return Ok(Some(Batch::unmarked(Vec::new())));
         }
         let reading = Reading {

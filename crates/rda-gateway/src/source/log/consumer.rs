@@ -1107,8 +1107,38 @@ impl Run {
             };
             let entries = match read {
                 None => {
+                    // A reader waits for ever where a log that counts from its
+                    // beginning again has nothing yet.
+                    let looked = tokio::select! {
+                        () = part.cancel.cancelled() => return,
+                        looked = self.started_over(part.partition, position) => looked,
+                    };
+                    match looked {
+                        Ok(true) => {
+                            part.lost.store(true, Ordering::Release);
+                            return;
+                        }
+                        Ok(false) => {}
+                        Err(error) => tracing::debug!(
+                            %error,
+                            partition = part.partition,
+                            "cannot look at the end of a broker partition"
+                        ),
+                    }
                     reader = Some(open);
                     continue;
+                }
+                Some(Ok(entries))
+                    if entries.first().is_some_and(|first| first.offset < position) =>
+                {
+                    tracing::warn!(
+                        partition = part.partition,
+                        position,
+                        "the broker's log counts from its beginning again; reading the partition \
+                         from there"
+                    );
+                    part.lost.store(true, Ordering::Release);
+                    return;
                 }
                 Some(Ok(entries)) => entries,
                 Some(Err(error)) => {

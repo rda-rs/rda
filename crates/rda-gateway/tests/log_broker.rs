@@ -225,6 +225,41 @@ async fn a_deleted_log_is_read_from_its_beginning() {
     assert_eq!(handle(&broker, 2).await, [9, 10]);
 }
 
+/// The same while a consumer reads: it goes on with the new log.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_consumer_notices_that_the_log_was_deleted() {
+    let store = Memory::new(clock());
+    let log = MemoryLog::new();
+    let broker = LogBroker::new(
+        Arc::new(log.clone()),
+        Arc::new(store.clone()),
+        Arc::new(store),
+    )
+    .partitions(PARTITIONS)
+    .clock(clock());
+    let clock = clock();
+    let (sender, mut receiver) = Deliveries::channel(16);
+    let cancel = Cancellation::new();
+    let consumer = broker.consumer("bot").lease_ttl(Duration::from_secs(1));
+    let task = tokio::spawn(Box::new(consumer).run(sender, cancel.clone()));
+    let publish = async |seqs: std::ops::RangeInclusive<u64>| {
+        let events: Vec<_> = seqs.map(|seq| conformance::envelope(seq, 5)).collect();
+        broker.publish(&events).await.unwrap();
+    };
+    publish(1..=8).await;
+    for seq in 1..=8 {
+        assert_eq!(next(&mut receiver, &clock).await.envelope.seq, seq);
+    }
+    log.clear();
+    publish(9..=10).await;
+    for seq in 9..=10 {
+        assert_eq!(next(&mut receiver, &clock).await.envelope.seq, seq);
+    }
+    cancel.cancel();
+    drop(receiver);
+    let _ = task.await;
+}
+
 /// Leases in memory that cannot be renewed while `down` is set.
 struct Flaky {
     inner: Memory,

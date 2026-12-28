@@ -10,7 +10,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
-use rda_base::time::Clock;
+use rda_base::time::{Clock, Mono};
 use rda_rt::tokio::RealClock;
 use rda_store::{Expect, Kv, LeaseStore, StoreError};
 
@@ -23,6 +23,9 @@ use crate::source::{EnvelopeKeys, EventEnvelope, codec};
 
 /// How long [`LogCommandReader::read`] waits for a command.
 const COMMAND_WAIT: Duration = Duration::from_millis(500);
+/// How long no command comes before [`LogCommandReader::read`] looks whether
+/// the log still goes on where it was.
+const COMMAND_CHECK: Duration = Duration::from_secs(30);
 /// Commands read in one go per shard at most.
 const COMMAND_BATCH: usize = 64;
 
@@ -303,10 +306,25 @@ impl LogBroker {
             shards,
             readers,
             rejected: 0,
+            checked: self.clock.mono(),
         })
     }
 
+    /// Where to read the commands of `shard` on; 0 when the log started
+    /// counting again, which is saved then.
     async fn command_position(&self, shard: u32) -> Result<Option<u64>, StoreError> {
+        let (position, started_over) = self.look_at_commands(shard).await?;
+        if started_over {
+            let key = self.key(&format!("cmd.position.{shard}"));
+            let start = 0_u64.to_be_bytes().to_vec();
+            self.kv.put(&key, start, None, Expect::Any).await?;
+        }
+        Ok(position)
+    }
+
+    /// The saved position of `shard`, and whether the log started counting
+    /// again since.
+    async fn look_at_commands(&self, shard: u32) -> Result<(Option<u64>, bool), StoreError> {
         let entry = self
             .kv
             .get(&self.key(&format!("cmd.position.{shard}")))
@@ -324,9 +342,9 @@ impl LogBroker {
                 "the log of the workers' commands was deleted or lost its data; reading it from \
                  its beginning"
             );
-            return Ok(Some(0));
+            return Ok((Some(0), true));
         }
-        Ok(position)
+        Ok((position, false))
     }
 
     /// The store key `name` of the broker.
@@ -358,6 +376,8 @@ pub struct LogCommandReader {
     /// again.
     readers: Vec<(u32, Option<Box<dyn LogReader>>)>,
     rejected: u64,
+    /// When a command came last, or the log was looked at.
+    checked: Mono,
 }
 
 impl LogCommandReader {
@@ -421,6 +441,19 @@ impl LogCommandReader {
             })
             .await
         };
+        let now = self.broker.clock.mono();
+        if !results.is_empty() {
+            self.checked = now;
+        } else if now.saturating_duration_since(self.checked) >= COMMAND_CHECK {
+            // A reader waits for ever where a log that counts from its
+            // beginning again has nothing yet.
+            self.checked = now;
+            for (shard, reader) in &mut self.readers {
+                if self.broker.look_at_commands(*shard).await?.1 {
+                    *reader = None;
+                }
+            }
+        }
         let mut out = Vec::new();
         let mut failed = None;
         for (index, result) in results {

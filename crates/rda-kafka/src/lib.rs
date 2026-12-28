@@ -249,13 +249,17 @@ impl KafkaLog {
         if let Some(client) = lock(&self.inner.clients).get(&(topic, kafka)) {
             return Ok(Arc::clone(client));
         }
-        let client = self
+        let made = self
             .inner
             .client
             .partition_client(self.inner.topic(topic), kafka, UnknownTopicHandling::Retry)
-            .await
-            .map_err(unavailable)?;
-        let client = Arc::new(client);
+            .await;
+        let client = match made {
+            Ok(client) => Arc::new(client),
+            // It asks for the partition's leader, which a topic that is gone
+            // does not have.
+            Err(error) => return Err(self.failed(topic, error).await),
+        };
         lock(&self.inner.clients).insert((topic, kafka), Arc::clone(&client));
         Ok(client)
     }
@@ -755,13 +759,21 @@ impl LogReader for Reader {
                             .await
                             .map_err(unavailable)?;
                         if earliest <= self.offset {
-                            // Past the end instead: wait for new records.
                             let latest = self
                                 .client
                                 .get_offset(OffsetAt::Latest)
                                 .await
                                 .map_err(unavailable)?;
-                            self.offset = latest.min(self.offset);
+                            if latest < self.offset {
+                                // Past the end: the topic was created again, or
+                                // lost records. Whoever reads decides where to
+                                // go on.
+                                return Err(StoreError::unavailable(format!(
+                                    "kafka: the partition ends at {latest}, before the position \
+                                     {} to read from",
+                                    self.offset
+                                )));
+                            }
                             continue;
                         }
                         tracing::warn!(

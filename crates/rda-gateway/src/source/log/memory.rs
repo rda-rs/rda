@@ -60,6 +60,16 @@ impl MemoryLog {
         self
     }
 
+    /// Forgets every record and counts from 0 again, as a topic that was
+    /// deleted and created again does. Readers that are open wait where they
+    /// were.
+    pub fn clear(&self) {
+        let mut state = self.state();
+        state.partitions.clear();
+        state.next.clear();
+        state.recent.clear();
+    }
+
     /// How many records `partition` of `topic` holds.
     pub fn len(&self, topic: Topic, partition: u32) -> usize {
         self.state()
