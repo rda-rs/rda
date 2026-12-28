@@ -74,7 +74,8 @@
 //!   time, random numbers and anything from outside inside a
 //!   [`once`](Flow::once) step, whose result is recorded.
 //! - **Side effects go into [`once`](Flow::once)**. Its result is
-//!   recorded and returned on every later run, so the work runs once. If
+//!   recorded and returned on every later run, so the work runs once; a
+//!   store that fails for a moment is asked again to save it. If
 //!   the process dies after the work and before the record is written,
 //!   it runs again: make it idempotent where that matters. The flow goes
 //!   on from there with the user's next click on its message, a minute
@@ -547,6 +548,11 @@ impl Flow {
     /// returning it. Also an error when the result does not serialize or
     /// the record cannot be saved, or an internal error when the body
     /// changed (see the [module docs](self)).
+    ///
+    /// A store that cannot be reached for a moment is no error: the result is
+    /// saved again for about a second. After that the flow ends as failed
+    /// although `work` was done, so an idempotent `work` is still the safe
+    /// choice where a second run would do harm.
     pub async fn once<T, F, Fut>(&self, key: &str, work: F) -> Result<T>
     where
         T: Serialize + DeserializeOwned,

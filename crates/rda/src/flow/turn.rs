@@ -13,7 +13,7 @@ use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::interaction::InteractionType;
 use rda_rt::crypto::{CustomIdSigner, SignError};
-use rda_store::{Expect, StoreErrorKind};
+use rda_store::{Expect, StoreError, StoreErrorKind};
 
 use super::record::{Entry, MAX_JOURNAL_BYTES, MAX_STEPS, Pending, Record, Status, StepKind};
 use super::{Answer, FLOW_PREFIX, FlowDef};
@@ -37,6 +37,20 @@ pub(super) const LATE_CLICKS: Duration = Duration::from_secs(60 * 60);
 /// (see [`Record::deadline`]). Within one process the instance's lock
 /// already keeps runs apart, so this only matters between processes.
 const HOLD: Duration = Duration::from_secs(60);
+
+/// The pauses before the result of a `once` step is saved again after the
+/// store failed. The step's work is done and must not run a second time, so
+/// one lost connection should not lose its result. Short, as the user waits:
+/// what the store takes longer for ends the flow.
+const RECORD_RETRIES: [Duration; 3] = [
+    Duration::from_millis(100),
+    Duration::from_millis(300),
+    Duration::from_millis(600),
+];
+
+/// How long the store may have failed, its slow answers included, for
+/// another try of [`RECORD_RETRIES`].
+const RECORD_RETRY_BUDGET: Duration = Duration::from_secs(2);
 
 /// The shortest idle time: a prompt must stay answerable for a while.
 pub(super) const MIN_IDLE: Duration = Duration::from_secs(60);
@@ -158,6 +172,9 @@ pub(super) struct RunState {
     ended: bool,
     /// Set once a save found that another run moved the flow on.
     overtaken: bool,
+    /// What the last save wrote, if the store failed without saying whether
+    /// it did.
+    unanswered: Option<Vec<u8>>,
     /// The modal this run opens again after the user closed it, and the
     /// first number whose submission still answers it.
     pub(super) reopened: Option<(String, u32)>,
@@ -216,6 +233,7 @@ impl Turn {
                 suspended: false,
                 ended: false,
                 overtaken: false,
+                unanswered: None,
                 reopened: None,
                 refused: None,
             }),
@@ -315,27 +333,50 @@ impl Turn {
     /// The store's error; a conflict means another interaction moved the
     /// flow on in between.
     pub(super) async fn save(&self) -> Result {
+        Ok(self.try_save().await?)
+    }
+
+    /// [`save`](Self::save) with the store's own error.
+    async fn try_save(&self) -> Result<(), StoreError> {
         let (bytes, ttl) = self.encoded(self.now());
+        let (kv, key) = (self.store.kv(), record_key(&self.id));
         let version = self.lock().version;
-        let saved = self
-            .store
-            .kv()
-            .put(
-                &record_key(&self.id),
-                bytes,
-                Some(ttl),
-                Expect::Version(version),
-            )
+        let mut unanswered = None;
+        let mut saved = kv
+            .put(&key, bytes.clone(), Some(ttl), Expect::Version(version))
             .await;
+        if saved.as_ref().is_err_and(StoreError::is_conflict) {
+            // A save the store gave no answer to may have been written: the
+            // newer version is then this run's own.
+            let earlier = self.lock().unanswered.take();
+            if let Some(earlier) = earlier {
+                saved = match kv.get(&key).await {
+                    Ok(Some(entry)) if entry.value == earlier => {
+                        let expect = Expect::Version(entry.version);
+                        kv.put(&key, bytes.clone(), Some(ttl), expect).await
+                    }
+                    Ok(_) => saved,
+                    Err(error) => {
+                        unanswered = Some(earlier);
+                        Err(error)
+                    }
+                };
+            }
+        }
         let mut state = self.lock();
         match saved {
             Ok(version) => {
                 state.version = version;
+                state.unanswered = None;
                 Ok(())
             }
             Err(error) => {
-                state.overtaken |= error.kind() == StoreErrorKind::Conflict;
-                Err(error.into())
+                if error.kind() == StoreErrorKind::Conflict {
+                    state.overtaken = true;
+                } else {
+                    state.unanswered = Some(unanswered.unwrap_or(bytes));
+                }
+                Err(error)
             }
         }
     }
@@ -483,7 +524,10 @@ impl Turn {
         responder.arm_auto_defer(responder.is_ephemeral_by_default());
     }
 
-    /// Records the result of the live step `key` and saves it.
+    /// Records the result of the live step `key` and saves it, with a few
+    /// more tries when the store cannot be reached. The automatic defer
+    /// ([`allow_slow_work`](Self::allow_slow_work)) answers the interaction
+    /// if that takes too long.
     pub(super) async fn record(&self, key: &str, kind: StepKind, value: Vec<u8>) -> Result {
         {
             let mut state = self.lock();
@@ -491,6 +535,20 @@ impl Turn {
             state.position += 1;
         }
         self.hold();
+        let clock = self.store.clock();
+        let start = clock.mono();
+        for pause in RECORD_RETRIES {
+            let error = match self.try_save().await {
+                Err(error) if error.kind() == StoreErrorKind::Unavailable => error,
+                saved => return Ok(saved?),
+            };
+            let failing = clock.mono().saturating_duration_since(start);
+            if failing.saturating_add(pause) > RECORD_RETRY_BUDGET {
+                return Err(error.into());
+            }
+            tracing::warn!(flow = self.def.name(), step = key, %error, "could not save the result of a flow's step; trying again");
+            clock.sleep(pause).await;
+        }
         self.save().await
     }
 
