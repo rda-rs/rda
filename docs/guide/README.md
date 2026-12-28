@@ -65,10 +65,12 @@ cargo run -p rda-examples --example hello
 | `embeds` | Embeds: fields, footers and authors, colors, several embeds in one message |
 | `autocomplete` | Suggestions while the user types |
 | `buttons_poll` | Routed buttons that update a message, a select menu |
+| `persistent_view` | A View in the store: a sign-up list whose buttons work after a restart |
 | `components_v2` | Components V2 layouts: containers, sections, thumbnails, galleries, files |
 | `prompts` | A yes/no confirmation and a paginated list |
 | `modal_feedback` | Forms: routed `#[modal]` handlers and inline `ctx.modal()` |
 | `welcome_events` | Member and message events, collecting reactions |
+| `scheduled_tasks` | Recurring tasks: a status, a reminder, a command that pauses it |
 | `music` | A Lavalink music bot with a queue per server |
 | `basic` | A bit of everything in one bot |
 | `basic_without_macros` | The same building blocks without procedural macros |

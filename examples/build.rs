@@ -9,6 +9,8 @@ fn main() {
     let out = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
     for example in [
         "examples/cookbook_role_menu.rs",
+        "examples/persistent_view.rs",
+        "examples/scheduled_tasks.rs",
         "examples/suggestion_box.rs",
         "tests/suggestion_box/tutorial.rs",
     ] {
