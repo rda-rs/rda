@@ -125,10 +125,22 @@ async fn read<T: Object>(ctx: &Ctx, args: &mut Args<'_>, optional: bool) -> Resu
     }
 }
 
-/// Whether `user`, whose nickname in the server is `nick`, is named
-/// `name`: their username, display name or nickname, ignoring case.
-fn named(user: &User, nick: Option<&str>, name: &str) -> bool {
+/// The name in `text`, which can be written like a mention: `@alex` stays
+/// text when the user did not pick the name from the list.
+fn without_at(text: &str) -> &str {
+    text.strip_prefix('@').unwrap_or(text)
+}
+
+/// Whether `text` names something called `name`, ignoring case. A name can
+/// start with an `@` of its own, as that of the `@everyone` role does.
+fn is_name(name: &str, text: &str) -> bool {
     let name = name.to_lowercase();
+    name == text.to_lowercase() || name == without_at(text).to_lowercase()
+}
+
+/// Whether `user`, whose nickname in the server is `nick`, is named
+/// `text`: their username, display name or nickname, ignoring case.
+fn named(user: &User, nick: Option<&str>, text: &str) -> bool {
     [
         Some(user.username.as_str()),
         user.global_name.as_deref(),
@@ -136,17 +148,21 @@ fn named(user: &User, nick: Option<&str>, name: &str) -> bool {
     ]
     .into_iter()
     .flatten()
-    .any(|candidate| candidate.to_lowercase() == name)
+    .any(|candidate| is_name(candidate, text))
 }
 
 /// The members of `guild` named `name`, from Discord's member search.
 async fn search(ctx: &Ctx, guild: GuildId, name: &str) -> Result<Vec<GuildMember>> {
+    let query = without_at(name);
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
     // discord: developers/resources/guild.mdx, "Search Guild Members":
     // matches usernames and nicknames that start with the query.
     let found = ctx
         .http()
         .api()
-        .search_guild_members(guild, name)
+        .search_guild_members(guild, query)
         .limit(SEARCH_LIMIT)
         .await?;
     Ok(found
@@ -317,7 +333,6 @@ impl Object for GuildRole {
     fn by_name<'a>(ctx: &'a Ctx, name: &'a str) -> BoxFuture<'a, Result<Vec<Self>>> {
         Box::pin(async move {
             let guild = ctx.guild_id()?;
-            let name = name.to_lowercase();
             let cached = crate::interaction::ctx::cache_from(ctx.states())
                 .ok()
                 .and_then(|cache| cache.guild(guild));
@@ -331,7 +346,7 @@ impl Object for GuildRole {
             };
             Ok(roles
                 .into_iter()
-                .filter(|role| role.name.to_lowercase() == name)
+                .filter(|role| is_name(&role.name, name))
                 .collect())
         })
     }
@@ -387,5 +402,17 @@ mod tests {
         assert!(named(&alex, Some("Mod Alex"), "mod alex"));
         assert!(!named(&alex, None, "ale"));
         assert!(!named(&alex, Some("Mod"), "alex2"));
+    }
+
+    #[test]
+    fn a_name_can_be_written_like_a_mention() {
+        let alex = user("alex", None);
+        assert!(named(&alex, None, "@Alex"));
+        assert!(named(&alex, Some("@boss"), "@boss"));
+        assert!(!named(&alex, None, "@"));
+        assert!(!named(&alex, None, "@@alex"));
+        assert!(is_name("@everyone", "@everyone"));
+        assert!(is_name("Moderator", "@moderator"));
+        assert!(!is_name("@everyone", "everyone"));
     }
 }
