@@ -66,7 +66,9 @@ How it works:
   stored it. On a graceful stop it saves its sessions with that point,
   and the next start resumes them: Discord replays what was not yet
   published. After a crash the proxy starts new sessions. Two proxies
-  cannot run the same shard: each shard is leased in Redis.
+  cannot run the same shard: each shard is leased in Redis. If Redis does
+  not answer for about 18 seconds, the shards disconnect, keep what they
+  received, and resume once Redis is back.
 - **Settings must match.** The proxy and every worker use the same
   Redis database and prefix (`--redis-prefix`, `RedisSource::prefix`),
   partition count (`--partitions`, `RedisSource::partitions`; a worker or

@@ -153,6 +153,9 @@ pub(crate) struct Caches {
 /// When `stop` fires, the publisher gives up: what is still unpublished is
 /// dropped unfinished, so the watermark stays before it and the next start
 /// resumes from there.
+///
+/// Returns the highest session epoch it saw: a session started later in the
+/// shard's place counts from above it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
     (shard, total): (u32, u32),
@@ -166,7 +169,8 @@ pub(crate) async fn run(
     defer: Option<DeferQueue>,
     hold: Option<Arc<ReadyWatch>>,
     stop: Cancellation,
-) {
+) -> u64 {
+    let mut epoch = 0;
     let mut envelopes = Vec::with_capacity(BATCH);
     // Per envelope: whether to apply it to the cache once stored.
     let mut apply = Vec::with_capacity(BATCH);
@@ -187,6 +191,9 @@ pub(crate) async fn run(
         let Some(first) = first else { break };
         let mut next = Some(first);
         while let Some(event) = next.take() {
+            if let ShardEvent::Dispatch { seq: Some(seq), .. } = &event {
+                epoch = epoch.max(seq.epoch());
+            }
             if hold.as_ref().is_some_and(|hold| hold.is_held()) {
                 // Withheld: the serving generation publishes it. The
                 // session it starts is still the one later events belong to.
@@ -317,6 +324,7 @@ pub(crate) async fn run(
     while let Ok(event) = events.try_recv() {
         event.leave_unfinished();
     }
+    epoch
 }
 
 /// The envelope of a dispatch frame; `None` for a frame that is not a

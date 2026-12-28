@@ -90,7 +90,7 @@ use rda_store::Lease;
 use rda_store::generation::{GenerationRecord, GenerationStore};
 use rda_store::identify::SessionStartLedger;
 use rda_store::session::{SessionStore, SnapshotStore};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use self::bus::Bus;
 pub(crate) use self::config::GatewayConfig;
@@ -243,7 +243,10 @@ async fn serve(
         std::process::id(),
         clock.wall().as_unix_millis()
     );
+    // The leases given up: the generation and the place among its shards.
+    let (losses, mut lost) = mpsc::unbounded_channel::<(u64, usize)>();
     let leasing = Leasing {
+        losses,
         sessions: sessions.clone(),
         snapshots: snapshots.clone(),
         cache: Arc::clone(&cache),
@@ -340,7 +343,7 @@ async fn serve(
         exits,
     };
     let generation_cancel = cancel.child();
-    let (handles, presences) = launcher
+    let (shards_running, presences) = launcher
         .launch(
             number,
             &mut current.slots,
@@ -355,7 +358,7 @@ async fn serve(
     let mut current = Running {
         number,
         taken: current,
-        handles,
+        running: shards_running,
         presences,
         cancel: generation_cancel,
         watch: None,
@@ -399,6 +402,10 @@ async fn serve(
     let mut pending_cutover: Option<(u64, u32)> = None;
     let mut requesting: Option<reshard::Requesting> = None;
     let mut sharding_required = false;
+    // The shards that stopped because their session lease was lost, and
+    // those whose lease is back.
+    let mut suspended = std::collections::HashSet::<u32>::new();
+    let (returning, mut returned) = mpsc::unbounded_channel::<Returned>();
     let mut counting = std::pin::pin!(keep_partitions(broker.clone(), Arc::clone(&clock)));
     let stopped = loop {
         // The cut-over, once this proxy's part of the new generation runs.
@@ -437,6 +444,7 @@ async fn serve(
             reshard::count(&stats, "cut_over");
             reshard::count_generation(&stats, new.number);
             sharding_required = false;
+            suspended.clear();
             let old = std::mem::replace(&mut current, new);
             reshard::retire(
                 old.retire(),
@@ -461,7 +469,7 @@ async fn serve(
             () = &mut signal => break Stopped::Clean,
             error = &mut counting => break Stopped::Failed(partitions_failed(&error)),
             exit = exited.recv() => match exit {
-                Some((generation, ShardExit::Fatal(FatalReason::ShardingRequired)))
+                Some((generation, _, ShardExit::Fatal(FatalReason::ShardingRequired)))
                     if generation >= current.number && coordination.is_some() =>
                 {
                     let coordination = coordination.as_ref().expect("guarded");
@@ -491,12 +499,15 @@ async fn serve(
                     }
                 }
                 // A replaced generation's shards closing.
-                Some((generation, _)) if generation < current.number => {}
+                Some((generation, ..)) if generation < current.number => {}
+                // Stopped on purpose until its session lease is back.
+                Some((generation, shard, ShardExit::Cancelled))
+                    if generation == current.number && suspended.contains(&shard) => {}
                 // A shard of a newer generation ended without a fatal reason.
                 // One of a generation given up was stopped on purpose; one
                 // still being prepared cannot become ready any more. The
                 // serving shards go on either way.
-                Some((generation, exit))
+                Some((generation, _, exit))
                     if generation > current.number && !matches!(exit, ShardExit::Fatal(_)) =>
                 {
                     if prepared.as_ref().is_some_and(|prepared| prepared.number == generation)
@@ -509,12 +520,67 @@ async fn serve(
                         reshard::abandon(coordination.store.clone(), generation, &shard_tasks);
                     }
                 }
-                Some((_, exit)) => break starts::stopped_by(Some(exit)),
+                Some((_, _, exit)) => break starts::stopped_by(Some(exit)),
                 None => break starts::stopped_by(None),
             },
-            () = current.taken.leases.lost() => break Stopped::Failed(
-                "lost a shard's session lease: it expired or another process took it".to_owned(),
-            ),
+            // A serving shard without its lease may be started by another
+            // process any moment: it stops, resumably, and comes back with
+            // the lease. The others go on.
+            Some((generation, index)) = lost.recv() => {
+                if generation == current.number
+                    && current.taken.leases.get(index).is_none()
+                    && let Some((shard, ..)) = current.taken.slots.get(index)
+                    && let Some(running) = current.running.get_mut(&shard.number())
+                    && suspended.insert(shard.number())
+                {
+                    tracing::error!(
+                        shard = shard.number(),
+                        "lost the shard's session lease; the shard waits for it to come back"
+                    );
+                    running.cancel.cancel();
+                    let published = running.published.take();
+                    stats.set_session((shard.number(), shard.total()), false);
+                    let bringing_back = leasing.take_back(&current, index, published);
+                    let returning = returning.clone();
+                    let _ = shard_tasks.spawn(async move {
+                        if let Some(back) = bringing_back.await {
+                            let _ = returning.send(back);
+                        }
+                    });
+                }
+            }
+            Some(back) = returned.recv() => {
+                let slot = current.taken.slots.get(back.index).map(|(shard, _, park)| (*shard, park.clone()));
+                if back.number == current.number
+                    && let Some((shard, park)) = slot
+                    && suspended.remove(&shard.number())
+                {
+                    let presence = current.presences.get(&shard.number()).cloned();
+                    let started = launcher.start(
+                        current.number,
+                        shard,
+                        back.resume,
+                        back.epoch,
+                        &park,
+                        presence.as_deref(),
+                        Arc::new(overlap.generation()),
+                        None,
+                        &current.cancel,
+                    );
+                    current.running.insert(shard.number(), started);
+                    // The commands go to the new task from now on.
+                    forwarding.cancel();
+                    forwarding = cancel.child();
+                    let _ = shard_tasks.spawn(forward_commands(
+                        broker.clone(),
+                        current.serving(),
+                        Arc::clone(&routes),
+                        Arc::clone(&clock),
+                        Arc::clone(&stats),
+                        forwarding.clone(),
+                    ));
+                }
+            }
             () = async { prepared.as_ref().expect("guarded").taken.leases.lost().await },
                 if prepared.is_some() =>
             {
@@ -594,7 +660,7 @@ async fn serve(
                 );
                 let watch = Arc::new(ReadyWatch::held(overlap.clone(), slice.end - slice.start));
                 let generation_cancel = cancel.child();
-                let (handles, presences) = launcher
+                let (running, presences) = launcher
                     .launch(
                         number,
                         &mut taken.slots,
@@ -620,7 +686,7 @@ async fn serve(
                 prepared = Some(Running {
                     number,
                     taken,
-                    handles,
+                    running,
                     presences,
                     cancel: generation_cancel,
                     watch: Some(watch),
@@ -682,8 +748,30 @@ pub(crate) struct Taken {
     shards: Shards,
     /// The sessions and leases of the generation.
     sessions: SessionStore,
-    leases: ShardLeases,
+    leases: Arc<ShardLeases>,
     slots: Vec<Slot>,
+}
+
+/// A shard whose session lease was lost and is back.
+struct Returned {
+    /// The generation.
+    number: u64,
+    /// The shard's place among the generation's shards.
+    index: usize,
+    /// The session to resume; `None` to start a new one.
+    resume: Option<StoredSession>,
+    /// The session epoch to count from.
+    epoch: u64,
+}
+
+/// A running shard.
+struct RunningShard {
+    handle: control::ShardHandle,
+    /// Stops the shard, leaving its session resumable in its park.
+    cancel: Cancellation,
+    /// Gives the last session epoch once the shard has stopped and its
+    /// events are published.
+    published: Option<oneshot::Receiver<u64>>,
 }
 
 /// The handles of a generation's shards, by shard number.
@@ -701,7 +789,8 @@ struct Serving {
 struct Running {
     number: u64,
     taken: Taken,
-    handles: Handles,
+    /// Its shards, by number.
+    running: std::collections::HashMap<u32, RunningShard>,
     /// The presences its shards identified with.
     presences: presence::Presences,
     /// Stops its shard tasks (their publishers drain).
@@ -715,7 +804,11 @@ impl Running {
     fn serving(&self) -> Serving {
         Serving {
             shards: self.taken.shards,
-            handles: self.handles.clone(),
+            handles: self
+                .running
+                .iter()
+                .map(|(shard, running)| (*shard, running.handle.clone()))
+                .collect(),
             presences: self.presences.clone(),
         }
     }
@@ -723,8 +816,8 @@ impl Running {
     /// Stops the generation for good: its shards close with 1000 (their
     /// sessions end), and its leases are released without saving.
     async fn retire(self) {
-        for handle in self.handles.values() {
-            handle.stop();
+        for running in self.running.values() {
+            running.handle.stop();
         }
         self.cancel.cancel();
         self.taken.leases.release().await;
@@ -733,6 +826,8 @@ impl Running {
 
 /// What taking a generation's leases needs.
 struct Leasing {
+    /// Told of every lease given up, with its generation.
+    losses: mpsc::UnboundedSender<(u64, usize)>,
     sessions: SessionStore,
     snapshots: SnapshotStore,
     cache: Arc<Cache>,
@@ -766,8 +861,16 @@ impl Leasing {
         let config = Arc::clone(&self.config);
         let owner = self.owner.clone();
         let clock = Arc::clone(&self.clock);
+        let losses = self.losses.clone();
         async move {
-            let leases = ShardLeases::start(sessions.clone(), SESSION_LEASE, Arc::clone(&clock));
+            let leases = Arc::new(ShardLeases::start(
+                sessions.clone(),
+                SESSION_LEASE,
+                Arc::clone(&clock),
+                Box::new(move |index, _| {
+                    let _ = losses.send((number, index));
+                }),
+            ));
             let mut slots = Vec::new();
             for shard in shards.start..shards.end {
                 let leased =
@@ -807,6 +910,82 @@ impl Leasing {
             })
         }
     }
+
+    /// Takes the lease of the shard at `index` of `running` again after it
+    /// was lost, and finds out how the shard, which has been told to stop,
+    /// goes on: it resumes its own session if no other process ran the
+    /// shard meanwhile, and otherwise the one the other process saved, if
+    /// any. `published` completes once everything the shard had received is
+    /// published. `None` once the generation is stopped.
+    fn take_back(
+        &self,
+        running: &Running,
+        index: usize,
+        published: Option<oneshot::Receiver<u64>>,
+    ) -> impl Future<Output = Option<Returned>> + Send + 'static {
+        let sessions = running.taken.sessions.clone();
+        let leases = Arc::clone(&running.taken.leases);
+        let slot = running.taken.slots.get(index);
+        let slot = slot.map(|(shard, _, park)| (*shard, park.clone()));
+        let (number, stop) = (running.number, running.cancel.clone());
+        let snapshots = self.snapshots.clone();
+        let cache = Arc::clone(&self.cache);
+        let config = Arc::clone(&self.config);
+        let owner = self.owner.clone();
+        let clock = Arc::clone(&self.clock);
+        async move {
+            let (shard, park) = slot?;
+            let shard_number = shard.number();
+            let (mut lease, mut undisturbed) =
+                leases.take_back(index, shard_number, &owner, &stop).await?;
+            // The publisher finishes once the store answers again. Without
+            // it (a shard that never ran) no epoch was used.
+            let epoch = match published {
+                Some(published) => stop.run_until_cancelled(published).await?.unwrap_or(0),
+                None => 0,
+            };
+            // Lost once more meanwhile.
+            while leases.get(index).is_none() {
+                let (again, alone) = leases.take_back(index, shard_number, &owner, &stop).await?;
+                lease = again;
+                undisturbed &= alone;
+            }
+            let parked = park.take();
+            let epoch = epoch
+                .max(parked.as_ref().map_or(0, |parked| parked.epoch()))
+                .max(number * GENERATION_EPOCHS);
+            let resume = if undisturbed {
+                parked.and_then(|mut parked| {
+                    let record = parked.record(shard, config.intents, &config.token, clock.mono());
+                    resume_from(
+                        &record,
+                        shard,
+                        config.intents,
+                        &config.token,
+                        clock.wall(),
+                        DEFAULT_MAX_SESSION_AGE,
+                    )
+                    .ok()
+                })
+            } else {
+                resumable(
+                    &sessions, &snapshots, &cache, shard, &lease, &config, &*clock,
+                )
+                .await
+            };
+            tracing::info!(
+                shard = shard_number,
+                resuming = resume.is_some(),
+                "the shard's session lease is back; starting the shard again"
+            );
+            Some(Returned {
+                number,
+                index,
+                resume,
+                epoch,
+            })
+        }
+    }
 }
 
 /// Starts the shards of a generation, with their publishers.
@@ -826,7 +1005,8 @@ struct Launcher {
     shard_tasks: TaskTracker,
     publishers: TaskTracker,
     stop_publishing: Cancellation,
-    exits: mpsc::UnboundedSender<(u64, ShardExit)>,
+    /// Told of every shard that ended, with its generation and number.
+    exits: mpsc::UnboundedSender<(u64, u32, ShardExit)>,
 }
 
 impl Launcher {
@@ -842,62 +1022,110 @@ impl Launcher {
         filter: Arc<dyn FrameFilter>,
         hold: Option<Arc<ReadyWatch>>,
         cancel: &Cancellation,
-    ) -> (Handles, presence::Presences) {
+    ) -> (
+        std::collections::HashMap<u32, RunningShard>,
+        presence::Presences,
+    ) {
         let numbers: Vec<u32> = slots.iter().map(|(shard, ..)| shard.number()).collect();
         let presences = presence::of_shards(&self.broker, &numbers).await;
-        let mut handles = Handles::new();
+        let mut running = std::collections::HashMap::new();
         for (shard, stored, park) in slots {
-            let mut session =
-                SessionConfig::new(self.config.token.clone(), *shard, self.config.intents);
-            session.presence = presences
-                .get(&shard.number())
-                .and_then(|payload| BotPresence::from_payload(payload));
-            let mut options = ShardOptions::new(session, self.url.clone());
-            let (handle, control) = control::channel();
-            options.control = Some(control);
-            options.metrics = Some(self.stats.metrics.clone());
-            options.session_starts = self.session_starts.clone();
-            options.max_concurrency = self.max_concurrency;
-            options.filter = Some(Arc::clone(&filter));
             // The generations' session epochs never meet, so the positions
             // workers see do not repeat across a reshard.
-            options.epoch_base = number * GENERATION_EPOCHS;
-            handles.insert(shard.number(), handle);
-            let session_id = stored.as_ref().map(|stored| stored.session_id.clone());
-            options.resume = stored.take();
-            options.park = Some(park.clone());
-            let (events, received) = mpsc::channel(EVENT_SLOTS);
-            let run = task::run(
-                options,
-                Arc::clone(&self.clock),
-                self.identify.clone(),
-                events,
-                cancel.clone(),
-            );
-            let exits = self.exits.clone();
-            let _ = self.shard_tasks.spawn(async move {
-                let _ = exits.send((number, run.await));
-            });
-            let _ = self.publishers.spawn(publish::run(
-                (shard.number(), shard.total()),
-                received,
-                self.broker.clone(),
-                publish::Caches {
-                    cache: Arc::clone(&self.caches.0),
-                    projection: self.caches.1.clone(),
-                    lost: Arc::clone(&self.lost_guild_creates),
-                    metrics: self.stats.metrics.clone(),
-                },
-                session_id,
-                Arc::clone(&self.clock),
-                Arc::clone(&self.stats),
-                Arc::clone(&self.routes),
-                self.defer.clone(),
+            let started = self.start(
+                number,
+                *shard,
+                stored.take(),
+                number * GENERATION_EPOCHS,
+                park,
+                presences.get(&shard.number()).map(|payload| &**payload),
+                Arc::clone(&filter),
                 hold.clone(),
-                self.stop_publishing.clone(),
-            ));
+                cancel,
+            );
+            running.insert(shard.number(), started);
         }
-        (handles, presences)
+        (running, presences)
+    }
+
+    /// Starts `shard` of generation `number` until `cancel` fires, resuming
+    /// `resume` if given; the epochs of new sessions count from above
+    /// `epoch_base`. It identifies with the presence `presence` and leaves
+    /// its session in `park` when it stops. See [`launch`](Self::launch) for
+    /// `filter` and `hold`.
+    #[allow(clippy::too_many_arguments)]
+    fn start(
+        &self,
+        number: u64,
+        shard: ShardId,
+        resume: Option<StoredSession>,
+        epoch_base: u64,
+        park: &SessionPark,
+        presence: Option<&[u8]>,
+        filter: Arc<dyn FrameFilter>,
+        hold: Option<Arc<ReadyWatch>>,
+        cancel: &Cancellation,
+    ) -> RunningShard {
+        let mut session = SessionConfig::new(self.config.token.clone(), shard, self.config.intents);
+        session.presence = presence.and_then(BotPresence::from_payload);
+        let mut options = ShardOptions::new(session, self.url.clone());
+        let (handle, control) = control::channel();
+        options.control = Some(control);
+        options.metrics = Some(self.stats.metrics.clone());
+        options.session_starts = self.session_starts.clone();
+        options.max_concurrency = self.max_concurrency;
+        options.filter = Some(filter);
+        options.epoch_base = epoch_base;
+        let session_id = resume.as_ref().map(|stored| stored.session_id.clone());
+        options.resume = resume;
+        options.park = Some(park.clone());
+        let (events, received) = mpsc::channel(EVENT_SLOTS);
+        let cancel = cancel.child();
+        let run = task::run(
+            options,
+            Arc::clone(&self.clock),
+            self.identify.clone(),
+            events,
+            cancel.clone(),
+        );
+        let exits = self.exits.clone();
+        let (ended, end) = oneshot::channel::<()>();
+        let _ = self.shard_tasks.spawn(async move {
+            let exit = run.await;
+            // First, so that the exit is never seen after the shard is back.
+            let _ = exits.send((number, shard.number(), exit));
+            let _ = ended.send(());
+        });
+        let publishing = publish::run(
+            (shard.number(), shard.total()),
+            received,
+            self.broker.clone(),
+            publish::Caches {
+                cache: Arc::clone(&self.caches.0),
+                projection: self.caches.1.clone(),
+                lost: Arc::clone(&self.lost_guild_creates),
+                metrics: self.stats.metrics.clone(),
+            },
+            session_id,
+            Arc::clone(&self.clock),
+            Arc::clone(&self.stats),
+            Arc::clone(&self.routes),
+            self.defer.clone(),
+            hold,
+            self.stop_publishing.clone(),
+        );
+        let (done, published) = oneshot::channel();
+        let _ = self.publishers.spawn(async move {
+            let epoch = publishing.await;
+            // The shard has left its session in its park by then.
+            let _ = end.await;
+            let _ = done.send(epoch);
+        });
+        RunningShard {
+            handle,
+            cancel,
+            published: Some(published),
+        }
     }
 }
 

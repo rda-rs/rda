@@ -1670,6 +1670,11 @@ need none of it.
 
 ### Fixed
 
+- - `rda-proxy gateway` survives an outage of Redis. A shard whose session
+  lease could not be renewed for about 18 seconds used to end the whole proxy,
+  without saving a session. Now only that shard disconnects, keeps the events
+  that are not published yet, and resumes its session once it has the lease
+  again.
 - - Resharding across processes no longer disturbs the cache of the shards
   that still serve. While the new shards wait for the cut-over, their events
   used to leave positions in the cache that made it skip the serving shards'

@@ -30,6 +30,7 @@ use super::config::{GatewayConfig, Shards};
 use super::fatal::{Manage, manage};
 use super::leases::ShardLeases;
 use super::leases::tests::{CONFLICT, RENEW, UNAVAILABLE, Unreliable};
+use crate::test_redis;
 pub(crate) use crate::test_redis::{cleanup, url as redis_url};
 
 use super::{GatewayStats, SESSION_LEASE, Stopped, resumable, run, save};
@@ -271,6 +272,67 @@ async fn events_are_published_and_a_restart_resumes_without_loss() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shard_whose_lease_was_lost_comes_back_with_its_session() {
+    let Some(url) = redis_url() else { return };
+    let prefix = prefix("lease-lost");
+    let gateway = FakeGateway::start().await.unwrap();
+    let proxy = start(config(&url, &prefix, &gateway));
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("first", "").await.unwrap();
+    connection
+        .dispatch("MESSAGE_CREATE", &message(1, 5))
+        .await
+        .unwrap();
+
+    let lease = format!("{prefix}{{lease:{}}}", SessionStore::lease_key(0));
+    let fence = format!("{lease}:fence");
+
+    // Redis lost the lease: the shard closes resumably, and resumes its
+    // session once the lease is back.
+    assert_eq!(
+        test_redis::run::<u64>(&url, redis::cmd("DEL").arg(&lease)).await,
+        1
+    );
+    let code = timeout(LIMIT, connection.expect_close()).await.unwrap();
+    assert_eq!(code.unwrap(), Some(4000), "the session stays resumable");
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    let resume = timeout(LIMIT, connection.expect_op(6))
+        .await
+        .unwrap()
+        .unwrap();
+    let resume: serde_json::Value = serde_json::from_str(&resume).unwrap();
+    assert_eq!(resume["d"]["session_id"], "first");
+    assert_eq!(resume["d"]["seq"], 2, "everything received was published");
+    connection.set_seq(2);
+    connection.dispatch("RESUMED", "{}").await.unwrap();
+
+    // Another process had the lease meanwhile: the shard's session is not
+    // known to be its own any more.
+    let _: u64 = test_redis::run::<u64>(&url, redis::cmd("INCR").arg(&fence)).await;
+    assert_eq!(
+        test_redis::run::<u64>(&url, redis::cmd("DEL").arg(&lease)).await,
+        1
+    );
+    let _ = timeout(LIMIT, connection.expect_close()).await.unwrap();
+    let mut connection = timeout(LIMIT, gateway.accept()).await.unwrap().unwrap();
+    connection.hello(45_000).await.unwrap();
+    timeout(LIMIT, connection.expect_op(2))
+        .await
+        .unwrap()
+        .unwrap();
+    connection.ready("second", "").await.unwrap();
+    assert!(!proxy.running.is_finished(), "the proxy never stopped");
+    stop(proxy, &mut connection).await;
+    cleanup(&url, &prefix).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn published_events_are_projected_into_redis_for_other_processes() {
     use rda_redis::{RedisCacheProjection, RedisStore};
 
@@ -423,6 +485,7 @@ impl Saving {
             self.sessions.clone(),
             SESSION_LEASE,
             Arc::new(self.clock.clone()),
+            Box::new(|_, _| {}),
         );
         let lease = self
             .sessions
