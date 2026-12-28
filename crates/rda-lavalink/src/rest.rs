@@ -15,6 +15,7 @@ use http::{Method, Request, header};
 use rda_http::transport::Transport;
 use rda_model::id::GuildId;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::error::Error;
 use crate::model::message::Stats;
@@ -213,6 +214,58 @@ impl Rest {
         self.json(Method::GET, "/v4/stats", None).await
     }
 
+    /// Sends a request this client has no method for, such as to a route of a
+    /// plugin, and returns the JSON of the answer; `null` when the answer is
+    /// empty.
+    ///
+    /// `path` starts with a slash and is sent as it is, so percent-encode
+    /// what does not belong in a URL. Routes about a player contain the
+    /// node's session ID ([`NodeStatus::session_id`]).
+    ///
+    /// # Examples
+    ///
+    /// The lyrics of what a player plays, from a plugin:
+    ///
+    /// ```no_run
+    /// # async fn run(lavalink: rda_lavalink::Lavalink, player: rda_lavalink::Player) -> Option<()> {
+    /// use rda_http::route::Method;
+    ///
+    /// let name = player.snapshot()?.node;
+    /// let node = lavalink.nodes().into_iter().find(|node| node.name == name)?;
+    /// let path = format!(
+    ///     "/v4/sessions/{}/players/{}/track/lyrics",
+    ///     node.session_id?,
+    ///     player.guild_id(),
+    /// );
+    /// let lyrics = lavalink.rest(&name)?.request(Method::Get, &path, None).await.ok()?;
+    /// println!("{}", lyrics["text"]);
+    /// # Some(()) }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error`] when the request fails, the node answers with an error
+    /// status, or the answer is not JSON.
+    ///
+    /// [`NodeStatus::session_id`]: crate::node::NodeStatus::session_id
+    pub async fn request(
+        &self,
+        method: rda_http::route::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Error> {
+        let method = Method::from_bytes(method.as_str().as_bytes()).map_err(|_| Error::Status {
+            status: 0,
+            message: "the method is not valid in an HTTP request".into(),
+        })?;
+        let body = body.map(serde_json::to_vec).transpose()?;
+        let answer = self.send(method, path, body).await?;
+        if answer.is_empty() {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_slice(&answer)?)
+    }
+
     async fn json<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -304,6 +357,8 @@ mod tests {
         ));
         assert_eq!(rest.info().await.unwrap().version.major, 4);
         assert_eq!(rest.stats().await.unwrap().players, 0);
+        let info = rest.request(rda_http::route::Method::Get, "/v4/info", None);
+        assert_eq!(info.await.unwrap()["version"]["major"], 4);
 
         let wrong = Rest::new(
             "http://node-a:2333",

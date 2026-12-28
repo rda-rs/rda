@@ -29,6 +29,14 @@ Lavalink::builder()
 - `lavalink.nodes()` shows each node's state and load. The bot's
   [metrics](metrics-list.md) have them too (`rda_lavalink_*`).
 
+## Plugins of the node
+
+An event of a plugin arrives as `Event::Unknown` with its `data`. For the
+plugin's own routes, `lavalink.rest("eu-1")` gives the REST client of a node:
+`rest.request(Method::Get, path, None)` returns the JSON. The session ID that
+such paths contain is in `lavalink.nodes()`, and the node of a player in
+`player.snapshot()`.
+
 ## Encrypted connections
 
 `NodeConfig::secure` uses HTTPS and WSS, for a node behind a TLS proxy.

@@ -27,6 +27,7 @@ use crate::model::track::{LoadResult, Track};
 use crate::node::{self, Identity, Node, NodeConfig, NodeStatus, Signal};
 use crate::player::Player;
 use crate::queue::Queue;
+use crate::rest::Rest;
 
 /// How many events wait for a slow [`Events`] receiver before the oldest
 /// are dropped.
@@ -217,8 +218,7 @@ impl LavalinkBuilder {
                 }
                 _ => Arc::clone(&shared),
             };
-            let rest =
-                crate::rest::Rest::new(config.rest_base(), config.password().to_owned(), transport);
+            let rest = Rest::new(config.rest_base(), config.password().to_owned(), transport);
             nodes.push(Arc::new(Node::new(
                 index,
                 config,
@@ -712,6 +712,17 @@ impl Lavalink {
         self.inner.nodes.iter().map(|node| node.status()).collect()
     }
 
+    /// The REST client of the node called `node`, for requests the client has
+    /// no method for ([`Rest::request`]); `None` without a node of that name.
+    ///
+    /// Change players through [`Player`], not here: what the node is told
+    /// directly is lost when the player moves to another node.
+    pub fn rest(&self, node: &str) -> Option<Rest> {
+        let mut nodes = self.inner.nodes.iter();
+        let node = nodes.find(|known| known.config.name() == node)?;
+        Some(node.rest.clone())
+    }
+
     /// Reports the client's metrics (`rda_lavalink_*`, see
     /// [`rda_base::metrics`]) to `sink` if it has no sink yet; returns
     /// whether `sink` is now the client's. A sink, once set, stays for the
@@ -1121,8 +1132,7 @@ impl Lavalink {
     }
 
     /// Stops the node connections. Players keep playing on the nodes until
-    /// their sessions time out; a new client can resume them only by
-    /// session ID, which this client does not hand out.
+    /// their sessions time out; a new client starts sessions of its own.
     pub fn shutdown(&self) {
         self.inner.cancel.cancel();
     }

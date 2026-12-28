@@ -255,13 +255,17 @@ pub enum Event {
         /// Whether Discord closed it (rather than the node).
         by_remote: bool,
     },
-    /// An event type this version does not know.
+    /// An event type this version does not know, such as one of a plugin of
+    /// the node.
     #[non_exhaustive]
     Unknown {
         /// The player's guild, when the event names one.
         guild_id: Option<GuildId>,
         /// The event's `type`.
         kind: String,
+        /// Its other fields, as the node sent them: an object, empty for an
+        /// event without any.
+        data: Value,
     },
 }
 
@@ -339,10 +343,16 @@ impl<'de> Deserialize<'de> for Event {
                     by_remote: closed.by_remote,
                 }
             }
-            _ => Self::Unknown {
-                guild_id: raw.guild_id,
-                kind: raw.kind,
-            },
+            _ => {
+                let mut data = raw.rest;
+                // Says that this is an event, which is known here.
+                data.remove("op");
+                Self::Unknown {
+                    guild_id: raw.guild_id,
+                    kind: raw.kind,
+                    data: Value::Object(data),
+                }
+            }
         })
     }
 }
@@ -490,11 +500,17 @@ mod tests {
             }
         );
         let Incoming::Event(event) =
-            parse(json!({"op": "event", "type": "LyricsEvent", "guildId": "7"}))
+            parse(json!({"op": "event", "type": "LyricsEvent", "guildId": "7", "line": "La"}))
         else {
             panic!("event");
         };
-        assert!(matches!(event, Event::Unknown { ref kind, .. } if kind == "LyricsEvent"));
+        let Event::Unknown { kind, data, .. } = event else {
+            panic!("unknown");
+        };
+        assert_eq!(
+            (kind.as_str(), data),
+            ("LyricsEvent", json!({"line": "La"}))
+        );
         let reason: TrackEndReason = serde_json::from_value(json!("later")).unwrap();
         assert!(!reason.may_start_next());
         assert!(Incoming::parse("not json").is_err());

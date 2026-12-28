@@ -250,6 +250,10 @@ pub struct NodeStatus {
     /// Whether its websocket is connected with a session, so it takes
     /// players.
     pub connected: bool,
+    /// The ID of its session while it is connected, which the paths of its
+    /// REST API contain; a new one after a reconnect that did not resume the
+    /// old session. See [`Rest::request`].
+    pub session_id: Option<String>,
     /// Its last load report.
     pub stats: Option<Stats>,
     /// Its load score: lower is better; see [`penalty`].
@@ -338,6 +342,7 @@ impl Node {
         NodeStatus {
             name: self.config.name.clone(),
             connected: shared.connected && shared.session.is_some(),
+            session_id: shared.session.clone().filter(|_| shared.connected),
             stats: shared.stats.clone(),
             penalty: penalty(shared.stats.as_ref()),
         }

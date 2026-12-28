@@ -1414,6 +1414,9 @@ need none of it.
   the prelude.
 - `Call::set_priority` makes the bot a priority speaker: the clients turn
   everyone else down while it plays.
+- `rda-lavalink`: plugins of a node can be used. `Event::Unknown` has the
+  event's `data`, `Lavalink::rest` and `Rest::request` reach the plugin's
+  routes, and `NodeStatus::session_id` has the ID their paths contain.
 
 ### Changed
 
