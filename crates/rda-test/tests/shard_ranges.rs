@@ -233,7 +233,7 @@ async fn processes_with_a_redis_store_share_the_identify_pacing() {
             .connect()
             .await
             .unwrap();
-        Store::from_redis(redis, Arc::clone(&clock))
+        Store::from_redis(redis)
     };
     two_processes_share_the_pacing(
         builder().store(store().await),
@@ -267,7 +267,7 @@ async fn processes_with_a_redis_store_share_the_session_start_count() {
             .connect()
             .await
             .unwrap();
-        Store::from_redis(redis, Arc::clone(&clock))
+        Store::from_redis(redis)
     };
     let remaining = |process: &Process| {
         process

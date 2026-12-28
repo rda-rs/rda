@@ -552,10 +552,9 @@ async fn identify_permits_are_paced_per_bucket() {
     let Some(url) = url() else { return };
     let prefix = prefix("identify");
     let connect = || RedisStore::builder(&url).prefix(&prefix).connect();
-    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
     // Two processes, two buckets.
-    let one = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone());
-    let two = RedisIdentifyQueue::new(connect().await.unwrap(), clock.clone());
+    let one = RedisIdentifyQueue::new(connect().await.unwrap());
+    let two = RedisIdentifyQueue::new(connect().await.unwrap());
     let start = tokio::time::Instant::now();
     // Shards 0 and 1 are in different buckets: both go at once.
     one.acquire(IdentifyRequest::new(0, 2)).await.unwrap();

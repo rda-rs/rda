@@ -67,8 +67,10 @@ pub struct RedisIdentifyQueue {
 }
 
 impl RedisIdentifyQueue {
-    /// A queue on `store`, waiting on `clock`.
-    pub fn new(store: RedisStore, clock: Arc<dyn Clock>) -> Self {
+    /// A queue on `store`, which waits on the store's
+    /// [clock](RedisStore::clock).
+    pub fn new(store: RedisStore) -> Self {
+        let clock = store.clock();
         Self { store, clock }
     }
 

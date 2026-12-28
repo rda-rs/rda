@@ -297,7 +297,7 @@ async fn serve(
             return stopped;
         }
     }
-    let identify = Arc::new(RedisIdentifyQueue::new(store.clone(), Arc::clone(&clock)));
+    let identify = Arc::new(RedisIdentifyQueue::new(store.clone()));
     let shard_tasks = TaskTracker::new();
     let publishers = TaskTracker::new();
     let cancel = Cancellation::new();

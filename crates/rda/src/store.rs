@@ -329,24 +329,22 @@ impl Store {
     #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
     pub async fn redis(url: &str) -> Result<Self, rda_store::StoreError> {
         let store = rda_redis::RedisStore::connect(url).await?;
-        Ok(Self::from_redis(
-            store,
-            Arc::new(rda_rt::tokio::RealClock::new()),
-        ))
+        Ok(Self::from_redis(store))
     }
 
     /// A store on a connected [`RedisStore`](rda_redis::RedisStore)
     /// (feature `redis`), for settings [`redis`](Self::redis) does not
-    /// take, such as the key prefix; `clock` times the cache and the
-    /// waits of the identify queue.
+    /// take, such as the key prefix. The store's
+    /// [clock](rda_redis::RedisStore::clock) times the cache.
     ///
     /// Like [`redis`](Self::redis), the client paces IDENTIFY through the
     /// server ([`RedisIdentifyQueue`](rda_redis::RedisIdentifyQueue)).
     /// [`Store::new`] on a `RedisStore` shares the state but not the
     /// identify pacing.
     #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
-    pub fn from_redis(store: rda_redis::RedisStore, clock: Arc<dyn Clock>) -> Self {
-        let identify = rda_redis::RedisIdentifyQueue::new(store.clone(), Arc::clone(&clock));
+    pub fn from_redis(store: rda_redis::RedisStore) -> Self {
+        let clock = store.clock();
+        let identify = rda_redis::RedisIdentifyQueue::new(store.clone());
         Self::with_identify(store, clock, Some(Arc::new(identify))).named("redis")
     }
 
@@ -385,17 +383,14 @@ impl Store {
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
     pub async fn postgres(url: &str) -> Result<Self, rda_store::StoreError> {
         let store = rda_postgres::PostgresStore::connect(url).await?;
-        Ok(Self::from_postgres(
-            store,
-            Arc::new(rda_rt::tokio::RealClock::new()),
-        ))
+        Ok(Self::from_postgres(store))
     }
 
     /// A store on a connected
     /// [`PostgresStore`](rda_postgres::PostgresStore) (feature `postgres`),
     /// for settings [`postgres`](Self::postgres) does not take, such as the
-    /// schema or the number of connections; `clock` times the cache and the
-    /// waits of the identify queue.
+    /// schema or the number of connections. The store's
+    /// [clock](rda_postgres::PostgresStore::clock) times the cache.
     ///
     /// Like [`postgres`](Self::postgres), the client paces IDENTIFY
     /// through the database
@@ -415,8 +410,9 @@ impl Store {
         doc = "[`ConsumableLedger`]: crate#feature-flags"
     )]
     #[cfg(all(feature = "postgres", not(target_arch = "wasm32")))]
-    pub fn from_postgres(store: rda_postgres::PostgresStore, clock: Arc<dyn Clock>) -> Self {
-        let identify = rda_postgres::PostgresIdentifyQueue::new(store.clone(), Arc::clone(&clock));
+    pub fn from_postgres(store: rda_postgres::PostgresStore) -> Self {
+        let clock = store.clock();
+        let identify = rda_postgres::PostgresIdentifyQueue::new(store.clone());
         let postgres = store.clone();
         let mut made =
             Self::with_identify(store, clock, Some(Arc::new(identify))).named("postgres");
@@ -1095,8 +1091,8 @@ mod tests {
                 .unwrap()
         };
         let (one, two) = (
-            Store::from_postgres(connect().await, clock.clone()),
-            Store::from_postgres(connect().await, clock.clone()),
+            Store::from_postgres(connect().await),
+            Store::from_postgres(connect().await),
         );
         one.kv()
             .put(&key, b"shared".to_vec(), None, Expect::Any)
@@ -1124,7 +1120,6 @@ mod tests {
         let Some(url) = crate::test_redis::url() else {
             return;
         };
-        let clock = Arc::new(rda_rt::tokio::RealClock::new());
         let prefix = crate::test_redis::prefix("store");
         let connect = || async {
             Store::from_redis(
@@ -1133,7 +1128,6 @@ mod tests {
                     .connect()
                     .await
                     .unwrap(),
-                clock.clone(),
             )
         };
         let (one, two) = (connect().await, connect().await);

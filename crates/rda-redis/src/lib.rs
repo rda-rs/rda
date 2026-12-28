@@ -321,12 +321,19 @@ impl RedisStore {
         format!("{}queues", self.inner.prefix)
     }
 
+    /// The clock of this process, for waits and caches around the store: the
+    /// one given to the builder, or else the system clock. Expiry and lease
+    /// ownership go by the server's time unless a clock was given.
+    pub fn clock(&self) -> Arc<dyn Clock> {
+        self.inner
+            .clock
+            .clone()
+            .unwrap_or_else(|| Arc::new(rda_rt::tokio::RealClock::new()))
+    }
+
     /// A wake-up listener for `queue`; see [`listen`](crate::listen).
     fn queue_listener(&self, queue: &str) -> Option<rda_store::queue::QueueListener> {
-        let clock = self.inner.clock.clone().unwrap_or_else(|| {
-            let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
-            clock
-        });
+        let clock = self.clock();
         self.inner
             .signals
             .listen(queue, &self.inner.pubsub, self.signal_channel(), clock)

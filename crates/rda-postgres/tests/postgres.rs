@@ -600,10 +600,9 @@ async fn identify_permits_are_paced_per_bucket_in_order() {
     let Some(url) = url() else { return };
     let schema = schema("identify");
     let connect = || PostgresStore::builder(&url).schema(&schema).connect();
-    let clock: Arc<dyn Clock> = Arc::new(TestClock::new(Wall::from_unix_millis(0)));
     // Two processes, two buckets.
-    let one = PostgresIdentifyQueue::new(connect().await.unwrap(), clock.clone());
-    let two = PostgresIdentifyQueue::new(connect().await.unwrap(), clock.clone());
+    let one = PostgresIdentifyQueue::new(connect().await.unwrap());
+    let two = PostgresIdentifyQueue::new(connect().await.unwrap());
     let start = tokio::time::Instant::now();
     // Shards 0 and 1 are in different buckets: both go at once.
     one.acquire(IdentifyRequest::new(0, 2)).await.unwrap();

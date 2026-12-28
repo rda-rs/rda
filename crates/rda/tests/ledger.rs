@@ -380,21 +380,23 @@ async fn processes_sharing_postgres_credit_a_purchase_once() {
     setup
         .discord
         .respond_always(Method::Post, CONSUME, MockResponse::no_content());
-    let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let connect = || async {
         let store = rda_postgres::PostgresStore::builder(&url)
             .schema("rda_test_ledger")
             .connect()
             .await
             .unwrap();
-        Store::from_postgres(store, Arc::clone(&clock))
+        Store::from_postgres(store)
     };
     let (one, two) = (
         ConsumableLedger::new(connect().await),
         ConsumableLedger::new(connect().await),
     );
     // A new purchase on every run, so earlier runs do not interfere.
-    let id = ID + u64::try_from(clock.wall().as_unix_millis()).unwrap() % 1_000_000_000;
+    let clock = rda_rt::tokio::RealClock::new();
+    let id = ID
+        + u64::try_from(rda_base::time::Clock::wall(&clock).as_unix_millis()).unwrap()
+            % 1_000_000_000;
     let purchase = coins(id, "");
     let (a, b) = tokio::join!(setup.redeem(&one, &purchase), setup.redeem(&two, &purchase));
     let outcomes = [a.unwrap(), b.unwrap()];

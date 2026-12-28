@@ -2046,14 +2046,13 @@ async fn a_global_limit_holds_on_postgres() {
     let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
         return;
     };
-    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let connect = || async {
         let store = rda_postgres::PostgresStore::builder(&url)
             .schema("rda_test_jobs")
             .connect()
             .await
             .unwrap();
-        Store::from_postgres(store, Arc::clone(&clock))
+        Store::from_postgres(store)
     };
     a_global_limit_holds_on(connect().await, connect().await).await;
 }
@@ -2064,7 +2063,6 @@ async fn a_global_limit_holds_on_redis() {
     let Some(url) = crate::test_redis::url() else {
         return;
     };
-    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let prefix = crate::test_redis::prefix("jobs");
     let connect = || async {
         let store = rda_redis::RedisStore::builder(&url)
@@ -2072,7 +2070,7 @@ async fn a_global_limit_holds_on_redis() {
             .connect()
             .await
             .unwrap();
-        Store::from_redis(store, Arc::clone(&clock))
+        Store::from_redis(store)
     };
     a_global_limit_holds_on(connect().await, connect().await).await;
     crate::test_redis::delete_keys(&url, &prefix).await;
@@ -2191,10 +2189,11 @@ async fn a_job_exists_only_when_its_postgres_transaction_commits() {
     let clock = TestClock::new(Wall::from_unix_millis(START));
     let postgres = rda_postgres::PostgresStore::builder(&url)
         .schema("rda_test_jobs_tx")
+        .clock(Arc::new(clock.clone()))
         .connect()
         .await
         .unwrap();
-    let store = Store::from_postgres(postgres.clone(), Arc::new(clock.clone()));
+    let store = Store::from_postgres(postgres.clone());
     let probe = |log: &Log| Probe {
         clock: clock.clone(),
         log: Arc::clone(log),
@@ -3015,13 +3014,12 @@ async fn a_backlog_catches_up_on_postgres() {
     let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
         return;
     };
-    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let store = rda_postgres::PostgresStore::builder(&url)
         .schema("rda_test_jobs")
         .connect()
         .await
         .unwrap();
-    a_backlog_catches_up_on(Store::from_postgres(store, clock)).await;
+    a_backlog_catches_up_on(Store::from_postgres(store)).await;
 }
 
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
@@ -3030,14 +3028,13 @@ async fn a_backlog_catches_up_on_redis() {
     let Some(url) = crate::test_redis::url() else {
         return;
     };
-    let clock: Arc<dyn Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let prefix = crate::test_redis::prefix("catch-up");
     let store = rda_redis::RedisStore::builder(&url)
         .prefix(&prefix)
         .connect()
         .await
         .unwrap();
-    a_backlog_catches_up_on(Store::from_redis(store, clock)).await;
+    a_backlog_catches_up_on(Store::from_redis(store)).await;
     crate::test_redis::delete_keys(&url, &prefix).await;
 }
 

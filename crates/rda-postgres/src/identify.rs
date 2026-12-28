@@ -34,11 +34,11 @@ const STALE: Duration = Duration::from_secs(5);
 /// # Examples
 ///
 /// ```no_run
-/// # async fn demo(store: rda_postgres::PostgresStore, clock: std::sync::Arc<dyn rda_base::time::Clock>) -> Result<(), rda_store::identify::IdentifyError> {
+/// # async fn demo(store: rda_postgres::PostgresStore) -> Result<(), rda_store::identify::IdentifyError> {
 /// use rda_postgres::PostgresIdentifyQueue;
 /// use rda_store::identify::{IdentifyQueue, IdentifyRequest};
 ///
-/// let queue = PostgresIdentifyQueue::new(store, clock);
+/// let queue = PostgresIdentifyQueue::new(store);
 /// // Shard 0 of a bot with `max_concurrency` 1.
 /// queue.acquire(IdentifyRequest::new(0, 1)).await?;
 /// // It may IDENTIFY now.
@@ -51,8 +51,10 @@ pub struct PostgresIdentifyQueue {
 }
 
 impl PostgresIdentifyQueue {
-    /// A queue on `store`, waiting on `clock`.
-    pub fn new(store: PostgresStore, clock: Arc<dyn Clock>) -> Self {
+    /// A queue on `store`, which waits on the store's
+    /// [clock](PostgresStore::clock).
+    pub fn new(store: PostgresStore) -> Self {
+        let clock = store.clock();
         Self { store, clock }
     }
 

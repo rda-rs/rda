@@ -76,7 +76,7 @@ impl Setup {
             .connect()
             .await
             .unwrap();
-        ConsumableLedger::new(Store::from_postgres(store, Arc::clone(&self.clock)))
+        ConsumableLedger::new(Store::from_postgres(store))
     }
 
     /// Redeems by adding 100 coins in the ledger's transaction, after a

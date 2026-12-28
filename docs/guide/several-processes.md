@@ -26,11 +26,11 @@ not from source code; error messages never show the URL. For another
 key prefix, connect the `RedisStore` yourself:
 
 ```rust
-# let (url, clock): (String, std::sync::Arc<dyn rda::time::Clock>) = any();
+# let url: String = any();
 use rda::redis::RedisStore;
 
 let redis = RedisStore::builder(&url).prefix("my-bot:").connect().await?;
-let store = Store::from_redis(redis, clock.clone());
+let store = Store::from_redis(redis);
 ```
 
 With the `postgres` feature the store lives in a PostgreSQL database
@@ -53,7 +53,7 @@ the builder below. For another schema or connection count,
 connect the `PostgresStore` yourself:
 
 ```rust
-# let (url, clock): (String, std::sync::Arc<dyn rda::time::Clock>) = any();
+# let url: String = any();
 use rda::postgres::PostgresStore;
 
 let postgres = PostgresStore::builder(&url)
@@ -61,7 +61,7 @@ let postgres = PostgresStore::builder(&url)
     .connections(8)
     .connect()
     .await?;
-let store = Store::from_postgres(postgres.clone(), clock.clone());
+let store = Store::from_postgres(postgres.clone());
 ```
 
 A job can be added in the same transaction as your own writes, so it

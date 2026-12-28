@@ -242,7 +242,7 @@ async fn two_processes_reshard_together_without_losing_events() {
             .await
             .unwrap()
     };
-    let store = |redis: RedisStore| Store::from_redis(redis, Arc::clone(&clock));
+    let store = Store::from_redis;
     let one = Process::start(ShardRange::new(0, 1, 2).unwrap(), store(connect().await)).await;
     let mut old_one = one.connect(1).await;
     old_one[0].0.ready("old-0", "").await.unwrap();
@@ -361,7 +361,7 @@ async fn a_restart_after_the_cut_over_resumes_the_new_generation() {
             .await
             .unwrap()
     };
-    let store = |redis: RedisStore| Store::from_redis(redis, Arc::clone(&clock));
+    let store = Store::from_redis;
     let range = ShardRange::new(0, 2, 2).unwrap();
     let first = Process::start_with(range, store(connect().await), true).await;
     let mut old = first.connect(2).await;

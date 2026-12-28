@@ -308,6 +308,9 @@ need none of it.
   after a reshard; before, it kept the value of its start. `new` of the
   memory, Redis and Postgres queues has no `max_concurrency` any more, and
   `rda_gateway`'s `ShardOptions` has it for shards without `session_starts`.
+- `Store::from_redis(store)` and `Store::from_postgres(store)` take no clock:
+  remove the second argument, and that of the Redis and Postgres identify
+  queues. They use the clock of the store, which a test sets on its builder.
 - `rda-test`: `MockResponse::rate_limited(wait)` has no second argument;
   `globally_rate_limited(wait)` is the answer for the whole bot.
 

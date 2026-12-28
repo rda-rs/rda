@@ -50,7 +50,6 @@ async fn a_redis_store_is_shared_by_replicas() {
     let Some(url) = crate::test_redis::url() else {
         return;
     };
-    let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let prefix = crate::test_redis::prefix("replay");
     let connect = || async {
         let store = rda_redis::RedisStore::builder(&url)
@@ -58,7 +57,7 @@ async fn a_redis_store_is_shared_by_replicas() {
             .connect()
             .await
             .unwrap();
-        Store::from_redis(store, Arc::clone(&clock))
+        Store::from_redis(store)
     };
     let (first, second) = (connect().await, connect().await);
     let fresh = fresh_id();
@@ -73,14 +72,13 @@ async fn a_postgres_store_is_shared_by_replicas() {
     let Ok(url) = std::env::var("RDA_TEST_POSTGRES_URL") else {
         return;
     };
-    let clock: Arc<dyn rda_base::time::Clock> = Arc::new(rda_rt::tokio::RealClock::new());
     let connect = || async {
         let store = rda_postgres::PostgresStore::builder(&url)
             .schema("rda_test_replay")
             .connect()
             .await
             .unwrap();
-        Store::from_postgres(store, Arc::clone(&clock))
+        Store::from_postgres(store)
     };
     let (first, second) = (connect().await, connect().await);
     let fresh = fresh_id();
