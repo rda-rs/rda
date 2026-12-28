@@ -40,6 +40,36 @@ ctx.reply("Saved.").ephemeral().await?;
 ctx.reply("Saved.").delete_after(secs(5)).await?;
 ```
 
+### Edit or delete a message of the bot
+
+```rust
+# let (ctx, channel): (Ctx, ChannelId) = any();
+let sent = channel.send(&ctx, "Counting votes...").await?;
+sent.edit(&ctx, "The vote has ended.").await?;
+sent.delete(&ctx).await?;
+```
+
+`sent.id` is its ID; keep that to [edit it later](reading-messages.md).
+`ctx.reply(..)` gives a [handle](replying.md) with the same methods.
+
+### Delete many messages
+
+```rust
+# let ctx: Ctx = any();
+let deleted = ctx.channel_id().purge(&ctx, 50).await?;
+```
+
+More: [Deleting messages](reading-messages.md).
+
+### Send a picture or another file
+
+```rust
+# let ctx: Ctx = any();
+ctx.reply(Reply::new().file(Upload::path("cat.png")?)).await?;
+```
+
+More: [Files](embeds-and-files.md#files).
+
 ### React to a message
 
 ```rust
@@ -60,6 +90,15 @@ you allow it: [Mentions and pings](formatting.md#mentions-and-pings).
 # let (ctx, starts_at): (Ctx, Timestamp) = any();
 ctx.reply(format!("We start {}.", starts_at.relative())).await?;
 ```
+
+### Ask the user something
+
+A [form](forms.md) for text, [yes or no](prompts.md) with two buttons, or
+[wait for a message](waiting.md#waiting-for-an-answer).
+
+### Turn buttons off after a while
+
+See [When the time is over](views.md#when-the-time-is-over).
 
 ### Read what people write
 
@@ -120,6 +159,15 @@ role must be above the one it gives.
 ### Create a channel or a role
 
 See [Create channels and roles](channels-and-roles.md).
+
+### Notice when a member gets or loses a role
+
+Handle `GuildMemberUpdate` and keep members in the cache:
+[What it was before](events.md#what-it-was-before).
+
+### Find a channel or role by its name
+
+See [Use the cache](cache.md).
 
 ### Check whether the user has a role
 
@@ -211,6 +259,16 @@ See [Slow code and waiting](troubleshooting.md#slow-code-and-waiting).
 ### Show how fast the bot answers
 
 Add the ready-made `/ping`: [Ready-made commands](ready-made-commands.md).
+
+### Play sounds or music
+
+See [Voice](voice.md) for files and radio, and [Lavalink](music.md) for songs
+by search.
+
+### Remove a command
+
+Delete it from `.commands(..)`. The bot removes it from Discord at the next
+start: [How commands reach Discord](command-sync.md).
 
 ### Share a database or settings with every handler
 
