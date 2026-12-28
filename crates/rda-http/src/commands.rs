@@ -219,7 +219,8 @@ pub enum SyncError {
         name: String,
     },
     /// The local list is empty but commands are registered; nothing was
-    /// changed. Remove commands deliberately, not through an empty list.
+    /// changed. To remove them on purpose, use [`Http::clear_commands`] or
+    /// a [forced](CommandSync::force) sync.
     #[non_exhaustive]
     EmptyLocal {
         /// How many commands are registered.
@@ -251,10 +252,15 @@ impl fmt::Display for SyncError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(error) => write!(f, "{error}"),
-            Self::Duplicate { name } => write!(f, "two commands are named `{name}`"),
+            Self::Duplicate { name } => write!(
+                f,
+                "two commands of the same type are named `{name}`; rename or remove one"
+            ),
             Self::EmptyLocal { registered } => write!(
                 f,
-                "refusing to remove all {registered} registered commands: the local list is empty"
+                "refusing to remove all {registered} registered commands: the local list is \
+                 empty; add the bot's commands to it, or remove them on purpose with \
+                 `Http::clear_commands`"
             ),
             Self::MassDelete {
                 registered,
@@ -764,6 +770,15 @@ fn parse(body: &[u8]) -> Result<Vec<Remote>, SyncError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refused_lists_say_what_to_do() {
+        let text = SyncError::Duplicate { name: "ban".into() }.to_string();
+        assert!(text.contains("`ban`") && text.contains("rename"), "{text}");
+        let text = SyncError::EmptyLocal { registered: 4 }.to_string();
+        assert!(text.contains("all 4 registered"), "{text}");
+        assert!(text.contains("clear_commands"), "{text}");
+    }
 
     #[test]
     fn flag_setters_with_a_condition_match_the_plain_ones() {
