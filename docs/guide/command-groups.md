@@ -56,7 +56,7 @@ with the interaction, so no request is made. In a server,
 #[command(user_menu = "Account age")]
 async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     // An ID holds the time it was made.
-    let since = target.id.created().relative();
+    let since = target.id.created_at().relative();
     ctx.reply(format!("{} joined Discord {since}.", target.username)).await?;
     Ok(())
 }

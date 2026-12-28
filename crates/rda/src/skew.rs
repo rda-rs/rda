@@ -238,7 +238,8 @@ impl ClockSkewTracker {
         let shard = envelope.shard;
         match &envelope.payload {
             Payload::Event(DispatchEvent::MessageCreate(message)) => {
-                self.record(shard, envelope.received_at, message.id.created_at());
+                let created_at = message.id.created_at().to_wall();
+                self.record(shard, envelope.received_at, created_at);
             }
             Payload::Event(DispatchEvent::Ready(_) | DispatchEvent::Resumed) => {
                 self.lock().replaying.remove(&shard);

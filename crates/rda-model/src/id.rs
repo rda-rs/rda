@@ -141,8 +141,8 @@ impl<Marker> Id<Marker> {
     /// `now()`, such as for the age of an account.
     ///
     /// The time comes from Discord's clock, so it may differ slightly from the
-    /// local clock. [`created_at`](Self::created_at) gives the same moment as
-    /// a [`Wall`] time.
+    /// local clock. Where a [`Wall`] time is needed, [`Timestamp::to_wall`]
+    /// gives the same moment as one.
     ///
     /// # Examples
     ///
@@ -150,25 +150,17 @@ impl<Marker> Id<Marker> {
     /// use rda_model::id::UserId;
     ///
     /// let user = UserId::new(80351110224678912).unwrap();
-    /// assert_eq!(user.created().to_string(), "2015-08-10T17:26:37.529+00:00");
-    /// assert_eq!(user.created().relative().to_string(), "<t:1439227597:R>");
+    /// assert_eq!(user.created_at().to_string(), "2015-08-10T17:26:37.529+00:00");
+    /// assert_eq!(user.created_at().relative().to_string(), "<t:1439227597:R>");
     /// ```
-    pub const fn created(self) -> Timestamp {
-        match Timestamp::from_wall(self.created_at()) {
+    pub const fn created_at(self) -> Timestamp {
+        // The shifted value has at most 42 bits, so it always fits in an i64.
+        let millis = (self.value.get() >> TIMESTAMP_SHIFT) as i64 + DISCORD_EPOCH_MILLIS;
+        match Timestamp::from_unix_millis(millis) {
             Some(created) => created,
             // Not reached: the 42 bits end in the year 2154.
             None => Timestamp::MAX,
         }
-    }
-
-    /// The time the resource was created, from the timestamp bits of the ID,
-    /// as a [`Wall`] time; [`created`](Self::created) gives a [`Timestamp`].
-    ///
-    /// The time comes from Discord's clock, so it may differ slightly from the
-    /// local clock.
-    pub const fn created_at(self) -> Wall {
-        // The shifted value has at most 42 bits, so it always fits in an i64.
-        Wall::from_unix_millis((self.value.get() >> TIMESTAMP_SHIFT) as i64 + DISCORD_EPOCH_MILLIS)
     }
 
     /// The smallest ID that could have been created at `time`, for paginating by
@@ -189,7 +181,7 @@ impl<Marker> Id<Marker> {
     ///
     /// let time = Wall::from_unix_millis(1_439_227_597_529);
     /// let id = MessageId::from_created_at(time).unwrap();
-    /// assert_eq!(id.created_at(), time);
+    /// assert_eq!(id.created_at().to_wall(), time);
     /// ```
     pub fn from_created_at(time: impl Into<Wall>) -> Option<Self> {
         let time = time.into();
@@ -225,7 +217,7 @@ impl<Marker> Id<Marker> {
     /// let time = Wall::from_unix_millis(1_439_227_597_529);
     /// let first = MessageId::from_created_at(time).unwrap();
     /// let last = MessageId::max_from_created_at(time).unwrap();
-    /// assert_eq!(last.created_at(), time);
+    /// assert_eq!(last.created_at().to_wall(), time);
     /// assert_eq!(last.get() - first.get(), (1 << 22) - 1);
     /// ```
     pub fn max_from_created_at(time: impl Into<Wall>) -> Option<Self> {
@@ -876,9 +868,13 @@ mod tests {
 
     #[test]
     fn every_id_has_a_creation_timestamp() {
-        for value in [1, u64::MAX] {
+        // discord: developers/reference.mdx, "Snowflake ID Format Structure"
+        for (value, millis) in [
+            (1, DISCORD_EPOCH_MILLIS),
+            (u64::MAX, DISCORD_EPOCH_MILLIS + (1 << 42) - 1),
+        ] {
             let id = UserId::new(value).unwrap();
-            assert_eq!(id.created().to_wall(), id.created_at());
+            assert_eq!(id.created_at().as_unix_millis(), millis);
         }
     }
 

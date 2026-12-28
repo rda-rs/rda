@@ -12,7 +12,6 @@
 // An example prints to the terminal; the library itself never does.
 #![allow(clippy::print_stdout)]
 
-use rda::model::timestamp::Timestamp;
 use rda::prelude::*;
 
 /// Shows when an account was created. Menu entries are named with
@@ -21,8 +20,7 @@ use rda::prelude::*;
 #[command(user_menu = "Account age")]
 async fn account_age(ctx: Ctx, target: Target<User>) -> Result {
     // Every Discord ID holds the time it was created.
-    let created = Timestamp::from_wall(target.id.created_at())
-        .ok_or_else(|| Error::internal("the account creation time is out of range"))?;
+    let created = target.id.created_at();
     // A formatted timestamp shows in the reader's time zone and language;
     // `relative()` reads like "3 years ago".
     ctx.reply(format!(

@@ -171,11 +171,9 @@ async fn message_edited(message: MessageUpdate, ctx: EventCtx) -> Result {
 }
 
 async fn member_joined(member: GuildMemberAdd, ctx: EventCtx) -> Result {
-    let mut embed = about("Member joined", Color::GREEN, &member.user);
-    let created = member.user.id.created_at().as_unix_millis();
-    if let Some(created) = Timestamp::from_unix_millis(created) {
-        embed = embed.field("Account created", created.relative().to_string());
-    }
+    let created = member.user.id.created_at().relative();
+    let embed = about("Member joined", Color::GREEN, &member.user)
+        .field("Account created", created.to_string());
     report(&ctx, member.guild_id, embed).await
 }
 

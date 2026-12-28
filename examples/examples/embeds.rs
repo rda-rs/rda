@@ -22,8 +22,7 @@ use rda::prelude::*;
 async fn account(ctx: Ctx, #[option(desc = "Whose account")] user: UserId) -> Result {
     // The creation time is part of every Discord ID. The embed shows it in
     // each viewer's own time zone; the builder never reads the clock.
-    let created = Timestamp::from_wall(user.created_at());
-    let mut embed = Embed::new()
+    let embed = Embed::new()
         .title("Account")
         // Mentions in an embed show the name and never ping.
         .description(user.mention().to_string())
@@ -36,10 +35,8 @@ async fn account(ctx: Ctx, #[option(desc = "Whose account")] user: UserId) -> Re
         // add an icon or a link.
         .footer(EmbedFooter::new("Account lookup").icon("https://cdn.discordapp.com/embed/avatars/0.png"))
         .author(EmbedAuthor::new("RDA examples").url("https://github.com/rda-rs/rda"))
-        .color(Color::BLURPLE);
-    if let Some(created) = created {
-        embed = embed.timestamp(created);
-    }
+        .color(Color::BLURPLE)
+        .timestamp(user.created_at());
     // An embed is a reply of its own; `ctx.reply("text").embed(..)` sends
     // text with it. Discord's limits (256 characters in a title,
     // 25 fields, 6000 characters in all, ...) are checked before sending.

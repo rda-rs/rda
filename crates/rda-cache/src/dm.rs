@@ -94,6 +94,7 @@ impl Cache {
             channel
                 .last_message_id
                 .created_at()
+                .to_wall()
                 .saturating_add(idle_for)
                 <= now
         };

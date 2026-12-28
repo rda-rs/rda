@@ -2553,7 +2553,7 @@ fn dm_channels_are_learned_from_messages_and_swept_when_idle() {
         idle_for: std::time::Duration::from_secs(60 * 60),
     };
     assert!(cache.sweepers().iter().any(|(sweeper, _)| *sweeper == idle));
-    let sent = dm.last_message_id.created_at();
+    let sent = dm.last_message_id.created_at().to_wall();
     assert_eq!(cache.sweep(idle, sent), 0, "not idle yet");
     assert_eq!(cache.sweep(idle, far_future()), 1);
     assert_eq!(cache.dm_channel_count(), 0);

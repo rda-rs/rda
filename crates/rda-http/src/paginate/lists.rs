@@ -494,12 +494,11 @@ impl Walk for ArchivedThreads {
     fn key(thread: &Thread) -> Key {
         // A thread is archived after it was created, so its creation time
         // stands in when Discord leaves the archive time out.
-        let created = || Timestamp::from_unix_millis(thread.id.created_at().as_unix_millis());
         thread
             .thread_metadata
             .archive_timestamp
-            .or_else(created)
-            .map_or(Key::from(thread.id), Key::from)
+            .unwrap_or(thread.id.created_at())
+            .into()
     }
 }
 

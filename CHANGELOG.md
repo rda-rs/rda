@@ -447,6 +447,9 @@ need none of it.
   - `1` now means that the command failed. **Setup errors, unreadable files,
     failed builds and failed requests returned `2` before.**
   - `2` is only returned for a wrong command line.
+- **`created_at()` of an ID gives a `Timestamp`**, which can be shown with
+  `relative()`, instead of a `Wall`, and `created()` is gone. Write
+  `created_at().to_wall()` where a `Wall` is needed.
 
 ### Added
 

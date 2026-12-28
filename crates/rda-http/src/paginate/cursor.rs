@@ -269,7 +269,7 @@ impl std::error::Error for CursorError {}
 /// let time: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
 /// let after = Bound::<MessageMarker>::from(time).after_id().unwrap();
 /// // The last snowflake of that millisecond: `after` it means strictly later.
-/// assert_eq!(after.created_at(), time.to_wall());
+/// assert_eq!(after.created_at(), time);
 /// let id = MessageId::new(42 << 22).unwrap();
 /// assert_eq!(Bound::from(id).before_id(), Some(id));
 /// ```

@@ -1215,7 +1215,7 @@ impl InteractionWorker {
             && from_discord
         {
             // The interaction ID's time is when Discord created it.
-            let created_at = core.id.created_at();
+            let created_at = core.id.created_at().to_wall();
             skew.record(shard, received_at, created_at);
             // The latest REST response's `Date` cross-checks the estimate.
             if let Some(date) = inner.http.server_date() {

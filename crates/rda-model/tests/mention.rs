@@ -102,6 +102,6 @@ fn an_overwrite_is_found_for_its_role_or_member() {
 fn an_id_is_made_from_a_timestamp() {
     let time: Timestamp = "2026-01-02T03:04:05+00:00".parse().unwrap();
     let id = MessageId::from_created_at(time).unwrap();
-    assert_eq!(id.created_at(), time.into());
+    assert_eq!(id.created_at(), time);
     assert!(MessageId::max_from_created_at(time).unwrap() > id);
 }
