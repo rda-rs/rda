@@ -443,3 +443,41 @@ async fn a_track_fades_in_from_silence() {
     let track = call.fade_in(silence(1), Duration::ZERO);
     assert_eq!(track.volume(), 1.0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn one_join_is_told_that_the_call_is_new() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    // Two members at the same moment.
+    let (first, second) = tokio::join!(
+        voice.join_or_start(guild(), channel(1)),
+        voice.join_or_start(guild(), channel(1)),
+    );
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_ne!(first.is_new, second.is_new);
+    // A move keeps the call.
+    let moved = voice.join_or_start(guild(), channel(2)).await.unwrap();
+    assert!(!moved.is_new);
+    assert_eq!(moved.call.channel_id(), Some(channel(2)));
+
+    // The next call is another one. `join` counts as well.
+    moved.call.leave().await;
+    let next = voice.join_or_start(guild(), channel(1)).await.unwrap();
+    assert!(next.is_new);
+    next.call.leave().await;
+    voice.join(guild(), channel(1)).await.unwrap();
+    let after = voice.join_or_start(guild(), channel(1)).await.unwrap();
+    assert!(!after.is_new);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_join_does_not_use_up_that_a_call_is_new() {
+    let fake = FakeVoice::new();
+    let voice = fake.voice();
+    fake.refuse_joins(true);
+    let refused = voice.join_or_start(guild(), channel(1)).await;
+    assert!(matches!(refused, Err(VoiceError::Timeout { .. })));
+    fake.refuse_joins(false);
+    let joined = voice.join_or_start(guild(), channel(1)).await.unwrap();
+    assert!(joined.is_new);
+}

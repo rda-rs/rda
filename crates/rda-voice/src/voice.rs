@@ -373,6 +373,48 @@ impl Voice {
     /// - [`VoiceError::Disconnected`] when the connection ends while
     ///   joining, for example with [`DisconnectReason::DaveRequired`](crate::DisconnectReason::DaveRequired).
     pub async fn join(&self, guild: GuildId, channel: ChannelId) -> Result<Call, VoiceError> {
+        let joined = self.join_or_start(guild, channel).await?;
+        Ok(joined.call)
+    }
+
+    /// Like [`join`](Self::join), but also tells whether this started a new
+    /// call: for what is done once per call, such as announcing its songs or
+    /// setting the volume of its queue.
+    ///
+    /// Of several members who start the music at the same moment, exactly one
+    /// gets a new call. [`Joined::is_new`] describes when a call is new.
+    ///
+    /// # Errors
+    ///
+    /// As [`join`](Self::join).
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use rda_model::id::{ChannelId, GuildId};
+    /// # async fn example(voice: rda_voice::Voice, guild: GuildId, channel: ChannelId)
+    /// # -> Result<(), rda_voice::VoiceError> {
+    /// use rda_voice::CallEvent;
+    ///
+    /// let joined = voice.join_or_start(guild, channel).await?;
+    /// if joined.is_new {
+    ///     let mut events = joined.call.events();
+    ///     tokio::spawn(async move {
+    ///         // Ends with the call.
+    ///         while let Some(event) = events.next().await {
+    ///             if let CallEvent::SongStart { song, .. } = event {
+    ///                 println!("now playing {}", song.title());
+    ///             }
+    ///         }
+    ///     });
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub async fn join_or_start(
+        &self,
+        guild: GuildId,
+        channel: ChannelId,
+    ) -> Result<Joined, VoiceError> {
         let (sender, pending, joining) = loop {
             let (sender, call, number) = {
                 let mut state = self.inner.state();
@@ -417,7 +459,7 @@ impl Voice {
         };
         let call = pending.call.clone();
         if joining == Joining::There {
-            return Ok(pending.keep());
+            return Ok(Joined::new(pending.keep()));
         }
         if joining == Joining::Send {
             let (mute, deaf) = call.own().flags();
@@ -435,13 +477,13 @@ impl Voice {
             Some(CallState::Disconnected(reason)) => {
                 Err(VoiceError::Disconnected { guild, reason })
             }
-            Some(_) => Ok(pending.keep()),
+            Some(_) => Ok(Joined::new(pending.keep())),
             None => {
                 let no_udp = call.own().awaits_udp();
                 pending.undo().await;
                 // It may have gone back to the very channel.
                 if call.state() == CallState::Connected && call.channel_id() == Some(channel) {
-                    return Ok(call);
+                    return Ok(Joined::new(call));
                 }
                 Err(if no_udp {
                     VoiceError::NoUdp { guild }
@@ -536,6 +578,30 @@ impl Voice {
         if let Some(call) = self.inner.state().calls.get(&guild) {
             call.send(control);
         }
+    }
+}
+
+/// A call the bot has joined, from [`Voice::join_or_start`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Joined {
+    /// The call.
+    pub call: Call,
+    /// Whether no join returned this call before, by this method or by
+    /// [`Voice::join`].
+    ///
+    /// A call stays the same one when it moves to another channel and when it
+    /// reconnects. Once it has ended ([`CallState::Disconnected`]), the next
+    /// join starts a new one.
+    pub is_new: bool,
+}
+
+impl Joined {
+    /// A join of `call` that succeeded. The first one gets it as new, also
+    /// when the join that started the call was given up meanwhile.
+    fn new(call: Call) -> Self {
+        let is_new = call.own().is_first_join();
+        Self { call, is_new }
     }
 }
 

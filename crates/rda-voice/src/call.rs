@@ -235,6 +235,8 @@ pub(crate) struct Own {
     /// Whether the whole call is paused. Held while the mixer is told, so
     /// that two handles cannot leave it in the other state.
     paused: Mutex<bool>,
+    /// Whether a join has returned the call.
+    joined: AtomicBool,
 }
 
 impl Own {
@@ -250,6 +252,12 @@ impl Own {
     /// over UDP so far.
     pub(crate) fn awaits_udp(&self) -> bool {
         self.awaiting_udp.load(Ordering::Relaxed)
+    }
+
+    /// Whether no join returned the call before; asked once by each join that
+    /// does.
+    pub(crate) fn is_first_join(&self) -> bool {
+        !self.joined.swap(true, Ordering::Relaxed)
     }
 }
 

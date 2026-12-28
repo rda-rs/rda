@@ -94,7 +94,7 @@ pub use error::VerificationError;
 pub use error::{DisconnectReason, VoiceError};
 pub use queue::{Queue, Repeat, Song};
 pub use track::{TrackEnd, TrackHandle, TrackId};
-pub use voice::{Voice, VoiceBuilder};
+pub use voice::{Joined, Voice, VoiceBuilder};
 
 #[cfg(test)]
 mod fake;
