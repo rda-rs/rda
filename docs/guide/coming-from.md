@@ -63,7 +63,7 @@ the most surprises:
 | `Events.GuildCreate` for a new server; `Events.ClientReady` | `GuildJoined` (`GuildCreate` also comes for every server at each start); `AllShardsReady` ([Events](lifecycle-events.md#the-connection)) |
 | `client.guilds.cache`, `guild.members.cache` (a `Collection`) | The cache: an `Arc<Cache>` handler parameter ([The cache](cache.md)) |
 | `guild.members.fetch(id)`, `guild.channels.fetch(id)` (cache first, then the API) | `ctx.resolve().member(guild, id)`, `.channel(id)`: the cache first, then Discord ([Cache first, then Discord](cache.md#cache-first-then-discord)) |
-| `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([Handlers](events.md#handlers)) |
+| `Partials` for uncached messages, reactions and members | Not needed: events always carry Discord's data and IDs; the cached value before a change or deletion is the `old` field, `None` when the cache did not have it ([What it was before](events.md#what-it-was-before)) |
 | `awaitMessageComponent()`, `createMessageComponentCollector()` | `handle.wait_for_click()`, `handle.clicks()` on a reply ([Answering](replying.md)) |
 | `channel.awaitMessages()`, `createMessageCollector()`, `awaitReactions()` | `ctx.wait_for(..)` and `ctx.collect(..)` with a filter and a timeout ([Waiting for an event](waiting.md#waiting-for-an-event)) |
 | `member.permissionsIn(channel)`, `PermissionsBitField` | `ctx.permissions_in(user, channel)`, `Permissions` ([Permissions](permission-checks.md)) |

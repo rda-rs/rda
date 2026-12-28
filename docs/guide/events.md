@@ -32,28 +32,8 @@ Client::from_env()?
   written out. Every event type of the prelude (`MessageCreate`,
   `GuildMemberAdd`, `ReactionAdd`, `MessageUpdate`, ...) works.
 - An event derefs to Discord's payload, so its fields read directly
-  (`message.content`, `member.user.id`). Update events have `new` and
-  `old`; `old` is the value before the change when the cache kept it:
-  guilds, channels, threads, roles, stage instances, scheduled events,
-  entitlements and subscriptions by default, and messages (edited
-  messages in `MessageUpdate`), members besides the bot
-  (`GuildMemberUpdate`), voice states (`VoiceStateUpdate`), soundboard
-  sounds, auto moderation rules, integrations and presences when the
-  cache policy keeps them. `GuildMemberUpdate` compares the two with
-  `added_roles()`, `removed_roles()`, `nick_changed()`,
-  `user_changed()` (a new username, global name or avatar),
-  `timeout_started(now)` and `timeout_ended(now)`; `VoiceStateUpdate`
-  with `joined()`, `left()` and `moved()`. A handler whose `old` the
-  cache policy never keeps is named in the log at start (level `INFO`).
-- Delete events (`MessageDelete`, `GuildMemberRemove`, `ChannelDelete`,
-  `GuildRoleDelete`, ...) always have the IDs from Discord, and `old`:
-  the deleted value as the cache last had it, or `None` when the cache
-  did not have it. Guilds, channels, threads, roles, stage instances,
-  scheduled events, entitlements and subscriptions are cached by default;
-  messages, members besides the bot, invites, soundboard sounds, auto
-  moderation rules and integrations only when the cache policy keeps
-  them. `MessageDeleteBulk` has the cached ones among its IDs in a list.
-  `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
+  (`message.content`, `member.user.id`). What a value was before a change
+  or a deletion is in [`old`](#what-it-was-before).
 - A handler returns `rda::Result`, so `?` works as in commands. What happens to
   an error is described [below](#when-a-handler-fails).
 - A handler may work for one minute; one that takes longer is dropped
@@ -80,21 +60,6 @@ use std::sync::Arc;
     channel
         .send(&ctx, format!("Welcome, {}!", member.user.id.mention()))
         .await?;
-    Ok(())
-})
-```
-
-A delete handler can log what was deleted when the cache had it, and
-fall back to the IDs otherwise (messages need `.messages(Lru(..))` in the
-cache policy):
-
-```rust
-# Client::from_env()?
-.on(async |deleted: MessageDelete| {
-    match &deleted.old {
-        Some(message) => println!("deleted: {}", message.content),
-        None => println!("deleted message {} (not cached)", deleted.id),
-    }
     Ok(())
 })
 ```
@@ -157,6 +122,42 @@ client.on(async |message: MessageCreate| {
     Ok(())
 })
 ```
+
+## What it was before
+
+Update events have `new` and `old`. Delete events have the IDs from Discord
+and `old`, the deleted value. `old` comes from the [cache](cache.md) and is
+`None` when the cache did not have the value:
+
+| `old` is there | For |
+|---|---|
+| by default | guilds, channels, threads, roles, stage instances, scheduled events, entitlements, subscriptions |
+| when the cache policy keeps them | messages, members besides the bot, voice states, presences, invites, soundboard sounds, auto moderation rules, integrations |
+
+So a log of deleted messages needs them in the cache:
+
+```rust
+use rda::cache::Lru;
+
+# Client::from_env()?
+.cache(CachePolicy::default().messages(Lru(200)))
+.on(async |deleted: MessageDelete| {
+    match &deleted.old {
+        Some(message) => println!("deleted: {}", message.content),
+        None => println!("deleted message {} (not cached)", deleted.id),
+    }
+    Ok(())
+})
+```
+
+- `GuildMemberUpdate` compares the two with `added_roles()`,
+  `removed_roles()`, `nick_changed()`, `user_changed()` (a new username,
+  global name or avatar), `timeout_started(now)` and `timeout_ended(now)`;
+  `VoiceStateUpdate` with `joined()`, `left()` and `moved()`.
+- `MessageDeleteBulk` has the cached messages among its IDs in a list.
+- `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
+- A handler whose `old` the cache policy never keeps is named in the log at
+  start (level `INFO`).
 
 ## When a handler fails
 
