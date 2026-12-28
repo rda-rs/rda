@@ -1619,6 +1619,9 @@ need none of it.
 - A task, job, flow or component handler with more than seven parameters no
   longer makes Clippy complain about `too_many_arguments`; commands already did
   not.
+- Jobs that come faster than the catch-up pace no longer keep a queue behind
+  for good: the pace rises until the worker gains on the queue, and a warning
+  says so. A pace set with `CatchUp::rate` is kept.
 - Attachments between 16 and 20 MiB can be downloaded, and larger ones with
   `max_size`. The client read at most 16 MiB whatever it was asked for, and the
   error named the file's own size as the limit. A large download also has more

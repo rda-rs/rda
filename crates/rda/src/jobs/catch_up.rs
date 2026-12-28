@@ -24,6 +24,11 @@ use rda_http::client::Priority;
 ///   call Discord: with the default limit of 50 requests per second that is
 ///   7.5 jobs per second. Catching up therefore never crowds out replies
 ///   to users.
+/// - A queue can get more jobs than that. When the delay has not become
+///   shorter after another threshold's time, the pace doubles, again and
+///   again until the worker gains on the queue, and a warning says so. A
+///   [`rate`](Self::rate) you set is never exceeded; then there is only the
+///   warning.
 /// - The worker claims a look-ahead [`window`](Self::window) of due jobs
 ///   and starts them [partition](super::Schedule::partition) by partition
 ///   in turn, highest effective priority first, so a partition with a
@@ -57,6 +62,8 @@ pub struct CatchUp {
     lag: Option<Duration>,
     jobs: u32,
     per: Duration,
+    /// Whether [`rate`](Self::rate) was called, so the pace is an order.
+    fixed: bool,
     burst: u32,
     window: usize,
     follow_rest: bool,
@@ -74,6 +81,7 @@ impl CatchUp {
             lag: None,
             jobs: 20,
             per: Duration::from_secs(1),
+            fixed: false,
             burst: 10,
             window: 64,
             follow_rest: true,
@@ -105,6 +113,10 @@ impl CatchUp {
     /// Starts at most `jobs` jobs per `per` in catch-up mode (default 20
     /// per second); `jobs` is at least 1 and `per` at least one
     /// millisecond. The rate is per worker, so per process and queue.
+    ///
+    /// A rate that is set is kept whatever happens: when more jobs come than
+    /// that, the queue falls further behind, and the worker warns. Without
+    /// one, the pace rises until the worker gains on the queue.
     #[must_use]
     pub const fn rate(mut self, jobs: u32, per: Duration) -> Self {
         self.jobs = if jobs == 0 { 1 } else { jobs };
@@ -113,6 +125,7 @@ impl CatchUp {
         } else {
             per
         };
+        self.fixed = true;
         self
     }
 
@@ -160,6 +173,11 @@ impl Default for CatchUp {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum Change {
     Started,
+    /// The queue did not get shorter at the pace so far. Told once for each
+    /// time the worker is behind; `faster` when the pace rises from now on.
+    Losing {
+        faster: bool,
+    },
     Finished,
 }
 
@@ -170,8 +188,15 @@ pub(super) enum Change {
 pub(super) struct Governor {
     enabled: bool,
     threshold: Duration,
-    /// The time one token takes to refill.
+    /// The time one token takes to refill, at first and now.
+    first_interval: Duration,
     interval: Duration,
+    /// Whether the pace may rise above the first one.
+    may_rise: bool,
+    /// The lag at the last look at whether it shrinks, and when that was.
+    mark: (Duration, Mono),
+    /// Whether [`Change::Losing`] was told.
+    told: bool,
     burst: u32,
     window: usize,
     active: bool,
@@ -200,10 +225,15 @@ impl Governor {
             let nanos = 2 * 100 * 1_000_000_000 / per_second.max(1);
             interval = interval.max(Duration::from_nanos(nanos));
         }
+        let interval = interval.max(Duration::from_nanos(1));
         Self {
             enabled: config.enabled,
             threshold,
-            interval: interval.max(Duration::from_nanos(1)),
+            first_interval: interval,
+            interval,
+            may_rise: !config.fixed,
+            mark: (Duration::ZERO, Mono::ZERO),
+            told: false,
             burst: config.burst,
             window: config.window,
             active: false,
@@ -232,11 +262,31 @@ impl Governor {
             self.active = true;
             self.tokens = self.burst;
             self.stamp = now;
+            self.interval = self.first_interval;
+            self.mark = (lag, now);
+            self.told = false;
             return Some(Change::Started);
         }
         if self.active && lag < self.threshold / 2 {
             self.active = false;
             return Some(Change::Finished);
+        }
+        let (before, since) = self.mark;
+        let passed = now.saturating_duration_since(since);
+        if self.active && passed >= self.threshold {
+            self.mark = (lag, now);
+            // A lag that shrinks by less than a tenth of the time that
+            // passes would take ten times as long as the outage did.
+            if lag.saturating_add(passed / 10) > before {
+                if self.may_rise {
+                    self.interval = (self.interval / 2).max(Duration::from_nanos(1));
+                }
+                if !std::mem::replace(&mut self.told, true) {
+                    return Some(Change::Losing {
+                        faster: self.may_rise,
+                    });
+                }
+            }
         }
         None
     }
@@ -356,6 +406,44 @@ mod tests {
         }
         assert!(started <= 100 + 3, "{started}");
         assert!(started >= 99, "{started}");
+    }
+
+    #[test]
+    fn the_pace_rises_while_the_queue_does_not_get_shorter() {
+        let secs = Duration::from_secs;
+        let mut governor = Governor::new(CatchUp::new(), secs(30), 50);
+        let first = governor.interval;
+        governor.observe(secs(100), at(0));
+        assert_eq!(governor.observe(secs(110), at(59_000)), None, "too early");
+        assert_eq!(
+            governor.observe(secs(110), at(60_000)),
+            Some(Change::Losing { faster: true })
+        );
+        assert_eq!(governor.interval, first / 2);
+        assert_eq!(governor.observe(secs(115), at(120_000)), None, "told");
+        assert_eq!(governor.interval, first / 4);
+        // It gains now, so this pace is enough.
+        assert_eq!(governor.observe(secs(80), at(180_000)), None);
+        assert_eq!(governor.interval, first / 4);
+        assert_eq!(
+            governor.observe(secs(20), at(200_000)),
+            Some(Change::Finished)
+        );
+        governor.observe(secs(100), at(300_000));
+        assert_eq!(governor.interval, first, "the next time starts slowly");
+    }
+
+    #[test]
+    fn a_rate_that_was_set_is_kept() {
+        let secs = Duration::from_secs;
+        let config = unpaced().rate(5, secs(1));
+        let mut governor = Governor::new(config, secs(30), 50);
+        governor.observe(secs(100), at(0));
+        assert_eq!(
+            governor.observe(secs(160), at(60_000)),
+            Some(Change::Losing { faster: false })
+        );
+        assert_eq!(governor.interval, Duration::from_millis(200));
     }
 
     #[test]

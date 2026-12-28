@@ -612,8 +612,22 @@ impl Pool<'_> {
             return;
         };
         let queue = &self.worker.queue;
-        let active = change == Change::Started;
+        let active = change != Change::Finished;
         match change {
+            Change::Losing { faster } => {
+                tracing::warn!(
+                    queue,
+                    shard = self.worker.shard,
+                    ?lag,
+                    "the job queue does not get shorter at the catch-up pace; {}",
+                    if faster {
+                        "jobs start faster from now on"
+                    } else {
+                        "it stays behind until fewer jobs come or `CatchUp::rate` is higher"
+                    }
+                );
+                return;
+            }
             Change::Started => tracing::info!(
                 queue,
                 shard = self.worker.shard,
