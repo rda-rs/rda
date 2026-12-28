@@ -9,9 +9,10 @@
 //! the action answered itself.
 //!
 //! A View closes after five minutes without clicks (the time restarts on
-//! every click), give or take a quarter of a second: on native targets the
-//! deadlines of all open Views share a coarse
-//! [`TimerService`](rda_rt::timer::TimerService) instead of a task each.
+//! every click that [`View::check`] lets through), give or take a quarter
+//! of a second: on native targets the deadlines of all open Views share a
+//! coarse [`TimerService`](rda_rt::timer::TimerService) instead of a task
+//! each.
 //! Views do not survive a restart: a click on a View that is gone gets an
 //! ephemeral "expired" answer.
 //!
@@ -250,9 +251,10 @@ pub trait View: MaybeSend + Sized + 'static {
     ///
     /// # Errors
     ///
-    /// The refusal: no action runs, the message stays as it is, and the
-    /// error goes to the router's error handlers, which show the text of
-    /// an [`Error::user`] to the one who clicked.
+    /// The refusal: no action runs, the message stays as it is, the click
+    /// does not keep the View open any longer, and the error goes to the
+    /// router's error handlers, which show the text of an [`Error::user`] to
+    /// the one who clicked.
     fn check(&mut self, ctx: &ComponentCtx) -> impl Future<Output = Result> + MaybeSend {
         let _ = ctx;
         async { Ok(()) }
@@ -586,11 +588,13 @@ fn method_action<V: View, F: 'static>() -> Result<V::Action> {
 trait ErasedView: MaybeSend {
     fn render(&self, prefix: String) -> Result<Reply>;
 
-    /// The action's work, or `None` when `action` names no action.
+    /// Runs `action`; `None` for one the View does not have. `refused` is
+    /// set when [`View::check`] did not let the user act.
     fn on_action<'a>(
         &'a mut self,
         ctx: ComponentCtx,
         action: &str,
+        refused: &'a AtomicBool,
     ) -> Option<BoxFuture<'a, Result>>;
 
     fn timeout(&self) -> Option<Duration>;
@@ -612,10 +616,14 @@ impl<V: View> ErasedView for V {
         &'a mut self,
         ctx: ComponentCtx,
         action: &str,
+        refused: &'a AtomicBool,
     ) -> Option<BoxFuture<'a, Result>> {
         let action = V::Action::parse(action)?;
         Some(Box::pin(async move {
-            View::check(self, &ctx).await?;
+            if let Err(error) = View::check(self, &ctx).await {
+                refused.store(true, Ordering::Relaxed);
+                return Err(error);
+            }
             View::on_action(self, ctx, action).await
         }))
     }
@@ -882,6 +890,9 @@ struct Slot {
     timeout: AtomicU64,
     /// Nanoseconds of the `Mono` deadline, moved forward on every click.
     deadline: AtomicU64,
+    /// The deadline from the last click that was let through, for one that
+    /// is refused: it must not keep the View open.
+    earned: AtomicU64,
     /// The timer that closes the View at its deadline; `None` until it is
     /// set, just after the View opens.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1012,6 +1023,7 @@ impl Views {
             end: Event::new(),
             timeout: AtomicU64::new(nanos(timeout)),
             deadline: AtomicU64::new(deadline.as_nanos()),
+            earned: AtomicU64::new(deadline.as_nanos()),
             #[cfg(not(target_arch = "wasm32"))]
             timer: Mutex::new(None),
         });
@@ -1117,13 +1129,15 @@ impl Views {
         if let Some(states) = &slot.states {
             interaction.states = states.clone();
         }
-        slot.restart(&*self.inner.clock);
         let user = interaction.core.user_id;
         let opened = match slot.form.clicked(user, self.inner.clock.mono()) {
             Clicked::Go(opened) => opened,
             Clicked::Double => return Ok(responder.defer_update().await?),
             Clicked::Busy => return busy(&interaction).await,
         };
+        // Open until this click had its turn; whether it counts is known
+        // then.
+        slot.extend(&*self.inner.clock);
         let click = ViewClick::new(Arc::clone(&slot.form), true);
         interaction.view_click = Some(Arc::clone(&click));
         let translator = crate::texts::Translator::new(&interaction.states, &interaction.payload);
@@ -1159,7 +1173,8 @@ impl Views {
             // half of a double click.
             return Ok(responder.defer_update().await?);
         }
-        let Some(work) = view.on_action(ctx, &action) else {
+        let refused = AtomicBool::new(false);
+        let Some(work) = view.on_action(ctx, &action, &refused) else {
             drop(running);
             drop(view);
             let text = translator.show_key(crate::texts::COMPONENT_INVALID, INVALID);
@@ -1168,7 +1183,11 @@ impl Views {
                 .await?;
             return Ok(());
         };
-        work.await?;
+        let done = work.await;
+        if refused.load(Ordering::Relaxed) {
+            running.refused();
+        }
+        done?;
         let closes = click.closes();
         let reply = render(&**view, id);
         let timeout = nanos(view.timeout().unwrap_or(self.inner.timeout));
@@ -1257,7 +1276,7 @@ impl Views {
             if let Some(slot) = slot {
                 if slot.is_overdue(&*views.inner.clock) {
                     // An action runs. The time starts again when it ends.
-                    slot.restart(&*views.inner.clock);
+                    slot.extend(&*views.inner.clock);
                 }
                 // This timer is spent, so a new one takes its place.
                 views.expire_later(id, slot);
@@ -1284,7 +1303,7 @@ impl Views {
                 }
                 if slot.is_overdue(&*inner.clock) {
                     // An action runs. The time starts again when it ends.
-                    slot.restart(&*inner.clock);
+                    slot.extend(&*inner.clock);
                 }
             }
         }));
@@ -1301,8 +1320,8 @@ struct RunningAction<'a> {
     slot: &'a Slot,
     clock: &'a dyn Clock,
     /// Ends after the restart: whoever finds the View idle finds it with its
-    /// new deadline.
-    _turn: Turn<'a>,
+    /// new deadline. `None` once the click was refused.
+    turn: Option<Turn<'a>>,
 }
 
 impl<'a> RunningAction<'a> {
@@ -1310,14 +1329,25 @@ impl<'a> RunningAction<'a> {
         Self {
             slot,
             clock,
-            _turn: slot.turns.begin(None),
+            turn: Some(slot.turns.begin(None)),
         }
+    }
+
+    /// Ends the turn of a click that [`View::check`] refused: the time
+    /// without clicks goes on from where it was.
+    fn refused(mut self) {
+        // First the turn: a deadline that is over already closes the View at
+        // once, unless an action runs.
+        self.turn = None;
+        self.slot.take_back();
     }
 }
 
 impl Drop for RunningAction<'_> {
     fn drop(&mut self) {
-        self.slot.restart(self.clock);
+        if self.turn.is_some() {
+            self.slot.restart(self.clock);
+        }
     }
 }
 
@@ -1589,8 +1619,26 @@ impl Slot {
 
     /// Starts the time without clicks again.
     fn restart(&self, clock: &dyn Clock) {
+        let deadline = self.extend(clock);
+        self.earned.store(deadline.as_nanos(), Ordering::Relaxed);
+    }
+
+    /// Keeps the View open for its whole time from now on, until the click
+    /// or action it is for turns out to count ([`restart`](Self::restart)) or
+    /// not ([`take_back`](Self::take_back)).
+    fn extend(&self, clock: &dyn Clock) -> Mono {
         let timeout = Duration::from_nanos(self.timeout.load(Ordering::Relaxed));
         let deadline = clock.mono().saturating_add(timeout);
+        self.set_deadline(deadline);
+        deadline
+    }
+
+    /// Goes back to the deadline from the last click that counted.
+    fn take_back(&self) {
+        self.set_deadline(Mono::from_nanos(self.earned.load(Ordering::Relaxed)));
+    }
+
+    fn set_deadline(&self, deadline: Mono) {
         self.deadline.store(deadline.as_nanos(), Ordering::Relaxed);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(timer) = &*self.timer.lock().unwrap_or_else(PoisonError::into_inner) {

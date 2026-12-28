@@ -273,6 +273,23 @@ async fn a_check_decides_who_acts_and_a_button_carries_its_cell() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_refused_click_does_not_keep_a_view_open() {
+    use rda_base::time::Clock as _;
+
+    for (user, open) in [(1, true), (3, false)] {
+        let clock = rda_rt::tokio::RealClock::new();
+        let (bot, handles) = board_bot();
+        let opened = bot.slash("duel").user(1).send().await;
+        let first = button(&opened, 0);
+        clock.sleep(secs(40)).await;
+        bot.click(&first, MESSAGE).user(user).send().await;
+        assert!(handles.board().is_open());
+        clock.sleep(secs(30)).await;
+        assert_eq!(handles.board().is_open(), open, "clicked by {user}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_view_changes_from_outside_its_actions() {
     let (bot, handles) = board_bot();
     let opened = bot.slash("duel").user(1).send().await;

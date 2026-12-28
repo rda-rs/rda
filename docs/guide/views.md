@@ -78,7 +78,8 @@ async fn counter(ctx: Ctx) -> Result {
 - `ui.embed(..)` puts an embed above the buttons.
 - A View is kept in memory: it closes after five minutes without clicks
   and with the process, and later clicks get "This menu expired.". The time
-  starts again when an action ends.
+  starts again when an action ends, but not for a click that `#[check]`
+  refused.
 
 ## When the time is over
 
