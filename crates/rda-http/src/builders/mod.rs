@@ -54,6 +54,16 @@ pub const MAX_EMBEDS: usize = 10;
 /// The most stickers in one message.
 pub const MAX_STICKERS: usize = 3;
 
+// discord: discord-api-spec openapi.json, `CustomClientThemeShareRequest`:
+// `colors` has 1 to 5 items, `gradient_angle` is 0 to 360 and `base_mix` 0
+// to 100.
+/// The most colors in a shared client theme.
+const MAX_THEME_COLORS: usize = 5;
+/// The largest gradient angle of a shared client theme, in degrees.
+const MAX_THEME_ANGLE: i64 = 360;
+/// The strongest mix of a shared client theme's colors.
+const MAX_THEME_MIX: i64 = 100;
+
 // discord: developers/resources/message.mdx, "Create Message": `nonce` has
 // up to 25 characters.
 /// The longest [nonce](Reply::nonce) of a message, in characters.
@@ -474,7 +484,9 @@ impl Reply {
     }
 
     /// Shares a client theme: people who see the message can try it and take it
-    /// over. A message can consist of the theme alone.
+    /// over. A message can consist of the theme alone. It has 1 to 5 colors,
+    /// an angle of 0 to 360 and a mix of 0 to 100, which
+    /// [`validate`](Self::validate) checks.
     ///
     /// Only new channel messages carry a theme. Answers to interactions,
     /// webhook messages and forum posts leave it out (an answer or a webhook
@@ -1067,7 +1079,9 @@ impl Reply {
     /// embeds, an embed text over its limit or more than 6000 embed
     /// characters in all (see [`embed`]), more than [`MAX_STICKERS`]
     /// stickers, content, embeds, a poll or stickers in a Components V2
-    /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), a voice
+    /// message, a poll rule (see [`Poll::validate`](poll::Poll::validate)), a
+    /// shared theme whose colors, angle or mix are out of range (see
+    /// [`shared_client_theme`](Self::shared_client_theme)), a voice
     /// message rule (see [`VoiceMessage`](voice::VoiceMessage)), or a
     /// component rule (see [`component::validate_message`]).
     ///
@@ -1206,6 +1220,7 @@ impl Reply {
         if let Some(poll) = &self.poll {
             poll.validate()?;
         }
+        self.validate_theme()?;
         component::validate_message(&self.components, self.is_v2())
     }
 
@@ -1233,6 +1248,42 @@ impl Reply {
             ));
         }
         self.validate()
+    }
+
+    /// Checks the colors, the angle and the mix of a shared theme.
+    fn validate_theme(&self) -> Result<(), ValidationError> {
+        let Some(theme) = &self.theme else {
+            return Ok(());
+        };
+        // The body keeps its fields to itself, so this reads what it sends.
+        let sent = serde_json::to_value(&**theme).unwrap_or_default();
+        if let Some(colors) = sent["colors"].as_array()
+            && !(1..=MAX_THEME_COLORS).contains(&colors.len())
+        {
+            return Err(ValidationError::new(
+                "shared_client_theme.colors",
+                "theme colors (1 to 5)",
+                MAX_THEME_COLORS,
+                colors.len(),
+            ));
+        }
+        let outside = |field: &str, most: i64| {
+            let value = sent[field].as_i64();
+            value.is_some_and(|value| !(0..=most).contains(&value))
+        };
+        if outside("gradient_angle", MAX_THEME_ANGLE) {
+            return Err(ValidationError::invalid(
+                "shared_client_theme.gradient_angle",
+                "the angle of a theme's colors is 0 to 360 degrees",
+            ));
+        }
+        if outside("base_mix", MAX_THEME_MIX) {
+            return Err(ValidationError::invalid(
+                "shared_client_theme.base_mix",
+                "a theme mixes its colors in with a strength of 0 to 100",
+            ));
+        }
+        Ok(())
     }
 
     /// Checks how many users and roles the message may ping.
@@ -2570,6 +2621,29 @@ mod tests {
         assert_eq!(reply.validate_edit().unwrap_err().path, path);
         let v2 = reply.component(Component::text("hi"));
         assert_eq!(v2.validate().unwrap_err().path, path);
+    }
+
+    #[test]
+    fn a_theme_is_validated_with_the_message() {
+        let check = |mix, colors: u32, angle| {
+            let colors = (0..colors).map(rda_model::color::Color::new);
+            let theme = CustomClientThemeShareRequest::new(mix, colors, angle);
+            Reply::new().shared_client_theme(theme).validate_new()
+        };
+        check(0, 1, 0).unwrap();
+        check(100, 5, 360).unwrap();
+        for (mix, colors, angle, field, kind) in [
+            (50, 0, 0, "colors", ValidationKind::TooFew),
+            (50, 6, 0, "colors", ValidationKind::TooMany),
+            (50, 1, 361, "gradient_angle", ValidationKind::Invalid),
+            (50, 1, -1, "gradient_angle", ValidationKind::Invalid),
+            (101, 1, 0, "base_mix", ValidationKind::Invalid),
+            (-1, 1, 0, "base_mix", ValidationKind::Invalid),
+        ] {
+            let error = check(mix, colors, angle).unwrap_err();
+            assert_eq!(error.path, format!("shared_client_theme.{field}"));
+            assert_eq!(error.kind(), kind, "{error}");
+        }
     }
 
     #[test]
