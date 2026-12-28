@@ -333,7 +333,10 @@ pub mod prelude {
     pub use crate::interaction::prefix::{EphemeralFallback, PrefixConfig};
     #[cfg(feature = "gateway")]
     pub use crate::interaction::prompt::Paginator;
-    pub use crate::interaction::resolved::{Member, Mentionable, ResolvedChannel, UserOrMember};
+    pub use crate::interaction::resolved::{
+        CategoryChannel, ForumChannel, Member, Mentionable, ResolvedChannel, TextChannel,
+        UserOrMember, VoiceChannel,
+    };
     pub use crate::interaction::router::ErrorCtx;
     pub use crate::interaction::view::{Ui, View, ViewAction, ViewHandle, ViewTimeout};
     // The derive; the trait of the same name comes from `interaction::view`.

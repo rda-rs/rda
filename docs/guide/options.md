@@ -43,8 +43,6 @@ run; an `Option<Member>` is `None`, so the command can fall back to a
 `UserOrMember`: it has the `user` and an optional `member`.
 
 ```rust
-use rda::interaction::resolved::TextChannel;
-
 /// Announces a member in a channel
 #[command(guild_only)]
 async fn welcome(
@@ -100,7 +98,8 @@ channel types in lowercase without `GUILD_`: `text`, `dm`, `voice`,
 `public_thread`, `private_thread`, `stage_voice` (or `stage`),
 `directory`, `forum`, `media`. `TextChannel` (text and announcement),
 `VoiceChannel` (voice and stage), `Thread` (all threads), `ForumChannel`
-(forum and media) and `CategoryChannel` set it for you.
+(forum and media) and `CategoryChannel` set it for you. `Thread` is the only
+one you import: `use rda::interaction::resolved::Thread;`.
 
 `types = ["image", ".zip"]` limits the files an `Attachment` option
 accepts: the groups `image`, `video` and `audio`, or extensions starting

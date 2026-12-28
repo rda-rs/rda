@@ -44,7 +44,6 @@ use crate::texts::{self, Value};
 ///
 /// ```no_run
 /// use rda::helpers::channels::check_channel_choice;
-/// use rda::interaction::resolved::TextChannel;
 /// use rda::prelude::*;
 ///
 /// /// Chooses where the bot posts the news

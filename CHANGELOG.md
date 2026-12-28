@@ -1410,6 +1410,8 @@ need none of it.
   `user_agent_suffix`. `OAuthBuilder::build_default` builds without a runtime
   and a clock, as `HttpBuilder::build_default` does.
 - `WebhookIdExt::fetch` fetches a webhook by its ID.
+- `TextChannel`, `VoiceChannel`, `ForumChannel` and `CategoryChannel` are in
+  the prelude.
 
 ### Changed
 
