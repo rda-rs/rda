@@ -25,6 +25,10 @@ or the tasks have a longer `shutdown_grace`; `.shutdown_grace(secs(30))` on
 the client sets the time yourself. Tell the service manager to wait longer
 than that before it kills the bot (`docker stop -t 45`).
 
+A second Ctrl-C (or `SIGTERM`) during the shutdown of `run()` ends the
+process at once: handlers are cut off and sessions are not saved. On Linux
+and macOS it counts from half a second after the first.
+
 To stop on something else, pass your own future to `run_until`:
 
 ```rust

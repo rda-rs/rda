@@ -8,7 +8,8 @@ A handler ran longer than its time limit (`limit`) and was cancelled. The
 limit is
 
 - 14 minutes for an interaction, a little less than the 15 minutes in which
-  Discord accepts answers,
+  Discord accepts answers. Change it with
+  `ClientBuilder::interaction_timeout(..)`,
 - one minute for an event handler and a prefix command.
   [Waiting](../waiting.md) for a user does not count. Change it with
   `ClientBuilder::event_handler_timeout(..)`.

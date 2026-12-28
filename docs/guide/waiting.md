@@ -52,8 +52,10 @@ that waits ends there. A wait for
 an event the client's intents never deliver fails at once with an error
 naming the intent to add (`listen::<E>()` on the builder adds it).
 
-A slash command can wait for up to 14 minutes. A longer wait ends shortly
-before that, as if its own time were over, so the command can still answer.
+A slash command can wait for up to 14 minutes, or as long as
+`.interaction_timeout(..)` on the client's builder says. A longer wait ends
+shortly before that, as if its own time were over, so the command can still
+answer.
 An event handler or a
 [prefix command](prefix-answers.md#commands-that-take-a-while) may wait longer:
 only its own work counts toward its limit of 60 seconds. To let the handler
