@@ -26,8 +26,9 @@ pub(crate) struct TopLevel {
     defer: Option<Ident>,
     /// `ephemeral`: answers are seen only by the user.
     ephemeral: bool,
-    /// `cooldown = per_user(secs(5))`: a `Cooldown` constructor call.
-    cooldown: Option<Expr>,
+    /// `cooldown = per_user(secs(5))` (repeatable): `Cooldown` constructor
+    /// calls; a use must pass all of them.
+    cooldowns: Vec<Expr>,
     /// `concurrency = per_guild(1)`: a `Concurrency` constructor call.
     concurrency: Option<Expr>,
     /// `user_permissions = MANAGE_MESSAGES`: what the invoking user needs.
@@ -245,7 +246,7 @@ impl TopLevel {
                          or `global(secs(10))`",
                     ));
                 }
-                self.cooldown = Some(expr);
+                self.cooldowns.push(expr);
             }
             "concurrency" => {
                 let expr: Expr = meta.value()?.parse()?;
@@ -320,7 +321,7 @@ impl TopLevel {
 
     /// Whether anything runs before the handler: checks or a cooldown.
     pub(crate) fn has_guards(&self) -> bool {
-        !self.checks.is_empty() || self.cooldown.is_some() || self.concurrency.is_some()
+        !self.checks.is_empty() || !self.cooldowns.is_empty() || self.concurrency.is_some()
     }
 
     /// For an autocomplete request: statements answering with no
@@ -363,7 +364,7 @@ impl TopLevel {
     ) -> TokenStream {
         let checks = self.checks.iter().map(|check| check.tokens(private));
         let checks = quote!(#( #checks?; )*);
-        if self.cooldown.is_none() && self.concurrency.is_none() {
+        if self.cooldowns.is_empty() && self.concurrency.is_none() {
             return quote!(#checks #reads);
         }
         let limits = self.limits(private);
@@ -384,19 +385,20 @@ impl TopLevel {
     }
 
     /// Statements that take a slot of the concurrency limit, then record a
-    /// use against the cooldown: a use refused because others are running
+    /// use against the cooldowns: a use refused because others are running
     /// costs nothing.
     fn limits(&self, private: &TokenStream) -> TokenStream {
-        let cooldown = self.cooldown.as_ref().map(|expr| {
+        let exprs = &self.cooldowns;
+        let cooldowns = (!exprs.is_empty()).then(|| {
             quote! {
-                #private::command_cooldown(
+                #private::command_cooldowns(
                     &__ctx,
                     ::core::any::TypeId::of::<Self>(),
                     ::core::any::type_name::<Self>(),
                     || {
                     #[allow(unused_imports)]
                     use #private::{hours, ms, mins, secs};
-                    #private::Cooldown::#expr
+                    ::std::vec![#( #private::Cooldown::#exprs ),*]
                 })
                 .await?;
             }
@@ -411,7 +413,7 @@ impl TopLevel {
                 .await?;
             }
         });
-        quote!(#concurrency #cooldown)
+        quote!(#concurrency #cooldowns)
     }
 
     /// An expression for the concurrency permit `run_checks` took (`()`

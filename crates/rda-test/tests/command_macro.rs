@@ -816,6 +816,80 @@ async fn cooldowns_reject_early_uses_after_checks() {
     );
 }
 
+/// Asks a question, twice a minute per user and three times per server
+#[rda::command(
+    cooldown = per_user(mins(1)).uses(2),
+    cooldown = per_guild(mins(10)).uses(3)
+)]
+async fn quiz(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Asked").await?;
+    Ok(())
+}
+
+/// Draws a card, counted in the store
+#[rda::command(
+    cooldown = per_user(secs(10)).shared(),
+    cooldown = per_user(mins(1)).uses(2).shared()
+)]
+async fn card(ctx: rda::interaction::ctx::Ctx) -> rda::Result {
+    ctx.reply("Drawn").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_use_must_be_within_every_cooldown() {
+    let bot = TestBot::new(|router| router.register(quiz));
+    let ask = async |user: u64| {
+        let out = bot.slash("quiz").guild(9).user(user).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    for _ in 0..2 {
+        assert_eq!(ask(1).await, "Asked");
+    }
+    // Refused by the first cooldown, so the server keeps its third use.
+    for _ in 0..3 {
+        let refused = ask(1).await;
+        assert!(refused.contains("30 seconds"), "{refused}");
+    }
+    assert_eq!(ask(2).await, "Asked");
+    // Refused by the second one, whose wait is the longer one.
+    let refused = ask(1).await;
+    assert!(refused.contains("4 minutes"), "{refused}");
+    // User 3 lost nothing by being refused for the server's sake.
+    let refused = ask(3).await;
+    assert!(refused.contains("4 minutes"), "{refused}");
+    let other = bot.slash("quiz").guild(10).user(3).send().await;
+    assert_eq!(other.reply().unwrap().content(), Some("Asked"));
+    let other = bot.slash("quiz").guild(10).user(3).send().await;
+    assert_eq!(other.reply().unwrap().content(), Some("Asked"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_cooldowns_of_one_command_are_counted_apart() {
+    use std::sync::Arc;
+
+    use rda_base::time::{Wall, secs};
+    use rda_rt::test::TestClock;
+
+    let clock = TestClock::new(Wall::from_unix_millis(1_800_000_000_000));
+    let store = rda::store::Store::in_memory_with_clock(Arc::new(clock.clone()));
+    let bot = TestBot::new(|router| router.register(card).state(store.clone()));
+    let answer = async || {
+        let out = bot.slash("card").user(1).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    assert_eq!(answer().await, "Drawn");
+    let refused = answer().await;
+    assert!(refused.contains("10 seconds"), "{refused}");
+    clock.advance(secs(10)).await;
+    assert_eq!(answer().await, "Drawn");
+    clock.advance(secs(10)).await;
+    let refused = answer().await;
+    assert!(refused.contains("10 seconds"), "{refused}");
+    clock.advance(secs(10)).await;
+    assert_eq!(answer().await, "Drawn");
+}
+
 /// User 1 pays, user 3 has no limit, user 4 cannot be looked up.
 async fn by_user(
     ctx: rda::interaction::ctx::Ctx,

@@ -2061,18 +2061,18 @@ pub mod __private {
         crate::interaction::autocomplete::withhold_suggestions(interaction, error).await
     }
 
-    /// Records a use against the cooldown command `id` declared.
+    /// Records a use against the cooldowns command `id` declared.
     ///
     /// # Errors
     ///
-    /// A user error while the cooldown runs.
-    pub async fn command_cooldown(
+    /// A user error while one of them runs.
+    pub async fn command_cooldowns(
         ctx: &Ctx,
         id: core::any::TypeId,
         type_name: &'static str,
-        make: impl FnOnce() -> Cooldown,
+        make: impl FnOnce() -> Vec<Cooldown>,
     ) -> Result {
-        ctx.command_cooldown(id, type_name, make).await
+        ctx.command_cooldowns(id, type_name, make).await
     }
 
     /// Takes a slot of the concurrency limit command `id` declared.

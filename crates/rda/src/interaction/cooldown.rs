@@ -276,8 +276,13 @@ impl Cooldown {
     /// count. Names are part of store keys: keep them stable.
     #[must_use]
     pub fn named(mut self, name: impl Into<Box<str>>) -> Self {
-        self.name = Some(name.into());
+        self.set_name(name);
         self
+    }
+
+    /// [`named`](Self::named) for a cooldown that stays where it is.
+    pub(crate) fn set_name(&mut self, name: impl Into<Box<str>>) {
+        self.name = Some(name.into());
     }
 
     /// Lets the bot's owners (those `owners_only` commands allow) use it
@@ -657,17 +662,23 @@ pub(crate) fn key_for(
 /// The cooldowns of commands declared with the `cooldown` key, created on
 /// first use and kept by the router.
 #[derive(Default)]
-pub(crate) struct CommandCooldowns(Mutex<HashMap<std::any::TypeId, std::sync::Arc<Cooldown>>>);
+pub(crate) struct CommandCooldowns(Mutex<HashMap<std::any::TypeId, Declared>>);
+
+/// The cooldowns one command declared.
+pub(crate) type Declared = std::sync::Arc<[std::sync::Arc<Cooldown>]>;
 
 impl CommandCooldowns {
-    /// The cooldown of the command `id`, made by `make` the first time.
+    /// The cooldowns of the command `id`, made by `make` the first time.
     pub(crate) fn get(
         &self,
         id: std::any::TypeId,
-        make: impl FnOnce() -> Cooldown,
-    ) -> std::sync::Arc<Cooldown> {
+        make: impl FnOnce() -> Vec<Cooldown>,
+    ) -> Declared {
         let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::sync::Arc::clone(map.entry(id).or_insert_with(|| std::sync::Arc::new(make())))
+        std::sync::Arc::clone(
+            map.entry(id)
+                .or_insert_with(|| make().into_iter().map(std::sync::Arc::new).collect()),
+        )
     }
 }
 

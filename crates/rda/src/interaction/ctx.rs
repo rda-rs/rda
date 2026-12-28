@@ -1611,9 +1611,19 @@ impl Ctx {
         cooldown: &super::cooldown::Cooldown,
         key: super::cooldown::CooldownKey,
     ) -> Result {
-        let Some(held) = cooldown.held(self).await? else {
-            return Ok(());
-        };
+        match cooldown.held(self).await? {
+            Some(held) => self.check_cooldown_held(cooldown, held, key).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Records a use of `key` against `cooldown` with the limit `held`.
+    async fn check_cooldown_held(
+        &self,
+        cooldown: &super::cooldown::Cooldown,
+        held: super::cooldown::Held,
+        key: super::cooldown::CooldownKey,
+    ) -> Result {
         if let Some((store, name)) = self.shared_cooldown(cooldown) {
             let checked = cooldown.check_shared_held(held, &**store.kv(), &name, key);
             match checked.await {
@@ -1636,9 +1646,18 @@ impl Ctx {
     /// cooldown cannot be read from the store, or the function given to
     /// [`Cooldown::limit_by`](super::cooldown::Cooldown::limit_by) fails.
     pub async fn cooldown_left(&self, cooldown: &super::cooldown::Cooldown) -> Result<Duration> {
-        let Some(held) = cooldown.held(self).await? else {
-            return Ok(Duration::ZERO);
-        };
+        match cooldown.held(self).await? {
+            Some(held) => self.cooldown_left_held(cooldown, held).await,
+            None => Ok(Duration::ZERO),
+        }
+    }
+
+    /// [`cooldown_left`](Self::cooldown_left) with the limit `held`.
+    async fn cooldown_left_held(
+        &self,
+        cooldown: &super::cooldown::Cooldown,
+        held: super::cooldown::Held,
+    ) -> Result<Duration> {
         let key = self.cooldown_key(cooldown);
         if let Some((store, name)) = self.shared_cooldown(cooldown) {
             let left = cooldown.time_left_shared_held(held, &**store.kv(), &name, key);
@@ -1666,7 +1685,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Resets the cooldowns this command declares (`cooldown = ..` on it
+    /// Resets all cooldowns this command declares (`cooldown = ..` on it
     /// and on the group above it), so that the user may try again at once:
     /// for a use that led to nothing, such as one with nothing to claim.
     ///
@@ -1709,15 +1728,39 @@ impl Ctx {
         Ok(())
     }
 
-    /// Counts a use against a cooldown the command declares and remembers
-    /// it for [`reset_cooldowns`](Self::reset_cooldowns).
-    pub(crate) async fn count_use(&self, cooldown: &Arc<super::cooldown::Cooldown>) -> Result {
-        self.check_cooldown(cooldown).await?;
-        self.invoker
-            .cooldowns
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Arc::clone(cooldown));
+    /// Counts a use against the cooldowns the command declares and remembers
+    /// them for [`reset_cooldowns`](Self::reset_cooldowns). With several, all
+    /// are looked at first: a use that one of them refuses costs nothing in
+    /// the others.
+    pub(crate) async fn count_uses(&self, declared: &[Arc<super::cooldown::Cooldown>]) -> Result {
+        let mut held = Vec::with_capacity(declared.len());
+        for cooldown in declared {
+            if let Some(limit) = cooldown.held(self).await? {
+                held.push((cooldown, limit));
+            }
+        }
+        if held.len() > 1 {
+            let mut longest = Duration::ZERO;
+            for (cooldown, limit) in &held {
+                match self.cooldown_left_held(cooldown, *limit).await {
+                    Ok(left) => longest = longest.max(left),
+                    // The store fails: the use is counted in the process.
+                    Err(error) => cooldown.fell_back(&error),
+                }
+            }
+            if !longest.is_zero() {
+                return Err(Error::cooldown(longest));
+            }
+        }
+        for (cooldown, limit) in held {
+            let key = self.cooldown_key(cooldown);
+            self.check_cooldown_held(cooldown, limit, key).await?;
+            self.invoker
+                .cooldowns
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(Arc::clone(cooldown));
+        }
         Ok(())
     }
 
@@ -1811,31 +1854,36 @@ impl Ctx {
         self.acquire_declared(&limit).await
     }
 
-    /// [`check_cooldown`](Self::check_cooldown) for the cooldown a command
-    /// declared with the `cooldown` key; `id` names the command.
+    /// [`count_uses`](Self::count_uses) for the cooldowns a command declared
+    /// with the `cooldown` key; `id` names the command.
     ///
     /// An unnamed shared cooldown is named after the command and its type
     /// (`type_name`), so a group and each of its subcommands keep counts
     /// of their own even though they share the top-level command's name.
-    pub(crate) async fn command_cooldown(
+    /// The second one of a command gets a number as well.
+    pub(crate) async fn command_cooldowns(
         &self,
         id: std::any::TypeId,
         type_name: &'static str,
-        make: impl FnOnce() -> super::cooldown::Cooldown,
+        make: impl FnOnce() -> Vec<super::cooldown::Cooldown>,
     ) -> Result {
         let cooldowns = self.states().get::<super::cooldown::CommandCooldowns>()?;
-        let cooldown = cooldowns.get(id, || {
-            let cooldown = make();
-            if cooldown.name().is_none()
-                && cooldown.cooldown_store() == super::cooldown::CooldownStore::Shared
-            {
-                let name = format!("{}/{type_name}", self.cooldown_name());
-                cooldown.named(name)
-            } else {
-                cooldown
+        let declared = cooldowns.get(id, || {
+            let mut declared = make();
+            for (index, cooldown) in declared.iter_mut().enumerate() {
+                if cooldown.name().is_none()
+                    && cooldown.cooldown_store() == super::cooldown::CooldownStore::Shared
+                {
+                    let mut name = format!("{}/{type_name}", self.cooldown_name());
+                    if index > 0 {
+                        name = format!("{name}/{}", index + 1);
+                    }
+                    cooldown.set_name(name);
+                }
             }
+            declared
         });
-        self.count_use(&cooldown).await
+        self.count_uses(&declared).await
     }
 
     /// The shared value of type `T`, provided with

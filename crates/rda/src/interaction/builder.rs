@@ -98,12 +98,12 @@ struct Completion {
 }
 
 /// What runs before a built handler, in the built-in order: checks, then
-/// the concurrency limit, then the cooldown, so that a use refused because
+/// the concurrency limit, then the cooldowns, so that a use refused because
 /// others are running costs nothing.
 #[derive(Clone, Default)]
 struct Guards {
     checks: Vec<CheckFn>,
-    cooldown: Option<Arc<Cooldown>>,
+    cooldowns: Vec<Arc<Cooldown>>,
     concurrency: Option<Arc<Concurrency>>,
 }
 
@@ -111,7 +111,7 @@ impl fmt::Debug for Guards {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Guards")
             .field("checks", &self.checks.len())
-            .field("cooldown", &self.cooldown)
+            .field("cooldowns", &self.cooldowns)
             .field("concurrency", &self.concurrency)
             .finish()
     }
@@ -135,9 +135,7 @@ impl Guards {
             Some(limit) => Some(ctx.acquire_declared(limit).await?),
             None => None,
         };
-        if let Some(cooldown) = &self.cooldown {
-            ctx.count_use(cooldown).await?;
-        }
+        ctx.count_uses(&self.cooldowns).await?;
         Ok(permit)
     }
 }
@@ -324,8 +322,11 @@ impl CommandBuilder {
     }
 
     /// Limits how often the command may be used (the `cooldown` key).
+    /// Calling it again adds another limit, such as one per server next to
+    /// one per user; a use must be within all of them. Give the second of
+    /// two shared ones with the same scope a [name](Cooldown::named).
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
-        self.guards.cooldown = Some(Arc::new(cooldown));
+        self.guards.cooldowns.push(Arc::new(cooldown));
         self
     }
 
@@ -773,9 +774,10 @@ macro_rules! routed_builder {
                 self.check(super::checks::any_role(roles).into_fn())
             }
 
-            /// Limits how often it may be used (the `cooldown` key).
+            /// Limits how often it may be used (the `cooldown` key). Calling
+            /// it again adds another limit; a use must be within all of them.
             pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
-                self.routed.guards.cooldown = Some(Arc::new(cooldown));
+                self.routed.guards.cooldowns.push(Arc::new(cooldown));
                 self
             }
 
@@ -1180,9 +1182,10 @@ impl GroupBuilder {
         self
     }
 
-    /// A cooldown shared by all subcommands.
+    /// A cooldown shared by all subcommands. Calling it again adds another; a
+    /// use must be within all of them.
     pub fn cooldown(mut self, cooldown: Cooldown) -> Self {
-        self.guards.cooldown = Some(Arc::new(cooldown));
+        self.guards.cooldowns.push(Arc::new(cooldown));
         self
     }
 

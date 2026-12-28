@@ -376,6 +376,27 @@ async fn built_components_take_the_limits_of_the_macro() {
     assert!(again.contains("Slow down"), "{again}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn built_commands_can_have_several_cooldowns() {
+    let vote = CommandBuilder::slash("vote", "Votes")
+        .cooldown(Cooldown::per_user(mins(1)))
+        .cooldown(Cooldown::per_guild(mins(4)).uses(2))
+        .handler(async |ctx: Ctx| {
+            ctx.reply("Voted").await?;
+            Ok(())
+        });
+    let bot = TestBot::new(|router| router.register(vote));
+    let vote = async |user: u64| {
+        let out = bot.slash("vote").guild(5).user(user).send().await;
+        out.reply().unwrap().content().unwrap().to_owned()
+    };
+    assert_eq!(vote(1).await, "Voted");
+    assert!(vote(1).await.contains("60 seconds"), "the user's own");
+    assert_eq!(vote(2).await, "Voted");
+    let refused = vote(3).await;
+    assert!(refused.contains("2 minutes"), "the server's: {refused}");
+}
+
 #[derive(rda::Choice, Clone, Copy, Debug)]
 #[choice(integer)]
 enum Step {

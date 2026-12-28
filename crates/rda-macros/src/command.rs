@@ -1591,7 +1591,16 @@ impl Seen {
             return Ok(());
         };
         // These add up, or refuse a second use themselves.
-        if ["check", "middleware", "aliases", "on_error", "subcommands"].contains(&key.as_str()) {
+        if [
+            "check",
+            "cooldown",
+            "middleware",
+            "aliases",
+            "on_error",
+            "subcommands",
+        ]
+        .contains(&key.as_str())
+        {
             return Ok(());
         }
         // Two names of one key.

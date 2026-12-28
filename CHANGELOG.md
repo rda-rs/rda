@@ -677,6 +677,11 @@ need none of it.
 
 ### Added
 
+- `cooldown = ..` can be repeated on a command, a group and a component, and
+  `.cooldown(..)` on their builders adds another limit instead of replacing
+  the first: once per 10 seconds per user and 20 times a minute per server,
+  for example. A use must be within all of them, and one that a limit refuses
+  counts in none.
 - `GenerationStore::mark_ready_of` reports shards ready only for a generation
   with the shard count they connected with.
 - `MemoryLog::clear` empties the log and counts from 0 again, to test what a

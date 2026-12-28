@@ -72,6 +72,10 @@ told how long to wait:
 # async fn stats(ctx: Ctx) -> Result { Ok(()) }
 ```
 
+The key can be repeated, such as `cooldown = per_user(secs(10)), cooldown
+= per_guild(mins(1)).uses(20)`: a use must be within every limit, and one
+that a limit refuses counts in none of them.
+
 Checks run first, then the options are read, then `concurrency` and the
 cooldown: a refused use, or one with a typo, costs nothing.
 
