@@ -312,7 +312,7 @@ impl Drain {
         // job's type was known; make it last the whole run.
         let whole_run = options.timeout.saturating_add(CLAIM_MARGIN);
         if let Some(slot) = slot {
-            slot.renew(whole_run, CLAIM_MARGIN).await;
+            slot.renew(whole_run).await;
             if slot.held() == 0 {
                 tracing::warn!(job = %claim.id, name, "lost the queue's slot before the job ran; it runs again when its claim lapses");
                 return;

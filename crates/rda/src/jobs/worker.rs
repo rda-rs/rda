@@ -911,7 +911,7 @@ impl Pool<'_> {
         let visibility = self.worker.visibility;
         let fence = visibility / 5 * FENCE_FIFTHS;
         if let Some(slots) = self.slots.as_mut() {
-            slots.renew(visibility, fence).await;
+            slots.renew(visibility).await;
         }
         let mut lost = Vec::new();
         let mut fenced = Vec::new();
