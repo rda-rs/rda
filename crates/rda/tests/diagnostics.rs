@@ -190,7 +190,7 @@ async fn a_missing_handler_is_named_once() {
     });
     for _ in 0..2 {
         setup.command("nope").await;
-        setup.click("vote:4711").await;
+        setup.click("vote:private").await;
     }
     setup.click("rda:confirm:1").await;
     let commands = setup.log.lines(Level::WARN, "`nope`");
@@ -200,8 +200,10 @@ async fn a_missing_handler_is_named_once() {
     assert_eq!(clicks.len(), 1, "{clicks:?}");
     assert!(clicks[0].contains(".components(..)"), "{clicks:?}");
     let everything = setup.log.0.lock().unwrap().clone();
-    let leaks = |line: &String| line.contains("4711") || line.contains("rda:confirm");
-    assert!(!everything.iter().any(|(_, line)| leaks(line)));
+    for (_, line) in everything {
+        assert!(!line.contains("private"), "{line}");
+        assert!(!line.contains("rda:confirm"), "{line}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

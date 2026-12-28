@@ -302,20 +302,26 @@ async fn a_message_waits_for_room_in_the_budget_without_a_reconnect() {
     receive(&mut server).await;
     let ready = r#"{"op":0,"s":1,"t":"READY","d":{"session_id":"abc","resume_gateway_url":"","guilds":[]}}"#;
     send(&mut server, Message::text(ready)).await;
-    // Two of these fit the budget at a time.
-    for seq in 2..=7 {
-        let event = format!(
-            r#"{{"op":0,"s":{seq},"t":"X","d":"{}"}}"#,
-            "a".repeat(400 * 1024)
-        );
-        send(&mut server, Message::text(event)).await;
-    }
+    // Two of these fit the budget at a time. They are sent beside the
+    // consumer: the sender may have to wait until the shard reads again.
+    let mut server = tokio::spawn(async move {
+        for seq in 2..=7 {
+            let event = format!(
+                r#"{{"op":0,"s":{seq},"t":"X","d":"{}"}}"#,
+                "a".repeat(400 * 1024)
+            );
+            send(&mut server, Message::text(event)).await;
+        }
+        // A heartbeat may come at any time; only a close ends this.
+        while let Some(Ok(message)) = poll_fn(|cx| Pin::new(&mut server).poll_next(cx)).await {
+            if message.is_close() {
+                break;
+            }
+        }
+    });
     // The consumer starts late, and holds one frame while it takes the next.
-    let early = timeout(
-        Duration::from_millis(300),
-        poll_fn(|cx| Pin::new(&mut server).poll_next(cx)),
-    );
-    assert!(early.await.is_err(), "the shard must not close at once");
+    let early = timeout(Duration::from_millis(300), &mut server).await;
+    assert!(early.is_err(), "the shard must not close at once");
     let mut order = Vec::new();
     let mut kept = None;
     while order.len() < 7 {
