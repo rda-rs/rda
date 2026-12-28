@@ -422,6 +422,11 @@ pub use rda_lavalink as lavalink;
 /// bots that run in several processes (the `rda-redis` crate). Most bots
 /// only need
 /// [`Store::redis`](crate::store::Store::redis).
+///
+/// For programs that send REST requests with one bot token or from one IP
+/// address in several processes, it also has the rate limits they share:
+/// [`RedisRateLimits`](crate::redis::RedisRateLimits) and
+/// [`RedisSharedCounters`](crate::redis::RedisSharedCounters).
 #[cfg(all(feature = "redis", not(target_arch = "wasm32")))]
 pub use rda_redis as redis;
 

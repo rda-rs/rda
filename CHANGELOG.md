@@ -373,6 +373,9 @@ need none of it.
 
 ### Added
 
+- The feature `redis` of `rda` includes the rate limits that several processes
+  share, `rda::redis::RedisRateLimits` and `rda::redis::RedisSharedCounters`.
+  They needed a dependency on `rda-redis` with its feature `ratelimit`.
 - Metrics for Lavalink: `rda_lavalink_node_up`,
   `rda_lavalink_node_failures_total`, `rda_lavalink_node_playing_players`,
   `rda_lavalink_node_penalty`, `rda_lavalink_players_moved_total` and

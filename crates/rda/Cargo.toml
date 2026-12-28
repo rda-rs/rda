@@ -124,8 +124,10 @@ local-store = ["rda-store/local"]
 # Redis as the bot's store (`Store::redis`, `rda::redis`): key-value
 # state, leases, queues and identify pacing shared by several processes;
 # `rediss://` URLs use TLS. Also reads the cache projection
-# (`rda::redis::RedisCacheProjection`) for `rda::resolve`.
-redis = ["dep:rda-redis", "rda-redis/projection"]
+# (`rda::redis::RedisCacheProjection`) for `rda::resolve`, and shares REST
+# rate limits between processes (`rda::redis::RedisRateLimits`,
+# `RedisSharedCounters`).
+redis = ["dep:rda-redis", "rda-redis/projection", "rda-redis/ratelimit"]
 # `redis` with Redis Cluster: `redis+cluster://host:port,host:port` URLs
 # and `rda::redis::RedisStore::cluster`.
 redis-cluster = ["redis", "rda-redis/cluster"]
