@@ -299,18 +299,27 @@ impl OAuthManager {
     /// Renews `lease` while a refresh runs: a refresh that waits for a rate
     /// limit can outlast it, and another process would then spend the same
     /// refresh token.
-    async fn keep(&self, lease: &Lease) -> std::convert::Infallible {
+    ///
+    /// A lease that was lost is not renewed again, since that cannot succeed.
+    /// The refresh goes on all the same: Discord may have taken the old
+    /// refresh token already, and the save checks the version it replaces.
+    pub(super) async fn keep(&self, lease: &Lease) -> std::convert::Infallible {
         let ttl = self.inner.lease_ttl;
         let mut lease = lease.clone();
         loop {
             self.clock().sleep(ttl / 3).await;
             match self.inner.leases.renew(&lease, ttl).await {
                 Ok(renewed) => lease = renewed,
+                Err(error) if error.is_conflict() => {
+                    tracing::warn!(%error, "lost the lease of an OAuth2 token refresh");
+                    break;
+                }
                 Err(error) => {
                     tracing::warn!(%error, "could not renew the lease of an OAuth2 token refresh");
                 }
             }
         }
+        std::future::pending().await
     }
 
     /// Deletes the dead token at `version` and asks for a new

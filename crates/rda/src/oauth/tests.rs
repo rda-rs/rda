@@ -14,6 +14,7 @@ use rda_model::id::{ApplicationId, UserId};
 use rda_rt::test::TestClock;
 use rda_rt::tokio::{TaskTracker, TokioRuntime};
 use rda_store::Expect;
+use rda_store::conformance::{FlakyLeases, LeaseAnswer, LeaseCall};
 
 use super::*;
 
@@ -788,6 +789,40 @@ async fn the_wait_for_another_refresh_can_be_set() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lost_refresh_lease_is_not_renewed_again() {
+    let setup = Setup::new();
+    for (answer, renewed) in [(LeaseAnswer::Unavailable, 6), (LeaseAnswer::Conflict, 0)] {
+        let leases = Arc::new(FlakyLeases::new(
+            Arc::clone(setup.store.leases()),
+            Arc::new(setup.clock.clone()),
+        ));
+        let store = setup.store.clone().with_leases(leases.clone());
+        let manager = OAuthManager::builder(setup.oauth.clone(), &store)
+            .refresh_lease_ttl(secs(9))
+            .build();
+        let key = format!("{answer:?}");
+        let lease = leases.acquire(&key, "me", secs(9)).await.unwrap().unwrap();
+        // The first renewal, after 3 s, fails; one after 6 s would not.
+        leases.answer(LeaseCall::Renew, answer);
+        let recovers = async {
+            setup.clock.sleep(secs(4)).await;
+            leases.answer(LeaseCall::Renew, LeaseAnswer::Normal);
+            setup.clock.sleep(secs(4)).await;
+        };
+        tokio::select! {
+            never = manager.keep(&lease) => match never {},
+            () = recovers => {}
+        }
+        let current = leases.current(&key).await.unwrap().unwrap();
+        assert_eq!(
+            current.expires_at,
+            lease.expires_at.saturating_add(secs(renewed)),
+            "{answer:?}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_dead_refresh_token_deletes_the_record() {
     let setup = Setup::new();
     let manager = setup.token_manager();
@@ -863,8 +898,8 @@ async fn two_processes_refreshing_one_user_send_one_request() {
     assert_eq!(setup.script.seen().len(), 1);
 }
 
-#[test]
-fn the_refresh_leases_of_all_users_have_a_fixed_number_of_names() {
+#[tokio::test]
+async fn the_refresh_leases_of_all_users_have_a_fixed_number_of_names() {
     let setup = Setup::new();
     let manager = setup.token_manager();
     let names: std::collections::HashSet<_> = (0..20_000_u64)
