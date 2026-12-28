@@ -25,6 +25,9 @@ pub(crate) fn check(data: &[u8]) {
     if let Some(code) = InviteCode::parse(text) {
         assert_eq!(InviteCode::parse(&code.url()), Some(code));
     }
+    for (range, code) in InviteCode::find_all(text) {
+        assert_eq!(InviteCode::parse(&text[range]), Some(code), "{text:?}");
+    }
     if let Ok(time) = Timestamp::parse(text) {
         assert_eq!(Timestamp::parse(&time.to_string()), Ok(time), "{text}");
     }
