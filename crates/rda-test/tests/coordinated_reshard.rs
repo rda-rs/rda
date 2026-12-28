@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rda::client::{BotPresence, Client};
+use rda::client::{BotPresence, Client, ClientBuilder};
 use rda::config::ShardRange;
 use rda::event::MessageDelete;
 use rda::metrics::{GATEWAY_RESHARDS_TOTAL, GATEWAY_SHARD_GENERATION};
@@ -32,8 +32,8 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(30);
-const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 0,
-    "flags_new": "0", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
+const APPLICATION: &str = r#"{"id": "3", "name": "Bot", "description": "", "flags": 32768,
+    "flags_new": "32768", "interactions_endpoint_url": "", "verify_key": "k", "redirect_uris": [],
     "owner": {"id": "1", "username": "o", "discriminator": "0"},
     "approximate_guild_count": 1, "approximate_user_install_count": 0,
     "approximate_user_authorization_count": 0, "explicit_content_filter": 0,
@@ -60,6 +60,22 @@ impl Process {
     /// Like [`start`](Self::start), persisting the sessions in the store
     /// when `persist` is set.
     async fn start_with(range: ShardRange, store: Store, persist: bool) -> Self {
+        Self::start_built(range, store, |builder| {
+            if persist {
+                builder.persist_sessions(Persistence::new())
+            } else {
+                builder
+            }
+        })
+        .await
+    }
+
+    /// Like [`start`](Self::start), with a client that `configure` adjusts.
+    async fn start_built(
+        range: ShardRange,
+        store: Store,
+        configure: impl FnOnce(ClientBuilder) -> ClientBuilder,
+    ) -> Self {
         let gateway = FakeGateway::start().await.unwrap();
         let discord = MockDiscord::new();
         discord.respond_always(
@@ -69,7 +85,7 @@ impl Process {
         );
         let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
         let handled = Arc::clone(&seen);
-        let mut builder = Client::builder(Token::new("test.token").unwrap())
+        let builder = Client::builder(Token::new("test.token").unwrap())
             .store(store)
             .shards(range)
             .on(move |event: MessageDelete| {
@@ -79,11 +95,8 @@ impl Process {
                     Ok(())
                 }
             });
-        if persist {
-            builder = builder.persist_sessions(Persistence::new());
-        }
         let process = Self {
-            client: builder.build().unwrap(),
+            client: configure(builder).build().unwrap(),
             task: tokio::spawn(async { Ok(()) }),
             stop: oneshot::channel().0,
             gateway,
@@ -429,6 +442,263 @@ async fn a_restart_after_the_cut_over_resumes_the_new_generation() {
     assert_eq!(resumed, ["new-0", "new-1", "new-2"]);
     assert_eq!(second.metric(GATEWAY_SHARD_GENERATION, &[]), Some(1.0));
     assert!(second.stop().await.is_ok());
+    delete_keys(&url, &prefix).await;
+}
+
+/// The guild 40 is on shard 0 of 2 and of 3; this one is on shard 1 of 2,
+/// so another process serves it, and on shard 0 of 3.
+#[cfg(feature = "cache")]
+const MOVING: u64 = (3 << 22) + 1;
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_new_generation_leaves_the_cache_of_the_serving_shards_intact() {
+    use rda_cache::{CachePolicy, MemberPolicy};
+    use rda_model::gateway::Intents;
+    use rda_model::id::{GuildId, RoleId};
+
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let prefix = format!(
+        "rda-test:reshard-cache:{}:{}:",
+        std::process::id(),
+        clock.wall().as_unix_millis()
+    );
+    let connect = || async {
+        RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap()
+    };
+    let process = Process::start_built(
+        ShardRange::new(0, 1, 2).unwrap(),
+        Store::from_redis(connect().await),
+        |builder| {
+            builder
+                .intents(Intents::GUILDS | Intents::GUILD_MEMBERS | Intents::GUILD_MESSAGES)
+                .cache(CachePolicy::default().members(MemberPolicy::all()))
+                .chunk_guilds()
+        },
+    )
+    .await;
+    let guild_create = |id: u64, member_count: u32| {
+        let mut json: serde_json::Value = serde_json::from_str(include_str!(
+            "../../rda-model/tests/fixtures/guild_create.json"
+        ))
+        .unwrap();
+        json["id"] = id.to_string().into();
+        json["member_count"] = member_count.into();
+        json.to_string()
+    };
+    let role = |id: u64| {
+        format!(
+            r#"{{"guild_id": "40", "role": {{"id": "{id}", "name": "r", "color": 0, "colors":
+            {{"primary_color": 0, "secondary_color": null, "tertiary_color": null}},
+            "hoist": false, "position": 1, "permissions": "0", "managed": false,
+            "mentionable": false, "flags": 0}}}}"#
+        )
+    };
+    let cache = process.client.cache().unwrap().clone();
+    let has_role = |id: u64| {
+        cache
+            .guild(GuildId::new(40).unwrap())
+            .is_some_and(|guild| guild.structure().role(RoleId::new(id).unwrap()).is_some())
+    };
+    let moving = GuildId::new(MOVING).unwrap();
+
+    let mut old = process.connect(1).await;
+    old[0].0.ready("old-0", "").await.unwrap();
+    old[0]
+        .0
+        .dispatch("GUILD_CREATE", &guild_create(40, 1))
+        .await
+        .unwrap();
+    old[0]
+        .0
+        .dispatch("GUILD_ROLE_CREATE", &role(1))
+        .await
+        .unwrap();
+    eventually("the first role is cached", || has_role(1)).await;
+
+    // A new generation is prepared, and given up once its shard sent the
+    // guilds it is to serve.
+    let generations = GenerationStore::new(Arc::new(connect().await));
+    let lead = Duration::from_secs(120);
+    let seen = GenerationRecord::new(0, 2);
+    generations.request(&seen, 3, lead).await.unwrap();
+    let mut new = process.connect(1).await;
+    assert_eq!((new[0].1, new[0].2), (0, 3));
+    new[0].0.ready("given-up", "").await.unwrap();
+    for (guild, members) in [(40, 3), (MOVING, 3)] {
+        new[0]
+            .0
+            .dispatch("GUILD_CREATE", &guild_create(guild, members))
+            .await
+            .unwrap();
+    }
+    new[0]
+        .0
+        .dispatch("GUILD_ROLE_CREATE", &role(2))
+        .await
+        .unwrap();
+    eventually("the new shard's events are cached", || has_role(2)).await;
+    assert!(has_role(1), "the guild was not replaced");
+    assert!(cache.guild(moving).is_some());
+    old[0]
+        .0
+        .dispatch("GUILD_ROLE_CREATE", &role(3))
+        .await
+        .unwrap();
+    eventually("the serving shard is still heard", || has_role(3)).await;
+    generations.abort(1).await.unwrap();
+    let _ = timeout(LIMIT, new[0].0.expect_close()).await.unwrap();
+    eventually("the other process's guild is dropped again", || {
+        cache.guild(moving).is_none()
+    })
+    .await;
+    old[0]
+        .0
+        .dispatch("GUILD_ROLE_CREATE", &role(4))
+        .await
+        .unwrap();
+    eventually("the serving shard is heard afterwards", || has_role(4)).await;
+
+    // The next one takes over; the other process's shards are ready.
+    generations.request(&seen, 3, lead).await.unwrap();
+    let mut new = process.connect(1).await;
+    new[0].0.ready("new-0", "").await.unwrap();
+    for (guild, members) in [(40, 3), (MOVING, 3)] {
+        new[0]
+            .0
+            .dispatch("GUILD_CREATE", &guild_create(guild, members))
+            .await
+            .unwrap();
+    }
+    eventually("the moving guild is cached", || {
+        cache.guild(moving).is_some()
+    })
+    .await;
+    generations.mark_ready(1, 1, 3).await.unwrap();
+    eventually("the process cuts over", || {
+        process.metric(GATEWAY_SHARD_GENERATION, &[]) == Some(1.0)
+    })
+    .await;
+    assert!(has_role(4), "the guild was not replaced");
+    // The members of the guild it took over are asked for; the other
+    // guild's are all there.
+    let request = timeout(LIMIT, new[0].0.expect_op(8))
+        .await
+        .unwrap()
+        .unwrap();
+    let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+    assert_eq!(request["d"]["guild_id"], MOVING.to_string());
+    new[0]
+        .0
+        .dispatch("GUILD_ROLE_CREATE", &role(5))
+        .await
+        .unwrap();
+    eventually("the new shard is heard", || has_role(5)).await;
+
+    assert!(process.stop().await.is_ok());
+    delete_keys(&url, &prefix).await;
+}
+
+#[tokio::test]
+async fn a_lease_lost_while_the_new_shards_wait_gives_the_generation_up() {
+    let Ok(url) = std::env::var("RDA_TEST_REDIS_URL") else {
+        return;
+    };
+    let clock: Arc<dyn Clock> = Arc::new(RealClock::new());
+    let prefix = format!(
+        "rda-test:reshard-lease:{}:{}:",
+        std::process::id(),
+        clock.wall().as_unix_millis()
+    );
+    let connect = || async {
+        RedisStore::builder(&url)
+            .prefix(&prefix)
+            .connect()
+            .await
+            .unwrap()
+    };
+    let process = Process::start_built(
+        ShardRange::new(0, 1, 2).unwrap(),
+        Store::from_redis(connect().await),
+        |builder| builder.persist_sessions(Persistence::new().lease_ttl(Duration::from_secs(3))),
+    )
+    .await;
+    let mut old = process.connect(1).await;
+    old[0].0.ready("old-0", "").await.unwrap();
+    let mut redis = redis::Client::open(url.as_str())
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    let mut leases = async || -> Vec<String> {
+        redis::cmd("KEYS")
+            .arg(format!("{prefix}*lease:*"))
+            .query_async(&mut redis)
+            .await
+            .unwrap()
+    };
+    let before = leases().await;
+
+    let generations = GenerationStore::new(Arc::new(connect().await));
+    generations
+        .request(&GenerationRecord::new(0, 2), 3, Duration::from_secs(120))
+        .await
+        .unwrap();
+    let mut new = process.connect(1).await;
+    new[0].0.ready("new-0", "").await.unwrap();
+    let ready = async || {
+        let record = generations.load(2).await.unwrap();
+        record.next.map(|next| next.ready_shards())
+    };
+    timeout(LIMIT, async {
+        while ready().await != Some(1) {
+            clock.sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the new shard is reported ready");
+
+    // The new shard's lease is gone: it must not take over.
+    for key in leases().await {
+        if !before.contains(&key) && !key.ends_with(":fence") {
+            let mut connection = redis::Client::open(url.as_str())
+                .unwrap()
+                .get_multiplexed_async_connection()
+                .await
+                .unwrap();
+            let _: u64 = redis::cmd("DEL")
+                .arg(&key)
+                .query_async(&mut connection)
+                .await
+                .unwrap();
+        }
+    }
+    let _ = timeout(LIMIT, new[0].0.expect_close()).await.unwrap();
+    timeout(LIMIT, async {
+        while ready().await.is_some() {
+            clock.sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the generation is given up");
+    assert!(process.metric(GATEWAY_RESHARDS_TOTAL, &["aborted"]) >= Some(1.0));
+    assert_eq!(process.metric(GATEWAY_RESHARDS_TOTAL, &["cut_over"]), None);
+    // The old shard serves on.
+    old[0]
+        .0
+        .dispatch("MESSAGE_DELETE", &deleted(1))
+        .await
+        .unwrap();
+    wait_for(&process.seen, 1).await;
+
+    assert!(process.stop().await.is_ok());
     delete_keys(&url, &prefix).await;
 }
 

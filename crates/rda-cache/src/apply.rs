@@ -708,9 +708,49 @@ impl Cache {
         include: impl Fn(GuildId) -> bool,
     ) {
         self.current_user.store(user.get(), Ordering::Release);
-        let (number, total) = (shard.0, NonZeroU32::new(shard.1).unwrap_or(NonZeroU32::MIN));
+        let total = NonZeroU32::new(shard.1).unwrap_or(NonZeroU32::MIN);
+        self.set_shard_total(total);
+        self.list_guilds(shard.0, total, guilds, at, include);
+    }
+
+    /// Prepares the cache for shard `shard.0` of `shard.1`, which connected
+    /// but does not serve yet because other shards still do: like
+    /// [`sync_shard_guilds`](Self::sync_shard_guilds), but
+    /// [commands](Self::submit) keep going to the shards that serve now.
+    ///
+    /// Let `include` leave out the guilds that a running shard of this
+    /// process keeps current: they stay as they are. Once the new shards take
+    /// over, call [`set_shard_total`](Self::set_shard_total).
+    pub fn expect_shard_guilds(
+        &self,
+        shard: (u32, u32),
+        guilds: &[GuildId],
+        include: impl Fn(GuildId) -> bool,
+    ) {
+        let total = NonZeroU32::new(shard.1).unwrap_or(NonZeroU32::MIN);
+        self.list_guilds(shard.0, total, guilds, None, include);
+    }
+
+    /// Sets the bot's shard count, by which [`submit`](Self::submit) finds
+    /// the shard of a command's guild. A `READY` sets it as well; call this
+    /// when shards take over whose `READY` was only
+    /// [prepared for](Self::expect_shard_guilds).
+    pub fn set_shard_total(&self, total: NonZeroU32) {
         self.shard_total
             .store(u64::from(total.get()), Ordering::Release);
+    }
+
+    /// Applies the guild list of a new session of shard `number` of `total`
+    /// to the cached guilds `include` selects; see
+    /// [`sync_shard_guilds`](Self::sync_shard_guilds).
+    fn list_guilds(
+        &self,
+        number: u32,
+        total: NonZeroU32,
+        guilds: &[GuildId],
+        at: Option<EventPosition>,
+        include: impl Fn(GuildId) -> bool,
+    ) {
         let listed: HashSet<GuildId> = guilds.iter().copied().filter(|id| include(*id)).collect();
         let newer = |cache: &GuildCache| {
             at.is_some_and(|at| cache.applied().is_some_and(|applied| applied >= at))
@@ -1306,6 +1346,27 @@ impl Cache {
     /// Removes guild member `user_id`, releasing its user.
     pub(crate) fn remove_member(&self, cache: &GuildCache, user_id: UserId) {
         self.store_member(cache, user_id, None);
+    }
+
+    /// Removes every cached guild that `remove` selects, with its members,
+    /// threads, voice states and cached messages; returns how many were
+    /// removed. No events are produced.
+    ///
+    /// For a worker of an event broker that stops receiving a partition:
+    /// the partition's guilds would go stale.
+    pub fn remove_guilds(&self, remove: impl Fn(GuildId) -> bool) -> usize {
+        let guilds = self.guilds.pin();
+        let mut removed = 0;
+        for id in guilds.keys() {
+            if remove(*id)
+                && let Some(cache) = guilds.remove(id)
+            {
+                self.release_members(cache);
+                self.forget_guild_messages(*id);
+                removed += 1;
+            }
+        }
+        removed
     }
 
     /// Releases the users of a guild leaving the cache.

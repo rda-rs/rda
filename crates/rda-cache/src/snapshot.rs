@@ -353,27 +353,6 @@ impl Cache {
         }
     }
 
-    /// Removes every cached guild that `remove` selects, with its members,
-    /// threads, voice states and cached messages; returns how many were
-    /// removed. No events are produced.
-    ///
-    /// For a worker of an event broker that stops receiving a partition:
-    /// the partition's guilds would go stale.
-    pub fn remove_guilds(&self, remove: impl Fn(GuildId) -> bool) -> usize {
-        let guilds = self.guilds.pin();
-        let mut removed = 0;
-        for id in guilds.keys() {
-            if remove(*id)
-                && let Some(cache) = guilds.remove(id)
-            {
-                self.release_members(cache);
-                self.forget_guild_messages(*id);
-                removed += 1;
-            }
-        }
-        removed
-    }
-
     /// Puts the decoded guilds into the cache.
     fn load(&self, decoded: Decoded) -> RestoreReport {
         let _added = crate::preflight::AddsChannels(self);

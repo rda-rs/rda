@@ -2425,13 +2425,17 @@ impl ClientBuilder {
 
 /// Starts the automatic member requests of
 /// [`ClientBuilder::chunk_guilds`]: returns `inner_dispatch` behind the
-/// observer that feeds them.
+/// observer that feeds them, and the sender for what the observer does not
+/// see.
 fn start_chunking(
     inner: &Arc<Inner>,
     inner_dispatch: Arc<dyn rda_gateway::dispatch::Dispatch>,
     tracker: &TaskTracker,
     cancel: &Cancellation,
-) -> Arc<dyn rda_gateway::dispatch::Dispatch> {
+) -> (
+    Arc<dyn rda_gateway::dispatch::Dispatch>,
+    mpsc::UnboundedSender<(u32, crate::members::auto::Notice)>,
+) {
     use crate::members::auto;
 
     let (notices, received) = mpsc::unbounded_channel();
@@ -2464,10 +2468,33 @@ fn start_chunking(
         };
         auto::coordinate(received, fetch, restored, clock, spawn, stop.cancelled()).await;
     });
-    Arc::new(auto::Observed {
-        notices,
+    let observed = Arc::new(auto::Observed {
+        notices: notices.clone(),
         inner: inner_dispatch,
-    })
+    });
+    (observed, notices)
+}
+
+/// Whether the cache holds fewer members of `guild` than the guild has;
+/// `None` when it cannot tell, because there is no cache or its policy
+/// leaves members out.
+#[cfg(not(feature = "cache"))]
+fn lacks_members(_: &Inner, _: GuildId) -> Option<bool> {
+    None
+}
+
+/// Whether the cache holds fewer members of `guild` than the guild has;
+/// `None` when it cannot tell, because there is no cache or its policy
+/// leaves members out.
+#[cfg(feature = "cache")]
+fn lacks_members(inner: &Inner, guild: GuildId) -> Option<bool> {
+    let cache = inner
+        .cache
+        .as_ref()
+        .filter(|cache| cache.policy().members.keeps_everyone())?;
+    let guild = cache.guild(guild)?;
+    let cached = u64::try_from(guild.members().len()).unwrap_or(u64::MAX);
+    guild.member_count().map(|count| cached < count)
 }
 
 /// The guilds of `shard` whose cached members are fewer than the guild has.
@@ -2503,13 +2530,7 @@ fn lacking_members(inner: &Inner, shard: u32) -> Vec<GuildId> {
     };
     let mut guilds = cache.guilds_in_state(GuildCacheState::Ready);
     guilds.extend(cache.guilds_in_state(GuildCacheState::Partial));
-    guilds.retain(|id| {
-        id.shard_id(total) == shard
-            && cache.guild(*id).is_some_and(|guild| {
-                let cached = u64::try_from(guild.members().len()).unwrap_or(u64::MAX);
-                guild.member_count().is_some_and(|count| cached < count)
-            })
-    });
+    guilds.retain(|id| id.shard_id(total) == shard && lacks_members(inner, *id) == Some(true));
     guilds
 }
 
@@ -4795,11 +4816,12 @@ impl Client {
         );
         // Guilds that arrive without all their members are requested, one
         // at a time per shard.
-        let executor: Option<Arc<dyn rda_gateway::dispatch::Dispatch>> = match executor {
+        let (executor, members) = match executor {
             Some(inner_dispatch) if inner.chunk_guilds && source.is_none() => {
-                Some(start_chunking(inner, inner_dispatch, &tracker, &cancel))
+                let (observed, notices) = start_chunking(inner, inner_dispatch, &tracker, &cancel);
+                (Some(observed), Some(notices))
             }
-            other => other,
+            other => (other, None),
         };
         // Guilds, channels and threads the resolver fetched over REST are
         // forgotten when an event changes them.
@@ -4965,6 +4987,7 @@ impl Client {
             current: Arc::new(std::sync::atomic::AtomicU64::new(first_generation)),
             exits: exits.clone(),
             job_workers,
+            members,
         });
         // Shards with a stored session resume and take no session start.
         #[cfg(feature = "persist")]
@@ -5130,16 +5153,15 @@ impl Client {
                     .is_some_and(|(prepared, _)| prepared.number == number)
             {
                 pending_cutover = None;
-                let (mut generation, watch) = held.take().expect("checked");
+                let (mut generation, _) = held.take().expect("checked");
                 tracing::info!(
                     generation = generation.number,
                     shards = %generation.range,
                     "every process of the bot has its new shards connected: cutting over"
                 );
                 overlap.open();
-                if let Some(watch) = &watch {
-                    watch.release();
-                }
+                let serving = active.as_ref().map_or(0..0, |old| old.shards.clone());
+                launcher.release(&generation, serving);
                 // The old shards' handles, to stop them after the grace
                 // period; the new ones take their place now.
                 let retiring = inner
@@ -5295,24 +5317,56 @@ impl Client {
                             tracing::error!(error = %error.message, "cannot reshard");
                             break Some(error.reason);
                         }
-                        let current = active.as_ref().map_or(0, |generation| generation.number);
-                        // A shard of the serving generation, or of the one
-                        // being prepared (which then never reports ready,
-                        // and its preparation is given up at the deadline);
-                        // a replaced generation's shards are closing anyway.
-                        let handle = if gone.generation == current {
-                            inner
-                                .shards
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .get(gone.shard as usize)
-                                .cloned()
-                        } else {
-                            held.as_ref()
-                                .filter(|(prepared, _)| prepared.number == gone.generation)
-                                .and_then(|(prepared, _)| prepared.handles.get(gone.shard as usize))
-                                .cloned()
-                        };
+                        // A shard of the generation being prepared: without
+                        // it this process's part cannot take over, even if
+                        // it was reported ready already. The part is given
+                        // up as a whole; if the generation goes on, the
+                        // part starts again with new leases (see
+                        // `acquiring`). A loss of leases given back since
+                        // says nothing about the ones held now.
+                        if let Some(started) = held_sessions.take_if(|started| {
+                            started.generation() == gone.generation && !started.holds(gone.shard)
+                        }) {
+                            tracing::warn!(
+                                generation = gone.generation,
+                                shard = gone.shard,
+                                "lost the session lease of a new shard; giving the new shard \
+                                 generation up"
+                            );
+                            if let Some((prepared, _)) = held.take() {
+                                launcher.discard(&prepared, active.as_ref());
+                            }
+                            inner.metrics.registry.increment(
+                                rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
+                                &["aborted"],
+                            );
+                            if let Some(coordinator) = &coordinator {
+                                coordinate::abandon(
+                                    coordinator.store().clone(),
+                                    gone.generation,
+                                    &tracker,
+                                );
+                            }
+                            if let Some((persister, _)) = &persisted {
+                                let persister = Arc::clone(persister);
+                                // Tracked: shutdown waits for the release.
+                                let _ = tracker
+                                    .spawn(async move { persister.finish(started, false).await });
+                            }
+                            continue;
+                        }
+                        // A replaced generation's shards are closing anyway.
+                        let serving = active.as_ref().map_or(0, |generation| generation.number);
+                        let handle = (gone.generation == serving)
+                            .then(|| {
+                                inner
+                                    .shards
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .get(gone.shard as usize)
+                                    .cloned()
+                            })
+                            .flatten();
                         // A shard that already stopped is started again
                         // only while the lease is held (checked then).
                         if let Some(handle) = handle {
@@ -5417,7 +5471,7 @@ impl Client {
                         }
                         coordinate::Step::Abandoned { generation, .. } => {
                             if let Some((prepared, _)) = held.take_if(|(prepared, _)| prepared.number == generation) {
-                                prepared.cancel.cancel();
+                                launcher.discard(&prepared, active.as_ref());
                                 inner.metrics.registry.increment(
                                     rda_base::metrics::GATEWAY_RESHARDS_TOTAL,
                                     &["aborted"],
@@ -5462,7 +5516,11 @@ impl Client {
                         (acquired, coordinator.as_ref(), &persisted)
                     {
                         let (number, slice) = (started.generation(), started.range());
+                        // One may have been lost while the others were
+                        // taken: then all are taken again.
+                        let complete = slice.shards().all(|shard| started.holds(shard));
                         if held.is_none()
+                            && complete
                             && coordinate::wanted(coordinator, pending_cutover, current)
                                 == Some((number, slice.total()))
                         {

@@ -49,6 +49,37 @@ const COMMAND_TICK: Duration = Duration::from_millis(250);
 /// budget as well; this only bounds the buffer's length.
 const REORDER_CAPACITY: usize = 256;
 
+/// Where shards stand that were started to replace others, as their
+/// [`Standby`] tells it.
+#[cfg(feature = "cache")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StandbyState {
+    /// The shards serve: their events reach the cache like those of any
+    /// other shard.
+    Serving,
+    /// The shards wait to take over, while others may still serve the same
+    /// guilds. Their events fill the cache only where nothing else does; see
+    /// [`Stages::standby`].
+    Waiting,
+    /// The shards were given up: what they still deliver leaves the cache
+    /// alone.
+    Discarded,
+}
+
+/// Tells the [`Stages`] of shards started to replace others when they take
+/// over; see [`Stages::standby`].
+#[cfg(feature = "cache")]
+pub trait Standby: Send + Sync {
+    /// Where the shards stand now; asked once per event.
+    fn state(&self) -> StandbyState;
+
+    /// Whether a connected shard of this process serves `guild` now, so that
+    /// the cache is kept up to date without the waiting shards. Asked only
+    /// while they are [`Waiting`](StandbyState::Waiting).
+    fn is_served(&self, guild: rda_model::id::GuildId) -> bool;
+}
+
 /// A test hook run on each payload before the stages.
 #[cfg(test)]
 type Probe = dyn Fn(&Payload) + Send + Sync;
@@ -69,6 +100,9 @@ pub struct Stages {
     parse_pool: Option<ParsePool>,
     /// While set, events apply to the cache without their positions.
     unordered: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Set for shards that may have to wait before they serve.
+    #[cfg(feature = "cache")]
+    standby: Option<Arc<dyn Standby>>,
     /// The sink of the pipeline's own metrics.
     metrics: Option<Arc<dyn rda_base::metrics::MetricsSink>>,
     /// Lost `GUILD_CREATE`s in a row, per guild; shared by clones.
@@ -85,6 +119,11 @@ impl std::fmt::Debug for Stages {
         debug.field("cache", &self.cache.is_some());
         debug.field("quarantine", &self.quarantine);
         debug.field("parse_pool", &self.parse_pool);
+        #[cfg(feature = "cache")]
+        debug.field(
+            "standby",
+            &self.standby.as_ref().map(|standby| standby.state()),
+        );
         debug.field("metrics", &self.metrics.is_some());
         debug.finish()
     }
@@ -188,6 +227,79 @@ impl Stages {
     pub fn unordered_while(mut self, flag: Arc<std::sync::atomic::AtomicBool>) -> Self {
         self.unordered = Some(flag);
         self
+    }
+
+    /// Fills the cache with care while `standby` says that these shards
+    /// [wait](StandbyState::Waiting) to replace others, which go on serving
+    /// their guilds until every process of the bot can switch.
+    ///
+    /// While they wait:
+    ///
+    /// - events change the cache in the order they arrive and leave no
+    ///   `(epoch, seq)` position behind, so the cache does not take the
+    ///   events of the serving shards for older repeats;
+    /// - `READY` adds the guilds that no connected shard of this process
+    ///   [serves](Standby::is_served), and leaves the others and the routing
+    ///   of [cache commands](rda_cache::Cache::submit) as they are. Tell the
+    ///   cache the new shard count with
+    ///   [`Cache::set_shard_total`](rda_cache::Cache::set_shard_total) when
+    ///   the shards take over;
+    /// - the `GUILD_CREATE` of a guild that is served and complete is not
+    ///   applied: it may bring only a part of the guild's members, and the
+    ///   cache has all of them;
+    /// - no cache commands run: the serving shards run them.
+    ///
+    /// Once the shards are [discarded](StandbyState::Discarded), nothing
+    /// they still deliver reaches the cache. The guilds they added are the
+    /// caller's to remove, with
+    /// [`Cache::remove_guilds`](rda_cache::Cache::remove_guilds).
+    #[cfg(feature = "cache")]
+    #[must_use]
+    pub fn standby(mut self, standby: Arc<dyn Standby>) -> Self {
+        self.standby = Some(standby);
+        self
+    }
+
+    /// Where the shards of these stages stand; serving unless a
+    /// [`Standby`] says otherwise.
+    #[cfg(feature = "cache")]
+    fn standing(&self) -> StandbyState {
+        self.standby
+            .as_ref()
+            .map_or(StandbyState::Serving, |standby| standby.state())
+    }
+
+    /// Whether `event`, from shards that wait to take over, is dealt with
+    /// already or changes nothing in `cache` that a serving shard does not
+    /// keep current.
+    #[cfg(feature = "cache")]
+    fn settled(&self, cache: &rda_cache::Cache, event: &DispatchEvent) -> bool {
+        use rda_cache::GuildCacheState;
+
+        let Some(standby) = &self.standby else {
+            return false;
+        };
+        match event {
+            DispatchEvent::Ready(ready) => {
+                let guilds: Vec<_> = ready.guilds.iter().map(|guild| guild.id).collect();
+                let shard = ready
+                    .shard
+                    .map_or((0, 1), |[number, total]| (number, total));
+                cache.expect_shard_guilds(shard, &guilds, |guild| !standby.is_served(guild));
+                true
+            }
+            DispatchEvent::GuildCreate(guild) => {
+                let guild = guild.id();
+                standby.is_served(guild)
+                    && cache.guild(guild).is_some_and(|cached| {
+                        matches!(
+                            cached.state(),
+                            GuildCacheState::Ready | GuildCacheState::Partial
+                        )
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// Reports the pipeline's own metrics to `sink`, such as
@@ -297,7 +409,9 @@ impl Stages {
         announce: &mut VecDeque<Envelope>,
     ) -> usize {
         #[cfg(feature = "cache")]
-        if let Some(cache) = &self.cache {
+        if let Some(cache) = &self.cache
+            && self.standing() == StandbyState::Serving
+        {
             return cache.run_commands_with(shard, |outcome| {
                 if let rda_cache::CommandOutcome::GuildRemoved { guild_id, .. } = &outcome {
                     self.lost_guilds.forget(*guild_id);
@@ -335,6 +449,12 @@ impl Stages {
             return (payload, Old::default());
         }
         #[cfg(feature = "cache")]
+        let standing = self.standing();
+        #[cfg(feature = "cache")]
+        if standing == StandbyState::Discarded {
+            return (payload, Old::default());
+        }
+        #[cfg(feature = "cache")]
         if let (Some(cache), Payload::ParseError(failed)) = (&self.cache, &payload) {
             mark_unparsed(cache, failed);
             return (payload, Old::default());
@@ -349,12 +469,17 @@ impl Stages {
             {
                 return (payload, Old::default());
             }
+            let waiting = standing == StandbyState::Waiting;
+            if waiting && self.settled(cache, event) {
+                return (payload, Old::default());
+            }
             // A shard's own positions order its events; an external
             // source's only when it gives an order of its own.
-            let unordered = self
-                .unordered
-                .as_ref()
-                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
+            let unordered = waiting
+                || self
+                    .unordered
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
             let at = seq
                 .and_then(SeqToken::cache_position)
                 .filter(|_| !unordered)
@@ -1699,6 +1824,100 @@ mod tests {
         );
         assert_eq!(state(4), Some(GuildCacheState::Suspect));
         assert_eq!(cache.suspect_marks(), 2);
+    }
+
+    /// Shards that wait to replace others, of which guild 1 has one that
+    /// serves.
+    #[cfg(feature = "cache")]
+    struct Replacement(Mutex<StandbyState>);
+
+    #[cfg(feature = "cache")]
+    impl Standby for Replacement {
+        fn state(&self) -> StandbyState {
+            *self.0.lock().unwrap()
+        }
+
+        fn is_served(&self, guild: rda_model::id::GuildId) -> bool {
+            guild.get() == 1
+        }
+    }
+
+    #[cfg(feature = "cache")]
+    #[test]
+    fn waiting_shards_leave_the_guilds_of_the_serving_ones_alone() {
+        use rda_cache::{EventPosition, GuildCacheState};
+
+        let cache = Arc::new(rda_cache::Cache::new());
+        let serving = Stages::new().cache(Arc::clone(&cache));
+        let standby = Arc::new(Replacement(Mutex::new(StandbyState::Waiting)));
+        let waiting = serving.clone().standby(Arc::clone(&standby) as _);
+        let guild = |id: u64| rda_model::id::GuildId::new(id).unwrap();
+        // The positions of a new generation are above every earlier one.
+        let run = |stages: &Stages, (epoch, seq): (u64, u64), kind: &str, data: String| {
+            let frame = Bytes::from(format!(r#"{{"op":0,"s":1,"t":"{kind}","d":{data}}}"#));
+            let token = SeqToken::external(1, 1, || {}).ordered_at(epoch, seq);
+            let payload = parse(frame);
+            assert!(matches!(payload, Payload::Event(_)), "{kind}: {payload:?}");
+            let _ = stages.run(payload, Some(&token));
+        };
+        let create = |id: u64, name: &str| {
+            include_str!("../../../rda-model/tests/fixtures/guild_create.json")
+                .replacen("197038439483310086", &id.to_string(), 1)
+                .replacen("Discord Testers", name, 1)
+        };
+        let name = |id: u64| {
+            cache.guild(guild(id)).and_then(|cached| {
+                cached
+                    .structure()
+                    .guild()
+                    .map(|guild| guild.name.to_string())
+            })
+        };
+
+        run(&serving, (1, 1), "GUILD_CREATE", create(1, "Served"));
+        run(&waiting, (100, 1), "GUILD_CREATE", create(1, "Replaced"));
+        run(&waiting, (100, 2), "GUILD_CREATE", create(2, "Added"));
+        assert_eq!(name(1).as_deref(), Some("Served"));
+        assert_eq!(name(2).as_deref(), Some("Added"));
+        // Other events count, but leave no position behind: the serving
+        // shard's next event is none the cache has seen.
+        let role = |id: u64| {
+            format!(
+                r#"{{"guild_id":"1","role":{{"id":"{id}","name":"r","color":0,"colors":{{"primary_color":0,"secondary_color":null,"tertiary_color":null}},"hoist":false,"position":1,"permissions":"0","managed":false,"mentionable":false,"flags":0}}}}"#
+            )
+        };
+        let has_role = |id: u64| {
+            let id = rda_model::id::RoleId::new(id).unwrap();
+            cache
+                .guild(guild(1))
+                .unwrap()
+                .structure()
+                .role(id)
+                .is_some()
+        };
+        run(&waiting, (100, 3), "GUILD_ROLE_CREATE", role(11));
+        assert!(has_role(11));
+        assert_eq!(
+            cache.guild(guild(1)).unwrap().applied(),
+            Some(EventPosition::new(1, 1))
+        );
+        run(&serving, (1, 2), "GUILD_ROLE_CREATE", role(12));
+        assert!(has_role(12));
+
+        // Given up: what is still on its way changes nothing.
+        *standby.0.lock().unwrap() = StandbyState::Discarded;
+        run(&waiting, (100, 4), "GUILD_ROLE_CREATE", role(13));
+        run(&waiting, (100, 5), "GUILD_CREATE", create(3, "Late"));
+        assert!(!has_role(13));
+        assert_eq!(name(3), None);
+
+        // Taken over: applied like any shard's events, with positions.
+        *standby.0.lock().unwrap() = StandbyState::Serving;
+        run(&waiting, (100, 6), "GUILD_CREATE", create(1, "Replaced"));
+        assert_eq!(name(1).as_deref(), Some("Replaced"));
+        let replaced = cache.guild(guild(1)).unwrap();
+        assert_eq!(replaced.applied(), Some(EventPosition::new(100, 6)));
+        assert_eq!(replaced.state(), GuildCacheState::Ready);
     }
 
     #[cfg(feature = "cache")]

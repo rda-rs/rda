@@ -52,7 +52,7 @@ pub(crate) enum Notice {
 
 impl Notice {
     /// The notice `payload` gives, if any.
-    fn of(payload: &Payload) -> Option<Self> {
+    pub(crate) fn of(payload: &Payload) -> Option<Self> {
         match payload {
             Payload::Event(DispatchEvent::GuildCreate(guild)) => match &**guild {
                 // discord: discord-api-docs developers/events/gateway-events.mdx,

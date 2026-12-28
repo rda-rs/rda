@@ -28,8 +28,9 @@
 //! ([`Leasing`]); the leases of the other shard numbers it holds already,
 //! and they pass to the new shards at the cut-over.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use rda_base::metrics::MetricsSink as _;
 use rda_base::rt::BoxFuture;
@@ -46,12 +47,14 @@ use rda_gateway::shard::overlap::{FrameFilter, Overlap};
 use rda_gateway::shard::session::{SessionConfig, ShardId};
 use rda_gateway::shard::task::{self, ShardExit, ShardOptions};
 use rda_http::client::Http;
+use rda_model::id::GuildId;
 use rda_rt::tokio::{Cancellation, TaskTracker};
 use rda_store::identify::IdentifyQueue;
 use tokio::sync::mpsc;
 
 use super::Inner;
 use crate::config::ShardRange;
+use crate::members::auto::Notice;
 
 /// A shard's exit, with the generation it belonged to and its number.
 pub(super) type Exit = (u64, u32, ShardExit);
@@ -99,6 +102,93 @@ pub(super) struct Generation {
     /// Follows which of its shards are connected; `None` for the shards the
     /// client started with, and when it runs none.
     pub(super) watch: Option<Arc<ReadyWatch>>,
+    /// Of shards that were started held: how they wait to take over.
+    pub(super) waiting: Option<Arc<Waiting>>,
+}
+
+/// A held generation: tells its processing tasks whether they may change
+/// the cache, and remembers what the member requests miss meanwhile.
+pub(super) struct Waiting {
+    watch: Arc<ReadyWatch>,
+    /// Set when the generation was given up.
+    discarded: AtomicBool,
+    /// The guilds whose `GUILD_CREATE` came without all members while the
+    /// events were withheld.
+    lacking: Mutex<HashSet<GuildId>>,
+    /// The client, whose shards still serve.
+    #[cfg_attr(not(feature = "cache"), allow(dead_code))]
+    client: Weak<Inner>,
+}
+
+impl std::fmt::Debug for Waiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Waiting")
+            .field("watch", &self.watch)
+            .field("discarded", &self.discarded)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Waiting {
+    fn new(watch: Arc<ReadyWatch>, client: &Arc<Inner>) -> Self {
+        Self {
+            watch,
+            discarded: AtomicBool::new(false),
+            lacking: Mutex::default(),
+            client: Arc::downgrade(client),
+        }
+    }
+
+    /// Whether events are withheld now. If they are, the member requests
+    /// `payload` calls for are noted down in the same step, so none is
+    /// missed when the generation takes over.
+    fn withholds(&self, payload: &Payload) -> bool {
+        let mut lacking = self.lacking.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.watch.is_held() {
+            return false;
+        }
+        match Notice::of(payload) {
+            Some(Notice::Incomplete(guild)) => {
+                lacking.insert(guild);
+            }
+            Some(Notice::Gone(guild)) => {
+                lacking.remove(&guild);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn take_lacking(&self) -> HashSet<GuildId> {
+        std::mem::take(&mut *self.lacking.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+#[cfg(feature = "cache")]
+impl process::Standby for Waiting {
+    fn state(&self) -> process::StandbyState {
+        if !self.watch.is_held() {
+            process::StandbyState::Serving
+        } else if self.discarded.load(Ordering::Acquire) {
+            process::StandbyState::Discarded
+        } else {
+            process::StandbyState::Waiting
+        }
+    }
+
+    fn is_served(&self, guild: GuildId) -> bool {
+        self.client.upgrade().is_some_and(|client| {
+            let total = client
+                .shards
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len();
+            u32::try_from(total)
+                .ok()
+                .and_then(std::num::NonZeroU32::new)
+                .is_some_and(|total| client.health.is_up(guild.shard_id(total)))
+        })
+    }
 }
 
 /// Starts generations of shards; everything they share.
@@ -125,6 +215,9 @@ pub(super) struct Launcher {
     pub(super) exits: mpsc::UnboundedSender<Exit>,
     /// The workers of the bot's jobs, which follow its shards.
     pub(super) job_workers: Option<Arc<super::job_workers::JobWorkers>>,
+    /// Tells the workers of the automatic member requests what a held
+    /// generation's events said, if the client makes such requests.
+    pub(super) members: Option<mpsc::UnboundedSender<(u32, Notice)>>,
 }
 
 impl Launcher {
@@ -159,14 +252,16 @@ impl Launcher {
             self.overlap.clone(),
             range.end() - range.start(),
         ));
+        let waiting = Arc::new(Waiting::new(Arc::clone(&watch), &self.inner));
         let mut generation = self.launch_with(
             number,
             range,
             Arc::clone(&watch) as Arc<dyn FrameFilter>,
-            Some(Arc::clone(&watch)),
+            Some(Arc::clone(&waiting)),
             configure,
         );
         generation.watch = Some(Arc::clone(&watch));
+        generation.waiting = Some(waiting);
         (generation, watch)
     }
 
@@ -175,12 +270,13 @@ impl Launcher {
         number: u64,
         range: ShardRange,
         filter: Arc<dyn FrameFilter>,
-        hold: Option<Arc<ReadyWatch>>,
+        waiting: Option<Arc<Waiting>>,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
     ) -> Generation {
         let total = range.total();
         let cancel = self.stop.child();
-        let executor = self.observed(number, hold);
+        let executor = self.observed(number, waiting.clone());
+        let stages = self.stages(waiting.as_ref());
         // Before the shards read it, so no change is missed.
         let presence = self.inner.presences.version();
         let mut handles = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
@@ -191,7 +287,9 @@ impl Launcher {
                 handles.push(control::channel().0);
                 continue;
             }
-            handles.push(self.spawn(number, total, shard, &executor, &filter, &cancel, configure));
+            handles.push(self.spawn(
+                number, total, shard, &executor, &stages, &filter, &cancel, configure,
+            ));
         }
         Generation {
             number,
@@ -202,6 +300,7 @@ impl Launcher {
             presence,
             parks: Vec::new(),
             watch: None,
+            waiting: None,
         }
     }
 
@@ -223,24 +322,39 @@ impl Launcher {
             generation.range.total(),
             shard,
             &executor,
+            &self.stages(None),
             &filter,
             &generation.cancel,
             configure,
         )
     }
 
+    /// What a generation's processing tasks do with the events; `waiting` is
+    /// set for a held one.
+    fn stages(&self, waiting: Option<&Arc<Waiting>>) -> process::Stages {
+        let stages = self
+            .inner
+            .stages()
+            .unordered_while(self.overlap.unordered());
+        #[cfg(feature = "cache")]
+        if let Some(waiting) = waiting {
+            return stages.standby(Arc::clone(waiting) as Arc<dyn process::Standby>);
+        }
+        let _ = waiting;
+        stages
+    }
+
     /// The event dispatcher as generation `number` sees it: behind the
     /// voice backend and the health monitor, which hear the serving
-    /// generation only, and withholding every event while `hold` is not
-    /// set.
-    fn observed(&self, number: u64, hold: Option<Arc<ReadyWatch>>) -> Option<Arc<dyn Dispatch>> {
+    /// generation only, and withholding every event while `waiting` says so.
+    fn observed(&self, number: u64, waiting: Option<Arc<Waiting>>) -> Option<Arc<dyn Dispatch>> {
         self.executor.clone().map(|dispatch| -> Arc<dyn Dispatch> {
-            let watch = hold.clone();
+            let watch = waiting.as_ref().map(|waiting| Arc::clone(&waiting.watch));
             let held = Box::new(move || watch.as_ref().is_some_and(|watch| watch.is_held()));
-            let inner: Arc<dyn Dispatch> = match hold {
-                Some(watch) => Arc::new(Held {
+            let inner: Arc<dyn Dispatch> = match waiting {
+                Some(waiting) => Arc::new(Held {
                     inner: dispatch,
-                    watch,
+                    waiting,
                 }),
                 None => dispatch,
             };
@@ -277,6 +391,7 @@ impl Launcher {
         total: u32,
         shard: u32,
         executor: &Option<Arc<dyn Dispatch>>,
+        stages: &process::Stages,
         filter: &Arc<dyn FrameFilter>,
         cancel: &Cancellation,
         configure: &mut dyn FnMut(u32, &mut ShardOptions),
@@ -318,7 +433,7 @@ impl Launcher {
                     shard,
                     received,
                     Arc::clone(executor),
-                    inner.stages().unordered_while(self.overlap.unordered()),
+                    stages.clone(),
                     Arc::clone(&inner.clock),
                     self.stop.clone(),
                 );
@@ -349,6 +464,60 @@ impl Launcher {
         handle
     }
 
+    /// Lets the held shards of `generation` serve, in place of the shards
+    /// `old`: their events go to the handlers from now on.
+    /// [`install`](Self::install) must follow at once.
+    pub(super) fn release(&self, generation: &Generation, old: std::ops::Range<u32>) {
+        if let Some(members) = &self.members {
+            // The requests of the old shards are void: what is still missing
+            // is asked for again once the new shards are in place.
+            let new = generation.shards.clone();
+            for shard in new.clone().chain(old.filter(|shard| !new.contains(shard))) {
+                let _ = members.send((shard, Notice::NewSession));
+            }
+        }
+        if let Some(watch) = &generation.watch {
+            watch.release();
+        }
+    }
+
+    /// Gives up the held `generation` while `serving` goes on: stops its
+    /// shards and undoes what they changed in the cache.
+    pub(super) fn discard(&self, generation: &Generation, serving: Option<&Generation>) {
+        let waiting = generation.waiting.as_ref();
+        if let Some(waiting) = waiting {
+            waiting.discarded.store(true, Ordering::Release);
+        }
+        generation.cancel.cancel();
+        let Some(serving) = serving else {
+            return;
+        };
+        let Some(total) = std::num::NonZeroU32::new(serving.range.total()) else {
+            return;
+        };
+        // Guilds of other processes, which the new shards brought: nothing
+        // keeps them current any more.
+        #[cfg(feature = "cache")]
+        if let Some(cache) = &self.inner.cache {
+            cache.remove_guilds(|guild| !serving.shards.contains(&guild.shard_id(total)));
+        }
+        // A guild whose shard was away got its new `GUILD_CREATE`, with
+        // some of its members only.
+        for guild in waiting
+            .map(|waiting| waiting.take_lacking())
+            .unwrap_or_default()
+        {
+            let shard = guild.shard_id(total);
+            if let Some(members) = &self.members
+                && serving.shards.contains(&shard)
+                && super::lacks_members(&self.inner, guild) == Some(true)
+            {
+                let _ = members.send((shard, Notice::Gone(guild)));
+                let _ = members.send((shard, Notice::Incomplete(guild)));
+            }
+        }
+    }
+
     /// Makes `generation` the one the client serves: commands and voice go
     /// to its shards, the health monitor follows them, and shard-affine
     /// jobs follow its shard count. The caller then stops the old
@@ -362,6 +531,22 @@ impl Launcher {
         inner.health.reshard(generation.shards.clone(), connected);
         *inner.shards.lock().unwrap_or_else(PoisonError::into_inner) =
             std::mem::take(&mut generation.handles);
+        // The held shards' `READY` left the cache routing its commands to
+        // the old ones.
+        let total = std::num::NonZeroU32::new(range.total());
+        #[cfg(feature = "cache")]
+        if let (Some(cache), Some(total)) = (&inner.cache, total) {
+            cache.set_shard_total(total);
+        }
+        if let (Some(members), Some(waiting), Some(total)) =
+            (&self.members, generation.waiting.take(), total)
+        {
+            for guild in waiting.take_lacking() {
+                if super::lacks_members(inner, guild) != Some(false) {
+                    let _ = members.send((guild.shard_id(total), Notice::Incomplete(guild)));
+                }
+            }
+        }
         // After the handles: the calls join again through the new shards.
         if let Some(voice) = &self.voice {
             let now = inner.clock.mono();
@@ -509,16 +694,16 @@ pub(super) fn lease_lost(shard: u32) -> PrepareError {
 }
 
 /// The dispatcher of a held generation: drops every event (completing its
-/// sequence number) while `watch` holds the generation, then passes them
-/// on.
+/// sequence number) while the generation waits, then passes them on.
 struct Held {
     inner: Arc<dyn Dispatch>,
-    watch: Arc<ReadyWatch>,
+    waiting: Arc<Waiting>,
 }
 
 impl Dispatch for Held {
     fn try_dispatch(&self, envelope: Envelope) -> Result<(), Overflow> {
-        if !self.watch.is_held() {
+        // Released once and for all, so the lock is needed only until then.
+        if !self.waiting.watch.is_held() || !self.waiting.withholds(&envelope.payload) {
             return self.inner.try_dispatch(envelope);
         }
         // Withheld: the generation serving the guild dispatches it.

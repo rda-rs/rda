@@ -1670,6 +1670,20 @@ need none of it.
 
 ### Fixed
 
+- - Resharding across processes no longer disturbs the cache of the shards
+  that still serve. While the new shards wait for the cut-over, their events
+  used to leave positions in the cache that made it skip the serving shards'
+  events, and their `GUILD_CREATE`s replaced complete member lists with
+  partial ones. Now they add only the guilds that no connected shard of the
+  process serves; if the new generation is given up, those guilds are removed
+  again. After the cut-over, `ClientBuilder::chunk_guilds` asks for the
+  members that are still missing. `Stages::standby` (with `Standby` and
+  `StandbyState`), `Cache::expect_shard_guilds` and `Cache::set_shard_total`
+  offer the same to programs that run shards themselves.
+- - A session lease that is lost while the new shards of a coordinated reshard
+  wait gives that shard generation up at once. Before, the cut-over went ahead
+  when the shard had already been reported ready, and its guilds got no events
+  until the next restart.
 - After a long stall, such as a suspended machine, a voice call goes on at
   once where it was, instead of preparing and dropping every frame it missed.
 - A song from a finished HLS playlist no longer ends when one of its pieces

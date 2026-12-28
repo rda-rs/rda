@@ -752,7 +752,7 @@ impl HealthMonitor {
     }
 
     /// Whether the handlers of `shard` believe its connection is up.
-    fn is_up(&self, shard: u32) -> bool {
+    pub(crate) fn is_up(&self, shard: u32) -> bool {
         self.lock().slot(shard).is_some_and(|slot| slot.up)
     }
 

@@ -361,6 +361,7 @@ pub(super) fn launch_late(
                     presence: launcher.inner.presences.version(),
                     parks: Vec::new(),
                     watch: None,
+                    waiting: None,
                 },
                 None,
             )
