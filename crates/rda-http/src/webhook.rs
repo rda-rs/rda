@@ -23,6 +23,7 @@ use std::time::Duration;
 use rda_base::rt::{BoxFuture, MaybeSend, Runtime, TaskHandle};
 use rda_base::time::Clock;
 use rda_model::id::{ChannelId, MessageId, TagId, WebhookId};
+use rda_model::limits;
 use rda_model::message::{Message, MessageFlags};
 use rda_model::secret::Secret;
 use rda_model::str::Str;
@@ -499,7 +500,7 @@ impl WebhookHttp {
     /// # Errors
     ///
     /// Awaiting it fails before anything is sent for a message Discord would
-    /// refuse, such as one that is empty or too long
+    /// refuse, such as one that is empty or too long, or a voice message
     /// ([`HttpError::InvalidBody`]), and with [`HttpError::WebhookGone`] when
     /// the webhook was deleted.
     pub fn send(&self, message: impl Into<Reply>) -> SendWebhookMessage<'_, ()> {
@@ -796,7 +797,7 @@ impl<'a> SendWebhookMessage<'a, ()> {
 
 impl<'a, T> SendWebhookMessage<'a, T> {
     /// Posts under `username` instead of the webhook's name, for this
-    /// message only. At most 80 characters.
+    /// message only. 1 to 80 characters.
     pub fn username(mut self, username: impl Into<Str>) -> Self {
         self.username = Some(username.into());
         self
@@ -819,17 +820,17 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         self
     }
 
-    /// Creates a thread named `name` with the message as its first post.
-    /// Only for a webhook in a forum or media channel, and not together
-    /// with [`thread`](Self::thread) (awaiting fails with
-    /// [`HttpError::InvalidBody`] without sending).
+    /// Creates a thread named `name` (at most 100 characters) with the
+    /// message as its first post. Only for a webhook in a forum or media
+    /// channel, and not together with [`thread`](Self::thread) (awaiting
+    /// fails with [`HttpError::InvalidBody`] without sending).
     pub fn thread_name(mut self, name: impl Into<Str>) -> Self {
         self.thread_name = Some(name.into());
         self
     }
 
     /// The forum tags to apply to the thread created with
-    /// [`thread_name`](Self::thread_name).
+    /// [`thread_name`](Self::thread_name), at most five.
     pub fn applied_tags(mut self, tags: impl IntoIterator<Item = TagId>) -> Self {
         self.applied_tags = tags.into_iter().collect();
         self
@@ -849,6 +850,37 @@ impl<'a, T> SendWebhookMessage<'a, T> {
         self
     }
 
+    /// What is wrong with the name, the thread's name or its tags.
+    // discord: discord-api-spec openapi.json, `IncomingWebhookRequestPartial`:
+    // `username` has 1 to 80 characters, `thread_name` at most 100 and
+    // `applied_tags` at most 5 items.
+    fn option_problem(&self) -> Option<String> {
+        let limit = limits::WEBHOOK_USERNAME;
+        if let Some(name) = &self.username {
+            let chars = name.chars().count();
+            if chars == 0 {
+                let message = "the username is empty; leave `username` out to post under the \
+                               webhook's own name";
+                return Some(message.to_owned());
+            }
+            if chars > limit {
+                return Some(format!(
+                    "the username is longer than {limit} characters; shorten it"
+                ));
+            }
+        }
+        let limit = limits::CHANNEL_NAME;
+        if let Some(name) = &self.thread_name
+            && name.chars().count() > limit
+        {
+            return Some(format!(
+                "the thread name is longer than {limit} characters; shorten it"
+            ));
+        }
+        let (limit, tags) = (limits::POST_TAGS, self.applied_tags.len());
+        (tags > limit).then(|| format!("the thread has {tags} tags; it can have at most {limit}"))
+    }
+
     /// The request to send, or why the message cannot be sent.
     fn request(self) -> Result<Request<'a, T>, HttpError> {
         // `self.webhook` outlives `self`; copy it out before moving fields.
@@ -862,18 +894,20 @@ impl<'a, T> SendWebhookMessage<'a, T> {
                            to create (`thread_name`); give only one";
             return Err(invalid_body(&route, message.to_owned()));
         }
+        if let Some(message) = self.option_problem() {
+            return Err(invalid_body(&route, message));
+        }
         let mut reply = self.reply;
         reply
-            .validate_new()
+            .validate_new_for(&webhook.http)
             .map_err(|error| invalid_message(&route, error))?;
-        // discord: developers/resources/webhook.mdx, "Execute Webhook":
-        // `username` is the overridden name (limit from the spec).
-        let limit = rda_model::limits::WEBHOOK_USERNAME;
-        if let Some(username) = &self.username
-            && username.chars().count() > limit
-        {
-            let message = format!("the username is longer than {limit} characters; shorten it");
-            return Err(invalid_body(&route, message));
+        // discord: developers/resources/webhook.mdx, "Execute Webhook": of
+        // the flags only `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS` and
+        // `IS_COMPONENTS_V2` can be set.
+        if reply.is_voice_message() {
+            let message = "a webhook cannot send a voice message; send it to the channel with a \
+                           bot, or attach the recording as a file";
+            return Err(invalid_body(&route, message.to_owned()));
         }
         let files = reply.take_files();
         let (flags, components) = (reply.effective_flags(), reply.has_components());
@@ -1128,6 +1162,57 @@ mod tests {
         assert!(error.to_string().contains("thread_name"), "{error}");
         assert!(webhook.send("hello").thread(thread).request().is_ok());
         assert!(webhook.send("hello").thread_name("Notes").request().is_ok());
+    }
+
+    #[tokio::test]
+    async fn messages_a_webhook_cannot_send_are_refused_with_a_reason() {
+        use crate::builders::Embed;
+        use crate::builders::embed::EmbedImage;
+        use crate::builders::voice::VoiceMessage;
+        use std::error::Error as _;
+
+        let token = rda_model::secret::Token::new("abc.def").unwrap();
+        let http = Http::builder(token)
+            .strict_accessibility()
+            .build_default()
+            .unwrap();
+        let credentials = WebhookCredentials::new(WebhookId::new(5).unwrap(), "t");
+        let webhook = WebhookHttp::with_http(&http, credentials);
+        let refused = |message: SendWebhookMessage<'_, ()>| match message.request() {
+            Err(error @ HttpError::InvalidBody { .. }) => error,
+            Err(error) => panic!("another error: {error}"),
+            Ok(_) => panic!("the message was accepted"),
+        };
+
+        let error = refused(webhook.send("hi").username(""));
+        assert!(error.to_string().contains("username is empty"), "{error}");
+        let error = refused(webhook.send("hi").username("x".repeat(81)));
+        assert!(error.to_string().contains("longer than 80"), "{error}");
+        assert!(
+            webhook
+                .send("hi")
+                .username("x".repeat(80))
+                .request()
+                .is_ok()
+        );
+        let error = refused(webhook.send("hi").thread_name("x".repeat(101)));
+        assert!(error.to_string().contains("longer than 100"), "{error}");
+        let tags = (1..=6).filter_map(TagId::new);
+        let error = refused(webhook.send("hi").thread_name("Notes").applied_tags(tags));
+        assert!(error.to_string().contains("6 tags"), "{error}");
+        let recording = VoiceMessage::new(vec![0u8; 4], Duration::from_secs(1), vec![0u8; 10]);
+        let error = refused(webhook.send(Reply::new().voice_message(recording)));
+        assert!(error.to_string().contains("voice message"), "{error}");
+
+        // The strict accessibility check counts for webhooks too.
+        let image = |image: EmbedImage| webhook.send(Reply::new().embed(Embed::new().image(image)));
+        let map = EmbedImage::new("https://example.com/map.png");
+        let error = refused(image(map.clone()));
+        let source = error
+            .source()
+            .and_then(|e| e.downcast_ref::<ValidationError>());
+        assert!(source.is_some_and(|e| e.accessibility.is_some()), "{error}");
+        assert!(image(map.description("A map")).request().is_ok());
     }
 
     #[test]
