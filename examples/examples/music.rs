@@ -19,9 +19,10 @@
 //! can reach, also those inside your network.
 
 use rda::cache::CachePolicy;
-use rda::lavalink::model::LoadResult;
+use rda::lavalink::model::{LoadResult, Track};
 use rda::lavalink::node::NodeConfig;
 use rda::lavalink::{Enqueued, Lavalink, Player};
+use rda::model::format::safe;
 use rda::prelude::*;
 
 /// The server's player, or a message for the user when the bot is not in
@@ -30,6 +31,13 @@ fn player(ctx: &Ctx, lavalink: &Lavalink) -> Result<Player> {
     lavalink
         .player(ctx.guild_id()?)
         .or_user("Nothing is playing.")
+}
+
+/// A track's title for a message. Whoever uploaded the track chose it: it may
+/// be long, and `*` or `_` in it must not change how the message looks.
+fn title(track: &Track) -> String {
+    let title: String = track.info.title.chars().take(80).collect();
+    format!("**{}**", safe(&title))
 }
 
 /// Plays a song, or queues it when one is playing
@@ -49,11 +57,11 @@ async fn play(
     };
     // Joins the channel, or moves there when the bot is elsewhere.
     let player = lavalink.join(ctx.guild_id()?, channel).await?;
-    let title = track.info.title.clone();
+    let title = title(&track);
     let answer = match player.enqueue(track).await? {
-        Enqueued::Playing => format!("Playing **{title}**"),
-        Enqueued::Queued { position, .. } => format!("Queued **{title}** at #{position}"),
-        _ => format!("Added **{title}**"),
+        Enqueued::Playing => format!("Playing {title}"),
+        Enqueued::Queued { position, .. } => format!("Queued {title} at #{position}"),
+        _ => format!("Added {title}"),
     };
     ctx.reply(answer).await?;
     Ok(())
@@ -63,7 +71,7 @@ async fn play(
 #[command(guild_only)]
 async fn skip(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
     match player(&ctx, &lavalink)?.skip().await? {
-        Some(track) => ctx.reply(format!("Playing **{}**", track.info.title)),
+        Some(track) => ctx.reply(format!("Playing {}", title(&track))),
         None => ctx.reply("The queue is empty."),
     }
     .await?;
@@ -76,10 +84,10 @@ async fn queue(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
     let player = player(&ctx, &lavalink)?;
     let now = player
         .now_playing()
-        .map_or_else(|| "Nothing".to_owned(), |track| track.info.title);
-    let mut text = format!("Now: **{now}**");
+        .map_or_else(|| "nothing".to_owned(), |track| title(&track));
+    let mut text = format!("Now: {now}");
     for (index, track) in player.queue().iter().take(10).enumerate() {
-        text.push_str(&format!("\n{}. {}", index + 1, track.info.title));
+        text.push_str(&format!("\n{}. {}", index + 1, title(track)));
     }
     ctx.reply(text).await?;
     Ok(())
