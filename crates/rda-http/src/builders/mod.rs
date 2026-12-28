@@ -1151,45 +1151,40 @@ impl Reply {
                 // discord: developers/resources/message.mdx, "Create
                 // Message": with IS_COMPONENTS_V2, `sticker_ids` fails
                 // with 400.
-                return Err(ValidationError::new(
+                return Err(ValidationError::invalid(
                     "sticker_ids",
-                    "stickers in a Components V2 message",
-                    0,
-                    self.stickers.len(),
+                    "a Components V2 message cannot have stickers; send them in a message of \
+                     their own",
                 ));
             }
             if self.content.is_some() {
-                return Err(ValidationError::new(
+                return Err(ValidationError::invalid(
                     "content",
-                    "content in a Components V2 message",
-                    0,
-                    1,
+                    "a Components V2 message cannot have content; put the text into a text \
+                     display (`Component::text`)",
                 ));
             }
             if !self.embeds.is_empty() {
-                return Err(ValidationError::new(
+                return Err(ValidationError::invalid(
                     "embeds",
-                    "embeds in a Components V2 message",
-                    0,
-                    self.embeds.len(),
+                    "a Components V2 message cannot have embeds; show the same in a \
+                     container (`Container`)",
                 ));
             }
             if self.poll.is_some() {
                 // discord: developers/resources/message.mdx, "Create
                 // Message": with IS_COMPONENTS_V2 a poll fails with 400.
-                return Err(ValidationError::new(
+                return Err(ValidationError::invalid(
                     "poll",
-                    "poll in a Components V2 message",
-                    0,
-                    1,
+                    "a Components V2 message cannot have a poll; send it in a message of its \
+                     own",
                 ));
             }
             if self.theme.is_some() {
-                return Err(ValidationError::new(
+                return Err(ValidationError::invalid(
                     "shared_client_theme",
-                    "theme in a Components V2 message",
-                    0,
-                    1,
+                    "a Components V2 message cannot have a theme; send it in a message of its \
+                     own",
                 ));
             }
         }
@@ -1264,39 +1259,31 @@ impl Reply {
     ///
     /// # Errors
     ///
-    /// What [`validate`](Self::validate) finds, and a poll: Discord does
-    /// not allow adding a poll to, or changing the poll of, a sent message.
-    /// Send the poll as a new message instead.
-    /// Stickers and a theme too: an edit cannot add them; and a voice message, which
-    /// cannot be edited.
+    /// What [`validate`](Self::validate) finds, and what an edit cannot
+    /// carry: a poll, stickers, a theme or a voice message. Send those as a
+    /// new message instead.
     pub fn validate_edit(&self) -> Result<(), ValidationError> {
         // discord: developers/resources/poll.mdx, "Poll Endpoints": a poll
         // message cannot be edited; resources/webhook.mdx, "Edit Webhook
         // Message": a poll can only be added to a deferred response.
         if self.poll.is_some() {
-            return Err(ValidationError::new(
+            return Err(ValidationError::invalid(
                 "poll",
-                "poll in an edit of a sent message (send it as a new message)",
-                0,
-                1,
+                "an edit cannot add or change a poll; send it as a new message",
             ));
         }
         // discord: developers/resources/message.mdx, "Edit Message": the
         // edit body has no `shared_client_theme` and no `sticker_ids`.
         if self.theme.is_some() {
-            return Err(ValidationError::new(
+            return Err(ValidationError::invalid(
                 "shared_client_theme",
-                "theme in an edit of a sent message (send it as a new message)",
-                0,
-                1,
+                "an edit cannot add a theme; send it as a new message",
             ));
         }
         if !self.stickers.is_empty() {
-            return Err(ValidationError::new(
+            return Err(ValidationError::invalid(
                 "sticker_ids",
-                "stickers in an edit of a sent message (send them as a new message)",
-                0,
-                self.stickers.len(),
+                "an edit cannot add stickers; send them as a new message",
             ));
         }
         // discord: developers/resources/message.mdx, "Voice Messages":
@@ -2089,7 +2076,46 @@ mod tests {
             .sticker(sticker(1))
             .flags(MessageFlags::IS_COMPONENTS_V2);
         let error = v2.validate().unwrap_err();
-        assert_eq!(error.what, "stickers in a Components V2 message");
+        assert_eq!(error.path, "sticker_ids");
+        assert_eq!(error.kind(), ValidationKind::Invalid);
+    }
+
+    #[test]
+    fn what_a_components_v2_message_cannot_have_is_named_with_a_way_out() {
+        let v2 = || Reply::new().component(Component::text("Hello"));
+        v2().validate().unwrap();
+        for (reply, text) in [
+            (
+                v2().content("Hello"),
+                "content: a Components V2 message cannot have content; put the text into a \
+                 text display (`Component::text`)",
+            ),
+            (
+                v2().embed(Embed::new().title("Hello")),
+                "embeds: a Components V2 message cannot have embeds; show the same in a \
+                 container (`Container`)",
+            ),
+            (
+                v2().poll(poll::Poll::new("Q").answer("A")),
+                "poll: a Components V2 message cannot have a poll; send it in a message of its \
+                 own",
+            ),
+        ] {
+            let error = reply.validate().unwrap_err();
+            assert_eq!(error.kind(), ValidationKind::Invalid);
+            assert_eq!(error.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn what_an_edit_cannot_add_is_named_with_a_way_out() {
+        let reply = Reply::new().poll(poll::Poll::new("Q").answer("A"));
+        let error = reply.validate_edit().unwrap_err();
+        assert_eq!(error.kind(), ValidationKind::Invalid);
+        assert_eq!(
+            error.to_string(),
+            "poll: an edit cannot add or change a poll; send it as a new message"
+        );
     }
 
     #[test]

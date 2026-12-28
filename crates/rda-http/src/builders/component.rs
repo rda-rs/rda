@@ -616,11 +616,10 @@ impl Check {
                     .filter(|child| matches!(child, Component::Select(_)))
                     .count();
                 if selects > 0 && children.len() > 1 {
-                    return Err(ValidationError::new(
+                    return Err(ValidationError::invalid(
                         path,
-                        "components next to a select menu",
-                        0,
-                        children.len() - 1,
+                        "a select menu fills its action row; put the other components into a \
+                         row of their own",
                     ));
                 }
                 if children.len() > 5 {
