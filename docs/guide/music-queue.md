@@ -6,9 +6,8 @@ Lavalink](music.md).
 
 ## The queue
 
-Every player has a queue. `enqueue(track)` adds a track (`enqueue_all`
-adds a playlist's tracks), and the next one starts by itself when a track
-finishes or fails to load:
+Every player has a queue. `enqueue(track)` adds a track, and the next one
+starts by itself when a track finishes or fails to load:
 
 | Call | What it does |
 |---|---|
@@ -19,6 +18,37 @@ finishes or fails to load:
 | `player.queue()` | The queued tracks, next first |
 | `player.set_repeat(Repeat::Track)` | Repeats the current track; `Repeat::Queue` puts finished and skipped tracks back at the end |
 | `player.with_queue(\|queue\| queue.shuffle())` | Any other change, on the `Queue` itself: `move_to`, `insert`, `remove`, `clear` |
+
+A link to a playlist can add all of it. `playlist_or_first()` gives the tracks
+of a playlist, and otherwise the track or the best match of a search:
+
+```rust
+# let (lavalink, player, query): (rda::lavalink::Lavalink, rda::lavalink::Player, String) = any();
+let found = lavalink.load(&query).await?;
+let tracks = found.playlist_or_first();
+ensure!(!tracks.is_empty(), "Nothing was found.");
+player.enqueue_all(tracks.to_vec()).await?;
+```
+
+Let only members in the bot's voice channel change what the listeners hear:
+
+```rust
+use rda::lavalink::Lavalink;
+
+/// Skips the current song
+#[command(guild_only)]
+async fn skip(ctx: Ctx, State(lavalink): State<Lavalink>) -> Result {
+    let player = lavalink.player(ctx.guild_id()?).or_user("Nothing is playing.")?;
+    let channel = ctx.voice_channel().await?;
+    let place = player.snapshot().and_then(|now| now.channel_id);
+    ensure!(place == Some(channel), "Join my voice channel first.");
+    match player.skip().await? {
+        Some(next) => ctx.reply(format!("Now playing {}.", next.info.title)).await?,
+        None => ctx.reply("Skipped. The queue is empty.").await?,
+    };
+    Ok(())
+}
+```
 
 The queue belongs to the player: it ends when the bot leaves the channel
 (or is disconnected), and moves with the player when its node goes down.

@@ -70,6 +70,9 @@ async fn intro(ctx: Ctx, State(voice): State<Voice>) -> Result {
   channel. In the channel it is in already it returns at once, so every
   `/play` can call it. When Discord does not answer a move, `join` fails and
   the call goes on where it was, with its music.
+- `voice.join_or_start(guild, channel)` also tells with `is_new` whether it
+  started the call, for [what is done once per
+  call](voice-queue.md#announcing-songs).
 - A call that loses its connection, for example in a network outage, comes
   back by itself and keeps its queue. It ends when Discord gives it no new
   connection for 90 seconds (`Voice::builder().reconnect_timeout(..)`).
@@ -100,6 +103,9 @@ music.set_volume(1.0);
 
 - `call.play(input)` adds a track next to the ones playing;
   `call.play_only(input)` ends the others first (`TrackEnd::Replaced`).
+- `call.prepare(input).volume(0.3).start_at(secs(60)).play()` starts a track
+  that way from its first moment; `paused()` lets it wait for `resume()`, and
+  `play_only()` works here too.
 - The `TrackHandle` pauses, resumes and stops its track, sets its volume
   (1.0 is unchanged, 0.5 half the amplitude), seeks (`seek(position)`,
   for inputs that can) and reports its `position()` and why it ended
@@ -113,7 +119,9 @@ music.set_volume(1.0);
   `music.duration()` the bot can act ten seconds before the end.
 - `call.set_bitrate(64_000)` changes the quality of what the call encodes
   (128 000 bits per second by default).
-- `call.pause()`, `call.resume()` and `call.stop()` act on all tracks.
+- `call.pause()`, `call.resume()` and `call.stop()` act on all tracks, and
+  `call.is_paused()` tells whether the call is paused. `stop()` ends the pause
+  too, so the next track is heard.
 - `call.set_self_mute(true)` and `call.set_self_deaf(true)` change what
   Discord shows for the bot; `call.channel_id()` is its channel now and
   `call.latency()` the round trip to the voice server.
