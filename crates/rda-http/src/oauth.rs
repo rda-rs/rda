@@ -206,7 +206,7 @@ impl Prompt {
 /// ```
 // discord: developers/topics/oauth2.mdx, "Authorization Code Grant" and
 // "Bot Authorization Flow" (parameters)
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[must_use = "call `build` to get the URL"]
 pub struct AuthorizationUrl {
     client_id: ApplicationId,
@@ -220,6 +220,25 @@ pub struct AuthorizationUrl {
     state: Option<String>,
     prompt: Option<Prompt>,
     code_challenge: Option<String>,
+}
+
+// Without the `state`, which is a secret of the user's session.
+impl fmt::Debug for AuthorizationUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthorizationUrl")
+            .field("client_id", &self.client_id)
+            .field("response_type", &self.response_type)
+            .field("scopes", &self.scopes)
+            .field("permissions", &self.permissions)
+            .field("guild_id", &self.guild_id)
+            .field("disable_guild_select", &self.disable_guild_select)
+            .field("integration_type", &self.integration_type)
+            .field("redirect_uri", &self.redirect_uri)
+            .field("state", &self.state.as_ref().map(|_| "***"))
+            .field("prompt", &self.prompt)
+            .field("code_challenge", &self.code_challenge)
+            .finish()
+    }
 }
 
 impl AuthorizationUrl {

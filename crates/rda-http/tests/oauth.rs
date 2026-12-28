@@ -500,6 +500,7 @@ async fn any_request_can_be_sent_with_the_user_token() {
     let script = Script::new([
         response(204, ""),
         response(401, r#"{"message": "401: Unauthorized", "code": 0}"#),
+        response(401, r#"{"message": "401: Unauthorized", "code": 0}"#),
     ]);
     let http = bot(&script);
     let user = OAuthHttp::from_grant(&http, &grant("identify"));
@@ -528,7 +529,32 @@ async fn any_request_can_be_sent_with_the_user_token() {
         seen[1].uri(),
         "https://discord.test/api/v10/oauth2/userinfo?extra=1"
     );
-    assert_eq!(seen.len(), 2);
+    // Asked once whether it was the token or a scope.
+    assert_eq!(seen[2].uri(), "https://discord.test/api/v10/oauth2/@me");
+    assert_eq!(seen.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_401_for_a_missing_scope_keeps_a_working_token() {
+    let script = Script::new([
+        response(401, r#"{"message": "401: Unauthorized", "code": 0}"#),
+        response(
+            200,
+            r#"{"application": {"id": "7", "name": "Lounge", "icon": null, "description": "",
+                "verify_key": "00", "flags": 0, "bot_public": true,
+                "bot_require_code_grant": false},
+                "expires": "2027-01-01T00:00:00Z", "scopes": ["identify"]}"#,
+        ),
+        response(200, USER),
+    ]);
+    // The scopes are not known to the client.
+    let user = OAuthHttp::with_http(&bot(&script), grant("identify").access_token());
+
+    let error = user.list_my_guilds().await.unwrap_err();
+    assert!(matches!(error, HttpError::MissingScope { .. }), "{error}");
+    assert!(!user.is_rejected());
+    user.get_my_user().await.unwrap();
+    assert_eq!(script.seen().len(), 3);
 }
 
 #[tokio::test(start_paused = true)]

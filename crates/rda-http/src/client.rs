@@ -1817,6 +1817,8 @@ impl Http {
     ) -> Result<RawResponse, HttpError> {
         let inner = &*self.0;
         inner.lock().budget.request(inner.clock.mono());
+        let aged = route.__at_age(inner.clock.wall());
+        let route = aged.as_ref().unwrap_or(route);
         let sublimit = SublimitKey::of(route.key(), body.as_ref().map(|body| &body.bytes[..]));
         let idempotent = headers.idempotent || route.method().is_idempotent();
         let mut attempt = 0;
@@ -1827,6 +1829,12 @@ impl Http {
             // Read on every attempt: a coalesced request is raised when a
             // more urgent caller joins it.
             let priority = shared_priority.get();
+            // All waits for the rate limit share the one budget.
+            let max_wait = max_wait.saturating_sub(stats.waited);
+            let waited_before = stats.waited;
+            let left = |stats: &RateLimitStats| {
+                max_wait.saturating_sub(stats.waited.saturating_sub(waited_before))
+            };
             inner
                 .wait_sublimit(route, &sublimit, max_wait, stats)
                 .await?;
@@ -1834,9 +1842,9 @@ impl Http {
             // a half-open breaker lets one probe through, which must not
             // sit in the rate limiter while it turns every other request
             // away.
-            drop(inner.pass_breakers_waiting(route, max_wait).await?);
+            drop(inner.pass_breakers_waiting(route, left(stats)).await?);
             inner
-                .pace_background(route, priority, max_wait, stats)
+                .pace_background(route, priority, left(stats), stats)
                 .await?;
             inner.admit(route, priority).await?;
             // Behind a proxy, the proxy rate limits the request.
@@ -1846,7 +1854,7 @@ impl Http {
                 let asked = inner.clock.mono();
                 let permit = inner
                     .limiter
-                    .acquire(route, priority, max_wait)
+                    .acquire(route, priority, left(stats))
                     .await
                     .map_err(|error| match error {
                         AcquireError::RateLimited { retry_after } => {
@@ -2040,7 +2048,7 @@ impl Http {
                 // the request's `max_wait`; a sublimit is waited out by
                 // `wait_sublimit` at the top of the loop.
                 if attempt < MAX_ATTEMPTS
-                    && (held || too_many.retry_after <= max_wait)
+                    && (held || too_many.retry_after <= left(stats))
                     && inner.try_retry()
                 {
                     inner.metrics.retry();

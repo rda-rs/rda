@@ -14,7 +14,10 @@ use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::{BuildHasher, Hash};
 use std::sync::OnceLock;
+use std::time::Duration;
 
+use rda_base::time::Wall;
+use rda_model::id::MessageId;
 use rda_model::secret::Secret;
 
 /// An HTTP method used by Discord's API.
@@ -165,8 +168,12 @@ pub enum RouteKind {
 /// (`POST /webhooks/{webhook_id}/{webhook_token}`), never the path, which can
 /// contain tokens. Generated endpoint methods build routes; the raw path is read
 /// only by the transport, with [`path`](Self::path).
+#[derive(Clone)]
 pub struct Route {
     key: RouteKey,
+    /// Stands for the template in [`key`](Self::key) when Discord limits
+    /// requests on one template apart.
+    limited_as: Option<&'static str>,
     kind: RouteKind,
     path: Secret<String>,
 }
@@ -187,6 +194,7 @@ impl Route {
                 template,
                 major,
             },
+            limited_as: None,
             kind,
             path: Secret::new(path),
         }
@@ -197,6 +205,7 @@ impl Route {
     pub(crate) fn with_bearer(self, major: Major) -> Self {
         Self {
             key: RouteKey { major, ..self.key },
+            limited_as: None,
             kind: RouteKind::OAuth,
             path: self.path,
         }
@@ -405,7 +414,39 @@ impl Route {
 
     /// The rate limit identity of this route.
     pub fn key(&self) -> RouteKey {
-        self.key
+        RouteKey {
+            template: self.limited_as.unwrap_or(self.key.template),
+            ..self.key
+        }
+    }
+
+    /// This route with a rate limit identity for the age that the message it
+    /// deletes has at `now`: Discord limits deleting new messages, those older
+    /// than two weeks and the ones in between apart, on one path. `None` for
+    /// every other route, whose identity does not depend on the time.
+    // Not a discord: fact; undocumented (discord-api-docs issues 1092 and
+    // 1295, the same cases as in discord.py's `delete_message`).
+    #[doc(hidden)]
+    pub fn __at_age(&self, now: Wall) -> Option<Self> {
+        const DELETE: &str = "/channels/{channel_id}/messages/{message_id}";
+        if self.key.method != Method::Delete || self.key.template != DELETE {
+            return None;
+        }
+        let id = self.path().rsplit('/').next()?.parse::<u64>().ok()?;
+        let age = now
+            .checked_duration_since(MessageId::new(id)?.created_at().to_wall())
+            .unwrap_or_default();
+        let limited_as = if age <= Duration::from_secs(10) {
+            "/channels/{channel_id}/messages/{message_id}#new"
+        } else if age >= Duration::from_secs(14 * 24 * 60 * 60) {
+            "/channels/{channel_id}/messages/{message_id}#old"
+        } else {
+            return None;
+        };
+        Some(Self {
+            limited_as: Some(limited_as),
+            ..self.clone()
+        })
     }
 
     /// Whether this is the first response to an interaction, which Discord
@@ -614,6 +655,30 @@ impl Hash for Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_message_is_limited_by_its_age() {
+        let id = MessageId::new(175_928_847_299_117_063).unwrap();
+        let sent = id.created_at().to_wall();
+        let path = format!("/channels/5/messages/{id}");
+        let route = Route::recognize(Method::Delete, &path).unwrap();
+        let after = |age: Duration| {
+            let aged = route.__at_age(sent.saturating_add(age));
+            aged.map(|aged| {
+                assert_eq!(aged.to_string(), route.to_string());
+                assert_eq!(aged.path(), route.path());
+                aged.key().template
+            })
+        };
+        const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+        assert!(after(Duration::from_secs(9)).unwrap().ends_with("#new"));
+        assert_eq!(after(Duration::from_secs(11)), None);
+        assert_eq!(after(DAY * 13), None);
+        assert!(after(DAY * 15).unwrap().ends_with("#old"));
+
+        let edit = Route::recognize(Method::Patch, &path).unwrap();
+        assert!(edit.__at_age(sent).is_none());
+    }
 
     #[test]
     fn routes_never_show_their_path() {

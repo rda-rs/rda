@@ -49,6 +49,11 @@ impl FromResponse for ApplicationUserRoleConnection {
     }
 }
 
+/// Describes the token itself, and takes one of any scope.
+// discord: developers/topics/oauth2.mdx, "Get Current Authorization
+// Information".
+const WHO_AM_I: &str = "/oauth2/@me";
+
 /// The credentials of one [`OAuthHttp`], shared by its clones.
 struct Bearer {
     /// `Bearer <token>`, sensitive; `None` when the token cannot be a
@@ -83,7 +88,9 @@ struct Bearer {
 ///   request fails with [`HttpError::Reauthorize`], and so does every later
 ///   one without being sent; see [`is_rejected`](Self::is_rejected). Refresh
 ///   the token with [`OAuth::refresh`](super::OAuth::refresh) and create a
-///   new client.
+///   new client. When a missing scope could be the reason as well, the client
+///   first asks `GET /oauth2/@me`, which needs none, and goes on when the
+///   token works.
 ///
 /// The method names follow the operation names of Discord's OpenAPI
 /// description, as on [`Http`]. For an endpoint without a method here, build
@@ -259,7 +266,7 @@ impl OAuthHttp {
     // discord: developers/topics/oauth2.mdx, "Get Current Authorization
     // Information"
     pub fn get_my_oauth2_authorization(&self) -> BearerRequest<'_, OAuth2GetAuthorization> {
-        self.request(Method::Get, "/oauth2/@me", "/oauth2/@me".to_owned())
+        self.request(Method::Get, WHO_AM_I, WHO_AM_I.to_owned())
     }
 
     /// `GET /users/@me/applications/{application_id}/role-connection`
@@ -419,8 +426,8 @@ impl OAuthHttp {
     /// [`Http::raw`], and give it here instead of awaiting it. Its body,
     /// query, headers, priority and wait limit stay. It goes through this
     /// client's own `Http`, counts against the user's rate limits only, and
-    /// a 401 makes this client [rejected](Self::is_rejected), as with every
-    /// other method here.
+    /// a 401 for a token that no longer works makes this client
+    /// [rejected](Self::is_rejected), as with every other method here.
     ///
     /// No scope is checked before sending, since RDA does not know which
     /// one the endpoint needs: Discord answers with a 401 or 403 when it is
@@ -478,6 +485,23 @@ impl OAuthHttp {
             path,
         );
         self.signed(Request::new(&self.http, route))
+    }
+
+    /// The token's scopes when Discord still takes it, `None` when it
+    /// rejects it.
+    ///
+    /// # Errors
+    ///
+    /// Why the token could not be checked.
+    async fn working_scopes(&self) -> Result<Option<Vec<OAuth2Scope>>, HttpError> {
+        let check = self
+            .request::<OAuth2GetAuthorization>(Method::Get, WHO_AM_I, WHO_AM_I.to_owned())
+            .request;
+        match check.await {
+            Ok(authorization) => Ok(Some(authorization.scopes)),
+            Err(error) if error.status() == Some(401) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// `request` with the bearer token.
@@ -557,6 +581,17 @@ impl<'a, T: FromResponse + MaybeSend + 'a> IntoFuture for BearerRequest<'a, T> {
             }
             match self.request.await {
                 Err(error) if error.status() == Some(401) => {
+                    // With all scopes it needs, only the token can be wrong.
+                    let sure = (self.scope.is_some() && client.bearer.scopes.is_some())
+                        || route.ends_with(WHO_AM_I);
+                    if !sure && let Some(scopes) = client.working_scopes().await? {
+                        return Err(match self.scope {
+                            Some(scope) if !scopes.contains(&scope) => {
+                                HttpError::MissingScope { route, scope }
+                            }
+                            _ => error,
+                        });
+                    }
                     if !client.bearer.rejected.swap(true, Ordering::Relaxed) {
                         tracing::warn!(
                             route = %route,

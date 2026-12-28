@@ -463,7 +463,8 @@ impl<'a, T> Request<'a, T> {
     }
 
     /// How long to wait for the rate limit before failing with
-    /// [`HttpError::RateLimited`]; zero never waits. The default depends on
+    /// [`HttpError::RateLimited`]; zero never waits. The waits of all
+    /// attempts count together. The default depends on
     /// the priority ([`Priority::default_max_wait`]); the first response to
     /// an interaction never waits.
     pub fn max_wait(mut self, max_wait: Duration) -> Self {
@@ -584,10 +585,11 @@ impl<'a, T> Request<'a, T> {
     /// server error (`5xx`), when nobody knows whether the first try
     /// arrived.
     ///
-    /// `GET`, `PUT`, `PATCH` and `DELETE` requests are tried again anyway.
-    /// A `POST` usually creates something new each time, so the client does
-    /// not repeat it on its own; set this on one that is safe to repeat,
-    /// such as [`create_message`](crate::client::Api::create_message) with
+    /// `GET`, `PUT` and `DELETE` requests are tried again anyway. A `POST`
+    /// usually creates something new each time, and a `PATCH` may undo what
+    /// somebody changed in between, so the client does not repeat them on
+    /// its own. Set this on one that is safe to repeat, such as an edit of
+    /// one of the bot's own messages, or [`create_message`](crate::client::Api::create_message) with
     /// a [`nonce`](crate::api::CreateMessageRequest::nonce) and
     /// [`enforce_nonce`](crate::api::CreateMessageRequest::enforce_nonce)
     /// (what [`Reply::nonce`](crate::builders::Reply::nonce) sets). On any

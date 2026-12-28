@@ -192,7 +192,7 @@ impl fmt::Debug for Redirect {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Redirect")
             .field("code", &self.code.as_ref().map(|_| "***"))
-            .field("state", &self.state)
+            .field("state", &self.state.as_ref().map(|_| "***"))
             .field("issuer", &self.issuer)
             .field("error", &self.error)
             .field("guild_id", &self.guild_id)

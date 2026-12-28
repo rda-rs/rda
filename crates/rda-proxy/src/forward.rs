@@ -337,6 +337,7 @@ impl Proxy {
             }
         }
         let route = recognize(head).ok_or(Refusal::new(ProxyRefusal::Route))?;
+        let route = route.__at_age(self.clock.wall()).unwrap_or(route);
         // Only configured bot tokens are forwarded.
         let token = header(AUTHORIZATION.as_str())
             .and_then(|value| value.strip_prefix("Bot "))
