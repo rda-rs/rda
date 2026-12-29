@@ -11,7 +11,7 @@ use std::time::Duration;
 use rda::flow::{Flow, FlowBuilder, FlowDef, FlowStatus};
 use rda::interaction::ctx::Ctx;
 use rda::interaction::router::Router;
-use rda::prelude::Embed;
+use rda::prelude::{Embed, Select, SelectOption};
 use rda_base::time::mins;
 use rda_http::route::Method;
 use rda_test::flow::{FlowHarness, PROMPT_MESSAGE};
@@ -557,4 +557,47 @@ async fn the_end_of_a_flow_leaves_nothing_of_the_last_prompt() {
     assert_eq!(message["content"], "Thank you.");
     assert_eq!(message["embeds"], serde_json::json!([]));
     assert_eq!(message["components"], serde_json::json!([]));
+}
+
+/// Asks for the order it was started with.
+fn repeat_order() -> FlowDef {
+    FlowBuilder::new("repeat_order", 1).run(async |flow: Flow| {
+        let (dish, count): (String, u32) = flow.input()?;
+        let answer = flow
+            .ask("extras", |ui| {
+                ui.content(format!("{count}x {dish}. Any extras?"));
+                ui.select("extras", |id| {
+                    let extras = [("Ice", "1"), ("Straw", "2"), ("Lemon", "3")];
+                    let extras = extras.map(|(label, value)| SelectOption::new(label, value));
+                    Select::string(id).options(extras).max(3)
+                });
+            })
+            .await?;
+        let extras: Vec<u8> = answer.values_as()?;
+        let wrong = answer.values_as::<bool>().is_err();
+        flow.finish(format!("{count}x {dish} with {extras:?}, {wrong}"))
+            .await
+    })
+}
+
+/// Orders again
+#[rda::command(defer = off)]
+async fn order_again(ctx: Ctx) -> rda::Result {
+    ctx.start_flow_with(&repeat_order(), &("Tea", 2)).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flow_keeps_its_input_and_reads_the_chosen_values() {
+    let mut harness =
+        FlowHarness::new(|router: Router| router.flows(repeat_order()).register(order_again));
+    let started = harness.start("order_again").send().await;
+    let reply = started.reply().unwrap();
+    assert_eq!(reply.content(), Some("2x Tea. Any extras?"));
+    // The input comes from the store, not from the process that started it.
+    harness.restart();
+    let done = harness.select(&started, "extras", &["1", "3"]).send().await;
+    assert_eq!(
+        done.reply().unwrap().content(),
+        Some("2x Tea with [1, 3], true")
+    );
 }

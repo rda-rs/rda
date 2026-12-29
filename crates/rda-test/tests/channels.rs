@@ -1094,3 +1094,32 @@ async fn a_post_keeps_its_other_tags_and_flags() {
     assert_eq!(body(&edits[2]), json!({"applied_tags": ["8", "9"]}));
     assert_eq!(discord.calls_to(Method::Get, CHANNEL).len(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn voice_and_forum_settings_are_changed_and_reset() {
+    use rda::model::channel::VideoQualityMode;
+
+    let discord = MockDiscord::new();
+    discord.respond_always(
+        Method::Patch,
+        CHANNEL,
+        MockResponse::json(200, text_channel_json()),
+    );
+    let http = client(&discord);
+    let channel = ChannelId::new(40).unwrap();
+    channel
+        .edit(&http)
+        .video_quality(VideoQualityMode::Full)
+        .rtc_region("rotterdam")
+        .automatic_rtc_region()
+        .default_reaction("👍")
+        .clear_default_reaction()
+        .await
+        .unwrap();
+    // discord: developers/resources/channel.mdx, "Modify Channel": null is
+    // the automatic region, and no reaction.
+    assert_eq!(
+        body(&discord.calls_to(Method::Patch, CHANNEL)[0]),
+        json!({"video_quality_mode": 2, "rtc_region": null, "default_reaction_emoji": null})
+    );
+}

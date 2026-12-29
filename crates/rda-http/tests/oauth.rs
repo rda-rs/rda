@@ -897,3 +897,38 @@ async fn a_login_on_another_device_can_fail() {
     assert!((298..=302).contains(&took), "{took}");
     assert!(seen.len() >= 55, "{}", seen.len());
 }
+
+#[tokio::test(start_paused = true)]
+async fn stored_scopes_are_checked_like_granted_ones() {
+    let script = Script::new([]);
+    let user = OAuthHttp::with_http(&bot(&script), &AccessToken::new("user-access"));
+    let limited = user.with_scopes(ScopeSet::parse("identify"));
+    let error = limited.list_my_guilds().await.unwrap_err();
+    assert!(
+        matches!(&error, HttpError::MissingScope { scope, .. } if *scope == OAuth2Scope::Guilds),
+        "{error}"
+    );
+    assert!(script.seen().is_empty());
+    assert!(user.scopes().is_none(), "the first client stays as it was");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_authorization_url_takes_what_the_client_knows() {
+    let http = bot(&Script::new([]));
+    let public = OAuth::new(&http, app());
+    assert!(!public.has_client_secret());
+    let oauth = public
+        .client_secret(ClientSecret::new("client-secret"))
+        .redirect_uri("https://example.com/callback");
+    assert!(oauth.has_client_secret());
+    let link = oauth.authorization_url().scopes([OAuth2Scope::Identify]);
+    assert!(link.has_scope(&OAuth2Scope::Identify));
+    assert!(!link.has_scope(&OAuth2Scope::Guilds));
+    let link = link.build().unwrap();
+    assert!(
+        link.contains("redirect_uri=https%3A%2F%2Fexample.com%2Fcallback")
+            && link.contains(&format!("client_id={APP}"))
+            && !link.contains("client-secret"),
+        "{link}"
+    );
+}

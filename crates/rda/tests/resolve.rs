@@ -269,3 +269,33 @@ async fn threads_emojis_stickers_and_voice_states_resolve_in_handlers() {
     assert_eq!(discord.calls_to(Method::Get, STICKER).len(), 1);
     assert_eq!(discord.calls_to(Method::Get, VOICE_STATE).len(), 1);
 }
+
+/// Looks for a cached thread, a cached channel and one that is gone
+#[rda::command]
+async fn find(ctx: Ctx, resolver: Resolver) -> rda::Result {
+    let any_channel = |id| resolver.find_any_channel(ChannelId::new(id).unwrap());
+    let thread = any_channel(THREAD).await?.expect("the thread is cached");
+    let channel = any_channel(TEXT).await?.expect("the channel is cached");
+    let gone = any_channel(77).await?;
+    ctx.reply(format!(
+        "{:?} {:?} {}",
+        thread.as_thread().map(|thread| thread.name.to_string()),
+        channel.as_thread().map(|thread| thread.name.to_string()),
+        gone.is_none()
+    ))
+    .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_that_is_gone_is_nothing_and_not_an_error() {
+    let bot = rda_test::bot::TestBot::new(|router: Router| router.state(cache()).register(find));
+    // discord: topics/opcodes-and-status-codes, code 10003.
+    bot.discord().respond(
+        Method::Get,
+        "/channels/{channel_id}",
+        MockResponse::json(404, r#"{"message":"Unknown Channel","code":10003}"#),
+    );
+    let answer = bot.slash("find").send().await;
+    answer.assert_replied_with(r#"Some("a thread") None true"#);
+}

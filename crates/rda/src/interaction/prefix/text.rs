@@ -230,6 +230,7 @@ mod tests {
             (block.code(), block.language()),
             ("fn main() {}", Some("rust"))
         );
+        assert_eq!(block.into_code(), "fn main() {}");
         assert!(CodeBlock::from_arg("plain").is_err());
         let option = CodeBlock::from_value(Some(&text("1 + 2"))).unwrap();
         assert_eq!((option.code(), option.language()), ("1 + 2", None));
@@ -244,6 +245,8 @@ mod tests {
         let all: Vec<_> = pairs.iter().collect();
         assert_eq!(all, [("a", "x y"), ("b", "3")]);
         assert!(pairs.contains("a") && !pairs.contains("c"));
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs.into_map()["a"], "x y");
         assert!(KeyValueArgs::parse("").unwrap().is_empty());
         assert!(matches!(
             KeyValueArgs::parse("a=1 oops"),

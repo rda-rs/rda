@@ -848,3 +848,69 @@ async fn overwrites_followers_and_voice_statuses_reach_their_endpoints() {
     assert_eq!(body(&calls[3]), json!({"status": null}));
     assert_eq!(calls.len(), 4);
 }
+
+#[tokio::test]
+async fn every_other_guild_setting_reaches_its_own_field() {
+    use rda::model::guild::UserNotificationSettings;
+
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let guild = GuildId::new(9).unwrap();
+    let channel = |id| ChannelId::new(id).unwrap();
+
+    // The mock has no answers: only the requests matter here.
+    let _ = guild
+        .edit(&http)
+        .afk_channel(channel(11))
+        .rules_channel(channel(12))
+        .updates_channel(channel(13))
+        .alerts_channel(channel(14))
+        .default_notifications(UserNotificationSettings::OnlyMentions)
+        .boost_progress_bar(true)
+        .await;
+    // Taking something away wins over an image set before.
+    let _ = guild
+        .edit(&http)
+        .splash(PNG)
+        .clear_splash()
+        .discovery_splash(PNG)
+        .clear_discovery_splash()
+        .clear_system_channel()
+        .clear_alerts_channel()
+        .await;
+    let calls = discord.calls();
+    assert_eq!(
+        body(&calls[0]),
+        json!({
+            "afk_channel_id": "11", "rules_channel_id": "12", "public_updates_channel_id": "13",
+            "safety_alerts_channel_id": "14", "default_message_notifications": 1,
+            "premium_progress_bar_enabled": true
+        })
+    );
+    assert_eq!(
+        body(&calls[1]),
+        json!({
+            "splash": null, "discovery_splash": null, "system_channel_id": null,
+            "safety_alerts_channel_id": null
+        })
+    );
+}
+
+#[tokio::test]
+async fn the_application_links_its_pages_and_loses_its_cover() {
+    let discord = MockDiscord::new();
+    let http = client(&discord);
+    let _ = rda::ext::edit_application(&http)
+        .cover_image(PNG)
+        .clear_cover_image()
+        .custom_install_url("https://example.com/add")
+        .role_connections_url("https://example.com/link")
+        .await;
+    assert_eq!(
+        body(&discord.calls()[0]),
+        json!({
+            "cover_image": null, "custom_install_url": "https://example.com/add",
+            "role_connections_verification_url": "https://example.com/link"
+        })
+    );
+}

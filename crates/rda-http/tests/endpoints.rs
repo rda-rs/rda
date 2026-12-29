@@ -772,3 +772,134 @@ fn a_shared_theme_writes_its_colors_without_the_hash() {
     let sent = serde_json::to_value(&theme).unwrap();
     assert_eq!(sent["colors"], serde_json::json!(["5865F2", "0000FF"]));
 }
+
+const HELLO: &str = r#"{"id": "5", "channel_id": "10", "type": 0, "content": "Hello", "tts": false,
+    "author": {"id": "3", "username": "nelly", "discriminator": "0", "global_name": null, "avatar": null},
+    "timestamp": "2026-01-01T00:00:00+00:00", "edited_timestamp": null, "mention_everyone": false,
+    "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "components": [],
+    "pinned": false, "flags": 0}"#;
+
+#[tokio::test(start_paused = true)]
+async fn messages_of_an_interaction_are_reached_with_its_token() {
+    use rda_http::api::UpdateWebhookMessageRequest;
+
+    // discord: developers/interactions/receiving-and-responding.mdx,
+    // "Followup Messages".
+    let (http, transport) = client(200, HELLO);
+    let app = ApplicationId::new(10).unwrap();
+    let followup = MessageId::new(5).unwrap();
+    let edit = || UpdateWebhookMessageRequest::new().content("Bye");
+    let api = || http.api();
+    let read = api().get_original_interaction_response(app, "tok").await;
+    assert_eq!(&*read.unwrap().content, "Hello");
+    api()
+        .update_original_interaction_response(app, "tok", edit())
+        .await
+        .unwrap();
+    api()
+        .get_followup_message(app, "tok", followup)
+        .await
+        .unwrap();
+    api()
+        .update_followup_message(app, "tok", followup, edit())
+        .await
+        .unwrap();
+    let seen = transport.seen.lock().unwrap();
+    let base = "https://discord.test/api/v10/webhooks/10/tok/messages";
+    let sent: Vec<_> = seen
+        .iter()
+        .map(|(method, uri, _)| (&**method, &**uri))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            ("GET", &*format!("{base}/@original")),
+            ("PATCH", &*format!("{base}/@original")),
+            ("GET", &*format!("{base}/5")),
+            ("PATCH", &*format!("{base}/5")),
+        ]
+    );
+    assert!(seen[0].2.is_empty());
+    assert_eq!(seen[1].2.as_ref(), br#"{"content":"Bye"}"#);
+    assert_eq!(seen[3].2.as_ref(), br#"{"content":"Bye"}"#);
+}
+
+#[test]
+fn a_test_entitlement_names_its_kind_of_owner() {
+    use rda_http::api::CreateEntitlementRequest;
+
+    // discord: developers/resources/entitlement.mdx, "Create Test
+    // Entitlement": `owner_type` 1 is a guild, 2 a user.
+    let sku = SkuId::new(7).unwrap();
+    let server = CreateEntitlementRequest::for_guild(GuildId::new(10).unwrap(), sku);
+    assert_eq!(
+        serde_json::to_value(&server).unwrap(),
+        serde_json::json!({"sku_id": "7", "owner_id": "10", "owner_type": 1})
+    );
+    let user = CreateEntitlementRequest::for_user(UserId::new(3).unwrap(), sku);
+    assert_eq!(
+        serde_json::to_value(&user).unwrap(),
+        serde_json::json!({"sku_id": "7", "owner_id": "3", "owner_type": 2})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn archived_private_threads_have_a_list_of_their_own() {
+    let (http, transport) = client(200, r#"{"threads": [], "members": [], "has_more": false}"#);
+    let channel = ChannelId::new(10).unwrap();
+    assert!(
+        http.private_archived_threads(channel)
+            .next()
+            .await
+            .is_none()
+    );
+    assert!(http.public_archived_threads(channel).next().await.is_none());
+    let seen = transport.seen.lock().unwrap();
+    let base = "https://discord.test/api/v10/channels/10/threads/archived";
+    assert!(
+        seen[0].1.starts_with(&format!("{base}/private")),
+        "{}",
+        seen[0].1
+    );
+    assert!(
+        seen[1].1.starts_with(&format!("{base}/public")),
+        "{}",
+        seen[1].1
+    );
+}
+
+#[test]
+fn a_moved_channel_tells_where_it_goes() {
+    use rda_http::positions::ChannelPosition;
+
+    let (channel, category) = (ChannelId::new(20).unwrap(), ChannelId::new(30).unwrap());
+    let entry = ChannelPosition::new(channel);
+    assert_eq!(entry.new_parent(), None);
+    assert_eq!(entry.parent(None).new_parent(), Some(None));
+    let moved = entry.parent(Some(category)).lock_permissions_if(false);
+    assert_eq!(moved.new_parent(), Some(Some(category)));
+    assert_eq!(
+        serde_json::to_value(moved).unwrap(),
+        serde_json::json!({"id": "20", "lock_permissions": false, "parent_id": "30"})
+    );
+}
+
+#[test]
+fn only_the_first_answer_to_an_interaction_never_waits() {
+    use std::time::Duration;
+
+    use rda_http::client::Priority;
+    use rda_http::route::{Method, Route};
+
+    let wait = |method, path| {
+        let route = Route::recognize(method, path).unwrap();
+        Priority::of(&route).default_max_wait_on(&route)
+    };
+    let token = "aW50ZXJhY3Rpb24";
+    let callback = format!("/interactions/5/{token}/callback");
+    assert_eq!(wait(Method::Post, &callback), Duration::ZERO);
+    let follow_up = format!("/webhooks/5/{token}");
+    assert_eq!(wait(Method::Post, &follow_up), Duration::from_secs(10));
+    assert_eq!(wait(Method::Get, "/channels/5"), Duration::from_secs(10));
+    assert_eq!(Priority::Bulk.default_max_wait(), Duration::from_secs(60));
+}

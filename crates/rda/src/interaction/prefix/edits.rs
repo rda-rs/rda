@@ -330,6 +330,18 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_can_be_read_back() {
+        let tracking = EditTracking::default();
+        assert_eq!(tracking.window(), Duration::from_secs(300));
+        assert_eq!(tracking.max_tracked(), 1000);
+        assert!(!tracking.deletes_answers());
+        let tracking = tracking.capacity(0).track_deletion();
+        assert_eq!(tracking.max_tracked(), 1, "at least one");
+        assert!(tracking.deletes_answers());
+        assert!(!tracking.track_deletion_if(false).deletes_answers());
+    }
+
+    #[test]
     fn only_changed_text_within_the_window_reruns() {
         let tracker = Tracker::new(EditTracking::new(Duration::from_secs(60)));
         tracker.track(id(1), "!roll 6", at(0));

@@ -613,7 +613,9 @@ async fn event_handlers_follow_the_plugins_switch() {
 
     // Off for the whole bot, whatever the server chose.
     let toggles = PluginToggles::new(&store);
+    assert!(toggles.is_on_everywhere("leveling").await.unwrap());
     toggles.set_everywhere("leveling", false).await.unwrap();
+    assert!(!toggles.is_on_everywhere("leveling").await.unwrap());
     bot.say(GUILD, 10, 7, "hi").await;
     assert_eq!(take(), ["on"]);
     assert!(
@@ -623,6 +625,7 @@ async fn event_handlers_follow_the_plugins_switch() {
             .unwrap()
     );
     toggles.set_everywhere("leveling", true).await.unwrap();
+    assert!(toggles.is_on_everywhere("leveling").await.unwrap());
     bot.say(GUILD, 10, 7, "hi").await;
     assert_eq!(take(), ["nested", "on", "on_enabled"]);
 }

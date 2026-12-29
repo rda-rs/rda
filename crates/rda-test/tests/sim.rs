@@ -544,3 +544,23 @@ mod gateway {
         );
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_request_after_the_shutdown_is_a_failure() {
+    let sim = Sim::new(3);
+    sim.discord().respond_always(
+        Method::Get,
+        "/channels/{channel_id}",
+        MockResponse::json(200, CHANNEL),
+    );
+    sim.transport().send(raw_request()).await.unwrap();
+    sim.shutdown_complete();
+    assert_eq!(sim.check_all(), Ok(()));
+    sim.transport().send(raw_request()).await.unwrap();
+    let trace = sim.trace();
+    let failure = trace.check_no_requests_after_shutdown().unwrap_err();
+    assert!(
+        failure.to_string().contains("after the shutdown"),
+        "{failure}"
+    );
+}

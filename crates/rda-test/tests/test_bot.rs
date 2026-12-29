@@ -306,3 +306,28 @@ async fn an_interaction_can_come_from_anywhere() {
         .await
         .assert_replied_with(r#"- - - "5" - {"1":"8"} - -"#);
 }
+
+async fn quiz(interaction: IncomingInteraction) -> Result {
+    let reply = |text: &str| Reply::new().content(text);
+    interaction.responder.reply(reply("Quiz")).await?;
+    interaction.responder.followup(reply("One")).await?;
+    interaction.responder.followup(reply("Two")).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn followups_get_ids_of_their_own_when_asked_for() {
+    let ids = async |bot: TestBot| {
+        let out = bot.slash("quiz").send().await;
+        let sent = out.replies().filter_map(|reply| reply.sent());
+        let ids: Vec<_> = sent.filter_map(|message| message.id).collect();
+        assert_eq!(ids.len(), 3, "{out:?}");
+        ids
+    };
+    let bot = || TestBot::new(|router| router.command("quiz", quiz));
+    let same = ids(bot()).await;
+    assert!(same.iter().all(|id| id.get() == 900), "{same:?}");
+    let own = ids(bot().own_message_ids()).await;
+    assert_eq!(own[0].get(), 900, "the first answer keeps it");
+    assert!(own[1] != own[2] && own[1].get() != 900, "{own:?}");
+}

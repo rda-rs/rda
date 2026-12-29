@@ -309,3 +309,25 @@ async fn a_request_may_bring_its_own_timeout() {
     assert_eq!(error.kind(), TransportErrorKind::Timeout);
     drop(listener);
 }
+
+#[test]
+fn an_upload_gets_more_time_than_other_requests() {
+    use std::time::Duration;
+
+    use rda_http::transport::{DEFAULT_UPLOAD_TIMEOUT, RequestTimeout};
+
+    let default = Duration::from_secs(1);
+    let over = |kind: &str, length| RequestTimeout::for_body(kind, length).over(default);
+    assert_eq!(over("application/json", 100), default);
+    assert_eq!(over("application/json", 256 * 1024), DEFAULT_UPLOAD_TIMEOUT);
+    assert_eq!(
+        over("multipart/form-data; boundary=x", 1),
+        DEFAULT_UPLOAD_TIMEOUT
+    );
+
+    // The time a server holds the request comes on top, each time.
+    let wait = Duration::from_secs(5);
+    let held = RequestTimeout::for_body("application/json", 1).plus_wait(wait);
+    assert_eq!(held.over(default), default + wait);
+    assert_eq!(held.plus_wait(wait).over(default), default + 2 * wait);
+}

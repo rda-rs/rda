@@ -166,3 +166,25 @@ fn plain_text_still_works_in_bail() {
     assert!(typed.is_user());
     assert_eq!(typed.user_message(), Some("queue-full"));
 }
+
+#[test]
+fn a_folder_of_translations_is_read_at_start_up() {
+    use rda::i18n::I18nError;
+
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/locales");
+    let read = Locales::from_dir(folder, "en-US").unwrap();
+    let hello = |locale: &str| read.message(Some(&locale.into()), "hello", &[]);
+    assert_eq!(hello("en-US"), "Hello!");
+    assert_eq!(
+        hello("de"),
+        "Hello!",
+        "what German lacks is said in English"
+    );
+
+    // The parent folder has test files next to a folder that is no locale.
+    let wrong = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+    let error = Locales::from_dir(wrong, "en-US").unwrap_err();
+    assert!(matches!(error, I18nError::UnknownLocale(_)), "{error}");
+    let missing = Locales::from_dir("no-such-folder", "en-US").unwrap_err();
+    assert!(matches!(missing, I18nError::Io { .. }), "{missing}");
+}

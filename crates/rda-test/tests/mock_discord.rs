@@ -190,3 +190,47 @@ async fn requests_read_as_routes_and_typed_messages() {
     assert_eq!(&message.files[0].1[..], b"all good");
     assert_eq!(discord.calls()[0].json()["content"], "Report");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_global_limit_holds_back_requests_to_other_routes() {
+    let discord = MockDiscord::new();
+    let template = "/channels/{channel_id}/messages";
+    discord.respond(
+        Method::Post,
+        template,
+        MockResponse::globally_rate_limited(Duration::from_secs(5)),
+    );
+    discord.respond_always(Method::Post, template, MockResponse::json(200, MESSAGE));
+    discord.respond_always(Method::Get, "/users/@me", MockResponse::json(200, "{}"));
+    let http = client(&discord);
+    let started = http.clock().mono();
+    let send = http
+        .api()
+        .create_message(channel(), CreateMessageRequest::new().content("hi"));
+    // The answer to the second request has no user in it; only when it was
+    // sent matters here.
+    let (sent, _) = tokio::join!(send, async {
+        discord.wait_for_calls(1).await;
+        http.api().get_my_user().await
+    });
+    sent.unwrap();
+    assert_eq!(discord.calls_to(Method::Get, "/users/@me").len(), 1);
+    let waited = http.clock().mono().saturating_duration_since(started);
+    assert!(waited >= Duration::from_secs(5), "{waited:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_is_downloaded_by_its_link_and_others_are_gone() {
+    let discord = MockDiscord::new();
+    let url = "https://cdn.discordapp.com/attachments/1/2/names.txt";
+    discord.respond_file(url, "Ada");
+    discord.respond_file(url, "Grace");
+    let http = client(&discord);
+    let signed = format!("{url}?ex=1&is=2&hm=3");
+    assert_eq!(
+        http.download(&signed, 1024).await.unwrap().as_ref(),
+        b"Grace"
+    );
+    let gone = http.download(&url.replace("names", "others"), 1024).await;
+    assert!(gone.is_err());
+}

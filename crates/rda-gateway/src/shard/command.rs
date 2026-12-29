@@ -770,6 +770,17 @@ mod tests {
     }
 
     #[test]
+    fn a_member_request_tells_what_it_asks_for() {
+        let request = MemberRequest::query(guild(), "ann", 10);
+        assert!(!request.wants_presences() && request.nonce_value().is_none());
+        let request = request.nonce("lookup-1").presences_if(true);
+        assert!(request.wants_presences());
+        assert_eq!(request.nonce_value(), Some("lookup-1"));
+        assert_eq!(request.guild_id(), guild());
+        assert!(!request.presences_if(false).wants_presences());
+    }
+
+    #[test]
     fn voice_states_join_and_leave() {
         let join = VoiceStateRequest::join(guild(), ChannelId::new(9).unwrap())
             .self_deaf(true)

@@ -128,3 +128,17 @@ async fn without_strict_checks_the_message_is_sent() {
         .unwrap();
     assert_eq!(discord.calls_to(Method::Post, MESSAGES).len(), 1);
 }
+
+#[tokio::test]
+async fn a_message_can_be_checked_as_a_client_would() {
+    let discord = MockDiscord::new();
+    let (strict, lenient) = (client(&discord, true), client(&discord, false));
+    let new = Reply::new().content("Sign-ups").file(chart());
+    let error = new.validate_for(&strict).unwrap_err();
+    assert_eq!(error.path, "attachments[0]");
+    assert!(new.validate_for(&lenient).is_ok());
+    // An edit of the text says nothing about the images that are there.
+    let edit = Reply::new().content("Sign-ups in May");
+    assert!(edit.validate_edit_for(&strict).is_ok());
+    assert!(new.validate_edit_for(&strict).is_err());
+}

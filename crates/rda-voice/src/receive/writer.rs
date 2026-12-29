@@ -689,6 +689,23 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_has_the_serial_number_it_was_given() {
+        let mut writer = OggOpusWriter::with_serial(Vec::new(), 0x0102_0304).unwrap();
+        writer.write_frame(&frame(1, 7, 0, Some(b"one"))).unwrap();
+        let file = writer.finish().unwrap();
+        // Bytes 14 to 17 of every page (RFC 3533, section 6).
+        let starts = file.windows(4).enumerate();
+        let pages: Vec<usize> = starts
+            .filter(|(_, window)| window == b"OggS")
+            .map(|(at, _)| at)
+            .collect();
+        assert!(pages.len() >= 3, "{pages:?}");
+        for at in pages {
+            assert_eq!(file[at + 14..at + 18], [4, 3, 2, 1]);
+        }
+    }
+
+    #[test]
     fn a_pause_is_filled_only_as_far_as_time_has_passed() {
         let mut writer = OggOpusWriter::new(Vec::new()).unwrap();
         let mut timestamp = 0;

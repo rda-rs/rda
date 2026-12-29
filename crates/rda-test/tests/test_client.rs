@@ -250,6 +250,25 @@ async fn registered_commands_have_ids() {
     assert!(text.starts_with("</ban:"), "{text}");
 }
 
+/// Shows the settings
+#[command(name = "show")]
+async fn settings_show(ctx: Ctx) -> Result {
+    ctx.reply(ctx.mention_subcommand(settings, "show")?).await?;
+    Ok(())
+}
+
+/// Settings of the server
+#[rda::group(subcommands(settings_show))]
+struct settings;
+
+#[rda::test]
+async fn a_subcommand_is_mentioned_by_its_path() {
+    let bot = TestClient::start(|client| client.commands(settings)).await;
+    let out = bot.subcommand("settings", &["show"]).send().await;
+    let text = out.reply().unwrap().content().unwrap().to_owned();
+    assert!(text.starts_with("</settings show:"), "{text}");
+}
+
 /// Reads its own answers
 #[command]
 async fn reads(ctx: Ctx) -> Result {
@@ -605,4 +624,27 @@ fn a_bot_runs_on_a_stack_of_one_mebibyte() {
     };
     let thread = std::thread::Builder::new().stack_size(1024 * 1024);
     thread.spawn(bot).unwrap().join().unwrap();
+}
+
+#[rda::test]
+async fn what_the_bot_sends_over_the_gateway_is_kept() {
+    let bot = TestClient::start(|client| {
+        client.on(async |_: MessageCreate, ctx: EventCtx| {
+            ctx.set_presence(rda::client::BotPresence::idle().competing("the finals"))
+                .await
+        })
+    })
+    .await;
+    assert_eq!(bot.gateway_requests(), Vec::<Value>::new());
+    bot.say(100, LOG, 7, "hi").await;
+    bot.idle().await;
+    let sent = bot.gateway_requests();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["op"], 3);
+    // discord: events/gateway-events.mdx, "Activity Types": 5 is competing.
+    assert_eq!(
+        sent[0]["d"]["activities"],
+        json!([{"name": "the finals", "type": 5}])
+    );
+    bot.stop().await;
 }

@@ -589,3 +589,65 @@ async fn an_expired_view_of_components_alone_is_grayed_out() {
     let _ = stop.send(());
     worker.await.unwrap();
 }
+
+/// Posts two tallies: one for everyone, sent by hand, and one of the user.
+#[rda::command]
+async fn post_tallies(ctx: Ctx) -> rda::Result {
+    let votes = Tally { count: 3 };
+    let views = ctx.persistent_views()?;
+    let channel = ChannelId::new(10).unwrap();
+    let sent = channel
+        .send(&ctx, views.render(&votes, None).await?)
+        .await?;
+    views.expire_later(&votes, channel, sent.id).await;
+    ctx.reply(ctx.open_persistent_view(&votes).await?).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_sent_by_hand_expires_like_the_others() {
+    use rda::interaction::persistent::PersistentViewExpiry;
+    use rda::jobs::Jobs;
+    use rda_base::time::Clock;
+
+    let setup = Setup::new();
+    let jobs = Jobs::new(setup.store.clone()).register(PersistentViewExpiry);
+    let (signer, store, for_router) = (setup.signer('A'), setup.store.clone(), jobs.clone());
+    let bot = TestBot::new(move |router: Router| {
+        router
+            .state(signer)
+            .state(store)
+            .state(for_router)
+            .view::<Tally>()
+            .register(post_tallies)
+    });
+    bot.discord().respond_always(
+        Method::Post,
+        "/channels/{channel_id}/messages",
+        MockResponse::json(200, EDITED),
+    );
+    bot.discord()
+        .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(jobs.worker(bot.http().clone()).run(async move {
+        let _ = stopped.await;
+    }));
+
+    // The answer belongs to the user who asked for it.
+    let answered = bot.slash("post_tallies").send().await;
+    let other = bot.click(&button(&answered), MESSAGE).user(7).send().await;
+    assert!(other.reply().unwrap().ephemeral());
+
+    setup.clock.sleep(Duration::from_secs(9 * 60)).await;
+    assert!(bot.discord().calls_to(Method::Patch, EDIT).is_empty());
+    setup.clock.sleep(Duration::from_secs(2 * 60)).await;
+    let edits = bot.discord().calls_to(Method::Patch, EDIT);
+    assert_eq!(edits.len(), 1, "only the message that was named");
+    assert!(
+        edits[0]
+            .path_and_query
+            .ends_with("/channels/10/messages/900")
+    );
+    let _ = stop.send(());
+    worker.await.unwrap();
+}

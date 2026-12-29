@@ -592,13 +592,23 @@ async fn waits_skip_the_bots_own_messages_but_its_polls_end() {
                     Ok(())
                 }
             })
-            .on(move |ended: PollEnded| {
-                let _ = polls.send(format!("poll: {}", ended.question));
-                async { Ok(()) }
+            .on(move |ended: PollEnded, ctx: EventCtx| {
+                let polls = polls.clone();
+                async move {
+                    assert_eq!(ctx.bot_user_id().map(|id| id.get()), Some(1));
+                    let poll = ended.fetch_poll(&ctx).await?;
+                    let _ = polls.send(format!("poll {}: {}", poll.id, ended.question));
+                    Ok(())
+                }
             })
     });
     let mut polls = client.events::<PollEnded>();
-    let (mut connection, running, stop, _gateway, _discord) = connected(&client).await;
+    let (mut connection, running, stop, _gateway, discord) = connected(&client).await;
+    discord.respond(
+        Method::Get,
+        "/channels/{channel_id}/messages/{message_id}",
+        MockResponse::json(200, message(50, 1, "").to_string()),
+    );
     connection
         .dispatch("MESSAGE_CREATE", &message(100, 40, "start"))
         .await
@@ -622,7 +632,7 @@ async fn waits_skip_the_bots_own_messages_but_its_polls_end() {
             {"name": "victor_answer_votes", "value": "3", "inline": false},
             {"name": "total_votes", "value": "6", "inline": false}]}]}"#;
     connection.dispatch("MESSAGE_CREATE", result).await.unwrap();
-    assert_eq!(next(&mut told).await, "poll: Lunch?");
+    assert_eq!(next(&mut told).await, "poll 50: Lunch?");
     let streamed = timeout(LIMIT, polls.next()).await.unwrap().unwrap();
     assert_eq!(streamed.question, "Lunch?");
     connection

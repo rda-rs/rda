@@ -103,7 +103,7 @@ impl AccessibilityProblem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AccessibilityIssue {
-    /// Where, such as `files[0]` or `components[1].components[0]`.
+    /// Where, such as `attachments[0]` or `components[1].components[0]`.
     pub path: String,
     /// What is wrong.
     pub problem: AccessibilityProblem,

@@ -198,6 +198,7 @@ mod tests {
         assert_eq!(ended.poll_message_id.get(), 50);
         assert_eq!(ended.result_message_id.get(), 60);
         assert_eq!(ended.guild_id.map(|id| id.get()), Some(5));
+        assert_eq!(ended.poll_link(), "https://discord.com/channels/5/20/50");
         assert_eq!(ended.question, "Lunch?");
         assert_eq!((ended.total_votes, ended.winning_votes), (7, 4));
         let winner = ended.winner.unwrap();

@@ -103,3 +103,25 @@ async fn values_out_of_range_are_refused_before_sending() {
     }
     assert!(discord.calls().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_search_can_rank_and_include_age_restricted_channels() {
+    let discord = MockDiscord::new();
+    discord.respond(Method::Get, SEARCH, MockResponse::json(200, FOUND));
+    let (http, _clock) = client(&discord);
+    GuildId::new(9)
+        .unwrap()
+        .search_messages(&http)
+        .content("hello")
+        .oldest_first()
+        .most_relevant_first()
+        .include_age_restricted()
+        .await
+        .unwrap();
+    let path = &discord.calls_to(Method::Get, SEARCH)[0].path_and_query;
+    assert!(
+        path.contains("sort_by=relevance&sort_order=desc"),
+        "the later order wins: {path}"
+    );
+    assert!(path.contains("include_nsfw=true"), "{path}");
+}

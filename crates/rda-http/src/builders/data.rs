@@ -210,6 +210,14 @@ mod tests {
     }
 
     #[test]
+    fn a_data_uri_is_kept_as_it_is() {
+        let uri = "data:image/png;base64,iVBORw0KGgphYg==";
+        assert_eq!(ImageData::from_data_uri(uri).as_data_uri(), uri);
+        let sound = "data:audio/ogg;base64,T2dnUw==";
+        assert_eq!(SoundData::from_data_uri(sound).as_data_uri(), sound);
+    }
+
+    #[test]
     fn debug_does_not_print_the_file() {
         let image = ImageData::new(b"GIF89a!").unwrap();
         assert_eq!(
