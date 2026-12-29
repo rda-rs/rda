@@ -8,20 +8,8 @@
 //! ```
 
 use rda::helpers::moderation::check_target;
-use rda::model::format::{escape_markdown, escape_mentions};
+use rda::model::format::safe;
 use rda::prelude::*;
-
-/// Someone's name as plain text: people choose it themselves, and in a
-/// message of the bot it could look like a link or a mention.
-fn plain(name: &str) -> String {
-    escape_mentions(&escape_markdown(name))
-}
-
-/// The audit log reason: who did it, and why.
-fn audit_reason(ctx: &Ctx, reason: Option<&str>) -> String {
-    let reason = reason.unwrap_or("No reason given");
-    format!("{} ({}): {reason}", ctx.user().username, ctx.user_id())
-}
 
 /// Bans someone, also after they left the server
 #[command(guild_only, permissions = BAN_MEMBERS)]
@@ -36,7 +24,8 @@ async fn ban(
     if let Some(member) = &user.member {
         check_target(&ctx, member, ModerationAction::Ban).await?;
     }
-    let question = format!("Ban {}?", plain(user.display_name()));
+    // Members choose their names, which could hold a link or a mention.
+    let question = format!("Ban {}?", safe(user.display_name()));
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
         return Ok(());
@@ -45,9 +34,9 @@ async fn ban(
     ctx.guild_id()?
         .ban(&ctx, user.id())
         .delete_messages(delete)
-        .reason(audit_reason(&ctx, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
-    ctx.followup(format!("Banned {}.", plain(user.display_name())))
+    ctx.followup(format!("Banned {}.", safe(user.display_name())))
         .await?;
     Ok(())
 }
@@ -60,16 +49,16 @@ async fn kick(
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
     check_target(&ctx, &member, ModerationAction::Kick).await?;
-    let question = format!("Kick {}?", plain(member.display_name()));
+    let question = format!("Kick {}?", safe(member.display_name()));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
         .kick(&ctx, member.id())
-        .reason(audit_reason(&ctx, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
-    ctx.followup(format!("Kicked {}.", plain(member.display_name())))
+    ctx.followup(format!("Kicked {}.", safe(member.display_name())))
         .await?;
     Ok(())
 }
@@ -90,18 +79,18 @@ async fn timeout(
     check_target(&ctx, &member, ModerationAction::Timeout).await?;
     // Shown as "in 2 hours", in each reader's language and kept current.
     let ends = (ctx.now() + duration).relative();
-    let question = format!("Time out {}? It ends {ends}.", plain(member.display_name()));
+    let question = format!("Time out {}? It ends {ends}.", safe(member.display_name()));
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
         .timeout(&ctx, member.id(), duration)
-        .reason(audit_reason(&ctx, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
     ctx.followup(format!(
         "Timed out {}; it ends {ends}.",
-        plain(member.display_name())
+        safe(member.display_name())
     ))
     .await?;
     Ok(())

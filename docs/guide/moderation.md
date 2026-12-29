@@ -19,6 +19,10 @@ guild.set_my_nickname(&ctx, Some("Helper")).await?;   // the bot's own
 let outcome = guild.bulk_ban(&ctx, users).reason("Raid").await?; // ok / failed
 ```
 
+The audit log names your bot, not the moderator who used the command. In a
+command, `.reason(ctx.audit_reason(Some("Spam")))` writes both:
+`alex (80351110224678912): Spam`.
+
 `guild.fetch_ban(&ctx, user)` tells whether one user is banned and why, and
 `guild.bans(&ctx)` goes through all of them:
 

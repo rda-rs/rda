@@ -7,27 +7,8 @@
 //! audit log.
 
 use rda::helpers::moderation::check_target;
-use rda::model::format::{TimestampStyle, escape_markdown, escape_mentions};
+use rda::model::format::{TimestampStyle, safe};
 use rda::prelude::*;
-
-/// Discord keeps audit log reasons of up to 512 characters.
-// discord: developers/resources/audit-log.mdx, "Audit Log Entry Object".
-const REASON_MAX: usize = 512;
-
-/// Someone's name as plain text: people choose it themselves, and in a
-/// message of the bot it could look like a link or a mention.
-fn plain(name: &str) -> String {
-    escape_mentions(&escape_markdown(name))
-}
-
-/// The audit log reason: who did it, and why, cut to Discord's limit.
-fn audit_reason(moderator: &str, reason: Option<&str>) -> String {
-    let reason = reason.unwrap_or("No reason given");
-    format!("{moderator}: {reason}")
-        .chars()
-        .take(REASON_MAX)
-        .collect()
-}
 
 /// Bans someone, also after they left the server
 // `default_permissions` decides who sees the command by default (server
@@ -48,7 +29,8 @@ pub async fn ban(
     if let Some(member) = &user.member {
         check_target(&ctx, member, ModerationAction::Ban).await?;
     }
-    let question = format!("Ban {}?", plain(user.display_name()));
+    // Members choose their names, which could hold a link or a mention.
+    let question = format!("Ban {}?", safe(user.display_name()));
     // Waits for the moderator's click; no answer within a minute is "no".
     if !ctx.confirm(question).yes("Ban").danger().await? {
         ctx.followup("Nobody was banned.").ephemeral().await?;
@@ -56,9 +38,9 @@ pub async fn ban(
     }
     ctx.guild_id()?
         .ban(&ctx, user.id())
-        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
-    ctx.followup(format!("Banned {}.", plain(user.display_name())))
+    ctx.followup(format!("Banned {}.", safe(user.display_name())))
         .await?;
     Ok(())
 }
@@ -76,16 +58,16 @@ pub async fn kick(
     #[option(desc = "Why (shown in the audit log)", max_length = 400)] reason: Option<String>,
 ) -> Result {
     check_target(&ctx, &member, ModerationAction::Kick).await?;
-    let question = format!("Kick {}?", plain(member.display_name()));
+    let question = format!("Kick {}?", safe(member.display_name()));
     if !ctx.confirm(question).yes("Kick").danger().await? {
         ctx.followup("Nobody was kicked.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
         .kick(&ctx, member.id())
-        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
-    ctx.followup(format!("Kicked {}.", plain(member.display_name())))
+    ctx.followup(format!("Kicked {}.", safe(member.display_name())))
         .await?;
     Ok(())
 }
@@ -114,18 +96,18 @@ pub async fn timeout(
     let ends = Timestamp::from_wall(ctx.now().to_wall().saturating_add(duration))
         .or_user("That is too far in the future.")?
         .format(TimestampStyle::Relative);
-    let question = format!("Time out {}? It ends {ends}.", plain(member.display_name()));
+    let question = format!("Time out {}? It ends {ends}.", safe(member.display_name()));
     if !ctx.confirm(question).yes("Time out").danger().await? {
         ctx.followup("Nobody was timed out.").ephemeral().await?;
         return Ok(());
     }
     ctx.guild_id()?
         .timeout(&ctx, member.id(), duration)
-        .reason(audit_reason(&ctx.user().username, reason.as_deref()))
+        .reason(ctx.audit_reason(reason.as_deref()))
         .await?;
     ctx.followup(format!(
         "Timed out {}; it ends {ends}.",
-        plain(member.display_name())
+        safe(member.display_name())
     ))
     .await?;
     Ok(())
@@ -141,15 +123,5 @@ mod tests {
         super::ban.spec().validate().unwrap();
         super::kick.spec().validate().unwrap();
         super::timeout.spec().validate().unwrap();
-    }
-
-    #[test]
-    fn reasons_fit_the_audit_log() {
-        assert_eq!(super::audit_reason("alex", None), "alex: No reason given");
-        let long = "x".repeat(600);
-        assert_eq!(
-            super::audit_reason("alex", Some(&long)).chars().count(),
-            super::REASON_MAX
-        );
     }
 }

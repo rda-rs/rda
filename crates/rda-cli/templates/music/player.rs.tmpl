@@ -154,14 +154,13 @@ async fn enqueue(ctx: &Ctx, voice: &Voice, song: Song) -> Result {
 
 /// A song's title and artist, without effect as Markdown or mention.
 fn name(song: &Song) -> String {
-    use rda::model::format::{escape_markdown, escape_mentions};
+    use rda::model::format::{safe, truncate};
     let title = match song.artist() {
         Some(artist) => format!("{} by {artist}", song.title()),
         None => song.title().to_owned(),
     };
     // Short enough for a whole list of them in one message.
-    let title: String = title.chars().take(80).collect();
-    format!("**{}**", escape_mentions(&escape_markdown(&title)))
+    format!("**{}**", safe(&truncate(&title, 80)))
 }
 
 /// The files in `folder`, by name.

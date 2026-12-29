@@ -734,6 +734,8 @@ need none of it.
 - `MessagesDeleted`: one event for deleted messages, whether one by one or many
   at once, for a bot that has to forget those it stored. `ReactionsChanged` is
   one event for the four of reactions, for a bot that counts them.
+- `ctx.audit_reason(reason)`: a reason for the audit log that names the user
+  who asked for the action.
 - `AuditLogEntry::target` and `GuildAuditLogEntryCreate::target`: what an entry
   is about as an `AuditLogTarget`, such as `User(..)` or `Role(..)`.
   `AuditLogActionType::change_kind` says whether something was created, changed

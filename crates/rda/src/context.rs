@@ -343,6 +343,42 @@ pub trait InteractionContext: Context {
     /// `?` answers the user.
     fn guild_id(&self) -> Result<GuildId>;
 
+    /// A reason for the audit log that says who asked for the action, as the
+    /// log itself names the bot: `alex (80351110224678912): spam`, or
+    /// `alex (80351110224678912)` without a `reason`.
+    ///
+    /// For `.reason(..)` on a request, which cuts it to Discord's limit of 512
+    /// characters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rda::prelude::*;
+    ///
+    /// /// Kicks a member
+    /// #[command(guild_only, permissions = KICK_MEMBERS)]
+    /// async fn kick(
+    ///     ctx: Ctx,
+    ///     #[option(desc = "Who to kick")] member: Member,
+    ///     #[option(desc = "Why")] reason: Option<String>,
+    /// ) -> Result {
+    ///     ctx.guild_id()?
+    ///         .kick(&ctx, member.id())
+    ///         .reason(ctx.audit_reason(reason.as_deref()))
+    ///         .await?;
+    ///     ctx.reply("Done.").ephemeral().await?;
+    ///     Ok(())
+    /// }
+    /// # let _ = kick;
+    /// ```
+    fn audit_reason(&self, reason: Option<&str>) -> String {
+        let user = self.user();
+        match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            Some(reason) => format!("{} ({}): {reason}", user.username, user.id),
+            None => format!("{} ({})", user.username, user.id),
+        }
+    }
+
     /// The channel it was used in; see [`Ctx::channel_id`].
     fn channel_id(&self) -> ChannelId;
 
