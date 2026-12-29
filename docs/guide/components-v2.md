@@ -122,6 +122,27 @@ Look at the message you sent, and again at each `MessageUpdate` of it: a
 scan can end after the message was sent. `scan.flags` names what was
 found (`ContentScanFlags`).
 
+## Links to your website
+
+When somebody posts a link to a page of your website, Discord shows a preview
+of it. Build that from components, too, and put it into the page's `<head>`:
+
+```rust
+use rda::http::builders::component::ComponentEmbed;
+
+fn page_head(ranks: &str) -> Result<String> {
+    let card = Container::empty()
+        .component(Component::text(format!("# Leaderboard\n{ranks}")))
+        .component(Component::row([
+            Button::link("All ranks", "https://example.com/ranks"),
+        ]));
+    Ok(ComponentEmbed::new(card).script()?)
+}
+```
+
+Buttons can only be links there, and images need an `https://` address. Keep
+the page's `og:title` and `og:description`: Discord falls back to them.
+
 ## Accessibility
 
 People using a screen reader hear an image's alt text and a button's

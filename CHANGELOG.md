@@ -746,6 +746,11 @@ need none of it.
   message it forwards, for a word filter that cannot be passed by forwarding.
 - `TestClient::gateway_requests`: what the bot asked the gateway for, such as
   its presence. `idle` waits until all of it has arrived.
+- `ComponentEmbed` (`rda::http::builders::component`): the preview Discord shows
+  for a link to a page of your website, made of components. `script()` gives
+  the element for the page, `json()` with `link()` serve it on its own, and
+  what a preview cannot have, such as a button with a custom ID, is refused
+  with its place.
 - `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,
   without stopping any.
 - `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It

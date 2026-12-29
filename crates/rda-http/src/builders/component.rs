@@ -6,6 +6,9 @@
 //! A [`Component`] serializes to the JSON Discord expects, with the right
 //! `type`. Whether a message uses Components V2 follows from its components:
 //! the builder sets the flag (see [`Reply`](super::Reply)).
+//!
+//! [`ComponentEmbed`] puts the same components into the preview that Discord
+//! shows for a link to your website.
 
 use super::accessibility::{AccessibilityIssue, AccessibilityProblem, emoji_only, missing_alt};
 use rda_model::channel::ChannelType;
@@ -20,12 +23,14 @@ use rda_model::raw::RawValue;
 use rda_model::str::Str;
 use serde_core::ser::{SerializeMap, Serializer};
 
+mod embed;
 mod received;
 
 use super::ValidationError;
 pub use super::collapsible::{Collapsible, CollapsibleItem, MAX_COLLAPSIBLE_ITEMS};
 use super::overflow_menu::Group;
 pub use super::overflow_menu::{MAX_MENU_ITEMS, MenuItem, OverflowMenu};
+pub use embed::{ComponentEmbed, MAX_COMPONENT_EMBED_BYTES, MAX_COMPONENT_EMBED_MEDIA};
 
 /// One message component.
 #[derive(Clone, Debug, PartialEq)]
