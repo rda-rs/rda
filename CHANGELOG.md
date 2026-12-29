@@ -1902,6 +1902,9 @@ need none of it.
 
 ### Fixed
 
+- **Security:** voice encryption (`davey`) is on 0.3 with OpenMLS 0.10, which
+  fixes malformed MLS messages that could crash the bot or block a thread for
+  seconds, and possible timing side channels (RUSTSEC-2026-0387).
 - `NatsLog::delete_all` and `KafkaLog::delete_all` stopped at the first stream
   or topic that did not exist and left the others. One that is gone counts as
   deleted.

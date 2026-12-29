@@ -18,15 +18,15 @@ updates:
         update-types: ["patch"]
     ignore:
       # The MLS crates of the voice tests have to match the versions davey
-      # (DAVE encryption) is built on; its latest release, 0.2.1, uses
-      # openmls 0.8. Raise these together with davey.
+      # (DAVE encryption) is built on; its latest release, 0.3.0, uses
+      # openmls 0.10. Raise these together with davey.
       - dependency-name: openmls
-        versions: [">=0.9"]
+        versions: [">=0.11"]
       - dependency-name: openmls_basic_credential
-        versions: [">=0.6"]
+        versions: [">=0.8"]
       - dependency-name: openmls_rust_crypto
-        versions: [">=0.6"]
-      # davey and async-nats are on ed25519-dalek 2; version 3 would add a
-      # second copy of the curve code without a fix rda needs.
+        versions: [">=0.8"]
+      # async-nats is on ed25519-dalek 2; for rda version 3 would change the
+      # curve code without a fix it needs.
       - dependency-name: ed25519-dalek
         versions: [">=3"]

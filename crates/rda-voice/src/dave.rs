@@ -78,7 +78,7 @@ const DECRYPTION_FAILURE_TOLERANCE: u32 = 36;
 ///
 /// This runs scrypt (N = 2^14, r = 8, about 16 MiB of memory and tens of
 /// milliseconds of CPU), so it belongs on a blocking thread.
-// dave: davey 0.2 `DaveSession::get_verification_code`, which is
+// dave: davey 0.3 `DaveSession::get_verification_code`, which is
 // `generateDisplayableCode(getPairwiseFingerprint(0, userId), 45, 5)` of
 // the DAVE whitepaper, "Verification Fingerprint" and "Displayable
 // Codes"; split here so the session lock is not held while hashing.
@@ -178,7 +178,7 @@ impl Dave {
 
     /// The voice privacy code of the MLS group, while frames are end-to-end
     /// encrypted.
-    // dave: davey 0.2 `DaveSession::voice_privacy_code`, the displayable
+    // dave: davey 0.3 `DaveSession::voice_privacy_code`, the displayable
     // code of the epoch authenticator (DAVE whitepaper, "Displayable
     // Codes"); renewed with every executed transition, empty at version 0.
     pub(crate) fn privacy_code(&self) -> Option<String> {
