@@ -728,6 +728,12 @@ need none of it.
 
 ### Added
 
+- `MessageUpdate::content_changed` tells an edit from the preview of a link,
+  and `GuildMemberUpdate::rules_accepted` when a new member has accepted the
+  rules and may write.
+- `MessagesDeleted`: one event for deleted messages, whether one by one or many
+  at once, for a bot that has to forget those it stored. `ReactionsChanged` is
+  one event for the four of reactions, for a bot that counts them.
 - `AuditLogEntry::target` and `GuildAuditLogEntryCreate::target`: what an entry
   is about as an `AuditLogTarget`, such as `User(..)` or `Role(..)`.
   `AuditLogActionType::change_kind` says whether something was created, changed

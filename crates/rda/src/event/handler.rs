@@ -1,6 +1,6 @@
 //! What can handle an event.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -168,6 +168,8 @@ pub(super) type Erased =
 pub(crate) struct Handlers {
     pub(super) by_kind: HashMap<EventKind, Vec<Registered<Erased>>>,
     pub(super) any: Vec<Registered<Erased>>,
+    /// The kinds with a handler whose event can carry the value before it.
+    with_old: HashSet<EventKind>,
     /// Handlers of events made from other payloads (cache events,
     /// unknown dispatches).
     pub(super) other: Vec<Registered<Erased>>,
@@ -259,6 +261,9 @@ impl Handlers {
         if E::KINDS.is_empty() {
             self.any.push(erased);
         } else {
+            if E::HAS_OLD {
+                self.with_old.extend(E::KINDS);
+            }
             for kind in E::KINDS {
                 self.by_kind.entry(*kind).or_default().push(erased.clone());
             }
@@ -286,5 +291,12 @@ impl Handlers {
     #[cfg_attr(not(feature = "cache"), allow(dead_code))]
     pub(crate) fn handles(&self, kind: EventKind) -> bool {
         self.by_kind.contains_key(&kind)
+    }
+
+    /// Whether a handler for dispatches of `kind` is registered whose event
+    /// can carry the value before it.
+    #[cfg(feature = "cache")]
+    pub(crate) fn takes_old(&self, kind: EventKind) -> bool {
+        self.with_old.contains(&kind)
     }
 }

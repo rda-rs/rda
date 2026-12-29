@@ -69,6 +69,7 @@ mod handler;
 mod joined;
 mod left;
 mod member;
+mod merged;
 mod message;
 mod once;
 pub(crate) mod owned;
@@ -94,6 +95,7 @@ pub use self::handler::{EventFn, FromEventCtx};
 pub use self::joined::GuildJoined;
 pub use self::left::GuildLeft;
 pub use self::member::VoiceMove;
+pub use self::merged::{MessagesDeleted, ReactionsChanged};
 pub use self::message::{MessageCreate, MessageReply};
 pub use self::once::ONCE_WINDOW;
 pub use self::owned::EventErrorCtx;
@@ -114,7 +116,8 @@ pub(crate) use self::wait::{EventWaiters, collect, wait_for};
 ///
 /// Every event in this module implements it: the typed gateway events
 /// ([`MessageCreate`], [`GuildCreate`], ...), the events RDA makes itself
-/// ([`Shutdown`], [`Reload`], [`PollEnded`], [`GuildJoined`], [`GuildLeft`], the cache's
+/// ([`Shutdown`], [`Reload`], [`PollEnded`], [`MessagesDeleted`],
+/// [`ReactionsChanged`], [`GuildJoined`], [`GuildLeft`], the cache's
 /// `ChannelHidden`/`ChannelRevealed`), the state of the bot's shards
 /// ([`ShardConnected`], [`ShardResumed`], [`ShardDisconnected`],
 /// [`SessionInvalidated`], [`AllShardsReady`]), [`UnknownEvent`],
@@ -181,6 +184,11 @@ pub(crate) mod sealed {
         /// Whether the client has to keep its guilds in the store for the
         /// event: `GuildLeft`.
         const STORES_GUILDS: bool = false;
+
+        /// Whether the event can carry the value the cache had before it.
+        /// Only then does the client say at start that the cache policy
+        /// keeps no such values.
+        const HAS_OLD: bool = true;
 
         /// The event for any payload; the default reads parsed dispatches
         /// with [`Event::from_dispatch`].

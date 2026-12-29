@@ -1,16 +1,16 @@
 //! A starboard: messages with enough ⭐ reactions are copied to a channel.
-//! Each server sets it up with `/starboard`. Only messages from channels
-//! that everyone can see are shown, and those from an age-restricted channel
-//! only on a board that is age-restricted too.
+//! Each server sets it up with `/starboard`. A message is only shown
+//! if everyone who can see the board may read the channel it is from, and one
+//! from an age-restricted channel only on a board that is age-restricted too.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use rda::config::ConfigSection;
+use rda::event::{MessagesDeleted, ReactionsChanged};
 use rda::ext::MessageRef;
 use rda::helpers::channels::check_channel_choice;
-use rda::model::format::message_link;
-use rda::model::permissions::MemberView;
+use rda::model::format::{message_link, truncate};
 use rda::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -60,13 +60,7 @@ pub fn plugin(app: &mut App<'_>) -> Result {
     // Without it the copies have no text and no picture.
     app.intents(Intents::MESSAGE_CONTENT);
     app.state(Waiting::default());
-    app.commands(starboard)
-        .on(star_added)
-        .on(star_removed)
-        .on(stars_cleared)
-        .on(reactions_cleared)
-        .on(message_deleted)
-        .on(messages_deleted);
+    app.commands(starboard).on(stars_changed).on(forget);
     Ok(())
 }
 
@@ -104,70 +98,37 @@ async fn starboard(
     Ok(())
 }
 
-async fn star_added(reaction: ReactionAdd, ctx: EventCtx, cache: Arc<Cache>) -> Result {
-    match reaction.guild_id {
-        Some(guild) if reaction.emoji == STAR => {
-            update_soon(ctx, cache, guild, reaction.channel_id, reaction.message_id)
+async fn stars_changed(changed: ReactionsChanged, ctx: EventCtx, cache: Arc<Cache>) -> Result {
+    match changed.guild_id {
+        Some(guild) if changed.concerns(STAR) => {
+            update_soon(ctx, cache, guild, changed.channel_id, changed.message_id)
         }
         _ => Ok(()),
     }
-}
-
-async fn star_removed(reaction: ReactionRemove, ctx: EventCtx, cache: Arc<Cache>) -> Result {
-    match reaction.guild_id {
-        Some(guild) if reaction.emoji == STAR => {
-            update_soon(ctx, cache, guild, reaction.channel_id, reaction.message_id)
-        }
-        _ => Ok(()),
-    }
-}
-
-/// A moderator removed all the stars of a message.
-async fn stars_cleared(cleared: ReactionRemoveEmoji, ctx: EventCtx, cache: Arc<Cache>) -> Result {
-    match cleared.guild_id {
-        Some(guild) if cleared.emoji == STAR => {
-            update_soon(ctx, cache, guild, cleared.channel_id, cleared.message_id)
-        }
-        _ => Ok(()),
-    }
-}
-
-/// A moderator removed all the reactions of a message.
-async fn reactions_cleared(cleared: ReactionRemoveAll, ctx: EventCtx, cache: Arc<Cache>) -> Result {
-    match cleared.guild_id {
-        Some(guild) => update_soon(ctx, cache, guild, cleared.channel_id, cleared.message_id),
-        None => Ok(()),
-    }
-}
-
-async fn message_deleted(message: MessageDelete, ctx: EventCtx) -> Result {
-    forget(&ctx, message.guild_id, &[message.id]).await
-}
-
-async fn messages_deleted(messages: MessageDeleteBulk, ctx: EventCtx) -> Result {
-    forget(&ctx, messages.guild_id, &messages.ids).await
 }
 
 /// Deletes the copies of messages that are gone.
-async fn forget(ctx: &EventCtx, guild: Option<GuildId>, gone: &[MessageId]) -> Result {
-    let Some(guild) = guild else { return Ok(()) };
+async fn forget(gone: MessagesDeleted, ctx: EventCtx) -> Result {
+    let Some(guild) = gone.guild_id else {
+        return Ok(());
+    };
     let mut board = ctx.guild_config::<Board>(guild).await?;
     let copies: Vec<_> = board
         .copies
         .iter()
-        .filter(|one| gone.contains(&one.message))
+        .filter(|one| gone.ids.contains(&one.message))
         .filter_map(|one| one.copy)
         .collect();
     if copies.is_empty() {
         return Ok(());
     }
     board
-        .update(|board| board.copies.retain(|one| !gone.contains(&one.message)))
+        .update(|board| board.copies.retain(|one| !gone.ids.contains(&one.message)))
         .await?;
     // One may fail without the others. A moderator may have been faster.
     let mut outcome = Ok(());
     for (place, copy) in copies {
-        let deleted = MessageRef::new(place, copy).delete(ctx).await;
+        let deleted = MessageRef::new(place, copy).delete(&ctx).await;
         if let Err(error) = deleted.none_if_not_found() {
             outcome = Err(error);
         }
@@ -211,9 +172,9 @@ async fn update(
     let Some(place) = board.channel.filter(|place| *place != channel) else {
         return Ok(());
     };
-    if !everyone_sees(ctx, cache, guild, channel)
-        || (is_age_restricted(cache, guild, channel) && !is_age_restricted(cache, guild, place))
-    {
+    // Not from a private channel, nor for adults only on a board for all.
+    let shown = cache.said_in(guild, channel).may_show_in(place);
+    if !shown.unwrap_or(false) {
         return Ok(());
     }
     let message = channel.message(ctx, id).await?;
@@ -291,32 +252,6 @@ async fn update(
     }
 }
 
-/// Whether a member without any role sees `channel`. Threads are left out,
-/// since they may be private.
-fn everyone_sees(ctx: &EventCtx, cache: &Cache, guild: GuildId, channel: ChannelId) -> bool {
-    // An ID nobody has, so that no overwrite for a member applies.
-    let Some(nobody) = UserId::new(1) else {
-        return false;
-    };
-    let is_thread = cache
-        .guild(guild)
-        .is_none_or(|cached| cached.thread(channel).is_some());
-    let now = ctx.http().clock().wall();
-    let everyone = cache.permissions_in(guild, &MemberView::new(nobody, &[]), channel, now);
-    !is_thread && everyone.contains(Permissions::VIEW_CHANNEL) == Some(true)
-}
-
-/// Whether `channel` is known to be for adults only.
-fn is_age_restricted(cache: &Cache, guild: GuildId, channel: ChannelId) -> bool {
-    let found = cache
-        .guild(guild)
-        .and_then(|cached| cached.channel(channel));
-    found.is_some_and(|channel| {
-        let nsfw = channel.visible().and_then(|channel| channel.nsfw);
-        nsfw == Some(true)
-    })
-}
-
 /// The copy shown on the board.
 fn copy_of(message: &Message) -> Embed {
     let mut embed = Embed::new()
@@ -324,13 +259,12 @@ fn copy_of(message: &Message) -> Embed {
         .color(Color::GOLD)
         .timestamp(message.timestamp);
     if !message.content.is_empty() {
-        let text: String = message.content.chars().take(2000).collect();
-        embed = embed.description(text);
+        embed = embed.description(truncate(&message.content, 2000));
     }
     let image = message.attachments.iter().find(|file| {
         let kind = file.content_type.as_deref().unwrap_or_default();
         // A spoiler stays hidden.
-        kind.starts_with("image/") && !file.filename.starts_with("SPOILER_")
+        kind.starts_with("image/") && !file.is_spoiler()
     });
     if let Some(image) = image {
         embed = embed.image(image.url.clone());

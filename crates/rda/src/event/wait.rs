@@ -103,7 +103,7 @@ type SharedWaiter = Arc<std::sync::Mutex<Waiter>>;
 pub(super) struct WaitList {
     /// Waits for parsed dispatches of one kind.
     by_kind: HashMap<EventKind, Vec<SharedWaiter>>,
-    /// Waits for every parsed dispatch.
+    /// Waits for every parsed dispatch, or for those of several kinds.
     any: Vec<SharedWaiter>,
     /// Waits for what is not a parsed dispatch.
     other: Vec<SharedWaiter>,
@@ -129,16 +129,9 @@ impl WaitList {
     fn push<E: Event>(&mut self, waiter: SharedWaiter) {
         match E::KINDS {
             _ if !E::DISPATCH => self.other.push(waiter),
-            [] => self.any.push(waiter),
-            kinds => {
-                debug_assert_eq!(kinds.len(), 1, "a wait is in one list");
-                for kind in kinds {
-                    self.by_kind
-                        .entry(*kind)
-                        .or_default()
-                        .push(Arc::clone(&waiter));
-                }
-            }
+            [kind] => self.by_kind.entry(*kind).or_default().push(waiter),
+            // A wait is in one list; it passes over what is not its event.
+            _ => self.any.push(waiter),
         }
     }
 

@@ -1,8 +1,8 @@
-//! What changed for a member: roles, timeout, voice channel.
+//! What changed for a member (roles, timeout, voice channel) or in a message.
 
-#[cfg(feature = "cache")]
-use super::GuildMemberUpdate;
 use super::VoiceStateUpdate;
+#[cfg(feature = "cache")]
+use super::{GuildMemberUpdate, MessageUpdate};
 
 /// Whether a timeout that ends at `until` is running at `now`. A time in
 /// the past means no timeout.
@@ -160,6 +160,74 @@ impl GuildMemberUpdate {
             timed_out(old.communication_disabled_until, now)
                 && !timed_out(self.new.communication_disabled_until, now)
         })
+    }
+
+    /// Whether the member accepted the rules of the server with this update
+    /// (Membership Screening): they were `pending` before and are not any
+    /// more. The moment to greet them or to give them a role, as they could
+    /// not write until now. `false` when there is no old member.
+    ///
+    /// The cache does not have to keep every member for it, only those who
+    /// have not accepted yet, as in the example. Someone who joined before the
+    /// bot started and accepts afterwards may be missed; a bot that must not
+    /// miss anybody notes in its database whom it still has to greet.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::cache::{CachePolicy, MemberPolicy};
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// let waiting = MemberPolicy::filter(|member| member.pending);
+    /// builder
+    ///     .cache(CachePolicy::default().members(MemberPolicy::own().or(waiting)))
+    ///     .on(async |update: GuildMemberUpdate| {
+    ///         if update.rules_accepted() {
+    ///             println!("{} may write now", update.user.username);
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn rules_accepted(&self) -> bool {
+        // discord: developers/resources/guild.mdx, "Guild Member Object":
+        // guild events always have `pending`.
+        let old = self.old.as_ref().is_some_and(|old| old.pending);
+        old && self.new.pending == Some(false)
+    }
+}
+
+#[cfg(feature = "cache")]
+impl MessageUpdate {
+    /// Whether the text of the message changed. `None` when there is no old
+    /// message to compare with: the message cache is off or did not have it,
+    /// or the event came through a wait or a stream.
+    ///
+    /// Discord sends this event also when it adds the preview of a link and
+    /// when a message is pinned, so a log of edits has to tell. A word filter
+    /// should check the message unless this says `Some(false)`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use rda::cache::{CachePolicy, Lru};
+    /// use rda::prelude::*;
+    ///
+    /// # fn build(builder: ClientBuilder) -> ClientBuilder {
+    /// builder
+    ///     .cache(CachePolicy::default().messages(Lru(1000)))
+    ///     .on(async |update: MessageUpdate| {
+    ///         if update.content_changed() == Some(true) {
+    ///             println!("{} edited a message", update.author.username);
+    ///         }
+    ///         Ok(())
+    ///     })
+    /// # }
+    /// ```
+    pub fn content_changed(&self) -> Option<bool> {
+        let old = self.old.as_ref()?;
+        Some(*old.content != *self.new.content)
     }
 }
 

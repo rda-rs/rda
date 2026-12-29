@@ -88,6 +88,19 @@ fn guild_create() -> String {
     payload.to_string()
 }
 
+/// [`guild_create`] with [`BOARD`], which everyone sees as well.
+fn guild_with_board() -> String {
+    let mut guild: Value = serde_json::from_str(&guild_create()).unwrap();
+    add_board(&mut guild);
+    guild.to_string()
+}
+
+fn add_board(guild: &mut Value) {
+    let mut board = guild["channels"][0].clone();
+    board["id"] = json!(BOARD.to_string());
+    guild["channels"].as_array_mut().unwrap().push(board);
+}
+
 /// [`guild_create`] with [`BOARD`], where everyone may also attach files,
 /// `roles` (ID and permissions, the lowest first) and, above them, the bot
 /// with the role [`BOT_ROLE`] of an administrator.
@@ -101,9 +114,7 @@ fn guild_with_bot(roles: &[(u64, u64)]) -> String {
         let role = role(id, position, permissions);
         guild["roles"].as_array_mut().unwrap().push(role);
     }
-    let mut board = guild["channels"][0].clone();
-    board["id"] = json!(BOARD.to_string());
-    guild["channels"].as_array_mut().unwrap().push(board);
+    add_board(&mut guild);
     let mut bot = guild["members"][0].clone();
     // The user the fake gateway names in READY.
     bot["user"]["id"] = json!("1");
@@ -493,7 +504,7 @@ async fn popular_messages_reach_the_starboard_once_and_hidden_ones_never() {
     let add = "MESSAGE_REACTION_ADD";
     discord.respond_always(Method::Get, MESSAGE, starred(2));
     for (event, data) in [
-        ("GUILD_CREATE", guild_create()),
+        ("GUILD_CREATE", guild_with_board()),
         ("CHANNEL_CREATE", private.to_string()),
         ("CHANNEL_CREATE", adults.to_string()),
         (add, reaction(20, "⭐")),
@@ -588,7 +599,7 @@ async fn copies_leave_the_starboard_with_their_stars_or_message() {
     let added = of_message(json!({"user_id": "8", "burst": false, "type": 0}));
     running
         .connection
-        .dispatch("GUILD_CREATE", &guild_create())
+        .dispatch("GUILD_CREATE", &guild_with_board())
         .await
         .unwrap();
     for (round, (event, data)) in (1..).zip([

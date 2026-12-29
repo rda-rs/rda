@@ -154,7 +154,13 @@ use rda::cache::Lru;
   `removed_roles()`, `nick_changed()`, `user_changed()` (a new username,
   global name or avatar), `timeout_started(now)` and `timeout_ended(now)`;
   `VoiceStateUpdate` with `joined()`, `left()` and `moved()`.
-- `MessageDeleteBulk` has the cached messages among its IDs in a list.
+- `MessageUpdate::content_changed()` tells an edit from the preview of a
+  link, which Discord sends as an update too, and
+  `GuildMemberUpdate::rules_accepted()` when a new member may write.
+- `MessageDeleteBulk` has the cached messages among its IDs in a list. To
+  forget messages your bot has stored, take `MessagesDeleted` instead: it
+  comes for both, one deleted message and many. `ReactionsChanged` does the
+  same for the four events of reactions.
 - `GuildDelete::is_unavailable()` tells an outage from the bot leaving.
 - A handler whose `old` the cache policy never keeps is named in the log at
   start (level `INFO`).

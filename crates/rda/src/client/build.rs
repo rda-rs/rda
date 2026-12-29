@@ -564,7 +564,7 @@ pub(super) fn old_value_notes(
     ];
     let mut notes = Vec::new();
     for (kinds, missing, fix) in gaps {
-        let handled = kinds.iter().filter(|(_, kind)| events.handles(*kind));
+        let handled = kinds.iter().filter(|(_, kind)| events.takes_old(*kind));
         let handled: Vec<_> = handled.map(|(name, _)| format!("`{name}`")).collect();
         if missing && !handled.is_empty() {
             notes.push(format!(
