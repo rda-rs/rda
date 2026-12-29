@@ -6,7 +6,7 @@ RDA is at 0.x. What that means for your bot:
   features, fix bugs and follow changes on Discord's side.
 - **Minor releases** (0.1 to 0.2) can break it. The
   [changelog](../../CHANGELOG.md) lists every breaking change with what to
-  write instead.
+  write instead, and [Upgrade from 0.1.1](upgrading.md) has the common ones.
 - **Only the latest release** gets fixes, including security fixes.
 - `rda = "0.1"` in `Cargo.toml` takes patch releases and never a minor one,
   so nothing changes until you decide to.

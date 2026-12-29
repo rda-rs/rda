@@ -92,15 +92,13 @@ need none of it.
   setters for their query parameters.
 - **Colors are a `Color`** instead of a number or hex text, wherever Discord
   sends one: embeds, containers, roles, users, super reactions and shared
-  client themes. Remove `color_value()`, `accent_color_value()`,
-  `burst_color_values()` and `color_values()`. The `color` and the
+  client themes. `.get()` gives the number. The `color` and the
   `primary_color` of a role are `None` for a role without a color. In the raw
   requests, the setters of a role's colors take a `Color`, or a `u32`.
 - **Times are a `Timestamp`** instead of a number of seconds or milliseconds:
   `TypingStart::timestamp`, `Activity::created_at`, `start` and `end` of
   `ActivityTimestamps`, `voice_start_time` and
-  `ProvisionalToken::expires_at_s`. Remove `started_at()`, `created_time()`,
-  `start_time()`, `end_time()` and `voice_started_at()`.
+  `ProvisionalToken::expires_at_s`. Remove the conversion where you made one.
 - **The language of a translation is a `Locale`**: write
   `.name_localization(Locale::De, "bannen")`, or `Locale::from_value(tag)` for
   a tag from a file. The macros still take the tag. The
@@ -696,6 +694,16 @@ need none of it.
     process that had taken over.
   - `ErrorCtx::guild_id` returns an `Option`, like `user_id` and `channel_id`:
     remove the `.ok()`.
+- **The settings for shards are one value**, `rda::client::Sharding`:
+  `.shards(range)` is `.sharding(range)`, and the rest is set on the value, as
+  in `.sharding(Sharding::range(range).multiple_of(16))`.
+
+  | Before, on `ClientBuilder` | Now, on `Sharding` |
+  |---|---|
+  | `shard_multiple(16)` | `multiple_of(16)` |
+  | `auto_reshard(false)` | `without_resharding()` |
+  | `session_start_reserve(n)`, `allow_mass_identify()`, `identify_queue(queue)` | the same names |
+
 - **What is on by default is turned off with one word**, not with `false`. Each
   has a form with a condition, such as `without_preflight_if(cfg!(test))`.
 
@@ -715,42 +723,32 @@ need none of it.
   | `Telemetry::targets(false)` | `without_targets()` |
   | `Telemetry::otlp_metrics(false)`, `otlp_traces(false)`, `otlp_logs(false)` | `without_otlp_metrics()`, `without_otlp_traces()`, `without_otlp_logs()` |
   | `Otlp::metrics(false)`, `traces(false)`, `logs(false)` | `without_metrics()`, `without_traces()`, `without_logs()` |
-- **The settings for shards are one value**, `rda::client::Sharding`:
-  `.shards(range)` is `.sharding(range)`, and the rest is set on the value, as
-  in `.sharding(Sharding::range(range).multiple_of(16))`.
-
-  | Before, on `ClientBuilder` | Now, on `Sharding` |
-  |---|---|
-  | `shard_multiple(16)` | `multiple_of(16)` |
-  | `auto_reshard(false)` | `without_resharding()` |
-  | `session_start_reserve(n)`, `allow_mass_identify()`, `identify_queue(queue)` | the same names |
-
 
 ### Added
 
-- `MessageUpdate::content_changed` tells an edit from the preview of a link,
-  and `GuildMemberUpdate::rules_accepted` when a new member has accepted the
-  rules and may write.
 - `MessagesDeleted`: one event for deleted messages, whether one by one or many
   at once, for a bot that has to forget those it stored. `ReactionsChanged` is
   one event for the four of reactions, for a bot that counts them.
+- `MessageUpdate::content_changed` tells an edit from the preview of a link,
+  and `GuildMemberUpdate::rules_accepted` when a new member has accepted the
+  rules and may write.
+- `Message::parts` and `MessageCreate::parts`: what the author wrote and each
+  message it forwards, for a word filter that cannot be passed by forwarding.
+- What `format::truncate` returns goes into a builder as it is:
+  `embed.title(truncate(&name, 256))`.
 - `ctx.audit_reason(reason)`: a reason for the audit log that names the user
   who asked for the action.
 - `AuditLogEntry::target` and `GuildAuditLogEntryCreate::target`: what an entry
   is about as an `AuditLogTarget`, such as `User(..)` or `Role(..)`.
   `AuditLogActionType::change_kind` says whether something was created, changed
   or deleted.
-- What `format::truncate` returns goes into a builder as it is:
-  `embed.title(truncate(&name, 256))`.
-- `Message::parts` and `MessageCreate::parts`: what the author wrote and each
-  message it forwards, for a word filter that cannot be passed by forwarding.
 - `TestClient::gateway_requests`: what the bot asked the gateway for, such as
   its presence. `idle` waits until all of it has arrived.
-- `rda_rt::crypto::sha256`: the SHA-256 hash of some bytes.
 - `rda_store::S3Blobs` (feature `blob-s3` of `rda-store`): blobs such as
   transcripts in an S3 bucket, at Amazon or a service with the same protocol.
   Large blobs are uploaded in parts while they are written. Pass it to
   `Store::with_blobs`.
+- `rda_rt::crypto::sha256`: the SHA-256 hash of some bytes.
 - `ComponentEmbed` (`rda::http::builders::component`): the preview Discord shows
   for a link to a page of your website, made of components. `script()` gives
   the element for the page, `json()` with `link()` serve it on its own, and
@@ -759,6 +757,8 @@ need none of it.
 - REST requests and gateway connections go through a SOCKS5 proxy, too:
   `HTTPS_PROXY=socks5h://host:1080`, or `NetworkProxy::new`. `ProxyServer` has
   `kind()` and `socks_login()`.
+- Guide: *Upgrade from 0.1.1* says what to change in a bot, and first what still
+  compiles but does something else.
 - `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,
   without stopping any.
 - `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It

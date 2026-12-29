@@ -214,6 +214,7 @@ pages = [
     "errors/README.md",
     "coming-from.md",
     "compatibility.md",
+    "upgrading.md",
     "stability.md",
     "stability-1.0.md",
 ]
