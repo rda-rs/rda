@@ -30,6 +30,9 @@ use crate::str::Str;
 /// assert_eq!(truncate("Übermut", 4), "Übe…");
 /// assert_eq!(truncate("Mut", 4), "Mut");
 /// ```
+///
+/// The builders take the result as it is:
+/// `Embed::new().title(truncate(&name, 256))`.
 pub fn truncate(text: &str, max_chars: usize) -> Cow<'_, str> {
     if text.chars().nth(max_chars).is_none() {
         return Cow::Borrowed(text);

@@ -4,9 +4,11 @@
 
 pub use crate::generated::message::*;
 
+mod parts;
 mod reaction;
 mod system;
 
+pub use parts::MessagePart;
 pub use reaction::ReactionEmoji;
 
 use std::fmt;

@@ -1,6 +1,6 @@
 //! [`Str`], the immutable string type used throughout the model.
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, Cow};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
@@ -94,6 +94,16 @@ impl From<&str> for Str {
 impl From<String> for Str {
     fn from(text: String) -> Self {
         Self(CompactString::from(text))
+    }
+}
+
+/// For what [`truncate`](crate::format::truncate) returns.
+impl From<Cow<'_, str>> for Str {
+    fn from(text: Cow<'_, str>) -> Self {
+        match text {
+            Cow::Borrowed(text) => text.into(),
+            Cow::Owned(text) => text.into(),
+        }
     }
 }
 
@@ -192,6 +202,7 @@ mod tests {
         map.insert(Str::from("key"), 1);
         assert_eq!(map.get("key"), Some(&1));
         assert_eq!(Str::from(String::from("x")), "x");
+        assert_eq!(Str::from(crate::format::truncate("Übermut", 4)), "Übe…");
         assert_eq!("x", Str::from("x"));
         let long = "a string that is longer than twenty-four bytes";
         assert_eq!(Str::from(long).into_string(), long);

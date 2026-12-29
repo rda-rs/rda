@@ -728,6 +728,14 @@ need none of it.
 
 ### Added
 
+- `AuditLogEntry::target` and `GuildAuditLogEntryCreate::target`: what an entry
+  is about as an `AuditLogTarget`, such as `User(..)` or `Role(..)`.
+  `AuditLogActionType::change_kind` says whether something was created, changed
+  or deleted.
+- What `format::truncate` returns goes into a builder as it is:
+  `embed.title(truncate(&name, 256))`.
+- `Message::parts` and `MessageCreate::parts`: what the author wrote and each
+  message it forwards, for a word filter that cannot be passed by forwarding.
 - `TestClient::gateway_requests`: what the bot asked the gateway for, such as
   its presence. `idle` waits until all of it has arrived.
 - `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,

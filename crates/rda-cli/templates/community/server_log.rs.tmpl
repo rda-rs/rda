@@ -11,9 +11,8 @@
 
 use rda::config::ConfigSection;
 use rda::helpers::channels::check_channel_choice;
-use rda::model::audit_log::{AuditLogActionType, AuditLogObjectChange};
-use rda::model::format::{escape_markdown, message_link};
-use rda::model::id::GenericId;
+use rda::model::audit_log::{AuditLogActionType, AuditLogObjectChange, AuditLogTarget};
+use rda::model::format::{escape_markdown, message_link, truncate};
 use rda::model::raw::RawValue;
 use rda::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -125,7 +124,7 @@ async fn message_deleted(message: MessageDelete, ctx: EventCtx) -> Result {
         .author(&*author)
         .description(format!("By {} in {place}", author.id.mention()));
     if !old.content.is_empty() {
-        embed = embed.field("Text", cut(&old.content, FIELD_CHARS));
+        embed = embed.field("Text", truncate(&old.content, FIELD_CHARS));
     }
     let files: Vec<_> = old
         .attachments()
@@ -133,7 +132,7 @@ async fn message_deleted(message: MessageDelete, ctx: EventCtx) -> Result {
         .map(|file| escape_markdown(&file.filename))
         .collect();
     if !files.is_empty() {
-        embed = embed.field("Files", cut(&files.join("\n"), FIELD_CHARS));
+        embed = embed.field("Files", truncate(&files.join("\n"), FIELD_CHARS));
     }
     report(&ctx, guild, embed).await
 }
@@ -166,7 +165,7 @@ async fn message_edited(message: MessageUpdate, ctx: EventCtx) -> Result {
     let link = message_link(message.guild_id, message.channel_id, message.id);
     let shown = |text: &str| match text {
         "" => "*empty*".to_owned(),
-        _ => cut(text, FIELD_CHARS),
+        _ => truncate(text, FIELD_CHARS).into_owned(),
     };
     let embed = Embed::new()
         .title("Message edited")
@@ -242,25 +241,21 @@ fn title(action: Option<AuditLogActionType>) -> String {
 }
 
 /// The entry's target as a mention where Discord has one for it.
-fn target(action: Option<AuditLogActionType>, id: GenericId) -> String {
-    let name = action.map_or_else(String::new, |action| format!("{action:?}"));
-    let id = id.get();
-    if name.starts_with("Member") || name == "BotAdd" {
-        format!("<@{id}>")
-    } else if name.starts_with("Channel") || name.starts_with("Thread") {
-        format!("<#{id}> (`{id}`)")
-    } else if name.starts_with("Role") {
-        format!("<@&{id}> (`{id}`)")
-    } else {
-        format!("`{id}`")
-    }
+fn target(entry: &GuildAuditLogEntryCreate) -> Option<String> {
+    let id = entry.target_id?;
+    Some(match entry.target()? {
+        AuditLogTarget::User(user) => user.mention().to_string(),
+        AuditLogTarget::Channel(channel) => format!("{} (`{id}`)", channel.mention()),
+        AuditLogTarget::Role(role) => format!("{} (`{id}`)", role.mention()),
+        _ => format!("`{id}`"),
+    })
 }
 
 /// The report of an audit log entry.
 fn audit_embed(entry: &GuildAuditLogEntryCreate) -> Embed {
     let mut lines = Vec::new();
-    if let Some(id) = entry.target_id {
-        lines.push(format!("**Target:** {}", target(entry.action_type, id)));
+    if let Some(target) = target(entry) {
+        lines.push(format!("**Target:** {target}"));
     }
     if let Some(user) = entry.user_id {
         lines.push(format!("**By:** {}", user.mention()));
@@ -270,7 +265,7 @@ fn audit_embed(entry: &GuildAuditLogEntryCreate) -> Embed {
         .color(Color::ORANGE)
         .description(lines.join("\n"));
     if let Some(reason) = entry.reason.as_deref().filter(|reason| !reason.is_empty()) {
-        embed = embed.field("Reason", cut(&escape_markdown(reason), FIELD_CHARS));
+        embed = embed.field("Reason", truncate(&escape_markdown(reason), FIELD_CHARS));
     }
     let changes: Vec<_> = entry.changes.iter().flatten().filter_map(change).collect();
     if !changes.is_empty() {
@@ -278,7 +273,7 @@ fn audit_embed(entry: &GuildAuditLogEntryCreate) -> Embed {
         if changes.len() > MAX_CHANGES {
             text.push_str(&format!("\nand {} more", changes.len() - MAX_CHANGES));
         }
-        embed = embed.field("Changes", cut(&text, FIELD_CHARS));
+        embed = embed.field("Changes", truncate(&text, FIELD_CHARS));
     }
     embed
 }
@@ -311,7 +306,7 @@ fn change(change: &AuditLogObjectChange) -> Option<String> {
         .collect();
     Some(format!(
         "**{label}:** {}",
-        cut(&names.join(", "), VALUE_CHARS)
+        truncate(&names.join(", "), VALUE_CHARS).into_owned()
     ))
 }
 
@@ -330,17 +325,7 @@ fn value(value: &RawValue) -> String {
         // long for a line.
         _ => "…".to_owned(),
     };
-    cut(&text, VALUE_CHARS)
-}
-
-/// `text` cut to `limit` characters, with an ellipsis when it was longer.
-fn cut(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_owned();
-    }
-    let mut short: String = text.chars().take(limit - 1).collect();
-    short.push('…');
-    short
+    truncate(&text, VALUE_CHARS).into_owned()
 }
 
 #[cfg(test)]

@@ -54,6 +54,14 @@ let last_50 = channel.messages(&ctx).limit(50).collect().await?;
 let pins = channel.pinned_messages(&ctx).collect().await?;
 ```
 
+The text of a forwarded message is not in `message.content`. A word filter
+goes through `message.parts()`, which has it too:
+
+```rust
+# let message: Message = any();
+let found = message.parts().any(|part| part.content.contains("discord.gg/"));
+```
+
 The message a message refers to (a reply's original, a crosspost's
 source, a forwarded message) comes from `fetch_reference`. Discord often
 sends a reply's original along, and then no request is made; `None`

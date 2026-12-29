@@ -224,6 +224,7 @@ fn extras(message: &Message) -> Vec<Extra> {
         mentions: &message.mentions,
         found: Vec::new(),
     };
+    // Not `Message::parts`, which has no mentions.
     for snapshot in message.message_snapshots.iter().flatten() {
         let forwarded = &snapshot.message;
         out.mentions = &forwarded.mentions;

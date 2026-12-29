@@ -103,8 +103,11 @@ const CRATE_GLUE: &[&str] = &["lib", "generated/mod", "generated/from_json"];
 const FILE_LAYERS: &[(&str, Layer)] = &[
     // The channel's part of a permission computation.
     ("permissions/compute", Layer::Base),
-    // Gives the event the same readers as the entry.
+    // Give the event the same readers as the entry.
     ("audit_log/changes", Layer::Events),
+    ("audit_log/target", Layer::Events),
+    // Gives the event the same parts as the message.
+    ("message/parts", Layer::Events),
 ];
 
 fn layer_of(module: &str) -> Option<Layer> {

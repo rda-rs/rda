@@ -43,6 +43,9 @@ It works with member removals (kicks), bans and unbans, member updates
 (changed channel permissions too) and deletion. For anything else, build an `AuditQuery` with the guild, the
 target ID and the action types, and pass that instead.
 
+In an entry, `target()` is what it is about, such as
+`AuditLogTarget::User(id)` or `AuditLogTarget::Role(id)`.
+
 Some entries name nobody: Discord says that a moderator moved or disconnected
 somebody, not whom. `audit_entry` finds these by the action alone, and
 `filter` keeps those that fit:

@@ -4,7 +4,9 @@
 //! access to the changes of an entry.
 
 mod changes;
+mod target;
 
 pub use changes::ChangedRole;
+pub use target::{AuditLogChangeKind, AuditLogTarget};
 
 pub use crate::generated::audit_log::*;
