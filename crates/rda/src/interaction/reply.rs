@@ -332,7 +332,7 @@ impl ReplyBuilder<'_> {
                 None => {
                     let handle = send_prefix(ctx, self.kind, self.reply).await?;
                     if let Some(after) = self.delete_after {
-                        handle.delete_after(after)?;
+                        handle.delete_after(after);
                     }
                     return Ok(handle);
                 }
@@ -348,7 +348,7 @@ impl ReplyBuilder<'_> {
             let _ = handle.inner.context.set(ctx.clone());
         }
         if let Some(after) = self.delete_after {
-            handle.delete_after(after)?;
+            handle.delete_after(after);
         }
         Ok(handle)
     }
@@ -715,11 +715,6 @@ impl ReplyHandle {
     /// only within 15 minutes of the command. A failed deletion is logged,
     /// since the message is often gone already.
     ///
-    /// # Errors
-    ///
-    /// An internal error when the context belongs to no client that could
-    /// wait.
-    ///
     /// # Examples
     ///
     /// ```no_run
@@ -727,20 +722,19 @@ impl ReplyHandle {
     /// # async fn run(ctx: Ctx) -> Result {
     /// let note = ctx.reply("Working on it...").await?;
     /// note.edit("Done.").await?;
-    /// note.delete_after(secs(5))?;
+    /// note.delete_after(secs(5));
     /// # Ok(()) }
     /// ```
-    pub fn delete_after(&self, after: Duration) -> Result {
+    pub fn delete_after(&self, after: Duration) {
         let handle = self.clone();
         let work = async move { handle.delete().await };
         match (self.inner.context.get(), &self.inner.origin) {
             (Some(ctx), _) | (None, Origin::Prefix(ctx)) => {
-                crate::helpers::later::later(ctx, after, work)
+                crate::helpers::later::later(ctx, after, work);
             }
             // Sent by an error handler or through the responder itself.
             (None, Origin::Interaction(responder)) => {
                 crate::helpers::later::later_in(responder.tracker(), responder.http(), after, work);
-                Ok(())
             }
         }
     }

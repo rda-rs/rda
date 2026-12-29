@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use rda_base::metrics::MetricsSink;
-use rda_base::time::Wall;
+use rda_base::time::{Mono, Wall};
 use rda_http::client::Http;
 use rda_model::timestamp::Timestamp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +22,7 @@ use super::settle::{self, Finished, Outcome, RECORD_RETRY, Start, Write};
 use super::{JobCtx, Jobs, cap, random, span, store_time};
 use crate::context::timestamp;
 use crate::error::{Error, Result};
+use crate::interaction::background::OwnTracker;
 use crate::interaction::ctx::States;
 use crate::sync::{Either, first};
 use crate::unwind::CatchPanic;
@@ -30,6 +31,10 @@ use crate::unwind::CatchPanic;
 /// claim and the start of the run and between its end and the result
 /// being recorded.
 const CLAIM_MARGIN: Duration = Duration::from_secs(30);
+
+/// How long the tasks that jobs spawned get to stop once the time budget is
+/// used up.
+const SPAWNED_GRACE: Duration = Duration::from_secs(5);
 
 /// How long dead jobs are kept by default ([`Drain::dead_retention`]).
 const DEAD_RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -170,18 +175,33 @@ impl Drain {
 
     /// Runs the due jobs; see [`Drain`].
     ///
+    /// What the jobs started with [`JobCtx::spawn`] may go on until the
+    /// [`time_budget`](Self::time_budget) is used up; then it is told to
+    /// stop ([`JobCtx::cancelled`]) and gets 5 more seconds.
+    ///
     /// # Errors
     ///
     /// A store error while claiming jobs or reading when the next one is
     /// due. Jobs handled before it are settled; the others stay due.
     /// Failures of single jobs are not errors: they are retried or moved
     /// to the dead set, and logged.
-    pub async fn run(self) -> Result<DrainReport> {
+    pub async fn run(mut self) -> Result<DrainReport> {
+        let clock = Arc::clone(self.jobs.store().clock());
+        // A local duration: see `time_budget`.
+        let deadline = clock.mono().saturating_add(self.time_budget);
+        let spawned = OwnTracker::of(&mut self.states);
+        let report = self.run_until(deadline).await;
+        spawned.wait(&*clock, deadline).await;
+        let deadline = clock.mono().saturating_add(SPAWNED_GRACE);
+        spawned.shutdown(&*clock, deadline).await;
+        report
+    }
+
+    /// Runs the due jobs, starting none after `deadline`.
+    async fn run_until(&self, deadline: Mono) -> Result<DrainReport> {
         let store = self.jobs.store();
         let clock = Arc::clone(store.clock());
         let queues = Arc::clone(store.queues());
-        // A local duration: see `time_budget`.
-        let deadline = clock.mono().saturating_add(self.time_budget);
         let name = format!("rda-drain-{:016x}", random(clock.mono()));
         // Jobs may wait in queues that no registered job uses any more.
         if let Err(error) = self.jobs.recall_queues(true).await {

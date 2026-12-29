@@ -32,7 +32,6 @@ use rda_http::client::Http;
 use rda_model::id::ChannelId;
 
 use crate::context::Context;
-use crate::error::Result;
 
 // discord: developers/resources/channel.mdx, "Trigger Typing Indicator":
 // the indicator expires after 10 seconds.
@@ -60,13 +59,13 @@ pub struct TypingGuard {
 impl TypingGuard {
     /// Starts the indicator in `channel` with `http`, in a task that
     /// `spawn` starts (the context's tracked task).
-    pub(crate) fn start<E>(
+    pub(crate) fn start(
         http: Http,
         channel: ChannelId,
-        spawn: impl FnOnce(TypingTask) -> std::result::Result<TaskHandle, E>,
-    ) -> std::result::Result<Self, E> {
-        let task = spawn(TypingTask { http, channel })?;
-        Ok(Self { task })
+        spawn: impl FnOnce(TypingTask) -> TaskHandle,
+    ) -> Self {
+        let task = spawn(TypingTask { http, channel });
+        Self { task }
     }
 
     /// Stops the indicator now, as dropping the guard does.
@@ -113,28 +112,23 @@ pub trait TypingExt: crate::sealed::Sealed {
     /// is dropped; see [`TypingGuard`]. `via` is the context whose client
     /// runs the task (a handler's, a task's or a job's).
     ///
-    /// # Errors
-    ///
-    /// An internal error when `via` belongs to no client (a task runner or
-    /// job worker started by hand), so there is nothing to run the task.
-    ///
     /// # Examples
     ///
     /// ```no_run
     /// use rda::prelude::*;
     ///
     /// # async fn run(ctx: EventCtx, channel: ChannelId) -> Result {
-    /// let typing = channel.typing_guard(&ctx)?;
+    /// let typing = channel.typing_guard(&ctx);
     /// // ... slow work ...
     /// typing.stop();
     /// channel.send(&ctx, "Done.").await?;
     /// # Ok(()) }
     /// ```
-    fn typing_guard(self, via: &impl Context) -> Result<TypingGuard>;
+    fn typing_guard(self, via: &impl Context) -> TypingGuard;
 }
 
 impl TypingExt for ChannelId {
-    fn typing_guard(self, via: &impl Context) -> Result<TypingGuard> {
+    fn typing_guard(self, via: &impl Context) -> TypingGuard {
         TypingGuard::start(via.http().clone(), self, |task| {
             let stop = via.cancelled();
             via.spawn(async move {
@@ -192,15 +186,11 @@ impl crate::interaction::ctx::Ctx {
     /// one.
     pub fn typing_guard(&self) -> TypingGuard {
         let stop = self.cancelled();
-        let started = TypingGuard::start(self.http().clone(), self.channel_id(), |task| {
-            Ok::<_, std::convert::Infallible>(self.spawn(async move {
+        TypingGuard::start(self.http().clone(), self.channel_id(), |task| {
+            self.spawn(async move {
                 race(task.run(), stop).await;
-            }))
-        });
-        match started {
-            Ok(guard) => guard,
-            Err(never) => match never {},
-        }
+            })
+        })
     }
 }
 
@@ -240,12 +230,8 @@ mod tests {
     ) -> TypingGuard {
         let channel = ChannelId::new(20).unwrap();
         TypingGuard::start(http(discord, clock), channel, |task| {
-            Ok::<_, std::convert::Infallible>(crate::interaction::background::spawn(
-                tracker,
-                task.run(),
-            ))
+            crate::interaction::background::spawn(tracker, task.run())
         })
-        .unwrap()
     }
 
     #[tokio::test(start_paused = true)]

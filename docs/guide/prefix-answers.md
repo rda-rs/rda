@@ -78,7 +78,7 @@ async fn report(ctx: Ctx) -> Result {
 }
 ```
 
-Outside a command, `channel.typing_guard(&ctx)?` (from the prelude's
+Outside a command, `channel.typing_guard(&ctx)` (from the prelude's
 `TypingExt`) does the same in any channel with any context. Discord
 stops showing the indicator when the bot sends a message, and some
 clients keep it a few seconds after the guard is dropped.

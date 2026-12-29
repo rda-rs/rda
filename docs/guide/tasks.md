@@ -71,13 +71,12 @@ the current run ends, or `allow` a second run alongside.
 Times come from the client's clock, so a test drives tasks with
 `TestClock`. When the system clock jumps (a suspend, an NTP step), a
 cron task skips the times it stepped over instead of running them all
-at once. When the clock is set back by five minutes or more, a cron task
-counts from the new time, so times that already ran by the wrong clock
-can run again; after a smaller step it waits for its next time.
+at once. Set back by five minutes or more, it counts from the new time,
+so times that already ran can run again.
 
-At shutdown no new runs start,
-running ones see `ctx.stopping()` complete, and they get 5 seconds to
-finish.
+At shutdown no new runs start, running ones see `ctx.stopping()`
+complete, and they get 5 seconds to finish. Work that a run left behind with `ctx.spawn(..)` gets the same signal
+from `ctx.cancelled()`, also when another process takes the task over.
 
 ## When a run fails
 

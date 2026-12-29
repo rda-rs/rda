@@ -134,7 +134,7 @@ use rda::helpers::refresher::Refresher;
 messages.refresh(&ctx, &message, async move {
     let (question, counts) = load(number).await?;
     Ok(poll_message(number, &question, counts))
-})?;
+});
 ```
 
 `Refresher::new(secs(5)).on_gone(..)` runs your function when somebody has

@@ -78,7 +78,7 @@ async fn refuse(_ctx: Ctx) -> Result {
 #[command]
 async fn post(ctx: Ctx) -> Result {
     let message = rda::ext::MessageRef::new(ctx.channel_id(), MessageId::new(77).unwrap());
-    message.delete_after(&ctx, secs(5))?;
+    message.delete_after(&ctx, secs(5));
     ctx.reply("Posted.").await?;
     Ok(())
 }

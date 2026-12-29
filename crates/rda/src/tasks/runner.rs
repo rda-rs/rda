@@ -18,6 +18,7 @@ use super::ctx::Run;
 use super::{CLOCK_SET_BACK, Entry, Overlap, TaskCtx, TaskHook, Tasks, Trigger};
 use super::{TaskOccurrences, TaskScope};
 use crate::error::Error;
+use crate::interaction::background::OwnTracker;
 use crate::interaction::ctx::States;
 use crate::jobs::{JobHandler, Jobs};
 use crate::store::Store;
@@ -127,7 +128,8 @@ impl Runner {
 
     /// Runs the tasks until `stop` completes, then signals the running
     /// ones ([`TaskCtx::stopping`]) and waits for them within the
-    /// [`shutdown_grace`](Self::shutdown_grace).
+    /// [`shutdown_grace`](Self::shutdown_grace), and for what they started
+    /// with [`TaskCtx::spawn`].
     ///
     /// It needs a tokio runtime: each run is a task of its own.
     pub async fn run(mut self, stop: impl Future<Output = ()>) {
@@ -136,6 +138,7 @@ impl Runner {
         if self.common.states.get::<Tasks>().is_err() {
             self.common.states.insert(self.tasks.clone());
         }
+        let spawned = OwnTracker::of(&mut self.common.states);
         let root = Cancellation::new();
         let mut loops = JoinSet::new();
         // Identifies this runner as a lease holder.
@@ -183,8 +186,12 @@ impl Runner {
             });
         }
         stop.await;
+        let clock = &*self.common.clock;
+        let deadline = clock.mono().saturating_add(self.common.grace);
         root.cancel();
+        spawned.cancel();
         while loops.join_next().await.is_some() {}
+        spawned.shutdown(clock, deadline).await;
     }
 }
 

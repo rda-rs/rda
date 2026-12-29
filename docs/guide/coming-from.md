@@ -92,7 +92,7 @@ saves the most surprises:
 | `*, text: str`, `commands.Greedy[..]`, `commands.FlagConverter` | `#[option(rest)]`, `#[option(greedy)]`, `#[option(flag)]` ([Options from text](prefix-options.md)) |
 | `ctx.send(..)` | `ctx.reply(..)` |
 | `ctx.author`, `ctx.guild`, `ctx.channel` | `ctx.user()`, `ctx.guild_id()?`, `ctx.channel_id()`; for the server's name, roles and channels see [the cache](cache.md) |
-| `async with ctx.typing()` | `#[command(prefix, typing)]`, or `channel.typing_guard(&ctx)?` ([Commands that take a while](prefix-answers.md#commands-that-take-a-while)) |
+| `async with ctx.typing()` | `#[command(prefix, typing)]`, or `channel.typing_guard(&ctx)` ([Commands that take a while](prefix-answers.md#commands-that-take-a-while)) |
 | `commands.Cog`, `bot.add_cog(..)`, `load_extension(..)` | A `Plugin`: its `build` registers commands, components, handlers, tasks and state on an `App`; add it with `.plugin(..)` ([Plugins](plugins.md#plugins)) |
 | `@commands.Cog.listener()`, `@bot.event` | `.on(async \|event: MessageCreate\| ..)` on the client or a plugin's `App` ([Events](events.md)) |
 | `on_guild_join`; `on_ready`, `on_shard_connect`, `on_shard_resumed`, `on_shard_disconnect` | `GuildJoined`; `AllShardsReady` (once per start), `ShardConnected`, `ShardResumed`, `ShardDisconnected` ([Events](lifecycle-events.md#the-connection)) |

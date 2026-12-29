@@ -33,7 +33,7 @@ async fn vote(ctx: Ctx, votes: State<Votes>, messages: State<Refresher>) -> Resu
             13 => panic!("no luck"),
             count => Ok(Reply::new().content(format!("{count} votes"))),
         }
-    })?;
+    });
     ctx.reply("Thanks!").await?;
     Ok(())
 }
@@ -150,7 +150,7 @@ async fn copy(ctx: Ctx, messages: State<Refresher>) -> Result {
     messages.refresh(&ctx, &shown, async move {
         let other = http.api().get_message(other.channel_id, other.id).await?;
         Ok(Reply::new().content(other.content.to_string()))
-    })?;
+    });
     ctx.reply("Soon.").await?;
     Ok(())
 }

@@ -31,7 +31,7 @@
 //!         messages.refresh(&ctx, message, async move {
 //!             let count = db.count(event).await?;
 //!             Ok(Reply::new().content(format!("{count} people are coming.")))
-//!         })?;
+//!         });
 //!     }
 //!     Ok(())
 //! }
@@ -169,11 +169,6 @@ impl Refresher {
     /// was deleted, the edits still waiting are dropped; see
     /// [`on_gone`](Self::on_gone).
     ///
-    /// # Errors
-    ///
-    /// An internal error when `via` belongs to no client (a task runner or
-    /// job worker started by hand), so there is nothing to run the task.
-    ///
     /// # Panics
     ///
     /// On native targets, when called outside a tokio runtime; handlers
@@ -183,7 +178,7 @@ impl Refresher {
         via: &impl Context,
         message: &(impl AsMessage + ?Sized),
         content: impl Future<Output = Result<Reply>> + MaybeSend + 'static,
-    ) -> Result {
+    ) {
         let message = message.message_ref();
         let key = (message.channel_id, message.id);
         let content: Render = Box::pin(content);
@@ -191,7 +186,7 @@ impl Refresher {
         if replaced.is_some() {
             // The message has a task, which takes the content in time. The
             // older content is dropped here, after the lock.
-            return Ok(());
+            return;
         }
         // From here on the map is cleaned up even if the task never runs.
         let mut turn = Turn {
@@ -202,8 +197,8 @@ impl Refresher {
         let (every, gone) = (self.every, self.gone.clone());
         let (http, outgoing) = (via.http().clone(), outgoing_of(via));
         let clock = Arc::clone(http.clock());
-        let stop = via.cancelled();
-        via.spawn(async move {
+        let stop = via.bot_stops();
+        drop(via.spawn(async move {
             let mut stop = pin!(stop);
             let mut stopping = false;
             while let Some(content) = turn.next() {
@@ -248,8 +243,7 @@ impl Refresher {
                     race(async { clock.sleep(every).await }, stopped).await;
                 }
             }
-        })?;
-        Ok(())
+        }));
     }
 }
 

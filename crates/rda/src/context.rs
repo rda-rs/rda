@@ -211,29 +211,27 @@ pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
     /// Starts `task` in the background, tracked by the bot: when the
     /// client (or the HTTP-mode endpoint) shuts down,
     /// [`cancelled`](Self::cancelled) completes and the shutdown waits
-    /// for the task to finish; see `Ctx::spawn`.
-    ///
-    /// Most contexts always can, and their inherent `spawn` returns the
-    /// handle directly; `TaskCtx` and `JobCtx` cannot when their runner
-    /// or worker was started by hand, so the common form is a `Result`.
-    ///
-    /// # Errors
-    ///
-    /// An internal error when the context belongs to no client: only for
-    /// a task runner or job worker started by hand.
+    /// for the task to finish; see `Ctx::spawn`. A task runner or job
+    /// worker started by hand does the same when it is stopped.
     ///
     /// # Panics
     ///
     /// On native targets, when called outside a tokio runtime; handlers
     /// always run inside one.
-    fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+    fn spawn<F>(&self, task: F) -> TaskHandle
     where
         F: Future<Output = ()> + MaybeSend + 'static;
 
     /// Completes when the bot begins to shut down: the signal for
     /// [spawned](Self::spawn) tasks and long loops to stop. See
-    /// `Ctx::cancelled`.
+    /// `Ctx::cancelled`. In a task or job it also completes when that run
+    /// should stop for a reason of its own, such as a lost lease.
     fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<Self>;
+
+    /// Completes when the bot begins to shut down, also in a task or job:
+    /// for work left for later that goes on when the run was told to stop.
+    #[doc(hidden)]
+    fn bot_stops(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<Self>;
 
     /// The typed `message` from the client's translations, in the user's
     /// language where the context has a user (an interaction), else in
@@ -600,39 +598,17 @@ impl FromContext for crate::resolve::Resolver {
     }
 }
 
-/// Implements [`Context`] for a type with inherent `http` and `state`
-/// methods, `spawn` returning the handle (`infallible`) or a `Result`.
+/// Implements [`Context`] for a type with inherent methods of the same
+/// names, and the methods in `own`.
 macro_rules! context {
-    ($type:ty, infallible) => {
-        impl sealed::Sealed for $type {}
-
-        impl Context for $type {
-            fn http(&self) -> &Http {
-                <$type>::http(self)
-            }
-
-            fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
-                <$type>::state(self)
-            }
-
-            fn spawn<F>(&self, task: F) -> Result<TaskHandle>
-            where
-                F: Future<Output = ()> + MaybeSend + 'static,
-            {
-                Ok(<$type>::spawn(self, task))
-            }
-
-            fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+    ($type:ty) => {
+        context!($type, {
+            fn bot_stops(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
                 <$type>::cancelled(self)
             }
-
-            #[cfg(feature = "i18n")]
-            fn t<M: crate::i18n::Message>(&self, message: M) -> String {
-                <$type>::t(self, message)
-            }
-        }
+        });
     };
-    ($type:ty, fallible) => {
+    ($type:ty, { $($own:tt)* }) => {
         impl sealed::Sealed for $type {}
 
         impl Context for $type {
@@ -640,15 +616,13 @@ macro_rules! context {
                 <$type>::http(self)
             }
 
-            fn now(&self) -> Timestamp {
-                <$type>::now(self)
-            }
+            $($own)*
 
             fn state<T: MaybeSend + MaybeSync + 'static>(&self) -> Result<State<T>> {
                 <$type>::state(self)
             }
 
-            fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+            fn spawn<F>(&self, task: F) -> TaskHandle
             where
                 F: Future<Output = ()> + MaybeSend + 'static,
             {
@@ -764,17 +738,17 @@ tasks!(crate::flow::Flow, |ctx| ctx
     .tracker()
     .clone());
 
-/// Adds the inherent `spawn` (fallible) and `cancelled` to a context of a
-/// task runner or job worker, which may have been started by hand.
+/// Adds the inherent `spawn` and `cancelled` to a context of a task runner
+/// or job worker, whose run can be told to stop apart from the bot.
 #[cfg(any(
     all(feature = "gateway", not(target_arch = "wasm32")),
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
 macro_rules! run_tasks {
-    ($type:ty, $what:literal) => {
+    ($type:ty, $what:literal, $by:literal, $lost:literal) => {
         impl $type {
-            /// Starts `task` in the background, tracked by the client
-            /// that runs this
+            /// Starts `task` in the background, tracked by the client that
+            /// runs this
             #[doc = concat!($what, ",")]
             /// and returns its handle; dropping the handle leaves the task
             /// running, [`abort`](TaskHandle::abort) stops it. When the
@@ -784,52 +758,64 @@ macro_rules! run_tasks {
             /// time limit). The task keeps the default request priority
             /// of the code that spawns it. See [`Ctx::spawn`].
             ///
-            /// # Errors
-            ///
-            /// An internal error when no client runs it: a runner or
-            /// worker started by hand has no tracker to put the task in.
+            #[doc = $by]
             ///
             /// # Panics
             ///
-            /// When called outside a tokio runtime.
-            pub fn spawn<F>(&self, task: F) -> Result<TaskHandle>
+            /// On native targets, when called outside a tokio runtime;
+            /// runs always happen inside one.
+            pub fn spawn<F>(&self, task: F) -> TaskHandle
             where
                 F: Future<Output = ()> + MaybeSend + 'static,
             {
-                let tracker = background::tracker_of(self.states()).ok_or_else(|| {
-                    crate::error::Error::internal(concat!(
-                        "this ",
-                        $what,
-                        " is not run by a client, so there is no tracker for spawned tasks; let the client run it"
-                    ))
-                })?;
-                Ok(background::spawn(&tracker, task))
+                background::spawn(&background::tracker_or_new(self.states()), task)
             }
 
-            /// Completes when the client that runs this
-            #[doc = concat!($what)]
-            /// begins to shut down, at once if it already has; for a
-            /// runner or worker started by hand, when it is stopped. The
-            /// future owns what it needs, so it can be moved into a
-            /// spawned task. See [`Ctx::cancelled`].
+            /// Completes when this
+            #[doc = concat!($what, " should stop, at once if it already should:")]
+            /// the bot begins to shut down (or a runner or worker started
+            /// by hand is stopped), or
+            #[doc = concat!($lost, ".")]
+            /// The future owns what it needs, so it can be moved into a
+            #[doc = concat!("[spawned](", stringify!($type), "::spawn) task")]
+            /// and raced against its work, which then stops for the same
+            /// reasons, also after the run itself has ended.
+            #[doc = concat!("[`stopping`](", stringify!($type), "::stopping)")]
+            /// is the same signal for the run itself.
             pub fn cancelled(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
-                let stop = match background::tracker_of(self.states()) {
-                    Some(tracker) => tracker.cancellation().clone(),
-                    None => self.stop().clone(),
-                };
-                async move { stop.cancelled().await }
+                let run = self.stop().clone();
+                let bot = background::tracker_or_new(self.states());
+                async move {
+                    crate::race::first(run.cancelled(), bot.cancellation().cancelled()).await;
+                }
             }
         }
     };
 }
 
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-run_tasks!(crate::tasks::TaskCtx, "task");
+run_tasks!(
+    crate::tasks::TaskCtx,
+    "task",
+    "A [`Runner`](crate::tasks::Runner) started by hand tracks the task \
+     itself: it tells it to stop when it is stopped, and waits for it for \
+     its grace period.",
+    "a [singleton](crate::tasks::TaskScope::Singleton) lost its lease, so \
+     that another process may run the task now"
+);
 #[cfg(any(
     all(feature = "gateway", not(target_arch = "wasm32")),
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
-run_tasks!(crate::jobs::JobCtx, "job");
+run_tasks!(
+    crate::jobs::JobCtx,
+    "job",
+    "A worker started by hand tracks the task itself: it tells it to stop \
+     when it is stopped, and waits for it for its grace period. A \
+     [`Drain`](crate::jobs::Drain) waits for the task until its time \
+     budget is used up, then tells it to stop.",
+    "the worker lost the job's claim, so that another worker may run it now"
+);
 
 /// Adds the inherent `resolve` and `cache` to a context type with inherent
 /// `http` and `state` methods.
@@ -1054,22 +1040,38 @@ now!(crate::jobs::JobCtx, "rda::jobs::JobCtx", |ctx| ctx
     .store()
     .clock());
 
-context!(Ctx, infallible);
-context!(ComponentCtx, infallible);
-context!(ModalCtx, infallible);
-context!(AutocompleteCtx, infallible);
-context!(ErrorCtx, infallible);
+context!(Ctx);
+context!(ComponentCtx);
+context!(ModalCtx);
+context!(AutocompleteCtx);
+context!(ErrorCtx);
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-context!(crate::event::EventCtx, infallible);
+context!(crate::event::EventCtx);
 #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
-context!(crate::tasks::TaskCtx, fallible);
+context!(crate::tasks::TaskCtx, {
+    fn now(&self) -> Timestamp {
+        crate::tasks::TaskCtx::now(self)
+    }
+
+    fn bot_stops(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+        background::cancelled(&background::tracker_or_new(self.states()))
+    }
+});
 #[cfg(any(
     all(feature = "gateway", not(target_arch = "wasm32")),
     all(feature = "worker-09", target_arch = "wasm32")
 ))]
-context!(crate::jobs::JobCtx, fallible);
+context!(crate::jobs::JobCtx, {
+    fn now(&self) -> Timestamp {
+        crate::jobs::JobCtx::now(self)
+    }
+
+    fn bot_stops(&self) -> impl Future<Output = ()> + MaybeSend + 'static + use<> {
+        background::cancelled(&background::tracker_or_new(self.states()))
+    }
+});
 #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
-context!(crate::flow::Flow, infallible);
+context!(crate::flow::Flow);
 
 /// Implements [`InteractionContext`] (and with `modal`, [`CanOpenModal`])
 /// for a type that is or derefs to a [`Ctx`].
@@ -1165,7 +1167,7 @@ mod tests {
     #[allow(dead_code)]
     fn spawns<C: Context>(ctx: &C) -> Result<()> {
         let stop = ctx.cancelled();
-        let _handle = ctx.spawn(stop)?;
+        let _handle = ctx.spawn(stop);
         Ok(())
     }
     fn opens_modals<C: CanOpenModal>() {}

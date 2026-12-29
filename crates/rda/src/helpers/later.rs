@@ -15,19 +15,14 @@ use crate::sync::TaskTracker;
 
 /// Runs `work` after `after` in a task of `via`'s client, or as soon as
 /// the client begins to shut down, which waits for it. A failure is logged.
-///
-/// # Errors
-///
-/// An internal error when `via` belongs to no client.
 pub(crate) fn later(
     via: &impl Context,
     after: Duration,
     work: impl Future<Output = Result> + MaybeSend + 'static,
-) -> Result {
+) {
     let clock = Arc::clone(via.http().clock());
     // Dropping the handle lets the task go on.
-    let _ = via.spawn(wait_and_run(clock, after, via.cancelled(), work))?;
-    Ok(())
+    drop(via.spawn(wait_and_run(clock, after, via.bot_stops(), work)));
 }
 
 /// [`later`] without a context: in a task of `tracker`.

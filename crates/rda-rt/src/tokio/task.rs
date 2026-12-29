@@ -191,6 +191,17 @@ impl TaskTracker {
         self.tracker.is_empty()
     }
 
+    /// Completes as soon as no tracked task is running; immediately when
+    /// none is. Nothing is cancelled, and tasks may still be started while
+    /// it waits: for a program that lets its work finish before it ends.
+    /// See [`shutdown`](Self::shutdown) to stop the tasks.
+    pub fn wait(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
+        // Closing only lets the wait end; it refuses no task.
+        self.tracker.close();
+        let tracker = self.tracker.clone();
+        async move { tracker.wait().await }
+    }
+
     /// Cancels every task, then waits until all of them have finished or
     /// `allowance` has passed on `clock`.
     ///

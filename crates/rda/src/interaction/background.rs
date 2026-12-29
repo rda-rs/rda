@@ -12,6 +12,11 @@ use std::future::Future;
 use std::sync::{Mutex, PoisonError};
 
 use rda_base::rt::{MaybeSend, TaskHandle};
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+use rda_base::time::{Clock, Mono};
 use rda_http::client::Priority;
 
 use super::ctx::States;
@@ -102,6 +107,65 @@ pub(crate) fn tracker_of(states: &States) -> Option<TaskTracker> {
 /// unit tests build those) a tracker of its own.
 pub(crate) fn tracker_or_new(states: &States) -> TaskTracker {
     tracker_of(states).unwrap_or_default()
+}
+
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+/// The tracker of a task runner, job worker or drain that was started by
+/// hand: no client waits for what its runs spawn, so it does. Empty when a
+/// client runs it. Dropping it tells the tasks to stop.
+pub(crate) struct OwnTracker(Option<TaskTracker>);
+
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+impl OwnTracker {
+    /// Gives `states` a tracker if they have none.
+    pub(crate) fn of(states: &mut States) -> Self {
+        if tracker_of(states).is_some() {
+            return Self(None);
+        }
+        let background = Background::default();
+        let tracker = background.tracker();
+        states.insert(background);
+        Self(Some(tracker))
+    }
+
+    /// Tells the tasks to stop.
+    pub(crate) fn cancel(&self) {
+        if let Some(tracker) = &self.0 {
+            tracker.cancellation().cancel();
+        }
+    }
+
+    /// Tells the tasks to stop and waits for them until `deadline`.
+    pub(crate) async fn shutdown(&self, clock: &dyn Clock, deadline: Mono) {
+        let Some(tracker) = &self.0 else { return };
+        let left = deadline.saturating_duration_since(clock.mono());
+        if let Err(error) = tracker.shutdown(clock, left).await {
+            tracing::warn!(%error, "spawned tasks did not stop in time");
+        }
+    }
+
+    /// Waits for the tasks until `deadline`, without telling them to stop.
+    pub(crate) async fn wait(&self, clock: &dyn Clock, deadline: Mono) {
+        if let Some(tracker) = &self.0 {
+            crate::race::first(tracker.wait(), clock.sleep_until(deadline)).await;
+        }
+    }
+}
+
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+impl Drop for OwnTracker {
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }
 
 /// Starts `task` in `tracker`. The task keeps the default request

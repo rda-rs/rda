@@ -675,11 +675,22 @@ need none of it.
 - `action_type` of the `GuildAuditLogEntryCreate` event is an `Option`, as in
   the audit log itself, so an entry without one no longer costs the event.
 - **Contexts are the same in every handler:**
+  - `ctx.spawn(..)` returns the task's handle in a task, in a job and in code
+    generic over `Context` too: remove the `?`. A `Runner`, a job `Worker` or
+    a `Drain` that you started by hand now looks after such work itself.
+    So `channel.typing_guard(&ctx)`, `message.delete_after(&ctx, ..)` and
+    `ReplyHandle::delete_after` return no `Result` any more.
+  - In a task and a job, `ctx.cancelled()` also completes when that run
+    should stop, as `ctx.stopping()` does: when a singleton lost its lease or
+    a worker lost the job. Work that went on until then ran beside the
+    process that had taken over.
   - `ErrorCtx::guild_id` returns an `Option`, like `user_id` and `channel_id`:
     remove the `.ok()`.
 
 ### Added
 
+- `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,
+  without stopping any.
 - `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It
   says when to renew it, when to stop relying on it and what the answer to a
   renewal means (`Renewal`), and it counts the time the computer was

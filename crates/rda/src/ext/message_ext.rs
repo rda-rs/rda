@@ -155,11 +155,6 @@ pub trait MessageExt: AsMessage {
     /// [`delete_after`](crate::interaction::reply::ReplyBuilder::delete_after)
     /// on the reply, which works for ephemeral answers too.
     ///
-    /// # Errors
-    ///
-    /// An internal error when `via` belongs to no client (a task runner or
-    /// job worker started by hand), so there is nothing to wait in.
-    ///
     /// # Examples
     ///
     /// ```no_run
@@ -167,10 +162,10 @@ pub trait MessageExt: AsMessage {
     /// use rda::prelude::*;
     ///
     /// let note = channel.send(&ctx, "The channel is open again.").await?;
-    /// note.delete_after(&ctx, secs(10))?;
+    /// note.delete_after(&ctx, secs(10));
     /// # Ok(()) }
     /// ```
-    fn delete_after(&self, via: &impl crate::context::Context, after: Duration) -> Result
+    fn delete_after(&self, via: &impl crate::context::Context, after: Duration)
     where
         Self: Sized + AsMessage,
     {
@@ -181,7 +176,7 @@ pub trait MessageExt: AsMessage {
                 .delete_message(message.channel_id, message.id)
                 .await?;
             Ok(())
-        })
+        });
     }
 
     /// Reacts to the message with `emoji`: a Unicode emoji such as `"👍"`,

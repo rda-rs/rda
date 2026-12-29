@@ -25,6 +25,7 @@ use super::settle::{self, Finished, Outcome, RECORD_RETRY, Start, Write};
 use super::{
     CatchUp, DEFAULT_QUEUE, JobCtx, JobId, JobOptions, Jobs, cap, queues, random, span, store_time,
 };
+use crate::interaction::background::OwnTracker;
 use crate::interaction::ctx::States;
 use crate::unwind::CatchPanic;
 
@@ -289,10 +290,12 @@ impl Worker {
 
     /// Runs jobs until `stop` completes, then lets the running jobs finish
     /// within the [`shutdown_grace`](Self::shutdown_grace) and puts back
-    /// the rest. Store errors are logged and retried; they do not end it.
+    /// the rest. What jobs started with [`JobCtx::spawn`] gets the same time
+    /// to stop. Store errors are logged and retried; they do not end it.
     ///
     /// It needs a tokio runtime: each job runs in a task of its own.
-    pub async fn run(self, stop: impl Future<Output = ()>) {
+    pub async fn run(mut self, stop: impl Future<Output = ()>) {
+        let spawned = OwnTracker::of(&mut self.states);
         let clock = Arc::clone(self.jobs.store().clock());
         let name = format!("rda-{:016x}", random(clock.mono()));
         let name_for_slots = name.clone();
@@ -419,7 +422,10 @@ impl Worker {
                 () = clock.sleep_until(wake) => {}
             }
         }
+        let deadline = clock.mono().saturating_add(self.grace);
+        spawned.cancel();
         pool.drain(beat).await;
+        spawned.shutdown(&*clock, deadline).await;
     }
 }
 
