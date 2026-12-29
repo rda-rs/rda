@@ -8,13 +8,13 @@ use rda_base::rt::{BoxFuture, MaybeSend, MaybeSync};
 use rda_http::builders::Reply;
 use rda_model::id::{ChannelId, GuildId, UserId};
 
-use super::super::ctx::{Ctx, GUILD_ONLY, States};
+use super::super::ctx::{Ctx, States};
 use super::super::notices::{self};
 use super::super::reply::{ReplyBuilder, ReplyKind};
 use super::super::responder::ResponseError;
 use super::super::{InteractionCore, Responder, ResponseState};
 use crate::error::{Error, ErrorKind, Result};
-use crate::texts::{self, Translator};
+use crate::texts::Translator;
 use crate::unwind::CatchPanic;
 
 /// What an error handler gets: the error, the use it happened for (an
@@ -105,19 +105,12 @@ impl ErrorCtx {
         }
     }
 
-    /// The server the error happened in.
-    ///
-    /// # Errors
-    ///
-    /// "This only works in a server." outside one, as for
-    /// [`Ctx::guild_id`]; in an error handler `.ok()` is usually what you
-    /// want.
-    pub fn guild_id(&self) -> Result<GuildId> {
+    /// The server the error happened in; `None` outside one, such as in a
+    /// direct message.
+    pub fn guild_id(&self) -> Option<GuildId> {
         match &self.source {
-            ErrorSource::Interaction { core, .. } => core
-                .guild_id
-                .ok_or_else(|| Error::user_text(texts::GUILD_ONLY, GUILD_ONLY)),
-            ErrorSource::Message(ctx) => ctx.guild_id(),
+            ErrorSource::Interaction { core, .. } => core.guild_id,
+            ErrorSource::Message(ctx) => ctx.guild_id().ok(),
         }
     }
 
@@ -324,8 +317,7 @@ where
 ///
 /// The texts are the built-in English ones. Inside a client with
 /// translations, the default presentation (and [`ErrorCtx::reply_default`])
-/// uses the user's language instead; see
-/// [`texts`].
+/// uses the user's language instead; see [`texts`](crate::texts).
 pub async fn present_error(responder: &Responder, error: &Error) {
     present(responder, error, &Translator::default()).await;
 }

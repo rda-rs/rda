@@ -674,6 +674,9 @@ need none of it.
   | `EditOccurrence::start`, `end` | `EditOccurrence::start_time`, `end_time` |
 - `action_type` of the `GuildAuditLogEntryCreate` event is an `Option`, as in
   the audit log itself, so an entry without one no longer costs the event.
+- **Contexts are the same in every handler:**
+  - `ErrorCtx::guild_id` returns an `Option`, like `user_id` and `channel_id`:
+    remove the `.ok()`.
 
 ### Added
 
