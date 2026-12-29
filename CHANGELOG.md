@@ -746,6 +746,11 @@ need none of it.
   message it forwards, for a word filter that cannot be passed by forwarding.
 - `TestClient::gateway_requests`: what the bot asked the gateway for, such as
   its presence. `idle` waits until all of it has arrived.
+- `rda_rt::crypto::sha256`: the SHA-256 hash of some bytes.
+- `rda_store::S3Blobs` (feature `blob-s3` of `rda-store`): blobs such as
+  transcripts in an S3 bucket, at Amazon or a service with the same protocol.
+  Large blobs are uploaded in parts while they are written. Pass it to
+  `Store::with_blobs`.
 - `ComponentEmbed` (`rda::http::builders::component`): the preview Discord shows
   for a link to a page of your website, made of components. `script()` gives
   the element for the page, `json()` with `link()` serve it on its own, and

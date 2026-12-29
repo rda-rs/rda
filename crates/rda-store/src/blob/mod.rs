@@ -10,7 +10,9 @@
 //!   memory, `create` and `open` for data that does not, and helpers to list
 //!   and clean up.
 //! - [`BlobStore`] is the trait behind it, for backends: [`MemoryBlobs`],
-//!   and `DirectoryBlobs` (not on wasm32) for a directory on disk.
+//!   `DirectoryBlobs` (not on wasm32) for a directory on disk, and `S3Blobs`
+//!   (feature `blob-s3`, not on wasm32) for a bucket at Amazon S3 or a
+//!   service like it.
 //!
 //! # A blob is there completely or not at all
 //!
@@ -59,10 +61,14 @@ mod directory;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk_name;
 mod memory;
+#[cfg(all(feature = "blob-s3", not(target_arch = "wasm32")))]
+mod s3;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use directory::DirectoryBlobs;
 pub use memory::MemoryBlobs;
+#[cfg(all(feature = "blob-s3", not(target_arch = "wasm32")))]
+pub use s3::{S3Blobs, S3Builder};
 
 /// The most bytes a blob name may have.
 pub const MAX_NAME_LEN: usize = 512;

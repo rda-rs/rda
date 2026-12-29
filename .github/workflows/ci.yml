@@ -175,6 +175,7 @@ jobs:
           for crate in rda-redis rda-postgres rda-nats rda-kafka rda-lavalink rda-test; do
             cargo +stable check -p $crate --no-default-features --features tls-ring
           done
+          cargo +stable check -p rda-store --features blob-s3,tls-ring
       - name: Check rda with tls-ring and everything else
         run: |
           cargo +stable check -p rda --no-default-features --features "$RING_FEATURES"

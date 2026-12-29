@@ -3855,9 +3855,11 @@ name = "rda-store"
 version = "0.1.1"
 dependencies = [
  "rda-base",
+ "bytes",
  "rda-rt",
  "redb",
  "tokio",
+ "reqwest",
  "tracing",
 ]
 

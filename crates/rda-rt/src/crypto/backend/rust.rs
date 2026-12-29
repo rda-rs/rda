@@ -2,7 +2,7 @@
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use hmac::{Hmac, KeyInit as _, Mac as _};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
 /// Whether `signature` is a valid Ed25519 signature of `message` under
@@ -37,6 +37,11 @@ pub(in crate::crypto) fn sign_ed25519(seed: &[u8; 32], message: &[u8]) -> ([u8; 
 /// contents.
 pub(in crate::crypto) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && bool::from(a.ct_eq(b))
+}
+
+/// The SHA-256 hash of `data`.
+pub(in crate::crypto) fn sha256(data: &[u8]) -> [u8; 32] {
+    Sha256::digest(data).into()
 }
 
 /// An HMAC-SHA256 key, ready to tag many messages.
@@ -75,6 +80,14 @@ mod tests {
 
     fn array<const N: usize>(text: &str) -> [u8; N] {
         bytes(text).try_into().unwrap()
+    }
+
+    #[test]
+    fn hashes_are_those_of_the_native_backend() {
+        for length in [0, 1, 55, 56, 64, 1000] {
+            let data = vec![b'a'; length];
+            assert_eq!(sha256(&data), super::super::sha256(&data), "{length}");
+        }
     }
 
     // RFC 8032, section 7.1, tests 1 to 3: (public key, message, signature).

@@ -34,7 +34,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
     ("rda-macros", &[]),
     ("rda-rt", &["rda-base"]),
     ("rda-model", &["rda-base"]),
-    ("rda-store", &["rda-base"]),
+    // `rda-rt` only with the feature `blob-s3`.
+    ("rda-store", &["rda-base", "rda-rt"]),
     ("rda-http", &["rda-base", "rda-rt", "rda-model"]),
     ("rda-cache", &["rda-base", "rda-model"]),
     (

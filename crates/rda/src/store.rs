@@ -47,8 +47,9 @@
 //!
 //! Transcripts, recordings, exports and backups do not belong in a key-value
 //! store. [`Store::blobs`] keeps them under a name such as
-//! `transcripts/12.html`, in a directory on disk (`Store::blobs_in`) or in a
-//! storage of your own ([`Store::with_blobs`]). See [`Blobs`].
+//! `transcripts/12.html`, in a directory on disk (`Store::blobs_in`), in an
+//! S3 bucket (`S3Blobs` of the crate `rda-store`) or in a storage of your own
+//! ([`Store::with_blobs`]). See [`Blobs`].
 //!
 #![cfg_attr(
     feature = "gateway",
@@ -645,9 +646,10 @@ impl Store {
         Ok(self.with_blobs(blobs))
     }
 
-    /// Keeps the store's [`blobs`](Self::blobs) in `blobs`, for a storage of
-    /// your own: implement [`BlobStore`] for it, and test it with
-    /// `rda_store::conformance::blobs`. For a directory on disk there is
+    /// Keeps the store's [`blobs`](Self::blobs) in `blobs`: an S3 bucket
+    /// (`S3Blobs` of the crate `rda-store`, with its feature `blob-s3`), or a
+    /// storage of your own, for which you implement [`BlobStore`] and test it
+    /// with `rda_store::conformance::blobs`. For a directory on disk there is
     /// `Store::blobs_in`.
     ///
     /// Clones of the store made before this call do not get the blobs.

@@ -16,13 +16,31 @@ categories = ["api-bindings", "asynchronous"]
 # `LocalStore`: a persistent single-process backend in one file (redb). Not
 # available on wasm32.
 local = ["dep:redb"]
+# `S3Blobs`: blobs in an S3 bucket. Needs a backend for TLS and the
+# signatures: `tls-aws-lc` or `tls-ring`, here or in `rda`. The only feature
+# with an async runtime (tokio), so no other crate turns it on. Not available
+# on wasm32.
+blob-s3 = [
+    "dep:bytes",
+    "dep:rda-rt",
+    "dep:reqwest",
+    "dep:tokio",
+]
+# The library behind `blob-s3` for TLS and signatures: aws-lc-rs, which needs
+# a C compiler and wins when both are on, or ring. They do nothing without it.
+tls-aws-lc = ["rda-rt?/tls-aws-lc"]
+tls-ring = ["rda-rt?/tls-ring"]
 
 [dependencies]
 rda-base = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bytes = { workspace = true, optional = true }
+rda-rt = { workspace = true, features = ["crypto", "tls"], optional = true }
 redb = { workspace = true, optional = true }
+reqwest = { workspace = true, features = ["rustls-no-provider", "socks"], optional = true }
+tokio = { workspace = true, features = ["rt"], optional = true }
 
 [dev-dependencies]
 rda-rt = { path = "../rda-rt", features = ["test-util"] }

@@ -141,5 +141,25 @@ keeps what it had, and the unfinished file is cleaned up.
 ## Several processes
 
 Processes on one machine can share the directory. On several machines it has to
-be on a disk that all of them see. For another storage, such as a cloud
-service, implement `rda::store::BlobStore` and pass it to `Store::with_blobs`.
+be on a disk that all of them see, or the files go into an S3 bucket: at Amazon,
+or at a service with the same protocol, such as Cloudflare R2 or a MinIO server
+of your own. Add the crate that has it, in the version of `rda`:
+
+```sh
+cargo add rda-store --features blob-s3
+```
+
+```rust,ignore
+// Reads AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION, and
+// AWS_ENDPOINT_URL for a service that is not Amazon.
+let files = rda_store::S3Blobs::from_env("my-bucket")?.prefix("bot/").build()?;
+let store = store.with_blobs(files);
+```
+
+Keep the bucket private, and give the key the rights to read, write, delete and
+list in it, nothing else. Set a rule in the bucket that ends incomplete uploads
+after a day: a bot that stops in the middle of a large file leaves its parts
+there.
+
+For another storage, implement `rda::store::BlobStore` and pass it to
+`Store::with_blobs`.

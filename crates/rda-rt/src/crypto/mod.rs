@@ -19,8 +19,9 @@
 //!   optional expiry, so a click can prove the ID came from the bot and is
 //!   still valid. It supports key rotation and fits Discord's 100-character
 //!   limit.
-//! - [`hmac_sha256`] and [`constant_time_eq`] are the building blocks for
-//!   message authentication codes (MACs) elsewhere in RDA.
+//! - [`sha256`], [`hmac_sha256`] and [`constant_time_eq`] are the building
+//!   blocks for hashes and message authentication codes (MACs) elsewhere in
+//!   RDA.
 //! - On native targets, [`fill_random`] draws secure random bytes and
 //!   [`AeadKey`] encrypts and authenticates data at rest (AES-256-GCM),
 //!   such as stored OAuth2 tokens.
@@ -53,6 +54,23 @@ pub use signed_id::{
     MIN_SECRET_LEN, SIGNATURE_LEN, SignError, SignedIdError, SigningKey, SigningKeyError,
     VerifiedId,
 };
+
+/// The SHA-256 hash of `data`, such as the checksum of a file or of a request
+/// that is signed.
+///
+/// Not for passwords, which need a slow hash with a salt, and not to prove who
+/// wrote something, which is what [`hmac_sha256`] does.
+///
+/// # Examples
+///
+/// ```
+/// let hash = rda_rt::crypto::sha256(b"abc");
+/// assert_eq!(hash[..4], [0xba, 0x78, 0x16, 0xbf]);
+/// ```
+#[must_use]
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    backend::sha256(data)
+}
 
 /// The HMAC-SHA256 tag of `data` under `key` (RFC 2104 with SHA-256).
 ///

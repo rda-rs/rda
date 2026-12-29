@@ -12,7 +12,7 @@
 //! Native targets also offer secure random bytes and AES-256-GCM, which
 //! `wasm32` does not have yet.
 //!
-//! Each offers the same three operations with the same results; the
+//! Each offers the same operations with the same results; the
 //! pure-Rust one is also compiled into native tests, which check it
 //! against the same known answers and against signatures made by
 //! aws-lc-rs.
@@ -38,15 +38,19 @@ compile_error!(
 );
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "tls-aws-lc"))]
-pub(super) use aws_lc::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verify_ed25519};
+pub(super) use aws_lc::{
+    AesGcmKey, HmacKey, constant_time_eq, fill_random, sha256, verify_ed25519,
+};
 #[cfg(all(
     not(target_arch = "wasm32"),
     feature = "tls-ring",
     not(feature = "tls-aws-lc")
 ))]
-pub(super) use ring_lib::{AesGcmKey, HmacKey, constant_time_eq, fill_random, verify_ed25519};
+pub(super) use ring_lib::{
+    AesGcmKey, HmacKey, constant_time_eq, fill_random, sha256, verify_ed25519,
+};
 #[cfg(target_arch = "wasm32")]
-pub(super) use rust::{HmacKey, constant_time_eq, verify_ed25519};
+pub(super) use rust::{HmacKey, constant_time_eq, sha256, verify_ed25519};
 
 #[cfg(all(
     feature = "test-util",

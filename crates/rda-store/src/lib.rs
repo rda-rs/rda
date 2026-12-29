@@ -23,8 +23,9 @@
 //!   SQLite storage of a Cloudflare Durable Object).
 //!
 //! Large data has backends of its own, since a key-value store is the wrong
-//! place for it: [`MemoryBlobs`], and `DirectoryBlobs` (not on wasm32) for a
-//! directory on disk. See [`blob`].
+//! place for it: [`MemoryBlobs`], `DirectoryBlobs` (not on wasm32) for a
+//! directory on disk, and `S3Blobs` (`blob-s3` feature, not on wasm32) for a
+//! bucket at Amazon S3 or a service like it. See [`blob`].
 //!
 //! Every backend, including third-party ones, must pass the shared
 //! [`conformance`] suite.
@@ -62,6 +63,8 @@ pub mod tables;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use blob::DirectoryBlobs;
+#[cfg(all(feature = "blob-s3", not(target_arch = "wasm32")))]
+pub use blob::S3Blobs;
 pub use blob::{BlobStore, Blobs, MemoryBlobs};
 pub use error::{StoreError, StoreErrorKind};
 pub use kv::{Expect, Kv, KvEntry};

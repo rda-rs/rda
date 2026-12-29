@@ -1,7 +1,7 @@
 //! The primitives on native targets, from ring.
 
 use ring::signature::{ED25519, UnparsedPublicKey};
-use ring::{aead, hmac};
+use ring::{aead, digest, hmac};
 use subtle::ConstantTimeEq as _;
 
 /// Whether `signature` is a valid Ed25519 signature of `message` under
@@ -36,6 +36,13 @@ pub(in crate::crypto) fn sign_ed25519(seed: &[u8; 32], message: &[u8]) -> ([u8; 
 /// contents.
 pub(in crate::crypto) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && bool::from(a.ct_eq(b))
+}
+
+/// The SHA-256 hash of `data`.
+pub(in crate::crypto) fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut out = [0; 32];
+    out.copy_from_slice(digest::digest(&digest::SHA256, data).as_ref());
+    out
 }
 
 /// An HMAC-SHA256 key, ready to tag many messages.
