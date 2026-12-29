@@ -329,13 +329,23 @@ impl Connection {
     /// gateway payload.
     pub async fn recv(&mut self) -> io::Result<Received> {
         loop {
+            if let Some(received) = self.recv_any().await? {
+                return Ok(received);
+            }
+        }
+    }
+
+    /// The next thing the shard did; `None` for a heartbeat, which is
+    /// answered.
+    pub(crate) async fn recv_any(&mut self) -> io::Result<Option<Received>> {
+        loop {
             let message = poll_fn(|cx| Pin::new(&mut self.socket).poll_next(cx)).await;
             let message = match message {
-                None => return Ok(Received::Closed(None)),
+                None => return Ok(Some(Received::Closed(None))),
                 Some(message) => message.map_err(io::Error::other)?,
             };
             if let Some((code, _)) = message.as_close() {
-                return Ok(Received::Closed(Some(u16::from(code))));
+                return Ok(Some(Received::Closed(Some(u16::from(code)))));
             }
             let Some(text) = message.as_text() else {
                 continue;
@@ -344,16 +354,16 @@ impl Connection {
             if op == 1 {
                 self.send_raw(r#"{"op":11,"s":null,"t":null,"d":null}"#)
                     .await?;
-                continue;
+                return Ok(None);
             }
             // discord: developers/events/gateway-events.mdx, "Identify".
             if op == 2 {
                 self.shard = identified_shard(text).unwrap_or([0, 1]);
             }
-            return Ok(Received::Payload {
+            return Ok(Some(Received::Payload {
                 op,
                 text: text.to_owned(),
-            });
+            }));
         }
     }
 

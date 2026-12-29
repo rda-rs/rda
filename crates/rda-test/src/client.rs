@@ -137,7 +137,7 @@ pub struct TestClient {
     client: Client,
     clock: Arc<dyn Clock>,
     discord: MockDiscord,
-    events: mpsc::UnboundedSender<(String, String)>,
+    events: mpsc::UnboundedSender<ToBot>,
     /// The sequence number of the last event given to `events`.
     seq: Mutex<u64>,
     /// Events that were not done when they were last looked at.
@@ -436,7 +436,10 @@ impl TestClient {
         *seq += 1;
         lock(&self.open_events).insert(*seq);
         // Nobody listens when the bot has stopped; the waits say so.
-        let _ = self.events.send((name.to_owned(), data.to_string()));
+        let _ = self.events.send(ToBot::Event {
+            name: name.to_owned(),
+            data: data.to_string(),
+        });
         *seq
     }
 
@@ -823,7 +826,9 @@ impl TestClient {
     }
 
     /// Waits until the bot has nothing left to do: all handlers of events and
-    /// interactions sent so far are over, also those that waited for a click.
+    /// interactions sent so far are over, also those that waited for a click,
+    /// and what they sent over the gateway has arrived in
+    /// [`gateway_requests`](Self::gateway_requests).
     ///
     /// # Panics
     ///
@@ -837,12 +842,23 @@ impl TestClient {
             waiting.turn("the commands and components to end").await;
         }
         self.events_done().await;
+        held("the bot's gateway requests", async {
+            rda::__private::gateway_commands_sent(&self.client).await;
+            let (answered, answer) = oneshot::channel();
+            // Fails only when the connection is gone, and nothing comes then.
+            if self.events.send(ToBot::Heartbeat(answered)).is_ok() {
+                let _ = answer.await;
+            }
+        })
+        .await;
     }
 
     /// What the bot sent over the gateway so far, without heartbeats:
     /// `{"op": 3, "d": {..}}` for a presence, 4 for a voice state, 8 for a
     /// request of members. Answer such a request with
     /// [`dispatch`](Self::dispatch).
+    ///
+    /// A request takes a moment to arrive: call [`idle`](Self::idle) first.
     pub fn gateway_requests(&self) -> Vec<Value> {
         lock(&self.requests).clone()
     }
@@ -958,29 +974,53 @@ async fn greet(gateway: &FakeGateway, guilds: &[Value]) -> std::io::Result<(Conn
     Ok((connection, Intents::from_bits_retain(intents)))
 }
 
+/// What the gateway sends the bot.
+enum ToBot {
+    /// An event with its data as JSON.
+    Event { name: String, data: String },
+    /// A request for a heartbeat, and whom to tell when it came: the bot has
+    /// sent everything before it, and all of that is kept by then.
+    Heartbeat(oneshot::Sender<()>),
+}
+
 /// Sends the events of `queue`, and keeps what the bot sends in `requests`.
 async fn serve(
     mut connection: Connection,
-    mut queue: mpsc::UnboundedReceiver<(String, String)>,
+    mut queue: mpsc::UnboundedReceiver<ToBot>,
     requests: Arc<Mutex<Vec<Value>>>,
 ) {
+    let mut beats = Vec::new();
     loop {
         tokio::select! {
             event = queue.recv() => match event {
-                Some((name, data)) => {
+                Some(ToBot::Event { name, data }) => {
                     if connection.dispatch(&name, &data).await.is_err() {
                         return;
                     }
                 }
+                Some(ToBot::Heartbeat(answered)) => {
+                    // discord: developers/events/gateway.mdx, "Heartbeat
+                    // Requests": the app answers this at once.
+                    let request = r#"{"op":1,"s":null,"t":null,"d":null}"#;
+                    if connection.send_raw(request).await.is_err() {
+                        return;
+                    }
+                    beats.push(answered);
+                }
                 None => return,
             },
-            received = connection.recv() => match received {
-                Ok(Received::Payload { text, .. }) => {
+            received = connection.recv_any() => match received {
+                Ok(None) => {
+                    for answered in beats.drain(..) {
+                        let _ = answered.send(());
+                    }
+                }
+                Ok(Some(Received::Payload { text, .. })) => {
                     if let Ok(request) = serde_json::from_str(&text) {
                         lock(&requests).push(request);
                     }
                 }
-                Ok(Received::Closed(_)) | Err(_) => return,
+                Ok(Some(Received::Closed(_))) | Err(_) => return,
             },
         }
     }

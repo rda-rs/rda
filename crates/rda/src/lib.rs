@@ -2182,6 +2182,18 @@ pub mod __private {
     pub fn is_event_handled(client: &crate::client::Client, seq: u64) -> Option<bool> {
         client.shard_handles().first()?.is_handled(seq)
     }
+
+    /// Waits until the first shard of `client` has sent what it was told to
+    /// send before, except what its rate limit holds back. For rda-test.
+    #[cfg(feature = "gateway")]
+    pub async fn gateway_commands_sent(client: &crate::client::Client) {
+        let shard = client.shard_handles().first().cloned();
+        if let Some(shard) = shard {
+            // A shard takes its requests in order. Without a session it
+            // sends nothing, so an error is as good.
+            let _ = shard.commands_left().await;
+        }
+    }
     pub use rda_model::json::from_slice as json_from_slice;
 }
 #[cfg(not(any(feature = "cache", feature = "framework")))]

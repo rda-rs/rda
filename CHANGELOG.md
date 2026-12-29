@@ -728,6 +728,8 @@ need none of it.
 
 ### Added
 
+- `TestClient::gateway_requests`: what the bot asked the gateway for, such as
+  its presence. `idle` waits until all of it has arrived.
 - `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,
   without stopping any.
 - `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It
