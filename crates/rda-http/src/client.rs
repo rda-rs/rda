@@ -119,7 +119,7 @@ macro_rules! http_settings {
             self
         }
 
-        /// Reaches Discord through the outbound HTTP proxy `proxy` instead
+        /// Reaches Discord through the outbound proxy `proxy` instead
         /// of the one of the environment; see
         /// [`HttpBuilder::network_proxy`](crate::client::HttpBuilder::network_proxy).
         #[cfg(not(target_arch = "wasm32"))]

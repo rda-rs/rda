@@ -1689,8 +1689,8 @@ impl ClientBuilder {
         self
     }
 
-    /// Reaches Discord through the HTTP proxy of the machine's network,
-    /// for a network that allows no direct connections to the internet.
+    /// Reaches Discord through the HTTP or SOCKS5 proxy of the machine's
+    /// network, for a network that allows no direct connections to the internet.
     ///
     /// Usually there is nothing to call: without this setting the client
     /// uses the proxy of the environment, `HTTPS_PROXY` (or `ALL_PROXY`)
@@ -1704,7 +1704,7 @@ impl ClientBuilder {
     /// The proxy only sees which hosts the bot connects to, since TLS runs
     /// through it. A [REST proxy](Self::rest_proxy), Lavalink and other
     /// services with `http://` addresses are reached directly. Voice audio
-    /// is UDP and cannot go through an HTTP proxy.
+    /// is UDP, which RDA does not send through a proxy.
     ///
     /// ```no_run
     /// use rda::http::transport::NetworkProxy;

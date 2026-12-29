@@ -21,9 +21,9 @@
 //!   configuration of every connection RDA opens, with the crypto
 //!   provider picked by the features `tls-aws-lc` and `tls-ring`.
 //!
-//! - [`proxy`](mod@crate::proxy) (native targets): the outbound HTTP
-//!   proxy of connections to Discord, from the environment or the bot's
-//!   settings.
+//! - [`proxy`](mod@crate::proxy) (native targets): the outbound proxy
+//!   (HTTP or SOCKS5) of connections to Discord, from the environment or the
+//!   bot's settings.
 //!
 //! Bot authors normally use these through the `rda` crate.
 #![doc(

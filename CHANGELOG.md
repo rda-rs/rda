@@ -751,6 +751,9 @@ need none of it.
   the element for the page, `json()` with `link()` serve it on its own, and
   what a preview cannot have, such as a button with a custom ID, is refused
   with its place.
+- REST requests and gateway connections go through a SOCKS5 proxy, too:
+  `HTTPS_PROXY=socks5h://host:1080`, or `NetworkProxy::new`. `ProxyServer` has
+  `kind()` and `socks_login()`.
 - `rda_rt::tokio::TaskTracker::wait` waits until no tracked task is running,
   without stopping any.
 - `store::Hold` (`rda_store::Hold`): a lease with the time it counts from. It
@@ -1869,7 +1872,7 @@ need none of it.
   text, so a name cannot look like a link or a mention.
 - Requests to addresses with `http://` never go through a proxy. `HTTP_PROXY`
   was used for them before, and showed the proxy the bot token.
-- A `HTTPS_PROXY` or `ALL_PROXY` that RDA cannot use, such as a SOCKS proxy,
+- A `HTTPS_PROXY` or `ALL_PROXY` that RDA cannot use, such as a SOCKS4 proxy,
   makes connections fail with a message that says so.
 - Bots made with `rda new` show their log (`rda::telemetry::init()`); only the
   production template did.

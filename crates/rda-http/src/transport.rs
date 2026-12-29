@@ -268,7 +268,7 @@ pub struct TransportConfig {
     /// [`ResponseLimit`] of its own, such as the download of a file, may
     /// get more or less.
     pub body_limit: usize,
-    /// The outbound HTTP proxy for `https://` addresses. Default: the one
+    /// The outbound proxy for `https://` addresses. Default: the one
     /// of the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`).
     /// `http://` addresses are always reached directly, since a proxy
     /// would read their requests. Not on `wasm32`.
@@ -292,7 +292,7 @@ impl Default for TransportConfig {
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::ReqwestTransport;
 #[cfg(not(target_arch = "wasm32"))]
-pub use rda_rt::proxy::{InvalidNetworkProxy, NetworkProxy, ProxyServer};
+pub use rda_rt::proxy::{InvalidNetworkProxy, NetworkProxy, ProxyKind, ProxyServer};
 
 #[cfg(any(all(feature = "fetch", target_arch = "wasm32"), test))]
 mod fetch;
@@ -354,7 +354,7 @@ mod native {
     /// Redirects are not followed and bodies are not decompressed.
     /// Certificate verification cannot be turned off. Needs a tokio runtime.
     ///
-    /// Behind an outbound HTTP proxy ([`TransportConfig::network_proxy`]),
+    /// Behind an outbound proxy ([`TransportConfig::network_proxy`]),
     /// requests to `https://` addresses go through a tunnel the proxy
     /// cannot read.
     #[derive(Clone, Debug)]

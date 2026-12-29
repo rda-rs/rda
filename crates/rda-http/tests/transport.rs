@@ -262,6 +262,39 @@ async fn https_requests_are_tunnelled_and_the_proxy_never_reads_them() {
 }
 
 #[tokio::test]
+async fn https_requests_go_through_a_socks5_proxy_with_its_login() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let proxy = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = [0; 2];
+        stream.read_exact(&mut head).unwrap();
+        let mut methods = vec![0; usize::from(head[1])];
+        stream.read_exact(&mut methods).unwrap();
+        assert!(methods.contains(&2), "{methods:?}");
+        stream.write_all(&[5, 2]).unwrap();
+        let mut login = [0; "\x01\x03bot\x05p@%41".len()];
+        stream.read_exact(&mut login).unwrap();
+        stream.write_all(&[1, 0]).unwrap();
+        let mut target = [0; 4 + 1 + "discord.example".len() + 2];
+        stream.read_exact(&mut target).unwrap();
+        stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        let mut after = [0];
+        stream.read_exact(&mut after).unwrap();
+        (login, target, after)
+    });
+    let transport = through(&format!("socks5h://bot:p%40%2541@{address}"));
+    assert!(!format!("{transport:?}").contains("p@"));
+    // The fake proxy leads nowhere, so the request itself fails.
+    let error = transport.send(request("https://discord.example/x")).await;
+    assert!(!error.unwrap_err().to_string().contains("p@"));
+    let (login, target, after) = proxy.join().unwrap();
+    assert_eq!(&login, b"\x01\x03bot\x05p@%41");
+    assert_eq!(&target, b"\x05\x01\x00\x03\x0fdiscord.example\x01\xbb");
+    assert_eq!(after, [0x16], "a TLS handshake follows");
+}
+
+#[tokio::test]
 async fn a_refusing_network_proxy_is_named_without_its_password() {
     let (address, proxy) =
         proxy_once("HTTP/1.1 407 Proxy Authentication Required\r\ncontent-length: 0\r\n\r\n");

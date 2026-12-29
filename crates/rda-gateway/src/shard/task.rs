@@ -174,7 +174,7 @@ pub struct ShardOptions {
     /// [`IdentifyQueue`]. Not used with [`session_starts`](Self::session_starts),
     /// which knows the value of Discord's last answer.
     pub max_concurrency: u16,
-    /// The outbound HTTP proxy the shard reaches a `wss://` gateway
+    /// The outbound proxy the shard reaches a `wss://` gateway
     /// through, resume URLs included. The default is the one of the
     /// environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`). The connection
     /// is a tunnel the proxy cannot read; a `ws://` gateway is always

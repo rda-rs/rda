@@ -27,7 +27,7 @@ tracing = { workspace = true }
 # public API. It gets its rustls configuration (provider, platform
 # verifier) from rda-rt's `tls`, so it is built without a provider.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-reqwest = { workspace = true, features = ["rustls-no-provider", "http2"] }
+reqwest = { workspace = true, features = ["rustls-no-provider", "http2", "socks"] }
 rda-rt = { workspace = true, features = ["tls"] }
 # OTLP export (`otel-033`, `rda_http::otlp`): the OpenTelemetry 0.33 SDK
 # and OTLP/HTTP exporter, sent through `ReqwestTransport` (no HTTP client

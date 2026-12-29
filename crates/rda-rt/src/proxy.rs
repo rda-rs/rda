@@ -1,12 +1,12 @@
-//! [`NetworkProxy`]: the HTTP proxy a machine must use to reach the
-//! internet, for RDA's connections to Discord.
+//! [`NetworkProxy`]: the HTTP or SOCKS5 proxy a machine must use to reach
+//! the internet, for RDA's connections to Discord.
 //!
 //! Some networks (companies, schools, some hosting providers) allow
-//! connections to the outside only through an HTTP proxy. RDA opens a
-//! *tunnel* through it: it asks the proxy with `CONNECT discord.com:443`
-//! for a connection to Discord and speaks TLS through that, so the proxy
-//! sees the names of the hosts but never a request, the bot token or an
-//! event.
+//! connections to the outside only through a proxy. RDA opens a *tunnel*
+//! through it: it asks the proxy for a connection to `discord.com:443`
+//! (`CONNECT` in HTTP and in SOCKS5) and speaks TLS through that, so the
+//! proxy sees the names of the hosts but never a request, the bot token or
+//! an event.
 //!
 //! This is not the REST proxy or the gateway proxy of `rda-proxy`, which
 //! share a bot's rate limits and events between processes.
@@ -21,19 +21,19 @@
 //!   example a REST proxy or Lavalink;
 //! - the machine itself (`localhost`, `127.0.0.0/8`, `::1`);
 //! - a host the settings [except](NetworkProxy::except);
-//! - voice. Voice audio is UDP, which an HTTP proxy cannot carry, so a bot
-//!   behind one that blocks everything else cannot play audio.
+//! - voice. Voice audio is UDP, which RDA does not send through a proxy, so
+//!   a bot in a network that blocks everything else cannot play audio.
 //!
 //! # Default
 //!
 //! Without a setting, both read the variables most programs know (see
 //! [`NetworkProxy::from_env`]).
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::net::IpAddr;
 
-/// The outbound HTTP proxy of connections to Discord, and the hosts that
-/// are reached without it.
+/// The outbound proxy of connections to Discord, and the hosts that are
+/// reached without it.
 ///
 /// The default is [`from_env`](Self::from_env). See the [module
 /// documentation](self) for what goes through the proxy.
@@ -84,14 +84,21 @@ impl NetworkProxy {
     /// proxy itself over TLS. Without a scheme it is `http://`; without a
     /// port, 80 or 443 by the scheme.
     ///
+    /// `socks5h://` and `socks5://` are a SOCKS5 proxy, on port 1080 without
+    /// a port. With `socks5h://` the proxy looks up the addresses of the
+    /// hosts, with `socks5://` this machine does, as in `curl`. Prefer
+    /// `socks5h://`: a network that needs a proxy often has no lookup of
+    /// outside names. The older SOCKS4 is not supported.
+    ///
     /// Every host but the machine itself is reached through it; list
     /// others with [`except`](Self::except). `NO_PROXY` is not read.
     ///
     /// # Errors
     ///
     /// [`InvalidNetworkProxy`] when `url` names no host, has a port that is
-    /// not a number from 1 to 65535, or is of another kind (`socks5://`),
-    /// which is not supported.
+    /// not a number from 1 to 65535, is of another kind (`socks4://`), or
+    /// has a user name or password that a SOCKS5 proxy cannot be sent (at
+    /// least one byte each, at most 200 together).
     pub fn new(url: &str) -> Result<Self, InvalidNetworkProxy> {
         Ok(Self {
             server: Setting::Server(ProxyServer::parse(url)?),
@@ -122,7 +129,7 @@ impl NetworkProxy {
     /// RDA never sends through a proxy, so it is not read. Without any of
     /// them there is no proxy.
     ///
-    /// A variable that names a proxy RDA cannot use (`socks5://`) does not
+    /// A variable that names a proxy RDA cannot use (`socks4://`) does not
     /// fail here and is not ignored either, since the connection would then
     /// go out directly without anyone noticing: every connection it is
     /// meant for fails with [`InvalidNetworkProxy`], which says what to
@@ -220,18 +227,75 @@ impl NetworkProxy {
     }
 }
 
-/// The address of an HTTP proxy and how to authenticate to it.
+/// How to speak to a [`ProxyServer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ProxyKind {
+    /// HTTP (`http://`): a tunnel is asked for with a `CONNECT` request.
+    Http,
+    /// HTTP inside a TLS connection to the proxy itself (`https://`).
+    Https,
+    /// SOCKS5 (`socks5://`): the proxy is given an address, which this
+    /// machine looked up.
+    Socks5,
+    /// SOCKS5 (`socks5h://`): the proxy is given the name of the host and
+    /// looks its address up.
+    Socks5h,
+}
+
+impl ProxyKind {
+    /// Whether it is one of the two kinds of SOCKS5.
+    #[must_use]
+    pub fn is_socks(self) -> bool {
+        matches!(self, Self::Socks5 | Self::Socks5h)
+    }
+
+    /// The scheme of its URLs.
+    fn scheme(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+            Self::Socks5 => "socks5",
+            Self::Socks5h => "socks5h",
+        }
+    }
+
+    fn default_port(self) -> u16 {
+        match self {
+            Self::Http => 80,
+            Self::Https => 443,
+            Self::Socks5 | Self::Socks5h => 1080,
+        }
+    }
+}
+
+/// The most bytes of a SOCKS user name and password together. The protocol
+/// takes 255 of each, but the HTTP client behind REST requests has 262 bytes
+/// for the whole handshake, the name of the target included.
+const MAX_SOCKS_LOGIN: usize = 200;
+
+/// The address of a proxy and how to authenticate to it.
 ///
 /// Read from a [`NetworkProxy`] with
 /// [`server_for`](NetworkProxy::server_for). `Display` and `Debug` show
 /// the address only.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ProxyServer {
-    tls: bool,
+    kind: ProxyKind,
     host: String,
     port: u16,
+    login: Option<Login>,
+}
+
+/// The user name and password of a proxy, in the form its kind needs.
+#[derive(Clone, PartialEq, Eq)]
+enum Login {
     /// The value of `Proxy-Authorization`.
-    authorization: Option<String>,
+    Http(String),
+    Socks {
+        user: String,
+        password: String,
+    },
 }
 
 impl ProxyServer {
@@ -242,9 +306,11 @@ impl ProxyServer {
         };
         let url = url.trim();
         let (scheme, rest) = url.split_once("://").unwrap_or(("http", url));
-        let tls = match scheme.to_ascii_lowercase().as_str() {
-            "http" => false,
-            "https" => true,
+        let kind = match scheme.to_ascii_lowercase().as_str() {
+            "http" => ProxyKind::Http,
+            "https" => ProxyKind::Https,
+            "socks5" => ProxyKind::Socks5,
+            "socks5h" => ProxyKind::Socks5h,
             scheme if scheme.starts_with("socks") => return Err(invalid(Problem::Socks)),
             _ => return Err(invalid(Problem::Scheme)),
         };
@@ -255,13 +321,7 @@ impl ProxyServer {
         };
         let (host, port) = split_port(address);
         let port = match port {
-            None | Some("") => {
-                if tls {
-                    443
-                } else {
-                    80
-                }
-            }
+            None | Some("") => kind.default_port(),
             Some(port) => port
                 .parse()
                 .ok()
@@ -273,19 +333,37 @@ impl ProxyServer {
         if host.is_empty() || !host.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(invalid(Problem::Host));
         }
-        let authorization = user.map(|user| {
+        let login = user.map(|user| {
             let (name, password) = user.split_once(':').unwrap_or((user, ""));
-            let mut pair = percent_decode(name);
-            pair.push(b':');
-            pair.extend(percent_decode(password));
-            format!("Basic {}", base64(&pair))
+            let (name, password) = (percent_decode(name), percent_decode(password));
+            if !kind.is_socks() {
+                let pair = [&name[..], b":", &password].concat();
+                return Ok(Login::Http(format!("Basic {}", base64(&pair))));
+            }
+            let text = |bytes: Vec<u8>| {
+                String::from_utf8(bytes)
+                    .ok()
+                    .filter(|text| !text.is_empty())
+                    .ok_or_else(|| invalid(Problem::SocksLogin))
+            };
+            let (user, password) = (text(name)?, text(password)?);
+            if user.len() + password.len() > MAX_SOCKS_LOGIN {
+                return Err(invalid(Problem::SocksLogin));
+            }
+            Ok(Login::Socks { user, password })
         });
         Ok(Self {
-            tls,
+            kind,
             host: host.to_ascii_lowercase(),
             port,
-            authorization,
+            login: login.transpose()?,
         })
+    }
+
+    /// How to speak to the proxy.
+    #[must_use]
+    pub fn kind(&self) -> ProxyKind {
+        self.kind
     }
 
     /// The host name or address, without brackets around an IPv6 address.
@@ -303,21 +381,56 @@ impl ProxyServer {
     /// Whether the connection to the proxy itself uses TLS (`https://`).
     #[must_use]
     pub fn is_tls(&self) -> bool {
-        self.tls
+        self.kind == ProxyKind::Https
     }
 
     /// The value of the `Proxy-Authorization` header to send with
-    /// `CONNECT`, when the settings hold a user name. A secret: it holds
-    /// the password, only encoded.
+    /// `CONNECT` to an HTTP proxy, when the settings hold a user name;
+    /// always `None` for a SOCKS5 proxy, which has a
+    /// [`socks_login`](Self::socks_login). A secret: it holds the password,
+    /// only encoded.
     #[must_use]
     pub fn authorization(&self) -> Option<&str> {
-        self.authorization.as_deref()
+        match &self.login {
+            Some(Login::Http(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The user name and password for a SOCKS5 proxy, of at least one byte
+    /// each and at most 200 together, when the settings hold them; always `None` for an HTTP proxy,
+    /// which gets its [`authorization`](Self::authorization). The password
+    /// is a secret.
+    #[must_use]
+    pub fn socks_login(&self) -> Option<(&str, &str)> {
+        match &self.login {
+            Some(Login::Socks { user, password }) => Some((user, password)),
+            _ => None,
+        }
+    }
+
+    /// The URL of the proxy for HTTP clients that read a SOCKS login from
+    /// it, with that login in it, so a secret. The login of an HTTP proxy is
+    /// not in it, see [`authorization`](Self::authorization).
+    ///
+    /// For RDA's own crates.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn client_url(&self) -> String {
+        let url = self.to_string();
+        match (self.socks_login(), url.split_once("://")) {
+            (Some((user, password)), Some((scheme, address))) => {
+                let (user, password) = (percent_encode(user), percent_encode(password));
+                format!("{scheme}://{user}:{password}@{address}")
+            }
+            _ => url,
+        }
     }
 }
 
 impl fmt::Display for ProxyServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let scheme = if self.tls { "https" } else { "http" };
+        let scheme = self.kind.scheme();
         if self.host.contains(':') {
             write!(f, "{scheme}://[{}]:{}", self.host, self.port)
         } else {
@@ -330,7 +443,7 @@ impl fmt::Debug for ProxyServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ProxyServer")
             .field("url", &format_args!("{self}"))
-            .field("authorization", &self.authorization.as_ref().map(|_| "***"))
+            .field("login", &self.login.as_ref().map(|_| "***"))
             .finish()
     }
 }
@@ -349,6 +462,7 @@ pub struct InvalidNetworkProxy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Problem {
     Socks,
+    SocksLogin,
     Scheme,
     Host,
     Port,
@@ -370,11 +484,12 @@ impl fmt::Display for InvalidNetworkProxy {
             None => f.write_str("the network proxy cannot be used: ")?,
         }
         f.write_str(match self.problem {
-            Problem::Socks => {
-                "SOCKS proxies are not supported; give the address of an HTTP proxy \
-                 (http://host:port)"
+            Problem::Socks => "of the SOCKS proxies only SOCKS5 is supported (socks5h://host:port)",
+            Problem::SocksLogin => {
+                "the login of a SOCKS5 proxy needs a user name and a password, together at most 200 \
+                 bytes long (socks5h://user:password@host:port)"
             }
-            Problem::Scheme => "its URL must start with http:// or https://",
+            Problem::Scheme => "its URL must start with http://, https://, socks5h:// or socks5://",
             Problem::Host => "its URL names no host; write it as http://host:port",
             Problem::Port => "its port must be a number from 1 to 65535",
         })?;
@@ -494,6 +609,19 @@ fn split_port(address: &str) -> (&str, Option<&str>) {
     }
 }
 
+/// Encodes every byte that could mean something in a URL, `%` included.
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
 fn percent_decode(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let hex = |at: usize| {
@@ -570,6 +698,14 @@ mod tests {
             read("http://[2001:db8::1]:8080"),
             "http://[2001:db8::1]:8080"
         );
+        assert_eq!(
+            read("socks5h://proxy.example"),
+            "socks5h://proxy.example:1080"
+        );
+        assert_eq!(
+            read("SOCKS5://proxy.example:9050"),
+            "socks5://proxy.example:9050"
+        );
         for bad in [
             "",
             "http://",
@@ -577,7 +713,11 @@ mod tests {
             "http://host:0",
             "http://host:99999",
             "http://a b:80",
-            "socks5://host:1080",
+            "socks://host:1080",
+            "socks4://host:1080",
+            "socks4a://host:1080",
+            "socks5://user@host",
+            "socks5://user:%ff@host",
             "ftp://host",
         ] {
             assert!(NetworkProxy::new(bad).is_err(), "{bad}");
@@ -597,7 +737,24 @@ mod tests {
         for secret in ["Aladdin", "open", "QWxh"] {
             assert!(!shown.contains(secret), "{shown}");
         }
-        let error = NetworkProxy::new("socks5://user:hunter2@host").unwrap_err();
+        assert_eq!(server.socks_login(), None);
+
+        let proxy = NetworkProxy::new("socks5h://bot:hunter%402@proxy.example").unwrap();
+        let server = proxy.server().unwrap();
+        assert_eq!(server.kind(), ProxyKind::Socks5h);
+        assert_eq!(server.socks_login(), Some(("bot", "hunter@2")));
+        assert_eq!((server.authorization(), server.is_tls()), (None, false));
+        assert!(!format!("{proxy:?} {server}").contains("hunter"));
+
+        // An encoded `%` stays one, also when two digits follow.
+        let proxy = NetworkProxy::new("socks5://bot:p%40%2541@[::1]").unwrap();
+        let server = proxy.server().unwrap();
+        assert_eq!(server.socks_login(), Some(("bot", "p@%41")));
+        assert_eq!(server.client_url(), "socks5://bot:p%40%2541@[::1]:1080");
+        let long = format!("socks5://bot:{}@host", "x".repeat(198));
+        assert!(NetworkProxy::new(&long).is_err());
+
+        let error = NetworkProxy::new("socks4://user:hunter2@host").unwrap_err();
         assert!(!format!("{error} {error:?}").contains("hunter2"));
     }
 
@@ -636,7 +793,7 @@ mod tests {
     #[test]
     fn an_unusable_variable_fails_the_connections_it_is_meant_for() {
         let proxy = env(&[
-            ("ALL_PROXY", "socks5://user:hunter2@host:1080"),
+            ("ALL_PROXY", "socks4://user:hunter2@host:1080"),
             ("NO_PROXY", "internal.example"),
         ]);
         let error = proxy.server_for("discord.com", 443).unwrap_err();

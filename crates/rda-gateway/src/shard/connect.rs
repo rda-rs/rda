@@ -1,14 +1,17 @@
 //! Opening the WebSocket of a shard: directly, or through a tunnel of the
-//! machine's outbound HTTP proxy.
+//! machine's outbound proxy.
+
+use std::net::SocketAddr;
 
 use bytes::Bytes;
 use rda_base::metrics::{DNS_FAILURES_TOTAL, MetricsSink, TLS_FAILURES_TOTAL};
-use rda_rt::proxy::{NetworkProxy, ProxyServer};
+use rda_rt::proxy::{NetworkProxy, ProxyKind, ProxyServer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_websockets::{ClientBuilder, Connector, Limits, MaybeTlsStream, WebSocketStream};
 
 use super::governor::Failure;
+use super::socks::{self, SocksError, Target};
 use crate::persist::Origin;
 
 /// The connection to Discord, or to the proxy (which may speak TLS itself).
@@ -127,16 +130,25 @@ async fn open(
     port: u16,
     metrics: Option<&dyn MetricsSink>,
 ) -> std::io::Result<TcpStream> {
-    let addresses: Vec<_> = match tokio::net::lookup_host((host, port)).await {
-        Ok(addresses) => addresses.collect(),
+    let addresses = look_up(host, port, metrics).await?;
+    TcpStream::connect(&addresses[..]).await
+}
+
+/// The addresses of `host`. A failed lookup is counted in `metrics`.
+async fn look_up(
+    host: &str,
+    port: u16,
+    metrics: Option<&dyn MetricsSink>,
+) -> std::io::Result<Vec<SocketAddr>> {
+    match tokio::net::lookup_host((host, port)).await {
+        Ok(addresses) => Ok(addresses.collect()),
         Err(error) => {
             if let Some(metrics) = metrics {
                 metrics.increment(DNS_FAILURES_TOTAL, &[]);
             }
-            return Err(error);
+            Err(error)
         }
-    };
-    TcpStream::connect(&addresses[..]).await
+    }
 }
 
 /// Counts `error` if it is a failed TLS handshake.
@@ -157,8 +169,8 @@ fn classify(error: &tokio_websockets::Error) -> Failure {
     }
 }
 
-/// Asks the proxy `server` for a connection to `host:port` (`CONNECT`,
-/// RFC 9110, section 9.3.6).
+/// Asks the proxy `server` for a connection to `host:port`: with SOCKS5, or
+/// with `CONNECT` (RFC 9110, section 9.3.6).
 async fn tunnel(
     server: &ProxyServer,
     connector: &Connector,
@@ -170,6 +182,9 @@ async fn tunnel(
     let stream = open(server.host(), server.port(), metrics)
         .await
         .map_err(|error| failed(&format_args!("no connection to it could be made ({error})")))?;
+    if server.kind().is_socks() {
+        return socks_tunnel(server, stream, host, port, metrics).await;
+    }
     let mut stream = if server.is_tls() {
         connector
             .wrap(server.host(), stream)
@@ -202,6 +217,49 @@ async fn tunnel(
         Err(error) => Err(failed(&format_args!(
             "it did not answer as an HTTP proxy ({error})"
         ))),
+    }
+}
+
+/// Asks the SOCKS5 proxy `server`, to which `stream` is connected, for a
+/// connection to `host:port`.
+async fn socks_tunnel(
+    server: &ProxyServer,
+    mut stream: TcpStream,
+    host: &str,
+    port: u16,
+    metrics: Option<&dyn MetricsSink>,
+) -> Result<Stream, ConnectError> {
+    let target = match host.parse() {
+        Ok(address) => Target::Address(address),
+        Err(_) if server.kind() == ProxyKind::Socks5h => Target::Name(host),
+        Err(_) => match look_up(host, port, metrics)
+            .await
+            .map_err(|_| Failure::Connect)?
+            .first()
+        {
+            Some(address) => Target::Address(address.ip()),
+            None => return Err(Failure::Connect.into()),
+        },
+    };
+    match socks::connect(&mut stream, server.socks_login(), target, port).await {
+        Ok(()) => Ok(MaybeTlsStream::Plain(stream)),
+        Err(SocksError::Io(error)) => Err(ConnectError::proxy(
+            server,
+            format_args!("it did not answer as a SOCKS5 proxy ({error})"),
+        )),
+        Err(SocksError::LoginNeeded) => Err(ConnectError::proxy(
+            server,
+            "it asks for a user name and password; put them in its URL \
+             (socks5h://user:password@host:port)",
+        )),
+        Err(SocksError::LoginRefused) => Err(ConnectError::proxy(
+            server,
+            "it refused the user name or password in its URL",
+        )),
+        Err(SocksError::Refused(reason)) => Err(ConnectError::proxy(
+            server,
+            format_args!("no connection to {host}:{port}: {reason}"),
+        )),
     }
 }
 
@@ -340,6 +398,52 @@ mod tests {
             Some(format!("http://{address}"))
         );
         served.abort();
+    }
+
+    #[tokio::test]
+    async fn a_socks5_proxy_carries_the_connection_too() {
+        /// Answers the hello with `method`, then the request with `status`,
+        /// and returns the request and the first byte after it.
+        async fn socks(method: u8, status: u8) -> (String, tokio::task::JoinHandle<(Vec<u8>, u8)>) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap().to_string();
+            let served = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut hello = [0; 3];
+                stream.read_exact(&mut hello).await.unwrap();
+                stream.write_all(&[5, method]).await.unwrap();
+                let mut request = vec![0; 4 + 1 + "gateway.example".len() + 2];
+                stream.read_exact(&mut request).await.unwrap_or_default();
+                let answer = [5, status, 0, 1, 0, 0, 0, 0, 0, 0];
+                stream.write_all(&answer).await.unwrap_or_default();
+                (request, stream.read_u8().await.unwrap_or_default())
+            });
+            (address, served)
+        }
+
+        let (address, served) = socks(0, 0).await;
+        let network = NetworkProxy::new(&format!("socks5h://{address}")).unwrap();
+        let error = fail("wss://gateway.example/?v=10", &network).await;
+        assert_eq!(error.proxy, None, "the proxy did its part");
+        let (request, next) = served.await.unwrap();
+        assert_eq!(request, b"\x05\x01\x00\x03\x0fgateway.example\x01\xbb");
+        assert_eq!(next, 0x16, "a TLS handshake follows");
+
+        for (method, status, expected) in [
+            (0, 2, "rules do not allow"),
+            (0xff, 0, "asks for a user name"),
+            (b'H', 0, "asks for a user name"),
+        ] {
+            let (address, _served) = socks(method, status).await;
+            let network = NetworkProxy::new(&format!("socks5h://{address}")).unwrap();
+            let error = fail("wss://gateway.example", &network).await;
+            assert_eq!(error.failure, Failure::Connect);
+            let message = error.proxy.unwrap();
+            assert!(
+                message.contains(expected) && message.contains(&address),
+                "{message}"
+            );
+        }
     }
 
     #[test]

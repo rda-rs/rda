@@ -19,4 +19,5 @@ pub mod overlap;
 #[doc(hidden)]
 pub mod peek;
 pub mod session;
+mod socks;
 pub mod task;

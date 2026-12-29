@@ -175,8 +175,8 @@ impl HttpBuilder {
         self
     }
 
-    /// Reaches Discord through the outbound HTTP proxy `proxy`, for
-    /// networks that allow no direct connections. The default is the proxy
+    /// Reaches Discord through the outbound proxy `proxy` (HTTP or SOCKS5),
+    /// for networks that allow no direct connections. The default is the proxy
     /// of the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`);
     /// [`NetworkProxy::none`] turns that off.
     ///
