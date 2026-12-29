@@ -60,6 +60,31 @@ impl BrokerFactory for Nats {
     }
 }
 
+/// Deleting a log again finds nothing to delete, and one stream that is gone
+/// does not keep the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_log_can_be_deleted_twice() {
+    use rda_gateway::source::log::{Append, PartitionLog, Topic};
+
+    let Some(url) = url() else { return };
+    let nanos = clock().wall().as_unix_millis();
+    let prefix = format!("rdatest.twice.{nanos}");
+    let log = NatsLog::builder(&url)
+        .prefix(&prefix)
+        .connect()
+        .await
+        .unwrap();
+    log.delete_all().await.unwrap();
+    log.delete_all().await.unwrap();
+
+    // Appending makes the events stream again, but no other.
+    let record = [Append::new(0, None, b"one")];
+    assert_eq!(log.append(Topic::Events, &record).await.unwrap(), [1]);
+    log.delete_all().await.unwrap();
+    assert_eq!(log.append(Topic::Events, &record).await.unwrap(), [1]);
+    log.delete_all().await.unwrap();
+}
+
 /// Streams that vanish while the processes run are created again by
 /// whichever process misses them first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -219,6 +219,9 @@ impl KafkaLog {
     /// and for taking a bot down for good: stop its processes first, because
     /// one that still runs creates the topics again.
     ///
+    /// A topic that is already gone is no error, so a deletion that failed
+    /// halfway can be repeated.
+    ///
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when Kafka cannot be reached or
@@ -226,10 +229,11 @@ impl KafkaLog {
     pub async fn delete_all(&self) -> Result<(), StoreError> {
         let controller = self.inner.client.controller_client().map_err(unavailable)?;
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
-            controller
-                .delete_topic(self.inner.topic(topic), 30_000)
-                .await
-                .map_err(unavailable)?;
+            let deleted = controller.delete_topic(self.inner.topic(topic), 30_000);
+            match deleted.await {
+                Err(error) if !topic_is_gone(&error) => return Err(unavailable(error)),
+                _ => {}
+            }
         }
         lock(&self.inner.clients).clear();
         Ok(())

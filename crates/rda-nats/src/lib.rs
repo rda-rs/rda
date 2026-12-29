@@ -283,15 +283,18 @@ impl NatsLog {
     /// and for taking a bot down for good: stop its processes first, because
     /// one that still runs creates the streams again.
     ///
+    /// A stream that is already gone is no error, so a deletion that failed
+    /// halfway can be repeated.
+    ///
     /// # Errors
     ///
     /// [`StoreError`] (`Unavailable`) when NATS cannot be reached or refuses.
     pub async fn delete_all(&self) -> Result<(), StoreError> {
         for topic in [Topic::Events, Topic::Quarantine, Topic::Commands] {
-            self.context
-                .delete_stream(self.names.stream(topic))
-                .await
-                .map_err(unavailable)?;
+            match self.context.delete_stream(self.names.stream(topic)).await {
+                Err(error) if !stream_is_missing(&error) => return Err(unavailable(error)),
+                _ => {}
+            }
         }
         Ok(())
     }

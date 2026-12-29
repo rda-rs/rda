@@ -1902,6 +1902,9 @@ need none of it.
 
 ### Fixed
 
+- `NatsLog::delete_all` and `KafkaLog::delete_all` stopped at the first stream
+  or topic that did not exist and left the others. One that is gone counts as
+  deleted.
 - Voice: jumping in a decoded track could lose the first 20 ms after the jump,
   and a jump past the end could leave the track silent instead of ending it.
 - A debug build of a bot no longer overflows the 1 MiB stack that the main
