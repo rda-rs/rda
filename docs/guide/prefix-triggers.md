@@ -9,8 +9,8 @@
 | `.guild_config(\|settings: &T\| ..)` | Prefixes from each server's `GuildConfig<T>` settings (needs a store); DMs use the others |
 | `.dynamic_async(\|message, ctx\| async { .. })` | An async function returning more `Prefixes`, for prefixes kept elsewhere (a database) |
 | `.lookup_timeout(duration)` | How long the two above may take per message (two seconds by default) |
-| `.mention(true)` | Mentioning the bot first (`@YourBot roll`). On by default |
-| `.case_insensitive(true)` | Whether command names ignore case. On by default |
+| `.without_mention()` | No longer answers to a mention first (`@YourBot roll`) |
+| `.case_sensitive()` | `!Roll` no longer runs `roll` |
 
 Without `.prefix(..)` on the builder, prefix commands still answer a
 mention of the bot. Discord sends the text of messages that mention the

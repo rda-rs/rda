@@ -15,7 +15,7 @@ use rda::config::ShardRange;
 // number, for example).
 let client = Client::from_env()?
     .store(Store::redis(&url).await?)
-    .shards(ShardRange::from_ordinal(ordinal, 16, 64)?)
+    .sharding(ShardRange::from_ordinal(ordinal, 16, 64)?)
     // ...
     .build()?;
 ```
@@ -29,8 +29,8 @@ let client = Client::from_env()?
   number modulo the bot's `max_concurrency` (1 for most bots, more for
   large bots). With a Redis or Postgres store the processes take turns
   through the store, so starting them all at once never exceeds the
-  limit. Without one, pass a shared queue with `ClientBuilder::identify_queue`, or start
-  the processes at least five seconds apart per bucket.
+  limit. Without one, pass a shared queue with `Sharding::identify_queue`,
+  or start the processes at least five seconds apart per bucket.
 - **Ranges must own whole buckets.** A range starts at a multiple of
   `max_concurrency` and ends at one (or at the total); choose shards per
   process as a multiple of it. The client checks this at start-up, once
@@ -64,5 +64,5 @@ let client = Client::from_env()?
   sharding, the total number of shards must be a multiple of the number
   Discord assigned (it is in the message about the move); otherwise
   every connection closes with code 4010. Declare it with
-  `.shard_multiple(16)` and `build()` refuses a range whose total does
-  not fit.
+  `.sharding(Sharding::range(range).multiple_of(16))` and `build()`
+  refuses a range whose total does not fit.

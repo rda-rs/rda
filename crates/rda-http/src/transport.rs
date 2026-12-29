@@ -448,8 +448,9 @@ mod native {
         let invalid = |error: Box<dyn std::error::Error + Send + Sync>| {
             TransportError::new(TransportErrorKind::Other, Some(error))
         };
+        // SOCKS has no headers: reqwest takes the login from the URL.
         let address: reqwest::Url = server
-            .to_string()
+            .client_url()
             .parse()
             .map_err(|_| invalid("the address of the network proxy is not a valid URL".into()))?;
         let authorization = match server.authorization() {

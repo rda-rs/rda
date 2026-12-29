@@ -72,7 +72,7 @@
 //! `opentelemetry-appender-tracing`): message, level, target and fields.
 //! An event inside an exported span carries that span's trace and span
 //! ID, so a backend such as Grafana Loki or Elasticsearch links the
-//! record to its trace. [`Telemetry::otlp_logs`] (or
+//! record to its trace. [`Telemetry::without_otlp_logs`] (or
 //! `OTEL_LOGS_EXPORTER=none`) turns log export off, for example when a
 //! log shipper already collects standard error; the log lines are written
 //! either way.
@@ -200,8 +200,8 @@ impl Telemetry {
     /// [sampler](Self::sampler) (see [`Sampler::parse`] for the values),
     /// `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and
     /// `OTEL_LOGS_EXPORTER` (`otlp` or `none`) turn
-    /// [span](Self::otlp_traces), [metric](Self::otlp_metrics) and
-    /// [log export](Self::otlp_logs) on or off, and
+    /// [span](Self::without_otlp_traces), [metric](Self::without_otlp_metrics) and
+    /// [log export](Self::without_otlp_logs) on or off, and
     /// `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` sets the
     /// [logs URL](Self::otlp_logs_endpoint). The exporter itself reads
     /// `OTEL_EXPORTER_OTLP_HEADERS`, `name=value` pairs separated by commas:
@@ -244,14 +244,22 @@ impl Telemetry {
                 telemetry = telemetry.sampler(sampler);
             }
             if let Some(name) = set("OTEL_TRACES_EXPORTER") {
-                telemetry = telemetry.otlp_traces(exported("OTEL_TRACES_EXPORTER", "span", &name)?);
+                telemetry = telemetry.without_otlp_traces_if(!exported(
+                    "OTEL_TRACES_EXPORTER",
+                    "span",
+                    &name,
+                )?);
             }
             if let Some(name) = set("OTEL_METRICS_EXPORTER") {
-                telemetry =
-                    telemetry.otlp_metrics(exported("OTEL_METRICS_EXPORTER", "metric", &name)?);
+                telemetry = telemetry.without_otlp_metrics_if(!exported(
+                    "OTEL_METRICS_EXPORTER",
+                    "metric",
+                    &name,
+                )?);
             }
             if let Some(name) = set("OTEL_LOGS_EXPORTER") {
-                telemetry = telemetry.otlp_logs(exported("OTEL_LOGS_EXPORTER", "log", &name)?);
+                telemetry =
+                    telemetry.without_otlp_logs_if(!exported("OTEL_LOGS_EXPORTER", "log", &name)?);
             }
             if let Some(url) = set("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
                 telemetry = telemetry.otlp_logs_endpoint(url);
@@ -308,9 +316,16 @@ impl Telemetry {
         self
     }
 
-    /// Whether each line names the module that logged it (on by default).
-    pub fn targets(mut self, shown: bool) -> Self {
-        self.targets = shown;
+    /// Leaves out the name of the module that logged a line. By default each
+    /// line has it.
+    pub fn without_targets(self) -> Self {
+        self.without_targets_if(true)
+    }
+
+    /// Leaves the module names out if `condition` is true and writes them (the
+    /// default) if it is false.
+    pub fn without_targets_if(mut self, condition: bool) -> Self {
+        self.targets = !condition;
         self
     }
 
@@ -359,33 +374,55 @@ impl Telemetry {
         self
     }
 
-    /// Whether RDA's metrics are exported over [OTLP](Self::otlp) (on by
-    /// default). Turn it off when Prometheus scrapes `/metrics` instead;
-    /// [`from_env`](Self::from_env) does with `OTEL_METRICS_EXPORTER=none`.
+    /// Does not export RDA's metrics over [OTLP](Self::otlp), for example when
+    /// Prometheus scrapes `/metrics` instead. [`from_env`](Self::from_env) does
+    /// this with `OTEL_METRICS_EXPORTER=none`.
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
-    pub fn otlp_metrics(mut self, exported: bool) -> Self {
-        self.otlp.metrics = exported;
+    pub fn without_otlp_metrics(self) -> Self {
+        self.without_otlp_metrics_if(true)
+    }
+
+    /// Leaves the metrics out if `condition` is true and exports them (the
+    /// default) if it is false.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn without_otlp_metrics_if(mut self, condition: bool) -> Self {
+        self.otlp.metrics = !condition;
         self
     }
 
-    /// Whether spans are exported over [OTLP](Self::otlp) (on by
-    /// default). Turn it off to export metrics only; trace IDs are still
-    /// made, carried and logged. [`from_env`](Self::from_env) turns it off
-    /// with `OTEL_TRACES_EXPORTER=none`.
+    /// Does not export spans over [OTLP](Self::otlp); trace IDs are still made,
+    /// carried and logged. [`from_env`](Self::from_env) does this with
+    /// `OTEL_TRACES_EXPORTER=none`.
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
-    pub fn otlp_traces(mut self, exported: bool) -> Self {
-        self.otlp.traces = exported;
+    pub fn without_otlp_traces(self) -> Self {
+        self.without_otlp_traces_if(true)
+    }
+
+    /// Leaves the spans out if `condition` is true and exports them (the
+    /// default) if it is false.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn without_otlp_traces_if(mut self, condition: bool) -> Self {
+        self.otlp.traces = !condition;
         self
     }
 
-    /// Whether log records are exported over [OTLP](Self::otlp) (on by
-    /// default): the events the [log filter](Self::filter) passes, with
-    /// the trace and span ID of the exported span they occur in. Turn it
-    /// off when a log shipper already collects the log lines; they are
-    /// written either way.
+    /// Does not export log records over [OTLP](Self::otlp), for example when a
+    /// log shipper already collects the log lines; they are written either way.
+    ///
+    /// By default the events the [log filter](Self::filter) passes are exported,
+    /// with the trace and span ID of the exported span they occur in.
+    /// [`from_env`](Self::from_env) turns that off with
+    /// `OTEL_LOGS_EXPORTER=none`.
     #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
-    pub fn otlp_logs(mut self, exported: bool) -> Self {
-        self.otlp.logs = exported;
+    pub fn without_otlp_logs(self) -> Self {
+        self.without_otlp_logs_if(true)
+    }
+
+    /// Leaves the log records out if `condition` is true and exports them (the
+    /// default) if it is false.
+    #[cfg(all(feature = "otel-033", not(target_arch = "wasm32")))]
+    pub fn without_otlp_logs_if(mut self, condition: bool) -> Self {
+        self.otlp.logs = !condition;
         self
     }
 
@@ -708,7 +745,7 @@ mod tests {
                 .otlp("http://collector:4318")
                 .service_name("music-bot")
                 .sampler(Sampler::parent_based_ratio(0.25))
-                .otlp_logs(false)
+                .without_otlp_logs()
                 .otlp_logs_endpoint("http://log-collector:4318/v1/logs")
         );
         let logs = Telemetry::from_variables(&variables(&[("OTEL_LOGS_EXPORTER", "otlp")]));
@@ -723,7 +760,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             off,
-            Telemetry::text().otlp_traces(false).otlp_metrics(false)
+            Telemetry::text()
+                .without_otlp_traces()
+                .without_otlp_metrics()
         );
         let on = Telemetry::from_variables(&variables(&[
             ("OTEL_TRACES_EXPORTER", "otlp"),

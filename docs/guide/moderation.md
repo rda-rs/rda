@@ -40,7 +40,7 @@ The same trait has `guild.leave(&ctx)`, `guild.fetch_owner(&ctx)` and
 A timeout of zero or longer than 28 days, and a nickname of more than
 32 characters, is a user error, so a value the user typed can be passed
 straight through. With the permission preflight (on unless
-`ClientBuilder::preflight(false)`), a bot known to lack the permission,
+`ClientBuilder::without_preflight()`), a bot known to lack the permission,
 or to sit below the target in the role hierarchy, gets a
 `MissingPermissions` user error and nothing is sent.
 
@@ -59,7 +59,7 @@ real prune:
 # let (ctx, guild, member_role): (Ctx, GuildId, RoleId) = any();
 let count = guild.prune(&ctx).days(30).include_roles([member_role]).dry_run().await?;
 guild.prune(&ctx).days(30).include_roles([member_role]).reason("Inactive").await?;
-guild.prune(&ctx).days(30).compute_prune_count(false).await?; // returns None
+guild.prune(&ctx).days(30).without_count().await?; // returns None
 ```
 
 `search_members` finds members whose username or nickname starts with

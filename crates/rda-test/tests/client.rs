@@ -718,7 +718,7 @@ async fn preflight_reaches_handler_contexts_unless_turned_off() {
         let (seen, mut received) = tokio::sync::mpsc::unbounded_channel::<bool>();
         let mut builder = Client::builder(Token::new("test.token").unwrap());
         if !on {
-            builder = builder.preflight(false);
+            builder = builder.without_preflight();
         }
         let client = builder
             .on(move |_message: MessageCreate, ctx: EventCtx| {

@@ -748,7 +748,7 @@ pub trait GuildIdExt: crate::sealed::Sealed {
     /// Administrator in a guild with the `PRUNE_REQUIRES_ADMIN` feature.
     ///
     /// For large guilds, Discord advises
-    /// [`compute_prune_count(false)`](Prune::compute_prune_count).
+    /// [`without_count`](Prune::without_count).
     ///
     /// # Examples
     ///

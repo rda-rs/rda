@@ -2,7 +2,7 @@
 //! whether Discord would refuse it for lack of permissions.
 //!
 //! It is on by default for a client with a cache; turn it off with
-//! [`ClientBuilder::preflight`](crate::client::ClientBuilder::preflight)`(false)`.
+//! [`ClientBuilder::without_preflight`](crate::client::ClientBuilder::without_preflight).
 //! The mutating helpers of [`ext`](crate::ext) (sending, deleting,
 //! pinning, reacting, ...) then check first when called through a handler
 //! context:
@@ -58,7 +58,7 @@ use crate::error::{Error, Result};
 /// Runs permission preflight checks against a cache, at the time a clock
 /// tells. Cheap to clone.
 ///
-/// The client makes one unless [preflight is off](crate::client::ClientBuilder::preflight)
+/// The client makes one unless [preflight is off](crate::client::ClientBuilder::without_preflight)
 /// and hands it out through the handler contexts
 /// ([`AsHttp::preflighter`](crate::ext::AsHttp::preflighter)). Make your
 /// own with [`new`](Self::new) to check from elsewhere.

@@ -7,7 +7,7 @@ mod support;
 
 use std::sync::Arc;
 
-use rda::client::Client;
+use rda::client::{Client, Sharding};
 use rda::event::MessageCreate;
 use rda::persist::Persistence;
 use rda::store::Store;
@@ -738,7 +738,7 @@ async fn a_lease_lost_while_the_new_shards_connect_stops_the_client() {
 #[tokio::test]
 async fn sharding_required_without_resharding_is_cured_by_a_restart() {
     let client = Client::builder(Token::new("test.token").unwrap())
-        .auto_reshard(false)
+        .sharding(Sharding::new().without_resharding())
         .build()
         .unwrap();
     let mut running = support::connected(&client).await;

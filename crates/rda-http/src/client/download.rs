@@ -36,7 +36,7 @@ impl Http {
     /// CDN's side (`5xx`, connection errors, timeouts), further downloads
     /// fail at once until a probe gets through. The API's breakers never
     /// stop a download and the CDN's never stops an API request. A client
-    /// built with [`circuit_breakers(false)`](crate::client::HttpBuilder::circuit_breakers)
+    /// built with [`without_circuit_breakers`](crate::client::HttpBuilder::without_circuit_breakers)
     /// has none.
     ///
     /// Attachment links are signed and expire; a link from a payload the

@@ -105,7 +105,7 @@ impl EventParseError {
     ///
     /// With the cache (feature `cache`), this guild is marked `Suspect`
     /// before the event is dispatched, and the client fetches it again over
-    /// REST unless `ClientBuilder::cache_refresh(false)` turned that off.
+    /// REST unless `ClientBuilder::without_cache_refresh()` turned that off.
     /// `None` for events without a guild, and when the ID itself is
     /// unreadable.
     pub fn guild_id(&self) -> Option<rda_model::id::GuildId> {
@@ -172,7 +172,7 @@ impl EventImpl for EventParseError {
 /// With the cache (feature `cache`), the guild of a dropped
 /// `GUILD_CREATE` is marked for a REST refetch before this event is
 /// dispatched, and the client fetches it again unless
-/// `ClientBuilder::cache_refresh(false)` turned that off; its voice
+/// `ClientBuilder::without_cache_refresh()` turned that off; its voice
 /// states, presences and member list stay empty until the guild's next
 /// `GUILD_CREATE` or member chunks fill them.
 ///

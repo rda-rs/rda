@@ -60,8 +60,8 @@ fn metrics_are_posted_to_the_collector() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new(endpoint)
         .service_name("test-bot")
-        .traces(false)
-        .logs(false);
+        .without_traces()
+        .without_logs();
     let pipeline = OtlpPipeline::start(&config).unwrap();
     assert!(pipeline.tracer_provider().is_none());
     let meter = pipeline.meter_provider().unwrap().meter("test");
@@ -80,8 +80,8 @@ fn spans_are_posted_to_the_collector() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new(endpoint)
         .service_name("test-bot")
-        .metrics(false)
-        .logs(false);
+        .without_metrics()
+        .without_logs();
     let pipeline = OtlpPipeline::start(&config).unwrap();
     let subscriber = tracing_subscriber::registry().with(pipeline.layer("test"));
     crate::test_logs::with_default(subscriber, || {
@@ -302,8 +302,8 @@ fn log_records_are_posted_on_shutdown() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new(endpoint)
         .service_name("test-bot")
-        .metrics(false)
-        .traces(false);
+        .without_metrics()
+        .without_traces();
     let pipeline = OtlpPipeline::start(&config).unwrap();
     assert!(pipeline.logger_provider().is_some());
     let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
@@ -324,8 +324,8 @@ fn log_records_are_posted_on_shutdown() {
 fn the_logs_endpoint_is_used_as_it_is() {
     let (endpoint, received) = collector();
     let config = OtlpConfig::new("http://127.0.0.1:9")
-        .metrics(false)
-        .traces(false)
+        .without_metrics()
+        .without_traces()
         .logs_endpoint(format!(" {endpoint}/ingest/logs "));
     let pipeline = OtlpPipeline::start(&config).unwrap();
     let subscriber = tracing_subscriber::registry().with(pipeline.log_layer());
@@ -341,10 +341,10 @@ fn the_logs_endpoint_is_used_as_it_is() {
 fn the_traces_and_metrics_exporter_settings_turn_their_export_off() {
     let config = OtlpConfig::new("http://127.0.0.1:9");
     let no_spans = config.clone().traces_exporter(" None ").unwrap();
-    assert_eq!(no_spans, config.clone().traces(false));
+    assert_eq!(no_spans, config.clone().without_traces());
     assert_eq!(no_spans.clone().traces_exporter("OTLP").unwrap(), config);
     let no_metrics = config.clone().metrics_exporter("none").unwrap();
-    assert_eq!(no_metrics, config.clone().metrics(false));
+    assert_eq!(no_metrics, config.clone().without_metrics());
     assert_eq!(no_metrics.clone().metrics_exporter("otlp").unwrap(), config);
     assert_eq!(config.clone().traces_exporter("").unwrap(), config);
     assert_eq!(config.clone().metrics_exporter(" ").unwrap(), config);
@@ -371,7 +371,7 @@ fn the_traces_and_metrics_exporter_settings_turn_their_export_off() {
 fn the_logs_exporter_setting_turns_log_export_off() {
     let config = OtlpConfig::new("http://127.0.0.1:9");
     let off = config.clone().logs_exporter(" NONE ").unwrap();
-    assert_eq!(off, config.clone().logs(false));
+    assert_eq!(off, config.clone().without_logs());
     assert_eq!(off.clone().logs_exporter("otlp").unwrap(), config);
     assert_eq!(config.clone().logs_exporter(" ").unwrap(), config);
     for name in ["console", "logging"] {
@@ -380,7 +380,7 @@ fn the_logs_exporter_setting_turns_log_export_off() {
         assert!(error.to_string().contains(name), "{error}");
         assert!(error.to_string().contains("none"), "{error}");
     }
-    let pipeline = OtlpPipeline::start(&off.metrics(false)).unwrap();
+    let pipeline = OtlpPipeline::start(&off.without_metrics()).unwrap();
     assert!(pipeline.logger_provider().is_none());
     assert!(pipeline.log_layer().is_none());
     assert!(pipeline.tracer_provider().is_some());

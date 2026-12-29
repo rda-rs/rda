@@ -50,5 +50,5 @@ it cannot share a message with Components V2. The voter list fetches up
 to 100 users per request as you read it; `.limit(n)` stops early and
 `.collect()` gathers them all. When a poll ends, the `PollEnded` event
 arrives with the final tally. With the permission preflight (on unless
-`ClientBuilder::preflight(false)`), a bot known to lack the Send Polls
+`ClientBuilder::without_preflight()`), a bot known to lack the Send Polls
 permission gets a `MissingPermissions` user error.

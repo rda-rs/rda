@@ -406,7 +406,7 @@ impl Reply {
     /// network error or a server error. For that they give a message without
     /// a nonce a [random one](Self::random_nonce), which does nothing for
     /// work that runs again (see
-    /// [`HttpBuilder::message_nonces`](crate::client::HttpBuilder::message_nonces)).
+    /// [`HttpBuilder::without_message_nonces`](crate::client::HttpBuilder::without_message_nonces)).
     ///
     /// Discord remembers a nonce only for a few minutes. Work that runs
     /// again after an hour sends its message again, so save what was sent

@@ -272,7 +272,7 @@ impl<'a, T> Request<'a, T> {
     ///
     /// A `GET` with extra headers is never coalesced with an identical
     /// one in flight (see
-    /// [`HttpBuilder::coalesce_gets`](crate::client::HttpBuilder::coalesce_gets)).
+    /// [`HttpBuilder::without_shared_gets`](crate::client::HttpBuilder::without_shared_gets)).
     ///
     /// # Errors
     ///

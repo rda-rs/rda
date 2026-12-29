@@ -181,7 +181,7 @@ starts; `ClientBuilder::owners([..])` sets the list yourself. An
 else gets "Only the bot's owners can use this." Hide such commands from
 others too, with `default_permissions = ADMINISTRATOR`.
 
-With `owners_skip_permissions(true)` on the builder, owners also pass
+With `owners_skip_permissions()` on the builder, owners also pass
 `user_permissions`, in every server. They then act there through the bot
 without the admins knowing, so leave it off unless you need it.
 

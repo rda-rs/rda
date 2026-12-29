@@ -428,7 +428,7 @@ pub(crate) mod tests {
                 ("OTEL_LOGS_EXPORTER", "none"),
             ])
             .unwrap(),
-            Some(base().logs(false))
+            Some(base().without_logs())
         );
         assert_eq!(
             settings(&[
@@ -466,7 +466,7 @@ pub(crate) mod tests {
                 ("OTEL_METRICS_EXPORTER", "None"),
             ])
             .unwrap(),
-            Some(base().traces(false).metrics(false))
+            Some(base().without_traces().without_metrics())
         );
         assert_eq!(
             settings(&[
@@ -504,7 +504,7 @@ pub(crate) mod tests {
         // No span is sampled, so the collector receives the log request
         // only; the unsampled span still has the IDs the record carries.
         let config = Otlp::new(endpoint)
-            .metrics(false)
+            .without_metrics()
             .sampler(rda_http::otlp::Sampler::always_off());
         let pipeline = OtlpPipeline::start(&config).unwrap();
         let parent = TraceContext::from_traceparent(
@@ -543,7 +543,7 @@ pub(crate) mod tests {
         use rda_http::proxy::ProxyRefusal;
 
         let (endpoint, received) = collector();
-        let pipeline = OtlpPipeline::start(&Otlp::new(endpoint).traces(false)).unwrap();
+        let pipeline = OtlpPipeline::start(&Otlp::new(endpoint).without_traces()).unwrap();
         let logs = Logs {
             pipeline: Some(pipeline),
         };
@@ -561,7 +561,7 @@ pub(crate) mod tests {
         assert!(contains(&body, b"rda_proxy_upstream_errors_total"));
         assert!(contains(&body, b"auth"));
 
-        let spans_only = OtlpPipeline::start(&Otlp::new("http://127.0.0.1:9").metrics(false));
+        let spans_only = OtlpPipeline::start(&Otlp::new("http://127.0.0.1:9").without_metrics());
         let logs = Logs {
             pipeline: Some(spans_only.unwrap()),
         };

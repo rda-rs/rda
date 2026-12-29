@@ -2,7 +2,7 @@
 //!
 //! Processes running shard ranges on a shared store reshard together
 //! through the shard generation record in that store (see
-//! `ClientBuilder::auto_reshard`). They ask for the next generation
+//! `Sharding::without_resharding`). They ask for the next generation
 //! themselves when Discord closes a shard with 4011; `rda reshard request`
 //! asks for it by hand, ahead of that (for example before a launch that
 //! will add many guilds). Like `rda jobs`, the tool cannot open the bot's
@@ -29,7 +29,7 @@
 //! `allow_mass_identify` skips the check.
 //!
 //! Until a first reshard, no record is stored: generation 0 then runs the
-//! shard count of the bot's own shard range (`ClientBuilder::shards`).
+//! shard count of the bot's own shard range (`Sharding::range`).
 //!
 //! The response is `{"format": 1, "ok": true, "result": ...}` or
 //! `{"format": 1, "ok": false, "error": "..."}`. The result is the record:
@@ -80,10 +80,10 @@ pub(crate) async fn answer_if_requested(client: &Client) -> Option<Result> {
             (Some(store), Some(initial)) if store.is_shared() => {
                 let generations = GenerationStore::new(std::sync::Arc::clone(store.kv()));
                 let starts = (request.get("force").map(String::as_str) != Some("1")
-                    && !client.inner.settings.allow_mass_identify)
+                    && !client.inner.settings.sharding.allow_mass_identify)
                     .then(|| StartCheck {
                         ledger: SessionStartLedger::new(std::sync::Arc::clone(store.kv())),
-                        reserve: client.inner.settings.session_start_reserve,
+                        reserve: client.inner.settings.sharding.session_start_reserve,
                     });
                 answer(
                     &generations,

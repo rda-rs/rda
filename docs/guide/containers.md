@@ -84,7 +84,7 @@ does not install without it. What the chart does:
   )?;
   let listen: std::net::SocketAddr = std::env::var("BOT_HEALTH_LISTEN")?.parse()?;
   Client::from_env()? // the token from RDA_TOKEN_FILE
-      .shards(shards)
+      .sharding(shards)
       .health_server(listen)
       .metrics_public()
       // BOT_REDIS_URL or BOT_REDIS_URL_FILE: the store; BOT_REST_PROXY_URL

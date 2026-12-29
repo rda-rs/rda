@@ -8,10 +8,10 @@ use std::time::Duration;
 use rda_gateway::shard::command::BotPresence;
 use rda_http::proxy::RestProxy;
 use rda_http::transport::NetworkProxy;
-use rda_store::identify::IdentifyQueue;
 
 use super::leader::CommandSyncPolicy;
 use super::rest_settings::RestSettings;
+use super::sharding::Sharding;
 use super::{DevMode, SourceFactory, start_up};
 
 /// What [`ClientBuilder`](super::ClientBuilder) has a method for and `build`
@@ -42,19 +42,10 @@ pub(super) struct Settings {
     pub(super) persistence: Option<crate::persist::Persistence>,
     /// The voice backend the bot's voice events go to.
     pub(super) voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
-    /// The shard number of large bot sharding the total must be a
-    /// multiple of.
-    pub(super) shard_multiple: Option<u32>,
-    /// Whether close code 4011 starts a new generation of shards.
-    pub(super) auto_reshard: bool,
-    /// Whether a mass identify may use the session start reserve.
-    pub(super) allow_mass_identify: bool,
-    /// The session start reserve, when set instead of the default.
-    pub(super) session_start_reserve: Option<u32>,
+    /// Which shards run and how they start.
+    pub(super) sharding: Sharding,
     /// How long a start repeats requests Discord does not answer.
     pub(super) start_retry_limit: Duration,
-    /// Makes the identify queue, set in code (wins over the store's).
-    pub(super) identify_queue: Option<Arc<dyn IdentifyQueue>>,
     /// Where a worker takes its events from, instead of shards.
     pub(super) source: Option<SourceFactory>,
     /// The interaction claims of a worker on the Redis broker.
@@ -94,12 +85,8 @@ impl Default for Settings {
             #[cfg(feature = "persist")]
             persistence: None,
             voice: None,
-            shard_multiple: None,
-            auto_reshard: true,
-            allow_mass_identify: false,
-            session_start_reserve: None,
+            sharding: Sharding::new(),
             start_retry_limit: start_up::DEFAULT_START_RETRY_LIMIT,
-            identify_queue: None,
             source: None,
             #[cfg(feature = "redis-broker")]
             claim_link: None,

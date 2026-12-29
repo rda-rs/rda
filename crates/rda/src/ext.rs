@@ -20,7 +20,7 @@
 //!
 //! # Permission preflight
 //!
-//! Unless [`ClientBuilder::preflight`] turns it
+//! Unless [`ClientBuilder::without_preflight`] turns it
 //! off, the helpers called through a handler context first check against
 //! the cache whether Discord would refuse the request for lack of
 //! permissions, and fail with a
@@ -34,11 +34,11 @@
 //! [`Http`]: rda_http::client::Http
 #![cfg_attr(
     all(feature = "gateway", feature = "cache"),
-    doc = "[`ClientBuilder::preflight`]: crate::client::ClientBuilder::preflight"
+    doc = "[`ClientBuilder::without_preflight`]: crate::client::ClientBuilder::without_preflight"
 )]
 #![cfg_attr(
     not(all(feature = "gateway", feature = "cache")),
-    doc = "[`ClientBuilder::preflight`]: crate#feature-flags"
+    doc = "[`ClientBuilder::without_preflight`]: crate#feature-flags"
 )]
 #![cfg_attr(
     feature = "cache",

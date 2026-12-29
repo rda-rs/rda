@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use rda::client::Client;
+use rda::client::{Client, Sharding};
 use rda::metrics::GATEWAY_SESSION_STARTS_REMAINING;
 use rda_base::time::{Boot, Clock, ClockEpoch, ClockJumps, Mono, Sleep, SleepImpl, Wall};
 use rda_http::client::Http;
@@ -291,7 +291,7 @@ async fn a_startup_that_would_use_the_reserve_is_refused() {
         gateway_bot(gateway.url(), 3, 7, 16),
     );
     let (client, stop, running) = run(&discord, &ShiftClock::new(), |builder| {
-        builder.allow_mass_identify()
+        builder.sharding(Sharding::new().allow_mass_identify())
     });
     for _ in 0..3 {
         let (mut connection, _) = identified(&gateway).await;
@@ -314,7 +314,7 @@ async fn a_configured_reserve_replaces_the_default() {
         gateway_bot(gateway.url(), 3, 9, 16),
     );
     let (_client, _stop, running) = run(&discord, &ShiftClock::new(), |builder| {
-        builder.session_start_reserve(7)
+        builder.sharding(Sharding::new().session_start_reserve(7))
     });
     let error = stopped_with(running).await;
     assert!(error.contains("down to its reserve"), "{error}");

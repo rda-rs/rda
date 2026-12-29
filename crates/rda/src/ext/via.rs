@@ -41,7 +41,7 @@ pub trait AsHttp {
     /// before sending a request; `None` when it is off.
     ///
     /// The handler contexts return their client's when
-    /// [`ClientBuilder::preflight`](crate::client::ClientBuilder::preflight)
+    /// [`ClientBuilder::without_preflight`](crate::client::ClientBuilder::without_preflight)
     /// is on. The default, which [`Http`] keeps, is `None`: the REST client
     /// knows no cache. Override it in a wrapper of your own to check
     /// against a cache of your choice.

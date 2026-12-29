@@ -345,22 +345,40 @@ impl OtlpConfig {
         self
     }
 
-    /// Whether metrics are exported (on by default).
-    pub fn metrics(mut self, exported: bool) -> Self {
-        self.metrics = exported;
+    /// Does not export metrics. By default they are exported.
+    pub fn without_metrics(self) -> Self {
+        self.without_metrics_if(true)
+    }
+
+    /// Leaves metrics out if `condition` is true and exports them (the default)
+    /// if it is false.
+    pub fn without_metrics_if(mut self, condition: bool) -> Self {
+        self.metrics = !condition;
         self
     }
 
-    /// Whether spans are exported (on by default).
-    pub fn traces(mut self, exported: bool) -> Self {
-        self.traces = exported;
+    /// Does not export spans. By default they are exported.
+    pub fn without_traces(self) -> Self {
+        self.without_traces_if(true)
+    }
+
+    /// Leaves spans out if `condition` is true and exports them (the default)
+    /// if it is false.
+    pub fn without_traces_if(mut self, condition: bool) -> Self {
+        self.traces = !condition;
         self
     }
 
-    /// Whether log records are exported (on by default); see
+    /// Does not export log records. By default they are exported; see
     /// [`OtlpPipeline::log_layer`].
-    pub fn logs(mut self, exported: bool) -> Self {
-        self.logs = exported;
+    pub fn without_logs(self) -> Self {
+        self.without_logs_if(true)
+    }
+
+    /// Leaves log records out if `condition` is true and exports them (the default)
+    /// if it is false.
+    pub fn without_logs_if(mut self, condition: bool) -> Self {
+        self.logs = !condition;
         self
     }
 
@@ -383,13 +401,13 @@ impl OtlpConfig {
     /// let config = OtlpConfig::new("http://localhost:4318");
     /// assert_eq!(
     ///     config.clone().logs_exporter("none").unwrap(),
-    ///     config.clone().logs(false)
+    ///     config.clone().without_logs()
     /// );
     /// assert!(config.logs_exporter("console").is_err());
     /// ```
     pub fn logs_exporter(self, name: &str) -> Result<Self, OtlpError> {
         Ok(match exporter(Signal::Logs, name)? {
-            Some(exported) => self.logs(exported),
+            Some(exported) => self.without_logs_if(!exported),
             None => self,
         })
     }
@@ -412,13 +430,13 @@ impl OtlpConfig {
     /// let config = OtlpConfig::new("http://localhost:4318");
     /// assert_eq!(
     ///     config.clone().traces_exporter("none").unwrap(),
-    ///     config.clone().traces(false)
+    ///     config.clone().without_traces()
     /// );
     /// assert!(config.traces_exporter("zipkin").is_err());
     /// ```
     pub fn traces_exporter(self, name: &str) -> Result<Self, OtlpError> {
         Ok(match exporter(Signal::Traces, name)? {
-            Some(exported) => self.traces(exported),
+            Some(exported) => self.without_traces_if(!exported),
             None => self,
         })
     }
@@ -443,13 +461,13 @@ impl OtlpConfig {
     /// let config = OtlpConfig::new("http://localhost:4318");
     /// assert_eq!(
     ///     config.clone().metrics_exporter("none").unwrap(),
-    ///     config.clone().metrics(false)
+    ///     config.clone().without_metrics()
     /// );
     /// assert!(config.metrics_exporter("prometheus").is_err());
     /// ```
     pub fn metrics_exporter(self, name: &str) -> Result<Self, OtlpError> {
         Ok(match exporter(Signal::Metrics, name)? {
-            Some(exported) => self.metrics(exported),
+            Some(exported) => self.without_metrics_if(!exported),
             None => self,
         })
     }

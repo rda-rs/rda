@@ -420,8 +420,16 @@ impl HttpBotBuilder {
     /// at info level. What the bot itself needs, required SKUs, `check`
     /// functions and what Discord enforces before the bot hears of a use
     /// still count.
-    pub fn owners_skip_permissions(mut self, skip: bool) -> Self {
-        self.owners_skip_permissions = skip;
+    pub fn owners_skip_permissions(self) -> Self {
+        self.owners_skip_permissions_if(true)
+    }
+
+    /// Lets the owners skip the permissions like
+    /// [`owners_skip_permissions`](Self::owners_skip_permissions) if
+    /// `condition` is true and holds them to the permissions (the default)
+    /// if it is false.
+    pub fn owners_skip_permissions_if(mut self, condition: bool) -> Self {
+        self.owners_skip_permissions = condition;
         self
     }
 
@@ -611,12 +619,19 @@ impl HttpBotBuilder {
         self
     }
 
-    /// Whether interactions without an answer are deferred 2.5 seconds
-    /// after they arrived. Default on; a command's own `defer` setting
-    /// overrides it. With it off, the server still defers at
-    /// [`RESPONSE_BUDGET`] so Discord gets an answer in time.
-    pub fn auto_defer(mut self, on: bool) -> Self {
-        self.config.auto_defer = on;
+    /// Leaves the first answer to the handler: an interaction is not deferred
+    /// 2.5 seconds after it arrived. A command's own `defer` setting still
+    /// counts, and the server still defers at [`RESPONSE_BUDGET`] so that
+    /// Discord gets an answer in time.
+    pub fn without_auto_defer(self) -> Self {
+        self.without_auto_defer_if(true)
+    }
+
+    /// Turns the automatic defer off like
+    /// [`without_auto_defer`](Self::without_auto_defer) if `condition` is true
+    /// and leaves it on (the default) if it is false.
+    pub fn without_auto_defer_if(mut self, condition: bool) -> Self {
+        self.config.auto_defer = !condition;
         self
     }
 

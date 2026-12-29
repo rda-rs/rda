@@ -163,7 +163,7 @@ mod refresh {
     ///   fetch either.
     ///
     /// The gateway bot client already calls this for every `Suspect` guild,
-    /// unless `ClientBuilder::cache_refresh(false)` turned that off; call it
+    /// unless `ClientBuilder::without_cache_refresh()` turned that off; call it
     /// yourself for other caches, or after turning that off.
     ///
     /// If Discord says the bot is no longer in the guild, the guild is

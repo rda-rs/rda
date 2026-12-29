@@ -95,7 +95,7 @@
 //!
 //! PostgreSQL 13 or later. The account needs `CREATE` on the database the
 //! first time (to create the schema) or on the schema (for upgrades); with
-//! [`migrate(false)`](PostgresStoreBuilder::migrate) the tables must exist
+//! [`without_migration`](PostgresStoreBuilder::without_migration) the tables must exist
 //! already and plain read and write rights on them are enough.
 //!
 //! A lease is as safe as the server: after a failover to a replica that
@@ -438,12 +438,19 @@ impl PostgresStoreBuilder {
         self
     }
 
-    /// Whether `connect` creates and upgrades the tables (default `true`).
-    /// With `false` it only checks that the schema has the version this
-    /// crate needs and fails otherwise: for accounts that may not create
-    /// tables, when the schema is managed separately.
-    pub fn migrate(mut self, migrate: bool) -> Self {
-        self.migrate = migrate;
+    /// Leaves the tables alone: `connect` then only checks that the schema has
+    /// the version this crate needs and fails otherwise. For accounts that may
+    /// not create tables, when the schema is managed separately. By default
+    /// `connect` creates and upgrades them.
+    pub fn without_migration(self) -> Self {
+        self.without_migration_if(true)
+    }
+
+    /// Leaves the tables alone like [`without_migration`](Self::without_migration)
+    /// if `condition` is true and creates and upgrades them (the default) if it
+    /// is false.
+    pub fn without_migration_if(mut self, condition: bool) -> Self {
+        self.migrate = !condition;
         self
     }
 
@@ -510,8 +517,8 @@ impl PostgresStoreBuilder {
         self
     }
 
-    /// Connects, and creates or upgrades the tables (see
-    /// [`migrate`](Self::migrate)). A connection attempt gives up after
+    /// Connects, and creates or upgrades the tables (unless
+    /// [`without_migration`](Self::without_migration) is set). A connection attempt gives up after
     /// 5 seconds unless the URL sets `connect_timeout`.
     ///
     /// Every connection of the store (the pool and the one that listens
@@ -532,7 +539,7 @@ impl PostgresStoreBuilder {
     /// [`StoreError`] (`Invalid`) when the URL is invalid or asks for TLS
     /// without a TLS feature, the server refuses the login or has no such
     /// database, the account may not create the tables, or they are missing
-    /// or of an older version and [`migrate`](Self::migrate) is off;
+    /// or of an older version and [`without_migration`](Self::without_migration) is set;
     /// (`Unavailable`) when the server cannot be reached; (`Corrupt`) when
     /// the schema was written by a newer version of this crate. The message
     /// never contains the password.

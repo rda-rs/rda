@@ -194,7 +194,7 @@ async fn migrations_run_once_and_can_be_required() {
     // Missing tables are an error when the store may not create them.
     let error = PostgresStore::builder(&url)
         .schema(&schema)
-        .migrate(false)
+        .without_migration()
         .connect()
         .await
         .unwrap_err();
@@ -210,7 +210,7 @@ async fn migrations_run_once_and_can_be_required() {
     assert_eq!(two.get("k").await.unwrap().unwrap().value, b"v");
     let checked = PostgresStore::builder(&url)
         .schema(&schema)
-        .migrate(false)
+        .without_migration()
         .connect()
         .await
         .unwrap();

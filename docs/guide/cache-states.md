@@ -89,7 +89,7 @@ added back while the request was in flight, the fresh `GUILD_CREATE`
 wins and the guild stays. `Missing Access` on the channel, thread or
 member request only means a missing permission: the guild stays and is
 retried. To repair
-guilds yourself, turn this off with `.cache_refresh(false)` on the
+guilds yourself, turn this off with `.without_cache_refresh()` on the
 client builder and call `rda::helpers::refresh_guild`.
 
 ## Slim models

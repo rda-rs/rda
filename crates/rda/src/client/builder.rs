@@ -16,11 +16,11 @@ use rda_model::gateway::Intents;
 use rda_model::id::{GuildId, UserId};
 use rda_model::secret::Token;
 use rda_rt::tokio::RealClock;
-use rda_store::identify::IdentifyQueue;
 
 use super::leader::CommandSyncPolicy;
 use super::rest_settings::RestSettings;
 use super::settings::Settings;
+use super::sharding::Sharding;
 #[cfg(any(feature = "gateway", feature = "flows"))]
 use super::views_key_from;
 use super::{Client, ClientBuilder, DevMode, Stopped};
@@ -55,7 +55,6 @@ impl Client {
             locales: None,
             prefix: None,
             config: None,
-            shards: None,
             dry_run: None,
             #[cfg(any(feature = "gateway", feature = "flows"))]
             views_secret: None,
@@ -533,42 +532,49 @@ impl ClientBuilder {
         self
     }
 
-    /// Turns the permission preflight on or off (it is on by default when
-    /// the client has a cache).
+    /// Sends every request without the permission preflight and lets Discord
+    /// decide, for example when a test checks how a handler copes with
+    /// Discord's own 403 answers.
     ///
-    /// With it on, the mutating helpers of [`ext`](crate::ext) called
-    /// through a handler context (`channel.send(&ctx, ..)`,
-    /// `message.pin(&ctx)`, ...) first check against the cache whether
-    /// Discord would refuse the request for lack of permissions. When the
-    /// bot is known to lack a permission, nothing is sent and the helper
-    /// fails with a [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
+    /// The preflight is on by default when the client has a cache. The
+    /// mutating helpers of [`ext`](crate::ext) called through a handler context
+    /// (`channel.send(&ctx, ..)`, `message.pin(&ctx)`, ...) then first check
+    /// against the cache whether Discord would refuse the request for lack of
+    /// permissions. When the bot is known to lack a permission, nothing is sent
+    /// and the helper fails with a
+    /// [`MissingPermissions`](crate::error::ErrorKind::MissingPermissions)
     /// user error that says what is missing. When the cache cannot tell
     /// (data missing, channel obfuscated), the request is sent. See
     /// [`helpers::preflight`](crate::helpers::preflight).
     ///
     /// The preflight never grants permission; it only saves requests that
     /// are certain to fail. It needs the cache: with
-    /// [`without_cache`](Self::without_cache) it does nothing. Helpers
-    /// called with the bare [`Http`] client never
-    /// check.
-    ///
-    /// Turn it off with `.preflight(false)` to send every request and let
-    /// Discord decide, for example when a test checks how a handler copes
-    /// with Discord's own 403 answers.
+    /// [`without_cache`](Self::without_cache) there is none. Helpers called
+    /// with a bare [`Http`] client never check.
     ///
     /// [`Http`]: super::Http
     #[cfg(feature = "cache")]
-    pub fn preflight(mut self, enabled: bool) -> Self {
-        self.preflight = enabled;
+    pub fn without_preflight(self) -> Self {
+        self.without_preflight_if(true)
+    }
+
+    /// Turns the permission preflight off like
+    /// [`without_preflight`](Self::without_preflight) if `condition` is true and
+    /// leaves it on (the default) if it is false, such as
+    /// `.without_preflight_if(cfg!(test))`.
+    #[cfg(feature = "cache")]
+    pub fn without_preflight_if(mut self, condition: bool) -> Self {
+        self.preflight = !condition;
         self
     }
 
-    /// Whether the client repairs suspect cached guilds over REST (on by
-    /// default).
+    /// Leaves suspect guilds in the cache as they are, instead of repairing them
+    /// over REST: to repair guilds yourself, or to send no REST requests the bot
+    /// did not ask for.
     ///
     /// A guild becomes [`Suspect`](rda_cache::GuildCacheState::Suspect)
     /// when applying an event to it failed, so its cached data may be torn
-    /// and permission checks against it answer `Unknown`. With this on, the
+    /// and permission checks against it answer `Unknown`. By default the
     /// client fetches such a guild again with
     /// [`helpers::refresh_guild`](crate::helpers::refresh_guild) (the
     /// guild, its channels, its active threads and the bot's member) until
@@ -597,12 +603,18 @@ impl ClientBuilder {
     ///   if the bot needs them sooner.
     ///
     /// Each refresh counts in the `cache_refresh_total{outcome}` metric
-    /// (`fetched`, `failed` or `gone`). Turn this off to repair guilds
-    /// yourself, or to send no REST requests the bot did not ask for.
-    /// Without the cache it does nothing.
+    /// (`fetched`, `failed` or `gone`).
     #[cfg(feature = "cache")]
-    pub fn cache_refresh(mut self, enabled: bool) -> Self {
-        self.settings.cache_refresh = enabled;
+    pub fn without_cache_refresh(self) -> Self {
+        self.without_cache_refresh_if(true)
+    }
+
+    /// Turns the repair of suspect guilds off like
+    /// [`without_cache_refresh`](Self::without_cache_refresh) if `condition` is
+    /// true and leaves it on (the default) if it is false.
+    #[cfg(feature = "cache")]
+    pub fn without_cache_refresh_if(mut self, condition: bool) -> Self {
+        self.settings.cache_refresh = !condition;
         self
     }
 
@@ -1195,11 +1207,20 @@ impl ClientBuilder {
     /// use rda::prelude::*;
     ///
     /// # fn build() -> Result {
-    /// let client = Client::from_env()?.owners_skip_permissions(true);
+    /// let client = Client::from_env()?.owners_skip_permissions();
     /// # Ok(()) }
     /// ```
-    pub fn owners_skip_permissions(self, skip: bool) -> Self {
-        self.owners.set_skip_permissions(skip);
+    pub fn owners_skip_permissions(self) -> Self {
+        self.owners_skip_permissions_if(true)
+    }
+
+    /// Lets the owners skip the permissions like
+    /// [`owners_skip_permissions`](Self::owners_skip_permissions) if
+    /// `condition` is true and holds them to the permissions (the default)
+    /// if it is false, such as
+    /// `.owners_skip_permissions_if(cfg!(debug_assertions))`.
+    pub fn owners_skip_permissions_if(self, condition: bool) -> Self {
+        self.owners.set_skip_permissions(condition);
         self
     }
 
@@ -1291,17 +1312,26 @@ impl ClientBuilder {
         self
     }
 
-    /// Whether each new channel message without a
-    /// [`nonce`](rda_http::builders::Reply::nonce) gets a random one, so
-    /// that it is sent again after a network error or a server error of
-    /// Discord and still posted once. On by default.
+    /// Sends new channel messages without a [`nonce`](rda_http::builders::Reply::nonce)
+    /// unless the message has one of its own.
+    ///
+    /// By default each gets a random one, so that it is sent again after a
+    /// network error or a server error of Discord and still posted once. Turn
+    /// this off when another program relies on messages without a nonce.
     ///
     /// It applies to the REST client [`run`](Client::run) builds; with
-    /// [`run_with_http`](Client::run_with_http), set
-    /// [`HttpBuilder::message_nonces`](rda_http::client::HttpBuilder::message_nonces)
+    /// [`run_with_http`](Client::run_with_http), use
+    /// [`HttpBuilder::without_message_nonces`](rda_http::client::HttpBuilder::without_message_nonces)
     /// on your client instead.
-    pub fn message_nonces(mut self, enabled: bool) -> Self {
-        self.settings.message_nonces = enabled;
+    pub fn without_message_nonces(self) -> Self {
+        self.without_message_nonces_if(true)
+    }
+
+    /// Leaves the nonce out like
+    /// [`without_message_nonces`](Self::without_message_nonces) if `condition` is
+    /// true and adds one (the default) if it is false.
+    pub fn without_message_nonces_if(mut self, condition: bool) -> Self {
+        self.settings.message_nonces = !condition;
         self
     }
 
@@ -1773,10 +1803,10 @@ impl ClientBuilder {
     ///   code wins); the configuration's own sources (`rda.toml`,
     ///   `RDA_DEV_GUILD`, `--dev-guild`) decide its value,
     /// - the [`ShardRange`](crate::config::ShardRange) to run, unless one is
-    ///   set in code with [`shards`](Self::shards): a full range such as
+    ///   set in code with [`sharding`](Self::sharding): a full range such as
     ///   `0..4/4` fixes the shard count instead of the count Discord
     ///   recommends, a partial one such as `0..2/4` runs part of the
-    ///   shards (see [`shards`](Self::shards)),
+    ///   shards (see [`Sharding::range`]),
     /// - the [`Mode`](crate::config::Mode), when it sets one: `dry-run`
     ///   makes the client a [dry run](Self::dry_run), and `live` together
     ///   with a dry run asked for in code is an error of
@@ -1808,66 +1838,13 @@ impl ClientBuilder {
         self
     }
 
-    /// Runs only the shards in `range` (of `range.total()` shards), so that
-    /// several processes together run all of the bot's shards; a full
-    /// range runs every shard with a fixed shard count. Overrides the
-    /// shards of a [configuration](Self::config).
+    /// Which shards this process runs and how they start; see
+    /// [`Sharding`]. Without it the client runs as many shards as Discord
+    /// recommends, or those of the [configuration](Self::config).
     ///
-    /// The processes must pace IDENTIFY together: give them a
-    /// [store](Self::store) on Redis (`Store::redis`, feature `redis`),
-    /// which brings a shared identify queue, or a shared
-    /// [`identify_queue`](Self::identify_queue). Without either, each
-    /// process paces only its own shards and may exceed Discord's identify
-    /// limit when they start at the same time. With
-    /// [`persist_sessions`] on a shared store,
-    /// each shard's session lease also keeps two processes from running
-    /// the same shard: the second waits until the first releases it.
-    ///
-    /// When the client starts it checks the range against the bot's
-    /// `max_concurrency` and fails if it does not own whole identify
-    /// buckets ([`ShardRange::is_aligned`](crate::config::ShardRange::is_aligned)).
-    ///
-    /// Events without a guild (direct messages, entitlements) arrive on
-    /// shard 0 only, so only the process running shard 0 receives them.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use rda::config::ShardRange;
-    /// use rda::prelude::*;
-    ///
-    /// # async fn run(token: rda::model::secret::Token, ordinal: u32) -> rda::Result {
-    /// // 64 shards, 16 per process: process 2 runs shards 32..48.
-    /// Client::builder(token)
-    ///     .shards(ShardRange::from_ordinal(ordinal, 16, 64)?)
-    ///     .run()
-    ///     .await
-    /// # }
-    /// ```
-    ///
-    #[cfg_attr(
-        feature = "persist",
-        doc = "[`persist_sessions`]: Self::persist_sessions"
-    )]
-    #[cfg_attr(
-        not(feature = "persist"),
-        doc = "[`persist_sessions`]: crate#feature-flags"
-    )]
-    pub fn shards(mut self, range: crate::config::ShardRange) -> Self {
-        self.shards = Some(range);
-        self
-    }
-
-    /// Declares the shard number Discord assigned the bot when it moved it
-    /// to large bot sharding (it is in the system DM and email about the
-    /// move): the total shard count must be a multiple of it, or Discord
-    /// closes every connection with close code 4010 (invalid shard).
-    ///
-    /// [`build`](Self::build) refuses a [shard range](Self::shards) (set
-    /// here or in the configuration) whose total is not a multiple, and
-    /// [`Client::run`] refuses to start when the shard count Discord
-    /// recommends is not one either, which means the declared number is
-    /// wrong. A bot without large bot sharding does not need this.
+    /// A [`ShardRange`](crate::config::ShardRange) alone is enough when only
+    /// the shards are to be chosen. The last call counts: it replaces all of
+    /// an earlier one.
     ///
     /// # Examples
     ///
@@ -1876,115 +1853,15 @@ impl ClientBuilder {
     /// use rda::prelude::*;
     ///
     /// # async fn run(token: rda::model::secret::Token) -> rda::Result {
-    /// // Assigned 16: 128 shards are fine, 120 would be refused.
+    /// // The first of two processes that run 32 shards together.
     /// Client::builder(token)
-    ///     .shard_multiple(16)
-    ///     .shards(ShardRange::new(0, 32, 128)?)
+    ///     .sharding(ShardRange::new(0, 16, 32)?)
     ///     .run()
     ///     .await
     /// # }
     /// ```
-    pub fn shard_multiple(mut self, multiple: u32) -> Self {
-        self.settings.shard_multiple = Some(multiple);
-        self
-    }
-
-    /// Whether the client reshards on its own when Discord requires more
-    /// shards (default on).
-    ///
-    /// Discord closes a shard with close code 4011 (sharding required)
-    /// when the bot has grown into more guilds than its shard count
-    /// allows. With automatic sharding (no [shard range](Self::shards)),
-    /// the client then starts a new generation of shards with the count
-    /// Discord now recommends next to the running ones, and cuts over once
-    /// every new shard is connected:
-    ///
-    /// - No event is lost: the old shards keep delivering until the cut-over,
-    ///   and the processing of what they received finishes after it.
-    /// - No event is handled twice: while both generations run, a dispatch
-    ///   is handled once, from whichever generation delivered it first (by
-    ///   its event name and payload, for 30 seconds after the cut-over).
-    /// - Events of one guild may arrive from both generations around the
-    ///   cut-over, so one can overtake an earlier one by the lag between the
-    ///   two connections.
-    /// - Commands (presence, member requests, voice) go to the new shards
-    ///   after the cut-over; health reports and shard-affine jobs follow the
-    ///   new shard count.
-    ///
-    /// The guilds of the shard that was closed receive no events until the
-    /// new generation is connected. The new shards identify at the pace of
-    /// the identify queue, so the cut-over of a large bot takes a while.
-    ///
-    /// With a shard range (shards split across processes) and a
-    /// [store](Self::store) the processes share (Redis, PostgreSQL), the
-    /// processes reshard together instead: the one whose shard got 4011
-    /// asks for a new shard generation in the store, every process starts
-    /// its range scaled to the new count with the new shards' events
-    /// withheld from handlers, and all of them cut over once every new
-    /// shard of every process is connected. Each keeps its old shards for
-    /// five seconds after it saw the cut-over, so an event of that moment
-    /// may reach the handlers of two processes. A process started later
-    /// scales its configured range to the current generation by itself.
-    /// Persisted sessions (`persist`) are kept per shard generation there:
-    /// a restart resumes the sessions of the generation the bot runs.
-    ///
-    /// Persisted sessions work with automatic sharding too: after the
-    /// cut-over the sessions of the new shards are the ones saved at
-    /// shutdown (see the `persist` module).
-    ///
-    /// With a shard range and no shared store, 4011 stays fatal:
-    /// [`Client::run`] returns an error, and the processes must be
-    /// restarted with the new shard count. Turn this off to get that
-    /// behaviour always; a client without a shard range then only needs a
-    /// restart, which reads the count again, so `#[rda::main]` exits with
-    /// code 75 (try again) instead of 78.
-    pub fn auto_reshard(mut self, enabled: bool) -> Self {
-        self.settings.auto_reshard = enabled;
-        self
-    }
-
-    /// Lets the shards identify all at once even when that uses the
-    /// reserve of the daily session start limit.
-    ///
-    /// Every IDENTIFY uses one of the bot's daily session starts
-    /// (`session_start_limit` of `GET /gateway/bot`); running out makes
-    /// Discord end every session and reset the bot token. The client counts
-    /// the starts and keeps a reserve of `max(5, 2% of the shard count)`
-    /// for single shards that have to identify again. Without this option,
-    /// a startup, a new generation of shards or a recovery after an outage
-    /// that would dig into the reserve stops the client with an error
-    /// saying when the limit resets. Turn it on only when you know the
-    /// limit will last, for example for one deployment right after it
-    /// reset.
-    pub fn allow_mass_identify(self) -> Self {
-        self.allow_mass_identify_if(true)
-    }
-
-    /// Lets the shards use the reserve like
-    /// [`allow_mass_identify`](Self::allow_mass_identify) if `condition` is
-    /// true and keeps the reserve (the default) if it is false. Use it
-    /// when an operator decides for one deployment, for example through
-    /// an environment variable.
-    pub fn allow_mass_identify_if(mut self, condition: bool) -> Self {
-        self.settings.allow_mass_identify = condition;
-        self
-    }
-
-    /// Keeps `reserve` daily session starts for single shards instead of
-    /// the default `max(5, 2% of the shard count)`.
-    ///
-    /// The reserve is what a startup, a new generation of shards or a
-    /// recovery after an outage may not use (see
-    /// [`allow_mass_identify`](Self::allow_mass_identify)); a single shard
-    /// that has to identify again may. Raise it when several processes
-    /// run shard ranges of one bot and may start at the same moment: each
-    /// counts only its own starts until it reads the limit again. Lower it
-    /// only for a small bot that restarts all its shards many times a day.
-    /// A reserve of 0 lets every start be used, like
-    /// [`allow_mass_identify`](Self::allow_mass_identify). The value stays
-    /// when the client reshards.
-    pub fn session_start_reserve(mut self, reserve: u32) -> Self {
-        self.settings.session_start_reserve = Some(reserve);
+    pub fn sharding(mut self, sharding: impl Into<Sharding>) -> Self {
+        self.settings.sharding = sharding.into();
         self
     }
 
@@ -2025,37 +1902,6 @@ impl ClientBuilder {
         self
     }
 
-    /// Paces IDENTIFY with `queue` instead of the [store](Self::store)'s
-    /// shared queue or the in-memory one. Use it to share one queue between
-    /// processes through a backend of your own, or to give a
-    /// [`RedisIdentifyQueue`] settings the store does not use.
-    ///
-    /// The queue grants one identify per bucket
-    /// ([`IdentifyRequest::bucket`](rda_store::identify::IdentifyRequest::bucket))
-    /// every five seconds; resumes skip it.
-    ///
-    /// [`RedisIdentifyQueue`]: https://docs.rs/rda-redis/latest/rda_redis/struct.RedisIdentifyQueue.html
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use std::sync::Arc;
-    ///
-    /// use rda::prelude::*;
-    /// use rda::time::RealClock;
-    /// use rda_store::identify::MemoryIdentifyQueue;
-    ///
-    /// # fn build(token: rda::model::secret::Token) {
-    /// // Two clients of one bot in this process take turns.
-    /// let queue = Arc::new(MemoryIdentifyQueue::new(Arc::new(RealClock::new())));
-    /// let client = Client::builder(token).identify_queue(queue).build();
-    /// # }
-    /// ```
-    pub fn identify_queue(mut self, queue: Arc<dyn IdentifyQueue>) -> Self {
-        self.settings.identify_queue = Some(queue);
-        self
-    }
-
     /// Uses `clock` for all timing (tests pass a test clock). A
     /// [`Store::in_memory`](crate::store::Store::in_memory) given to
     /// [`store`](Self::store) uses it too.
@@ -2084,7 +1930,7 @@ impl fmt::Debug for ClientBuilder {
             .field("router", &self.setup.router)
             .field("intents", &self.intents)
             .field("dev_guild", &self.dev_guild)
-            .field("shards", &self.shards)
+            .field("sharding", &self.settings.sharding)
             .finish_non_exhaustive()
     }
 }

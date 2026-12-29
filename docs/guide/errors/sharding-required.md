@@ -11,7 +11,7 @@ closed the connection with 4011.
 
 - With automatic sharding (no shard range set) the client reshards on its
   own, without downtime; see [Resharding](../resharding.md). If it stopped
-  anyway (`auto_reshard(false)`, or it could not start the new shards),
+  anyway (`Sharding::without_resharding()`, or it could not start the new shards),
   start it again: it reads the shard count Discord recommends at every
   start.
 - With a fixed shard range, raise the shard count to what Discord

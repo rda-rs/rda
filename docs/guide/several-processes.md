@@ -110,7 +110,7 @@ Things to know about Postgres:
 - **Rights.** The account needs `CREATE` on the database the first time
   (to create the schema) and on the schema for upgrades. To run with
   fewer rights, create the tables once with a privileged account and
-  connect with `PostgresStoreBuilder::migrate(false)`.
+  connect with `PostgresStoreBuilder::without_migration()`.
 - **Housekeeping.** Expired key-value rows stay until they are
   overwritten or purged. A running client or jobs worker purges them
   every hour; elsewhere (HTTP mode) call `Store::purge_expired` from a

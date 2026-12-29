@@ -204,26 +204,32 @@ impl HttpBuilder {
         self
     }
 
-    /// Whether the client uses [circuit breakers](crate::circuit): when
-    /// half of a group of routes' requests fail on Discord's side (`5xx`,
-    /// timeouts, connection errors) over 30 seconds, further requests of
-    /// the group fail at once with [`HttpError::CircuitOpen`] instead of
-    /// waiting for the same failure, until a probe request succeeds. On by
-    /// default.
+    /// Sends requests also while Discord keeps failing them, without the
+    /// [circuit breakers](crate::circuit). Do it only when something else
+    /// guards the client, for example in a test that scripts long runs of
+    /// server errors.
     ///
-    /// The same setting controls the per-guild 403 breaker: a guild that
-    /// answers `403 Forbidden` ten times within a minute gets no requests
-    /// but interaction responses for five minutes
-    /// ([`HttpError::GuildForbidden`]), because every 403 counts toward
-    /// Discord's invalid request limit.
+    /// By default, when half of a group of routes' requests fail on Discord's
+    /// side (`5xx`, timeouts, connection errors) over 30 seconds, further
+    /// requests of the group fail at once with [`HttpError::CircuitOpen`]
+    /// instead of waiting for the same failure, until a probe request succeeds.
     ///
-    /// Turn them off only when something else already guards the client,
-    /// for example a test that scripts long runs of server errors.
+    /// This also turns off the per-guild 403 breaker: a guild that answers
+    /// `403 Forbidden` ten times within a minute gets no requests but
+    /// interaction responses for five minutes ([`HttpError::GuildForbidden`]),
+    /// because every 403 counts toward Discord's invalid request limit.
     ///
     /// [`HttpError::CircuitOpen`]: super::HttpError::CircuitOpen
     /// [`HttpError::GuildForbidden`]: super::HttpError::GuildForbidden
-    pub fn circuit_breakers(mut self, enabled: bool) -> Self {
-        self.circuit_breakers = enabled;
+    pub fn without_circuit_breakers(self) -> Self {
+        self.without_circuit_breakers_if(true)
+    }
+
+    /// Turns the circuit breakers off like
+    /// [`without_circuit_breakers`](Self::without_circuit_breakers) if
+    /// `condition` is true and leaves them on (the default) if it is false.
+    pub fn without_circuit_breakers_if(mut self, condition: bool) -> Self {
+        self.circuit_breakers = !condition;
         self
     }
 
@@ -314,39 +320,50 @@ impl HttpBuilder {
         self
     }
 
-    /// Whether RDA's message helpers give each new channel message a random
-    /// [`nonce`](crate::builders::Reply::nonce) when it has none. On by
-    /// default.
+    /// Leaves new channel messages without a
+    /// [`nonce`](crate::builders::Reply::nonce) unless they have one of their
+    /// own: for a bot where another program relies on it.
     ///
-    /// With a nonce a message can be sent again after a network error or a
-    /// server error of Discord: when the first try had arrived after all,
-    /// Discord does not post it twice. Without one the message is lost, or
-    /// at least the helper returns the error.
+    /// By default RDA's message helpers give each a random one. With a nonce a
+    /// message can be sent again after a network error or a server error of
+    /// Discord: when the first try had arrived after all, Discord does not post
+    /// it twice. Without one the message is lost, or at least the helper returns
+    /// the error.
     ///
-    /// The nonce is part of the message that Discord returns and sends to
-    /// bots; people do not see it. Turn this off when another program relies
-    /// on messages without a nonce. On wasm32, which has no source of random
-    /// numbers of its own, no nonce is made.
-    pub fn message_nonces(mut self, enabled: bool) -> Self {
-        self.message_nonces = enabled;
+    /// The nonce is part of the message that Discord returns and sends to bots;
+    /// people do not see it. On wasm32, which has no source of random numbers of
+    /// its own, no nonce is made.
+    pub fn without_message_nonces(self) -> Self {
+        self.without_message_nonces_if(true)
+    }
+
+    /// Leaves the nonce out like
+    /// [`without_message_nonces`](Self::without_message_nonces) if `condition` is
+    /// true and adds one (the default) if it is false.
+    pub fn without_message_nonces_if(mut self, condition: bool) -> Self {
+        self.message_nonces = !condition;
         self
     }
 
-    /// Whether identical `GET` requests in flight at the same time share one
-    /// request to Discord. On by default.
+    /// Sends every `GET` request on its own, for example to measure latency.
     ///
-    /// Two `GET`s are identical when they have the same real path, query
-    /// string and kind of credentials ([`RouteKind`]). While the first is in
-    /// flight, later ones send nothing and receive a copy of its outcome:
-    /// the same response, or the same error. A request that starts after
-    /// the first one finished is sent anew; nothing is cached.
-    ///
-    /// Turn it off only if every call must reach Discord on its own, for
-    /// example to measure latency.
+    /// By default identical `GET` requests in flight at the same time share one
+    /// request to Discord. Two are identical when they have the same real path,
+    /// query string and kind of credentials ([`RouteKind`]). While the first is
+    /// in flight, later ones send nothing and receive a copy of its outcome: the
+    /// same response, or the same error. A request that starts after the first
+    /// one finished is sent anew; nothing is cached.
     ///
     /// [`RouteKind`]: super::RouteKind
-    pub fn coalesce_gets(mut self, enabled: bool) -> Self {
-        self.coalesce_gets = enabled;
+    pub fn without_shared_gets(self) -> Self {
+        self.without_shared_gets_if(true)
+    }
+
+    /// Sends every `GET` on its own like
+    /// [`without_shared_gets`](Self::without_shared_gets) if `condition` is true
+    /// and lets identical ones share a request (the default) if it is false.
+    pub fn without_shared_gets_if(mut self, condition: bool) -> Self {
+        self.coalesce_gets = !condition;
         self
     }
 

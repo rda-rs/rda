@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rda::client::{Client, ClientBuilder};
+use rda::client::{Client, ClientBuilder, Sharding};
 use rda::config::ShardRange;
 use rda_base::time::{Clock, Mono, Wall};
 use rda_http::client::Http;
@@ -155,7 +155,15 @@ fn shard_of(identify: &str) -> u32 {
 /// Two processes run disjoint halves of four shards with two identify
 /// buckets: the first identifies shards 0 and 1 (buckets 0 and 1) at once,
 /// the second's shards 2 and 3 wait for the same buckets to open again.
-async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuilder) {
+async fn two_processes_share_the_pacing(
+    first: ClientBuilder,
+    second: ClientBuilder,
+    queue: Option<Arc<dyn IdentifyQueue>>,
+) {
+    let part = |range| match &queue {
+        Some(queue) => Sharding::range(range).identify_queue(Arc::clone(queue)),
+        None => Sharding::range(range),
+    };
     // Measured from before the first process starts: its identifies are
     // sent after this point, so the second process may identify no
     // earlier than five seconds later. The time the fake gateway reads the
@@ -164,7 +172,7 @@ async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuil
     let started = RealClock::new().mono();
     let one = start(
         first
-            .shards(ShardRange::new(0, 2, 4).unwrap())
+            .sharding(part(ShardRange::new(0, 2, 4).unwrap()))
             .build()
             .unwrap(),
         4,
@@ -175,7 +183,7 @@ async fn two_processes_share_the_pacing(first: ClientBuilder, second: ClientBuil
     assert_eq!(shards, [0, 1], "the first process runs shards 0 and 1");
     let two = start(
         second
-            .shards(ShardRange::new(2, 4, 4).unwrap())
+            .sharding(part(ShardRange::new(2, 4, 4).unwrap()))
             .build()
             .unwrap(),
         4,
@@ -204,11 +212,7 @@ async fn processes_with_shard_ranges_share_an_identify_queue() {
     // One queue for both clients, as a Redis queue would be for two
     // processes.
     let queue: Arc<dyn IdentifyQueue> = Arc::new(MemoryIdentifyQueue::new(clock));
-    two_processes_share_the_pacing(
-        builder().identify_queue(Arc::clone(&queue)),
-        builder().identify_queue(queue),
-    )
-    .await;
+    two_processes_share_the_pacing(builder(), builder(), Some(queue)).await;
 }
 
 /// With a Redis store the clients pace through Redis without further
@@ -238,6 +242,7 @@ async fn processes_with_a_redis_store_share_the_identify_pacing() {
     two_processes_share_the_pacing(
         builder().store(store().await),
         builder().store(store().await),
+        None,
     )
     .await;
     delete_keys(&url, &prefix).await;
@@ -295,7 +300,7 @@ async fn processes_with_a_redis_store_share_the_session_start_count() {
     let one = start_with_starts(
         builder()
             .store(store().await)
-            .shards(ShardRange::new(0, 1, 2).unwrap())
+            .sharding(ShardRange::new(0, 1, 2).unwrap())
             .build()
             .unwrap(),
         2,
@@ -310,7 +315,7 @@ async fn processes_with_a_redis_store_share_the_session_start_count() {
     let two = start_with_starts(
         builder()
             .store(store().await)
-            .shards(ShardRange::new(1, 2, 2).unwrap())
+            .sharding(ShardRange::new(1, 2, 2).unwrap())
             .build()
             .unwrap(),
         2,
@@ -370,7 +375,7 @@ async fn a_range_that_splits_an_identify_bucket_is_refused() {
     // would split the buckets of a process that runs 0..2.
     let process = start(
         builder()
-            .shards(ShardRange::new(1, 2, 4).unwrap())
+            .sharding(ShardRange::new(1, 2, 4).unwrap())
             .build()
             .unwrap(),
         4,
@@ -408,8 +413,7 @@ fn ranges_come_from_the_process_ordinal() {
 #[test]
 fn a_range_off_the_large_bot_shard_multiple_is_refused() {
     let error = builder()
-        .shard_multiple(16)
-        .shards(ShardRange::new(0, 8, 120).unwrap())
+        .sharding(Sharding::range(ShardRange::new(0, 8, 120).unwrap()).multiple_of(16))
         .build()
         .unwrap_err();
     assert!(
@@ -420,11 +424,15 @@ fn a_range_off_the_large_bot_shard_multiple_is_refused() {
         error.to_string().contains("128"),
         "suggests a total: {error}"
     );
-    assert!(builder().shard_multiple(0).build().is_err());
     assert!(
         builder()
-            .shard_multiple(16)
-            .shards(ShardRange::new(0, 16, 128).unwrap())
+            .sharding(Sharding::new().multiple_of(0))
+            .build()
+            .is_err()
+    );
+    assert!(
+        builder()
+            .sharding(Sharding::range(ShardRange::new(0, 16, 128).unwrap()).multiple_of(16))
             .build()
             .is_ok()
     );
@@ -433,7 +441,15 @@ fn a_range_off_the_large_bot_shard_multiple_is_refused() {
 #[tokio::test]
 async fn a_recommended_count_off_the_shard_multiple_is_refused() {
     // Discord recommends 4 shards, but the bot declared 3 as its number.
-    let process = start(builder().shard_multiple(3).build().unwrap(), 4, 1).await;
+    let process = start(
+        builder()
+            .sharding(Sharding::new().multiple_of(3))
+            .build()
+            .unwrap(),
+        4,
+        1,
+    )
+    .await;
     let error = timeout(LIMIT, process.task)
         .await
         .unwrap()

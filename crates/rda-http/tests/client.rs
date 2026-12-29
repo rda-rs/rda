@@ -768,7 +768,7 @@ async fn retries_of_all_requests_together_are_capped() {
         .base_url("https://discord.test/api/v10/")
         .transport(script.clone())
         // Without breakers, which would stop the retries first.
-        .circuit_breakers(false)
+        .without_circuit_breakers()
         .build(&runtime, Arc::new(clock.clone()))
         .unwrap();
     // Thirty reads fail at once; each would be retried twice, sixty

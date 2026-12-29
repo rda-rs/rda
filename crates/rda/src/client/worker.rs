@@ -61,7 +61,7 @@ impl ClientBuilder {
     /// voice is driven from the worker that holds the guild: it is the one
     /// that receives the guild's interactions and commands anyway). A
     /// presence set with [`presence`](Self::presence) is not used, as the
-    /// gateway processes identify. [`shards`](Self::shards) cannot be
+    /// gateway processes identify. A [`Sharding::range`](super::Sharding::range) cannot be
     /// combined with a source. Each run takes a fresh clone of `source`.
     ///
     /// With the feature `redis-broker`, the Redis broker:

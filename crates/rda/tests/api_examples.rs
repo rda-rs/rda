@@ -740,7 +740,7 @@ mod advanced {
                     .members(MemberPolicy::voice().or(MemberPolicy::own())),
             )
             .store(Store::local("data")?)
-            .shards(ShardRange::from_ordinal(0, 4, 16)?)
+            .sharding(ShardRange::from_ordinal(0, 4, 16)?)
             .health_server(([0, 0, 0, 0], 9000))
             .run()
             .await

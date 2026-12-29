@@ -119,7 +119,7 @@ impl IntoFuture for SendMessage {
     /// DMs. After a network error or a server error the message is tried
     /// again: Discord posts it once, by its [nonce](Reply::nonce), or by one
     /// it gets if it has none. With
-    /// [`message_nonces`](rda_http::client::HttpBuilder::message_nonces) off
+    /// [`without_message_nonces`](rda_http::client::HttpBuilder::without_message_nonces)
     /// a message without a nonce is not, since it may have arrived.
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {

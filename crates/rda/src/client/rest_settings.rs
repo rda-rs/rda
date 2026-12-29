@@ -17,7 +17,7 @@ use rda_http::client::HttpBuilder;
 /// - [`rest_proxy`](super::ClientBuilder::rest_proxy),
 ///   [`network_proxy`](super::ClientBuilder::network_proxy),
 ///   [`dry_run`](super::ClientBuilder::dry_run),
-///   [`message_nonces`](super::ClientBuilder::message_nonces),
+///   [`without_message_nonces`](super::ClientBuilder::without_message_nonces),
 ///   [`strict_accessibility`](super::ClientBuilder::strict_accessibility) and
 ///   [`metrics_sink`](super::ClientBuilder::metrics_sink) are methods of the
 ///   client's builder.
@@ -55,20 +55,33 @@ impl RestSettings {
         self
     }
 
-    /// Whether requests fail at once for a while after many of the same kind
-    /// failed on Discord's side, or after a guild answered `403 Forbidden`
-    /// many times. On by default; turn it off only when something else guards
-    /// the bot. See [`HttpBuilder::circuit_breakers`].
-    pub fn circuit_breakers(mut self, enabled: bool) -> Self {
-        self.circuit_breakers = Some(enabled);
+    /// Sends requests also while Discord keeps failing them. By default they
+    /// fail at once for a while after many of the same kind failed on Discord's
+    /// side, or after a guild answered `403 Forbidden` many times. Do it only
+    /// when something else guards the bot. See
+    /// [`HttpBuilder::without_circuit_breakers`].
+    pub fn without_circuit_breakers(self) -> Self {
+        self.without_circuit_breakers_if(true)
+    }
+
+    /// Turns the breakers off if `condition` is true and leaves them on (the
+    /// default) if it is false.
+    pub fn without_circuit_breakers_if(mut self, condition: bool) -> Self {
+        self.circuit_breakers = Some(!condition);
         self
     }
 
-    /// Whether identical `GET` requests in flight at the same time share one
-    /// request to Discord. On by default. See
-    /// [`HttpBuilder::coalesce_gets`].
-    pub fn coalesce_gets(mut self, enabled: bool) -> Self {
-        self.coalesce_gets = Some(enabled);
+    /// Sends every `GET` request on its own. By default identical ones in flight
+    /// at the same time share one request to Discord. See
+    /// [`HttpBuilder::without_shared_gets`].
+    pub fn without_shared_gets(self) -> Self {
+        self.without_shared_gets_if(true)
+    }
+
+    /// Sends every `GET` on its own if `condition` is true and lets identical
+    /// ones share a request (the default) if it is false.
+    pub fn without_shared_gets_if(mut self, condition: bool) -> Self {
+        self.coalesce_gets = Some(!condition);
         self
     }
 
@@ -138,10 +151,10 @@ impl RestSettings {
             builder = builder.upload_timeout(timeout);
         }
         if let Some(enabled) = *circuit_breakers {
-            builder = builder.circuit_breakers(enabled);
+            builder = builder.without_circuit_breakers_if(!enabled);
         }
         if let Some(enabled) = *coalesce_gets {
-            builder = builder.coalesce_gets(enabled);
+            builder = builder.without_shared_gets_if(!enabled);
         }
         if let Some(per_second) = *global_limit {
             builder = builder.global_limit(per_second);

@@ -182,7 +182,7 @@ async fn finished_requests_are_not_cached_and_coalescing_can_be_disabled() {
     assert_eq!(transport.calls(), 2, "a later GET is sent anew");
 
     let transport = Slow::new(200);
-    let http = client(&transport, |builder| builder.coalesce_gets(false));
+    let http = client(&transport, |builder| builder.without_shared_gets());
     let (a, b) = tokio::join!(get(&http), get(&http));
     a.unwrap();
     b.unwrap();

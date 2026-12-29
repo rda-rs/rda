@@ -619,7 +619,7 @@ impl Launcher {
             })?;
         // discord: developers/events/gateway.mdx, "Sharding": the recommended count.
         let recommended = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
-        let total = next_total(old, recommended, self.inner.settings.shard_multiple);
+        let total = next_total(old, recommended, self.inner.settings.sharding.multiple);
         if let Some(starts) = &self.starts {
             // discord: discord-api-docs developers/events/gateway.mdx,
             // "Session Start Limit Object": every new shard identifies.

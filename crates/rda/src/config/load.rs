@@ -207,7 +207,7 @@ impl std::error::Error for ConfigError {}
 /// A full range (`0..total/total`) runs every shard in one process with a
 /// fixed shard count instead of the one Discord recommends. A partial
 /// range runs part of the bot's shards, so several processes together run
-/// all of them ([`ClientBuilder::shards`](crate::client::ClientBuilder::shards));
+/// all of them ([`ClientBuilder::sharding`](crate::client::ClientBuilder::sharding));
 /// they then share one identify queue, usually through
 /// a Redis store.
 ///

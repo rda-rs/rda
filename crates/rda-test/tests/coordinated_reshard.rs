@@ -87,7 +87,7 @@ impl Process {
         let handled = Arc::clone(&seen);
         let builder = Client::builder(Token::new("test.token").unwrap())
             .store(store)
-            .shards(range)
+            .sharding(range)
             .on(move |event: MessageDelete| {
                 let handled = Arc::clone(&handled);
                 async move {

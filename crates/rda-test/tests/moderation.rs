@@ -432,12 +432,7 @@ async fn a_dry_run_counts_with_a_query_and_a_prune_posts_a_body() {
     );
     assert_eq!(calls[0].headers["x-audit-log-reason"], "Cleanup");
 
-    let uncounted = guild
-        .prune(&http)
-        .compute_prune_count(false)
-        .confirm()
-        .await
-        .unwrap();
+    let uncounted = guild.prune(&http).without_count().confirm().await.unwrap();
     assert_eq!(uncounted, None);
     let body: serde_json::Value =
         serde_json::from_slice(&discord.calls_to(Method::Post, PRUNE)[1].body).unwrap();

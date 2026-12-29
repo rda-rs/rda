@@ -34,7 +34,7 @@ fn client_on(transport: Arc<dyn Transport>, breakers: bool) -> (Http, TestClock,
     let (http, _task) = Http::builder(Token::new("test.token").unwrap())
         .transport(transport)
         .metrics(registry.clone())
-        .circuit_breakers(breakers)
+        .without_circuit_breakers_if(!breakers)
         .build(&runtime, Arc::new(clock.clone()))
         .unwrap();
     (http, clock, registry)

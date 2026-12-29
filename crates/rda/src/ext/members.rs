@@ -101,12 +101,17 @@ impl Prune {
         self
     }
 
-    /// Whether Discord counts the pruned members for the answer (the
-    /// default). Discord advises turning it off for large guilds, where
-    /// counting is slow; the prune then returns `None`. A
+    /// Does not have Discord count the pruned members; the prune then returns
+    /// `None`. Discord advises it for large guilds, where counting is slow. A
     /// [`dry_run`](Self::dry_run) always counts.
-    pub fn compute_prune_count(mut self, compute: bool) -> Self {
-        self.compute_prune_count = compute;
+    pub fn without_count(self) -> Self {
+        self.without_count_if(true)
+    }
+
+    /// Leaves the count out like [`without_count`](Self::without_count) if
+    /// `condition` is true and asks for it (the default) if it is false.
+    pub fn without_count_if(mut self, condition: bool) -> Self {
+        self.compute_prune_count = !condition;
         self
     }
 
@@ -120,7 +125,7 @@ impl Prune {
     /// Turns the prune into a dry run: awaiting it returns how many
     /// members this prune would remove, and removes nobody. The days and
     /// roles carry over; the reason and
-    /// [`compute_prune_count`](Self::compute_prune_count) do not apply.
+    /// [`without_count`](Self::without_count) do not apply.
     ///
     /// # Examples
     ///
@@ -173,7 +178,7 @@ impl IntoFuture for Prune {
     type IntoFuture = BoxFuture<'static, Self::Output>;
 
     /// Prunes, returning how many members were removed, or `None` with
-    /// [`compute_prune_count(false)`](Prune::compute_prune_count). Discord
+    /// [`without_count`](Prune::without_count). Discord
     /// sends a member remove event for each.
     ///
     /// # Errors

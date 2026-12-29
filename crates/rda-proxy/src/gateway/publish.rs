@@ -700,7 +700,7 @@ mod tests {
         let pipeline = OtlpPipeline::start(
             &OtlpConfig::new(endpoint)
                 .service_name("rda-proxy-gateway")
-                .metrics(false),
+                .without_metrics(),
         )
         .unwrap();
         let trace = tracing::subscriber::with_default(subscriber(&pipeline), || {

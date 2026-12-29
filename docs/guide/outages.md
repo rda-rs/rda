@@ -92,7 +92,7 @@ because the bot lost a permission there, gets no requests but
 interaction responses for five minutes. They fail with
 `HttpError::GuildForbidden` instead.
 
-Breakers are on by default; `HttpBuilder::circuit_breakers(false)` turns
+Breakers are on by default; `HttpBuilder::without_circuit_breakers()` turns
 both kinds off.
 
 ## The gateway proxy's restart record

@@ -17,7 +17,7 @@ use rda_http::client::Priority;
 ///
 /// - Job starts go through a token bucket: at most
 ///   [`rate`](Self::rate) jobs per period, with bursts of up to
-///   [`burst`](Self::burst) jobs. Unless [`follow_rest_budget`] is off, the
+///   [`burst`](Self::burst) jobs. Without [`without_rest_budget`], the
 ///   rate is also held to half of the REST client's share of the global
 ///   rate limit for background requests (the share
 ///   [`Priority::Background`] gets when requests compete), since most jobs
@@ -43,7 +43,7 @@ use rda_http::client::Priority;
 /// [`JOBS_CATCH_UP`](crate::metrics::JOBS_CATCH_UP) gauge, and an `info`
 /// log line when it starts and ends.
 ///
-/// [`follow_rest_budget`]: Self::follow_rest_budget
+/// [`without_rest_budget`]: Self::without_rest_budget
 ///
 /// # Examples
 ///
@@ -152,13 +152,20 @@ impl CatchUp {
         self
     }
 
-    /// Whether the catch-up rate is also held to half of the REST client's
-    /// share of the global rate limit for background requests (default
-    /// `true`); see [`CatchUp`]. Turn it off for jobs that make no REST
-    /// requests.
+    /// Lets the catch-up run at its own rate, for jobs that make no REST
+    /// requests. By default the rate is also held to half of the REST client's
+    /// share of the global rate limit for background requests; see [`CatchUp`].
     #[must_use]
-    pub const fn follow_rest_budget(mut self, follow: bool) -> Self {
-        self.follow_rest = follow;
+    pub const fn without_rest_budget(self) -> Self {
+        self.without_rest_budget_if(true)
+    }
+
+    /// Leaves the REST budget out like
+    /// [`without_rest_budget`](Self::without_rest_budget) if `condition` is true
+    /// and follows it (the default) if it is false.
+    #[must_use]
+    pub const fn without_rest_budget_if(mut self, condition: bool) -> Self {
+        self.follow_rest = !condition;
         self
     }
 }
@@ -352,7 +359,7 @@ mod tests {
     }
 
     fn unpaced() -> CatchUp {
-        CatchUp::new().follow_rest_budget(false)
+        CatchUp::new().without_rest_budget()
     }
 
     #[test]

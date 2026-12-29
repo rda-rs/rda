@@ -182,7 +182,7 @@ The keys mostly keep their meaning:
 | `owners_only`, `guild_only`, `hide_in_help` | `owners_only`, `guild_only`, `hidden` |
 | `user_cooldown = 10`, `guild_cooldown = 60` | `cooldown = per_user(secs(10)), cooldown = per_guild(secs(60))` |
 | `FrameworkOptions::manual_cooldowns` | Leave the key out and call `ctx.check_cooldown(&cooldown)` where the use should count |
-| `FrameworkOptions::skip_checks_for_owners` | `.owners_skip_permissions(true)` for `user_permissions` only ([Owner-only commands](command-permissions.md#owner-only-commands)); a `check` lets owners through itself |
+| `FrameworkOptions::skip_checks_for_owners` | `.owners_skip_permissions()` for `user_permissions` only ([Owner-only commands](command-permissions.md#owner-only-commands)); a `check` lets owners through itself |
 | `category = ".."`, `help_text_fn` | `category = ".."`, `help = ".."` ([Ready-made commands](ready-made-commands.md)) |
 | `broadcast_typing` | `typing`, next to `prefix` |
 | `discard_spare_arguments` | A last parameter `#[option(rest)] _rest: Option<String>` |

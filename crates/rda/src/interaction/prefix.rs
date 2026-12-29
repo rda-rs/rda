@@ -34,10 +34,10 @@
 //!
 //! Without the privileged `MESSAGE_CONTENT` intent Discord sends messages
 //! with empty text, except in DMs with the bot and in messages that
-//! mention it. So without the intent only DMs and the bot mention
-//! ([`PrefixConfig::mention`], on by default) work as triggers; the client
-//! warns at start-up when prefixes are set but the intent is not. Once a
-//! bot can reach 10,000 users the intent needs Discord's approval, renewed
+//! mention it. So without the intent only DMs and a mention of the bot
+//! (unless [`PrefixConfig::without_mention`] turns it off) work as triggers;
+//! the client warns at start-up when prefixes are set but the intent is not.
+//! Once a bot can reach 10,000 users the intent needs Discord's approval, renewed
 //! every year; slash commands need nothing and are the recommended way for
 //! new bots.
 //!
@@ -58,7 +58,7 @@
 //! - A server's command permission overwrites (Server Settings >
 //!   Integrations), which Discord applies to slash commands only, refuse
 //!   a prefix use when any of them denies it; allow overwrites grant
-//!   nothing. See [`PrefixConfig::command_permissions`].
+//!   nothing. See [`PrefixConfig::without_command_permissions`].
 //! - Middleware and error handlers apply as for slash uses: the global
 //!   ones, the plugin's (its per-guild switch included) and the
 //!   command's own. Error handlers see the use through
@@ -789,48 +789,74 @@ impl PrefixConfig {
         false
     }
 
-    /// Whether mentioning the bot at the start of a message
-    /// (`@Bot roll 20`) invokes commands. On by default. Discord sends the
-    /// text of messages that mention the bot even without the Message
-    /// Content intent, so this trigger always works.
+    /// Does not take a mention of the bot at the start of a message
+    /// (`@Bot roll 20`) as a prefix.
+    ///
+    /// By default it is one. Discord sends the text of messages that mention the
+    /// bot even without the Message Content intent, so this trigger works in
+    /// every bot; without it, a bot that lacks the intent sees no prefix command
+    /// in servers.
     #[must_use]
-    pub fn mention(mut self, on: bool) -> Self {
-        self.mention = on;
+    pub fn without_mention(self) -> Self {
+        self.without_mention_if(true)
+    }
+
+    /// Turns the mention as a prefix off like
+    /// [`without_mention`](Self::without_mention) if `condition` is true and
+    /// leaves it on (the default) if it is false.
+    #[must_use]
+    pub fn without_mention_if(mut self, condition: bool) -> Self {
+        self.mention = !condition;
         self
     }
 
-    /// Whether command names and aliases match regardless of case
-    /// (`!Roll` runs `roll`). On by default; prefixes stay case-sensitive.
+    /// Makes command names and aliases match only as they are written: `!Roll`
+    /// no longer runs `roll`. By default case does not matter for them; a
+    /// prefix is always matched exactly.
     #[must_use]
-    pub fn case_insensitive(mut self, on: bool) -> Self {
-        self.case_insensitive = on;
+    pub fn case_sensitive(self) -> Self {
+        self.case_sensitive_if(true)
+    }
+
+    /// Matches names exactly like [`case_sensitive`](Self::case_sensitive) if
+    /// `condition` is true and regardless of case (the default) if it is false.
+    #[must_use]
+    pub fn case_sensitive_if(mut self, condition: bool) -> Self {
+        self.case_insensitive = !condition;
         self
     }
 
-    /// Whether a server's command permission overwrites (Server Settings
-    /// > Integrations) can refuse prefix uses there. On by default.
+    /// Lets prefix uses pass a server's command permission overwrites (Server
+    /// Settings > Integrations).
     ///
-    /// Discord applies those overwrites to the slash form only. With this
-    /// on, the framework reads a server's overwrites (one request per
-    /// server and minute, fewer when Discord reports changes) and refuses
-    /// a prefix use, pointing to the slash command, when any overwrite
-    /// of the command or of the whole application denies the user, one
-    /// of their roles, `@everyone`, the channel, a thread's parent channel
-    /// or all channels. Administrators pass. Allow overwrites grant
-    /// nothing from messages, so a setup such as "`@everyone` denied, the
-    /// moderators allowed" leaves even moderators to the slash command.
-    /// When the overwrites cannot be read, uses in that server are refused
-    /// as temporarily unavailable. For a command without a slash form
-    /// (`prefix_only`) only the overwrites of the whole application count.
+    /// Do it only for a bot whose servers do not restrict commands there, or
+    /// that restricts its prefix commands by other means (`user_permissions`,
+    /// checks): a member a server admin barred from a command can then still run
+    /// it as a prefix command.
     ///
-    /// Turn it off only for a bot whose servers do not restrict commands
-    /// there, or that restricts its prefix commands by other means
-    /// (`user_permissions`, checks): the overwrites are then ignored for
-    /// messages, so a member a server admin barred from a command can
-    /// still run it as a prefix command.
+    /// Discord applies those overwrites to the slash form only. By default the
+    /// framework reads a server's overwrites (one request per server and minute,
+    /// fewer when Discord reports changes) and refuses a prefix use, pointing to
+    /// the slash command, when any overwrite of the command or of the whole
+    /// application denies the user, one of their roles, `@everyone`, the
+    /// channel, a thread's parent channel or all channels. Administrators pass.
+    /// Allow overwrites grant nothing from messages, so a setup such as
+    /// "`@everyone` denied, the moderators allowed" leaves even moderators to
+    /// the slash command. When the overwrites cannot be read, uses in that
+    /// server are refused as temporarily unavailable. For a command without a
+    /// slash form (`prefix_only`) only the overwrites of the whole application
+    /// count.
     #[must_use]
-    pub fn command_permissions(mut self, on: bool) -> Self {
-        self.command_permissions = on;
+    pub fn without_command_permissions(self) -> Self {
+        self.without_command_permissions_if(true)
+    }
+
+    /// Ignores the overwrites like
+    /// [`without_command_permissions`](Self::without_command_permissions) if
+    /// `condition` is true and respects them (the default) if it is false.
+    #[must_use]
+    pub fn without_command_permissions_if(mut self, condition: bool) -> Self {
+        self.command_permissions = !condition;
         self
     }
 

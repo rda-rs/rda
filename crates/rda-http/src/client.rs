@@ -306,7 +306,7 @@ fn background_spacing(per_second: u32) -> Duration {
 /// - Identical `GET` requests (same path, query string and kind of
 ///   credentials) that are in flight at the same time are sent once, and
 ///   every caller receives a copy of the outcome; see
-///   [`HttpBuilder::coalesce_gets`]. The shared request goes with the most
+///   [`HttpBuilder::without_shared_gets`]. The shared request goes with the most
 ///   urgent priority of the callers that joined it (taking effect the next
 ///   time it passes the rate limiter) and the `max_wait` of the caller that
 ///   started it, and it keeps running for the others if that caller is
@@ -321,7 +321,7 @@ fn background_spacing(per_second: u32) -> Duration {
 ///   [circuit module](crate::circuit#gateway-only-mode). A guild that
 ///   answers `403 Forbidden` ten times within a minute is paused for five
 ///   minutes
-///   ([`HttpError::GuildForbidden`]). See [`HttpBuilder::circuit_breakers`].
+///   ([`HttpError::GuildForbidden`]). See [`HttpBuilder::without_circuit_breakers`].
 #[derive(Clone)]
 pub struct Http(Arc<Inner>);
 
@@ -429,7 +429,7 @@ impl Http {
     }
 
     /// Whether new channel messages get a random nonce; see
-    /// [`HttpBuilder::message_nonces`].
+    /// [`HttpBuilder::without_message_nonces`].
     pub fn message_nonces(&self) -> bool {
         self.0.message_nonces
     }

@@ -55,9 +55,9 @@ impl OtlpSettings {
     /// The pipeline's configuration; `None` without an endpoint.
     fn config(&self) -> Option<OtlpConfig> {
         let mut config = OtlpConfig::new(self.endpoint.clone()?)
-            .metrics(self.metrics)
-            .traces(self.traces)
-            .logs(self.logs)
+            .without_metrics_if(!self.metrics)
+            .without_traces_if(!self.traces)
+            .without_logs_if(!self.logs)
             .sampler(self.sampler);
         if let Some(url) = &self.logs_endpoint {
             config = config.logs_endpoint(url.clone());

@@ -37,7 +37,7 @@ async fn main() -> Result {
         // Saves the sessions on SIGTERM and resumes them in the new pod,
         // so a rolling update loses no events.
         .persist_sessions(Persistence::new())
-        .shards(shards)
+        .sharding(shards)
         // One pod syncs the commands per deployment, not every pod.
         .command_sync(CommandSyncPolicy::leader(store.lease("command-sync")))
         // `/healthz`, `/readyz` and `/metrics` (Prometheus) for the probes

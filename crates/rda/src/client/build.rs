@@ -43,8 +43,8 @@ impl ClientBuilder {
     /// - [Plugins](Self::plugin): one whose setup failed, one added twice,
     ///   or a missing dependency.
     /// - [Job functions](Self::jobs) or saved sessions without a store.
-    /// - Sharding: a [`shard_multiple`](Self::shard_multiple) of 0 or one
-    ///   that does not divide the shard count, or a shard range together
+    /// - Sharding: a [`multiple_of`](crate::client::Sharding::multiple_of) of 0
+    ///   or one that does not divide the shard count, or a shard range together
     ///   with an event source.
     /// - Mode: a `RDA_MODE` that is no mode, or `live` together with
     ///   [`dry_run`](Self::dry_run).
@@ -109,11 +109,13 @@ impl ClientBuilder {
         );
         self.setup.registered.log_notes();
         let shards = self
-            .shards
+            .settings
+            .sharding
+            .range
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
-        match (self.settings.shard_multiple, shards) {
+        match (self.settings.sharding.multiple, shards) {
             (Some(0), _) => problems.push(
-                "`shard_multiple` is 0; set the shard number Discord assigned the bot for large \
+                "`Sharding::multiple_of` is 0; set the shard number Discord assigned the bot for large \
                  bot sharding, or leave it out"
                     .to_owned(),
             ),
@@ -125,7 +127,7 @@ impl ClientBuilder {
         if self.settings.source.is_some() && shards.is_some() {
             problems.push(
                 "a client with an event `source` runs no shards; remove the shard range (from \
-                 `shards(..)` or the configuration)"
+                 `Sharding::range` or the configuration)"
                     .to_owned(),
             );
         }

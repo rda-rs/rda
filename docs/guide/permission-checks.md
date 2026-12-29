@@ -84,7 +84,7 @@ builder to send every request and let Discord decide:
 
 ```rust
 Client::from_env()?
-    .preflight(false)
+    .without_preflight()
 ```
 
 - When the bot is known to lack a permission, nothing is sent and the

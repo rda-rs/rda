@@ -383,7 +383,7 @@ async fn without_nonces_a_message_that_may_have_arrived_is_not_repeated() {
     let runtime = TokioRuntime::new(TaskTracker::new());
     let (http, _task) = Http::builder(Token::new("abc.def").unwrap())
         .transport(discord.transport())
-        .message_nonces(false)
+        .without_message_nonces()
         .build(
             &runtime,
             Arc::new(TestClock::new(Wall::from_unix_millis(0))),

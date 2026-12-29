@@ -72,6 +72,7 @@ mod reshard_tool;
 mod rest_settings;
 mod serve;
 mod settings;
+mod sharding;
 mod start_up;
 mod tooling;
 mod upkeep;
@@ -89,6 +90,7 @@ pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;
 pub use self::rest_settings::RestSettings;
 use self::settings::Settings;
+pub use self::sharding::Sharding;
 use self::upkeep::run_purges;
 #[cfg(feature = "cache")]
 use self::upkeep::run_sweepers;
@@ -142,8 +144,6 @@ pub struct ClientBuilder {
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
     /// The process configuration, re-read on reload.
     config: Option<crate::config::Config>,
-    /// The shards this process runs, set in code (wins over `config`).
-    shards: Option<crate::config::ShardRange>,
     /// Refuses changing REST calls, when asked for in code.
     dry_run: Option<DryRun>,
     /// The custom ID signing key read by `views_secret_from_env`, or why
@@ -720,7 +720,7 @@ impl Client {
     ///   shows the shard generation record in the client's
     ///   [store](ClientBuilder::store), or asks for the next generation
     ///   with a given shard count (see
-    ///   [`auto_reshard`](ClientBuilder::auto_reshard)), writes the answer
+    ///   [`Sharding::without_resharding`]), writes the answer
     ///   to the second file and returns `Ok(())` without connecting
     ///   (`rda reshard`). Setting only the first is an error.
     /// - `RDA_FATAL_REQUEST=<file>` with `RDA_FATAL_RESPONSE=<file>`: shows
@@ -826,8 +826,8 @@ impl Client {
     /// which connection. The test kit has a connection of its own.
     pub(crate) fn http_checks(&self) -> rda_http::client::HttpBuilder {
         let inner = &self.inner;
-        let mut builder =
-            Http::builder(inner.token.clone()).message_nonces(inner.settings.message_nonces);
+        let mut builder = Http::builder(inner.token.clone())
+            .without_message_nonces_if(!inner.settings.message_nonces);
         if inner.settings.strict_accessibility {
             builder = builder.strict_accessibility();
         }
@@ -1299,7 +1299,7 @@ fn shard_multiple_problem(total: u32, multiple: u32) -> String {
     // count must be a multiple of the assigned number, else close 4010.
     format!(
         "{total} shards is not a multiple of {multiple}, the shard number set with \
-         `shard_multiple` for large bot sharding; Discord would close every connection with \
+         `Sharding::multiple_of` for large bot sharding; Discord would close every connection with \
          4010 (invalid shard). Use a total such as {}, or check the number Discord assigned",
         total.div_ceil(multiple).max(1) * multiple
     )

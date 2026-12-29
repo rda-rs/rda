@@ -263,7 +263,7 @@ pub(crate) struct PrefixDispatch {
     /// The bot's application ID, learned from `READY`; 0 until then.
     application: AtomicU64,
     /// The servers' command permission overwrites; `None` when
-    /// [`PrefixConfig::command_permissions`] is off.
+    /// [`PrefixConfig::without_command_permissions`] is set.
     overwrites: Option<Arc<Overwrites>>,
     /// The remembered invocations; `None` without edit tracking.
     tracker: Option<Arc<Tracker>>,

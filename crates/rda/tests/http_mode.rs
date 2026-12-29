@@ -236,7 +236,7 @@ async fn without_the_automatic_defer_the_server_defers_at_the_budget() {
     discord.respond_always(Method::Patch, ORIGINAL, MockResponse::json(500, "{}"));
     let bot = HttpBot::builder(signer.public_key())
         .commands(slow)
-        .auto_defer(false)
+        .without_auto_defer()
         .build()
         .unwrap();
     let (listener, address) = listener();

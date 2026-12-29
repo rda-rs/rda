@@ -57,14 +57,14 @@ A hosted collector asks for an API key: put it into
 
 - Metrics: the `rda_*` catalog, every 60 seconds, to
   `{endpoint}/v1/metrics`. A client built after `init_with` sends them on
-  its own (besides serving `/metrics`); `.otlp_metrics(false)` or
+  its own (besides serving `/metrics`); `.without_otlp_metrics()` or
   `OTEL_METRICS_EXPORTER=none` turns this off when Prometheus scrapes the
   bot instead.
 - Spans: to `{endpoint}/v1/traces`, the spans `DEFAULT_TRACE_FILTER`
   passes (event dispatch, handlers, REST requests and your own INFO
   spans). Change it with `.trace_filter("warn,rda=debug,my_bot=info")`,
   independently of the log filter, or turn span export off with
-  `.otlp_traces(false)` or `OTEL_TRACES_EXPORTER=none`. The exported trace IDs are the ones the log
+  `.without_otlp_traces()` or `OTEL_TRACES_EXPORTER=none`. The exported trace IDs are the ones the log
   lines and error references show.
 - Logs: to `{endpoint}/v1/logs` (or the full URL in
   `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` / `.otlp_logs_endpoint(...)`), every
@@ -75,7 +75,7 @@ A hosted collector asks for an API key: put it into
   `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`,
   `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` and `OTEL_BLRP_EXPORT_TIMEOUT`
   variables tune them) and on `telemetry::shutdown()`. Turn log export
-  off with `.otlp_logs(false)` or `OTEL_LOGS_EXPORTER=none` when a log
+  off with `.without_otlp_logs()` or `OTEL_LOGS_EXPORTER=none` when a log
   shipper already collects standard error; the log lines are written
   either way.
 

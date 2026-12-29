@@ -56,7 +56,7 @@ use them or that guards its prefix commands with `user_permissions` and
 checks, turn the check off:
 
 ```rust
-PrefixConfig::new().prefix("!").command_permissions(false)
+PrefixConfig::new().prefix("!").without_command_permissions()
 ```
 
 Then a member an admin barred from a command can still run it from a

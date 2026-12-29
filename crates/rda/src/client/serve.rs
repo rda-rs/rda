@@ -141,10 +141,10 @@ impl Client {
                 let mut starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
                     .rest(Arc::new(gateway_rest::ClientRest(http.clone())))
                     .metrics(inner.metrics.registry.clone());
-                if inner.settings.allow_mass_identify {
+                if inner.settings.sharding.allow_mass_identify {
                     starts = starts.allow_mass_identify();
                 }
-                if let Some(reserve) = inner.settings.session_start_reserve {
+                if let Some(reserve) = inner.settings.sharding.session_start_reserve {
                     starts = starts.fixed_reserve(reserve);
                 }
                 // A store the bot's processes share (Redis, Postgres) holds
@@ -464,6 +464,7 @@ impl Client {
         // otherwise this process paces its own shards.
         let queue = inner
             .settings
+            .sharding
             .identify_queue
             .clone()
             .or_else(|| {
@@ -648,7 +649,7 @@ impl Client {
             launcher,
             http: reshard_http,
             // Replaces the whole shard set, so it needs automatic sharding.
-            reshards: inner.settings.auto_reshard && inner.shard_range.is_none(),
+            reshards: inner.settings.sharding.reshards && inner.shard_range.is_none(),
             exits: exited,
             active,
             preparing: None,
@@ -805,7 +806,8 @@ impl Client {
         let total = range.total();
         if let Some(multiple) = inner
             .settings
-            .shard_multiple
+            .sharding
+            .multiple
             .filter(|&multiple| multiple != 0 && total % multiple != 0)
         {
             return Err(Error::setup(shard_multiple_problem(total, multiple)));
@@ -842,7 +844,7 @@ impl Client {
         runs_shards: bool,
     ) -> Option<Coordinator> {
         let inner = &self.inner;
-        if !runs_shards || !inner.settings.auto_reshard || inner.shard_range.is_none() {
+        if !runs_shards || !inner.settings.sharding.reshards || inner.shard_range.is_none() {
             return None;
         }
         let store = inner.router.states().get::<crate::store::Store>().ok()?;

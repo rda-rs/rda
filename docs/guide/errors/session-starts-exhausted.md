@@ -17,7 +17,7 @@ session and reset the bot token. `reset_after` says when the limit resets.
   sessions uses no starts. See [Session starts](../session-starts.md)
   and [Zero-downtime deploys](../updating.md#zero-downtime-deploys).
 - For a planned mass start, allow it with
-  `ClientBuilder::allow_mass_identify`.
+  `Sharding::allow_mass_identify`.
 
 ## Seen as
 

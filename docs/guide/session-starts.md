@@ -16,7 +16,7 @@ resets its token. The client therefore counts them:
   process share one count and one read at a time.
 - It keeps a reserve of `max(5, 2% of the shard count)` starts for
   single shards that must start a new session
-  (`ClientBuilder::session_start_reserve(n)` sets another size).
+  (`Sharding::session_start_reserve(n)` sets another size).
   Several shards starting sessions at once (start-up, a new generation,
   or every shard after an outage) may not dig into it: the client checks
   start-up and a new generation before any shard connects, and a shard
@@ -27,7 +27,7 @@ resets its token. The client therefore counts them:
 - A single shard with no start left at all waits, offline, until the
   limit resets, and then identifies.
 
-`ClientBuilder::allow_mass_identify()` lets a deployment use the reserve
+`Sharding::allow_mass_identify()` lets a deployment use the reserve
 anyway, down to the last start; use it only when you know the limit
 will last, for example right after it reset. `rda_gateway_session_starts_remaining`
 shows the count; alert well before it reaches the reserve.
@@ -46,7 +46,7 @@ from identifying. Two processes may still read the same count a moment
 before both take a start from it, which the reserve covers.
 
 Without a shared store, raise the reserve with
-`ClientBuilder::session_start_reserve(n)` when several processes run
+`Sharding::session_start_reserve(n)` when several processes run
 shard ranges of one bot and may start at the same moment: each counts
 only its own starts until it reads the limit again, so they can see the
 full count at once. A reserve of 0 lets every start be used, like

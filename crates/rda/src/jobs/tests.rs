@@ -2957,7 +2957,7 @@ async fn a_backlog_is_caught_up_at_a_paced_rate() {
     let catch_up = CatchUp::new()
         .rate(2, secs(1))
         .burst(2)
-        .follow_rest_budget(false);
+        .without_rest_budget();
     let worker = s.jobs.worker(test_http()).concurrency(8).catch_up(catch_up);
     let (_stop, _worker) = spawn(worker);
     s.clock.sleep(Duration::from_millis(10)).await;
@@ -3034,7 +3034,7 @@ async fn a_heavy_partition_does_not_starve_the_others() {
     let catch_up = CatchUp::new()
         .rate(10, secs(1))
         .burst(1)
-        .follow_rest_budget(false);
+        .without_rest_budget();
     let s = heavy_and_light(catch_up).await;
     let ran = s.ran();
     // The first claim (before the worker knew it was behind) took one
@@ -3062,7 +3062,7 @@ async fn claimed_jobs_waiting_to_start_go_back_unchanged_at_shutdown() {
     let catch_up = CatchUp::new()
         .rate(1, secs(10))
         .burst(1)
-        .follow_rest_budget(false);
+        .without_rest_budget();
     let worker = s.jobs.worker(test_http()).catch_up(catch_up);
     let (stop, worker) = spawn(worker);
     // Long enough for the waiting claims to be renewed a few times.
@@ -3146,7 +3146,7 @@ async fn a_backlog_catches_up_on(store: Store) {
         .rate(20, secs(1))
         .burst(2)
         .window(16)
-        .follow_rest_budget(false);
+        .without_rest_budget();
     let worker = jobs.worker(test_http()).queue(queue).concurrency(2);
     let (stop, worker) = spawn(worker.catch_up(catch_up));
     clock.sleep(Duration::from_millis(600)).await;

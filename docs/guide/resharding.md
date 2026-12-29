@@ -9,8 +9,8 @@ sharding (no shard range), the client reshards on its own, without
 downtime:
 
 1. It reads the shard count Discord now recommends (`GET /gateway/bot`;
-   at least one more than before, and a multiple of `shard_multiple`
-   when set) and starts a new generation of shards with it, next to the
+   at least one more than before, and a multiple of the number set with
+   `Sharding::multiple_of`) and starts a new generation of shards with it, next to the
    running ones.
 2. While both generations run, every event reaches the bot twice. Each
    dispatch is handled once, from whichever generation delivered it
@@ -108,8 +108,8 @@ their leases.
 
 With a shard range and no shared store, 4011 stays fatal: `run` returns
 an error, and the processes must be restarted with the new shard count.
-`ClientBuilder::auto_reshard(false)` makes it fatal always; without a
-shard range a plain restart is then enough, because the count is read
+`.sharding(Sharding::new().without_resharding())` makes it fatal always;
+without a shard range a plain restart is then enough, because the count is read
 again at every start.
 
 The [gateway proxy](gateway-proxy.md)

@@ -387,38 +387,40 @@ fn flag_setters_with_a_condition_match_the_plain_ones() {
         .include_own_messages_if(true)
         .allow_command_mass_delete_if(true)
         .strict_accessibility_if(true)
-        .metrics_public_if(true)
-        .allow_mass_identify_if(true);
+        .metrics_public_if(true);
     assert!(
         on.include_own_messages
             && on.settings.allow_mass_delete
             && on.settings.strict_accessibility
     );
-    assert!(on.metrics_public && on.settings.allow_mass_identify);
+    assert!(on.metrics_public);
     let off = builder()
         .include_own_messages()
         .allow_command_mass_delete()
         .strict_accessibility()
         .metrics_public()
-        .allow_mass_identify()
         .include_own_messages_if(false)
         .allow_command_mass_delete_if(false)
         .strict_accessibility_if(false)
-        .metrics_public_if(false)
-        .allow_mass_identify_if(false);
+        .metrics_public_if(false);
     assert!(
         !off.include_own_messages
             && !off.settings.allow_mass_delete
             && !off.settings.strict_accessibility
     );
-    assert!(!off.metrics_public && !off.settings.allow_mass_identify);
+    assert!(!off.metrics_public);
     #[cfg(feature = "cache")]
     {
         assert!(builder().preflight, "on by default");
-        assert!(!builder().preflight(false).preflight);
-        assert!(builder().preflight(false).preflight(true).preflight);
+        assert!(!builder().without_preflight().preflight);
+        assert!(
+            builder()
+                .without_preflight()
+                .without_preflight_if(false)
+                .preflight
+        );
         assert!(builder().settings.cache_refresh);
-        assert!(!builder().cache_refresh(false).settings.cache_refresh);
+        assert!(!builder().without_cache_refresh().settings.cache_refresh);
     }
 }
 
@@ -603,7 +605,7 @@ async fn the_rest_client_of_a_bot_has_its_settings() {
     assert!(plain.message_nonces());
     assert!(plain.dry_run().is_none());
     let changed = builder().strict_accessibility().dry_run(DryRun::new());
-    let changed = http(changed.message_nonces(false)).await;
+    let changed = http(changed.without_message_nonces()).await;
     assert!(changed.strict_accessibility());
     assert!(!changed.message_nonces());
     assert!(changed.dry_run().is_some());

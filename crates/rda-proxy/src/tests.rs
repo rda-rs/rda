@@ -174,7 +174,7 @@ async fn the_request_span_is_exported_below_the_client_span() {
     let pipeline = OtlpPipeline::start(
         &OtlpConfig::new(endpoint)
             .service_name("rda-proxy-rest")
-            .metrics(false),
+            .without_metrics(),
     )
     .unwrap();
     let client = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";

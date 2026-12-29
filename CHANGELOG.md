@@ -377,8 +377,8 @@ need none of it.
   looked for in the wrong partitions. Without the setting, the topic is used
   with the partitions it has, and a worker of `rda` creates it with its own
   partition count.
-- **`ClientBuilder::identify_queue` takes a queue**, not a function that makes
-  one: `.identify_queue(queue)` in place of
+- **An identify queue is given as a queue**, not as a function that makes
+  one: `Sharding::new().identify_queue(queue)` in place of
   `.identify_queue(move |_| queue.clone())`. An `IdentifyQueue` gets an
   `IdentifyRequest` with the shard and the bot's current `max_concurrency`:
   write `acquire(&self, request: IdentifyRequest)` and use `request.bucket()`.
@@ -696,6 +696,35 @@ need none of it.
     process that had taken over.
   - `ErrorCtx::guild_id` returns an `Option`, like `user_id` and `channel_id`:
     remove the `.ok()`.
+- **What is on by default is turned off with one word**, not with `false`. Each
+  has a form with a condition, such as `without_preflight_if(cfg!(test))`.
+
+  | Before | Now |
+  |---|---|
+  | `ClientBuilder::preflight(false)` | `without_preflight()` |
+  | `ClientBuilder::cache_refresh(false)` | `without_cache_refresh()` |
+  | `HttpBotBuilder::auto_defer(false)` | `without_auto_defer()` |
+  | `HttpBuilder::circuit_breakers(false)` | `without_circuit_breakers()` |
+  | `HttpBuilder::coalesce_gets(false)` | `without_shared_gets()` |
+  | `PrefixConfig::mention(false)` | `without_mention()` |
+  | `PrefixConfig::case_insensitive(false)` | `case_sensitive()` |
+  | `PrefixConfig::command_permissions(false)` | `without_command_permissions()` |
+  | `CatchUp::follow_rest_budget(false)` | `without_rest_budget()` |
+  | `Prune::compute_prune_count(false)` | `without_count()` |
+  | `PostgresStoreBuilder::migrate(false)` | `without_migration()` |
+  | `Telemetry::targets(false)` | `without_targets()` |
+  | `Telemetry::otlp_metrics(false)`, `otlp_traces(false)`, `otlp_logs(false)` | `without_otlp_metrics()`, `without_otlp_traces()`, `without_otlp_logs()` |
+  | `Otlp::metrics(false)`, `traces(false)`, `logs(false)` | `without_metrics()`, `without_traces()`, `without_logs()` |
+- **The settings for shards are one value**, `rda::client::Sharding`:
+  `.shards(range)` is `.sharding(range)`, and the rest is set on the value, as
+  in `.sharding(Sharding::range(range).multiple_of(16))`.
+
+  | Before, on `ClientBuilder` | Now, on `Sharding` |
+  |---|---|
+  | `shard_multiple(16)` | `multiple_of(16)` |
+  | `auto_reshard(false)` | `without_resharding()` |
+  | `session_start_reserve(n)`, `allow_mass_identify()`, `identify_queue(queue)` | the same names |
+
 
 ### Added
 
@@ -828,7 +857,7 @@ need none of it.
   type of your own. Converted back with `?` it is the same error again, so a
   user error is still shown to the user; before, only the `anyhow` feature had
   such a way.
-- `owners_skip_permissions(true)` on the client's and the HTTP bot's builder
+- `owners_skip_permissions()` on the client's and the HTTP bot's builder
   lets the bot's owners use commands without the `user_permissions` these ask
   for. It is off by default, never covers what the bot itself needs, and each
   such use is logged. `Owners::with_skip_permissions` does the same for a
@@ -1088,7 +1117,7 @@ need none of it.
   `ctx.confirm(..)` and `Paginator`, and `push_strikethrough`,
   `push_code_block` and `push_quote` on `MessageBuilder`. The names they
   replace are listed under "Breaking".
-- `attach_files` on `ctx.reply(..)` and on replies to a message, as on `Reply`.
+- `files` on `ctx.reply(..)` and on replies to a message, as on `Reply`.
 - `JobHandler::FORMER_NAMES` and `#[job(former_names = ["old"])]`: jobs saved
   under a name the job had before still run.
 - `Jobs::restart_dead` and `rda jobs retry <ID> --from-start` put a dead job
@@ -1673,8 +1702,8 @@ need none of it.
   of `rda::ext`, replies and followup edits send an edit again after a network
   error or a server error, up to three times. New channel messages are sent
   again too: each gets a random `nonce`, with which Discord posts it once.
-  `ClientBuilder::message_nonces(false)` and
-  `HttpBuilder::message_nonces(false)` turn the nonces off, and
+  `without_message_nonces()` of `ClientBuilder` and
+  `HttpBuilder` turns the nonces off, and
   `Reply::random_nonce()` makes one for requests of your own.
 - A command that arrives with a subcommand, option or choice the running
   build does not have, as during a rolling deploy, tells the user "This
@@ -1860,7 +1889,7 @@ need none of it.
   shard count now reshards by itself when Discord asks for more shards.
   Before, it stopped. The next start resumes the sessions of the new shards.
 - When Discord asks for more shards and a client without a shard range does
-  not reshard (`auto_reshard(false)`), `#[rda::main]` exits with code 75 (try
+  not reshard (`Sharding::without_resharding`), `#[rda::main]` exits with code 75 (try
   again) instead of 78, and the next start does not wait: it reads the shard
   count again. `Error::culprit` is then `Infra` and `Error::retry_class`
   `Backoff`.
@@ -2755,7 +2784,7 @@ need none of it.
 - `content_safe` left a mention in place when a character such as `ü` followed
   it closely.
 - `strip_markdown` kept the closing marker after a link (`||https://..||`).
-- `start_thread` checks the name before it sends anything.
+- `create_thread` checks the name before it sends anything.
 - `Args` refused messages of more than 4000 bytes, which a normal message in
   Chinese, Japanese or Korean can have. The longest message Discord allows now
   fits in every script.

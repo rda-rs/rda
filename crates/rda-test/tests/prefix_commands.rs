@@ -724,7 +724,7 @@ async fn permissions_and_owners_are_checked_for_messages() {
 #[tokio::test]
 async fn an_owner_can_be_let_past_the_permissions_of_the_user() {
     let client = builder(PrefixConfig::new().prefix("!"))
-        .owners_skip_permissions(true)
+        .owners_skip_permissions()
         // Naming the owners afterwards keeps the setting.
         .owners([UserId::new(40).unwrap()])
         .build()
@@ -1031,7 +1031,12 @@ async fn unreadable_overwrites_refuse_and_the_check_can_be_turned_off() {
     );
     running.stop_within(LIMIT).await;
 
-    let mut running = start(PrefixConfig::new().prefix("!").command_permissions(false)).await;
+    let mut running = start(
+        PrefixConfig::new()
+            .prefix("!")
+            .without_command_permissions(),
+    )
+    .await;
     send(&mut running, 100, 40, "!roll", &in_guild(&[])).await;
     let bodies = posted(&running, 1).await;
     assert_eq!(reply_to(&bodies, "100"), "message 100: d6");

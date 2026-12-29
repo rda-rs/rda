@@ -390,7 +390,7 @@ impl Health {
     }
 
     /// The number of the first shard this process runs: 0 unless the
-    /// client runs a [shard range](crate::client::ClientBuilder::shards)
+    /// client runs a [shard range](crate::client::Sharding::range)
     /// that starts later.
     pub fn first_shard(&self) -> u32 {
         self.first_shard
