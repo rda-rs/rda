@@ -42,7 +42,7 @@ impl Client {
             Some(guild) => CommandSync::guild(guild),
             None => CommandSync::global(),
         };
-        if inner.allow_mass_delete {
+        if inner.settings.allow_mass_delete {
             sync = sync.allow_mass_delete();
         }
         if inner.dry_run.is_some() {
@@ -53,7 +53,7 @@ impl Client {
         // Without commands there is nothing to sync, and an empty list would
         // be refused anyway: the registered commands stay, unless the owner
         // asked to clear them.
-        let sync = match (commands.is_empty(), inner.clear_commands_if_none) {
+        let sync = match (commands.is_empty(), inner.settings.clear_commands_if_none) {
             (false, _) => sync,
             (true, true) => sync.force(),
             (true, false) => {
@@ -156,7 +156,7 @@ async fn dev_guild_globals(
     http: &Http,
     application: rda_model::id::ApplicationId,
 ) -> Result {
-    match inner.dev_mode {
+    match inner.settings.dev_mode {
         DevMode::GuildOnly => {
             // Only a hint: a failed read must not stop startup.
             if let Ok(globals) = http.api().list_application_commands(application).await

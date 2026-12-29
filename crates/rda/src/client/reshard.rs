@@ -399,19 +399,23 @@ impl Launcher {
         session.presence = inner
             .presences
             .for_shard(shard, total)
-            .or_else(|| inner.presence.clone());
+            .or_else(|| inner.settings.presence.clone());
         let mut options = ShardOptions::new(session, self.gateway_url.clone());
         options.interactions = Some(self.interactions.clone());
         options.metrics = Some(inner.metrics.registry.clone());
         options.filter = Some(Arc::clone(filter));
         options.epoch_base = number * GENERATION_EPOCHS;
         options.session_starts = self.starts.clone();
-        if let Some(proxy) = &inner.network_proxy {
+        if let Some(proxy) = &inner.settings.network_proxy {
             options.network_proxy = proxy.clone();
         }
         #[cfg(feature = "record")]
         {
-            options.tap = inner.recorder.as_ref().map(crate::record::Recorder::tap);
+            options.tap = inner
+                .settings
+                .recorder
+                .as_ref()
+                .map(crate::record::Recorder::tap);
         }
         configure(shard, &mut options);
         let (handle, control) = control::channel();
@@ -615,7 +619,7 @@ impl Launcher {
             })?;
         // discord: developers/events/gateway.mdx, "Sharding": the recommended count.
         let recommended = u32::try_from(gateway.shards.max(1)).unwrap_or(1);
-        let total = next_total(old, recommended, self.inner.shard_multiple);
+        let total = next_total(old, recommended, self.inner.settings.shard_multiple);
         if let Some(starts) = &self.starts {
             // discord: discord-api-docs developers/events/gateway.mdx,
             // "Session Start Limit Object": every new shard identifies.

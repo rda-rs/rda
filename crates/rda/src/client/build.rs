@@ -111,7 +111,7 @@ impl ClientBuilder {
         let shards = self
             .shards
             .or_else(|| self.config.as_ref().and_then(crate::config::Config::shards));
-        match (self.shard_multiple, shards) {
+        match (self.settings.shard_multiple, shards) {
             (Some(0), _) => problems.push(
                 "`shard_multiple` is 0; set the shard number Discord assigned the bot for large \
                  bot sharding, or leave it out"
@@ -122,7 +122,7 @@ impl ClientBuilder {
             }
             _ => {}
         }
-        if self.source.is_some() && shards.is_some() {
+        if self.settings.source.is_some() && shards.is_some() {
             problems.push(
                 "a client with an event `source` runs no shards; remove the shard range (from \
                  `shards(..)` or the configuration)"
@@ -152,7 +152,7 @@ impl ClientBuilder {
             (None, Ok(_)) => None,
         };
         #[cfg(feature = "persist")]
-        if self.persistence.is_some()
+        if self.settings.persistence.is_some()
             && self
                 .setup
                 .router
@@ -289,7 +289,7 @@ impl ClientBuilder {
         intent_sources.add(self.intents, "`intents(..)`");
         intent_sources.extend(&self.setup.listened_by);
         intent_sources.extend(self.setup.events.intent_sources());
-        if self.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
+        if self.settings.chunk_guilds && !intents.contains(Intents::GUILD_MEMBERS) {
             problems.push(
                 "`chunk_guilds` requests every guild's full member list, which needs the \
                  privileged GUILD_MEMBERS intent; add it with `intents(..)` (and enable it in \
@@ -321,6 +321,7 @@ impl ClientBuilder {
         Ok(Client {
             inner: Arc::new(Inner {
                 token: self.token,
+                settings: self.settings,
                 clock: self.setup.clock,
                 real_clock: self.real_clock,
                 watching: std::sync::atomic::AtomicBool::new(false),
@@ -333,39 +334,14 @@ impl ClientBuilder {
                     router.middleware_chain(),
                 )),
                 router: Arc::new(router),
-                event_handler_timeout: self.event_handler_timeout,
-                interaction_timeout: self.interaction_timeout,
-                max_concurrent_handlers: self.max_concurrent_handlers,
-                max_concurrent_interactions: self.max_concurrent_interactions,
                 on_stopped: self.setup.on_stopped,
                 intents,
                 intent_sources,
                 dev_guild,
                 shard_range: shards,
-                shard_multiple: self.shard_multiple,
-                auto_reshard: self.auto_reshard,
-                allow_mass_identify: self.allow_mass_identify,
-                session_start_reserve: self.session_start_reserve,
-                start_retry_limit: self.start_retry_limit,
-                identify_queue: self.identify_queue,
-                source: self.source,
-                #[cfg(feature = "redis-broker")]
-                claim_link: self.claim_link,
-                #[cfg(feature = "record")]
-                recorder: self.recorder,
                 dry_run,
-                rest_proxy: self.rest_proxy,
-                rest: self.rest,
-                network_proxy: self.network_proxy,
                 config,
-                allow_mass_delete: self.allow_mass_delete,
-                clear_commands_if_none: self.clear_commands_if_none,
-                command_sync: self.command_sync,
-                dev_mode: self.dev_mode,
-                strict_accessibility: self.strict_accessibility,
-                message_nonces: self.message_nonces,
                 health,
-                health_address: self.health_address,
                 metrics: metrics::ClientMetrics::new(
                     self.metrics_public,
                     self.metrics_sink.or_else(crate::observe::telemetry_sink),
@@ -378,19 +354,11 @@ impl ClientBuilder {
                 command_ids,
                 shards: shard_handles,
                 watch: std::sync::OnceLock::new(),
-                presence: self.presence,
                 presences,
-                chunk_guilds: self.chunk_guilds,
-                shutdown_grace: self.shutdown_grace,
                 shutdown: Cancellation::new(),
                 reloads: tokio::sync::watch::Sender::new(0),
-                #[cfg(feature = "persist")]
-                persistence: self.persistence,
-                voice: self.voice,
                 #[cfg(feature = "cache")]
                 cache,
-                #[cfg(feature = "cache")]
-                cache_refresh: self.cache_refresh,
             }),
         })
     }

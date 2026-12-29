@@ -49,7 +49,7 @@ impl Client {
     ) -> Result {
         let inner = &self.inner;
         let mut signal = std::pin::pin!(signal);
-        let start = start_up::StartUp::new(&*inner.clock, inner.start_retry_limit);
+        let start = start_up::StartUp::new(&*inner.clock, inner.settings.start_retry_limit);
         // Every request of the start can wait long (for a rate limit, for
         // Discord to come back), so a stop ends it. Nothing runs yet.
         // The parts of the start are boxed, so that they do not count in the
@@ -93,7 +93,7 @@ impl Client {
         // A dry run registers nothing, so it must not look like the leader
         // of its version to the other processes.
         let leadership = leader::Leadership::new(
-            &inner.command_sync,
+            &inner.settings.command_sync,
             capabilities.application_id,
             sync_guild(inner),
             &self.synced_commands(),
@@ -121,7 +121,7 @@ impl Client {
         }
         let cancel = inner.shutdown.child();
         // A worker runs no shards: the range is unused.
-        let source = inner.source.as_ref();
+        let source = inner.settings.source.as_ref();
         let (range, max_concurrency, gateway_url, starts) = match &source {
             Some(_) => (
                 crate::config::ShardRange::full(1).expect("one shard"),
@@ -141,10 +141,10 @@ impl Client {
                 let mut starts = SessionStartGate::new(&limit, Arc::clone(&inner.clock), total)
                     .rest(Arc::new(gateway_rest::ClientRest(http.clone())))
                     .metrics(inner.metrics.registry.clone());
-                if inner.allow_mass_identify {
+                if inner.settings.allow_mass_identify {
                     starts = starts.allow_mass_identify();
                 }
-                if let Some(reserve) = inner.session_start_reserve {
+                if let Some(reserve) = inner.settings.session_start_reserve {
                     starts = starts.fixed_reserve(reserve);
                 }
                 // A store the bot's processes share (Redis, Postgres) holds
@@ -279,7 +279,7 @@ impl Client {
         let limits = crate::event::Limits {
             clock: Arc::clone(&inner.clock),
             tracker: tracker.clone(),
-            limit: inner.event_handler_timeout,
+            limit: inner.settings.event_handler_timeout,
         };
         // What `departures` hears of the bot's guilds, when a handler wants
         // to know of the ones it left. A worker is not told which servers
@@ -297,10 +297,12 @@ impl Client {
             Arc::clone(&inner.clock),
             tracker.clone(),
             ExecutorConfig {
-                max_concurrent_handlers: inner.max_concurrent_handlers,
+                max_concurrent_handlers: inner.settings.max_concurrent_handlers,
                 // Each handler has its own limit; this one catches a
                 // middleware that never ends.
-                handler_timeout: inner.events.longest_event(inner.event_handler_timeout),
+                handler_timeout: inner
+                    .events
+                    .longest_event(inner.settings.event_handler_timeout),
                 metrics: Some(inner.metrics.registry.clone() as _),
                 ..ExecutorConfig::default()
             },
@@ -355,7 +357,7 @@ impl Client {
         // Guilds that arrive without all their members are requested, one
         // at a time per shard.
         let (executor, members) = match executor {
-            Some(inner_dispatch) if inner.chunk_guilds && source.is_none() => {
+            Some(inner_dispatch) if inner.settings.chunk_guilds && source.is_none() => {
                 let (observed, notices) = start_chunking(inner, inner_dispatch, &tracker, &cancel);
                 (Some(observed), Some(notices))
             }
@@ -377,7 +379,7 @@ impl Client {
         );
         // The voice backend gets the bot's voice events before the lanes,
         // so a join does not wait behind a busy guild's queue.
-        let voice = inner.voice.as_ref().map(|connector| {
+        let voice = inner.settings.voice.as_ref().map(|connector| {
             let shards = Arc::downgrade(inner);
             connector.attach(Arc::new(crate::voice::ShardVoiceSender {
                 shards: Arc::new(move || {
@@ -433,13 +435,13 @@ impl Client {
                 views: Some(components.views),
                 clock_skew: Some(inner.clock_skew.clone()),
                 watch: inner.watch.get().cloned(),
-                max_concurrent: inner.max_concurrent_interactions,
-                timeout: inner.interaction_timeout,
+                max_concurrent: inner.settings.max_concurrent_interactions,
+                timeout: inner.settings.interaction_timeout,
                 ..WorkerConfig::default()
             },
         );
         #[cfg(feature = "redis-broker")]
-        if let Some(link) = &inner.claim_link {
+        if let Some(link) = &inner.settings.claim_link {
             worker.link_claims(link);
         }
         self.interactor().attach(
@@ -461,6 +463,7 @@ impl Client {
         // processes (Redis) brings, paces IDENTIFY for every process;
         // otherwise this process paces its own shards.
         let queue = inner
+            .settings
             .identify_queue
             .clone()
             .or_else(|| {
@@ -645,7 +648,7 @@ impl Client {
             launcher,
             http: reshard_http,
             // Replaces the whole shard set, so it needs automatic sharding.
-            reshards: inner.auto_reshard && inner.shard_range.is_none(),
+            reshards: inner.settings.auto_reshard && inner.shard_range.is_none(),
             exits: exited,
             active,
             preparing: None,
@@ -738,7 +741,7 @@ impl Client {
         inner.presences.clear();
         let tasks = inner.router.states().get::<crate::tasks::Tasks>();
         let allowance = shutdown_allowance(
-            inner.shutdown_grace,
+            inner.settings.shutdown_grace,
             tasks.ok().and_then(|tasks| tasks.grace()),
             job_grace,
         );
@@ -801,6 +804,7 @@ impl Client {
         };
         let total = range.total();
         if let Some(multiple) = inner
+            .settings
             .shard_multiple
             .filter(|&multiple| multiple != 0 && total % multiple != 0)
         {
@@ -838,7 +842,7 @@ impl Client {
         runs_shards: bool,
     ) -> Option<Coordinator> {
         let inner = &self.inner;
-        if !runs_shards || !inner.auto_reshard || inner.shard_range.is_none() {
+        if !runs_shards || !inner.settings.auto_reshard || inner.shard_range.is_none() {
             return None;
         }
         let store = inner.router.states().get::<crate::store::Store>().ok()?;
@@ -855,7 +859,7 @@ impl Client {
     #[cfg(feature = "persist")]
     fn persister(&self) -> Option<Arc<crate::persist::Persister>> {
         let inner = &self.inner;
-        let persistence = inner.persistence.clone()?;
+        let persistence = inner.settings.persistence.clone()?;
         let store = inner.router.states().get::<crate::store::Store>().ok()?;
         // Unique per run: the process, the start time and this client.
         let owner = format!(

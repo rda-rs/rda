@@ -36,9 +36,13 @@ pub(super) async fn run(
         let here = specs.iter().filter(|(home, _)| home.contains(Some(guild)));
         let commands: Vec<CommandSpec> = here.clone().map(|(_, spec)| spec.clone()).collect();
         // As for the commands of the whole bot: a dry run leads nobody.
-        let leadership =
-            leader::Leadership::new(&inner.command_sync, application, Some(guild), &commands)
-                .filter(|_| inner.dry_run.is_none());
+        let leadership = leader::Leadership::new(
+            &inner.settings.command_sync,
+            application,
+            Some(guild),
+            &commands,
+        )
+        .filter(|_| inner.dry_run.is_none());
         let work = sync(
             inner,
             http,
@@ -103,7 +107,7 @@ async fn sync(
             return add(inner, http, application, guild, commands).await;
         }
         let sync = CommandSync::guild(guild)
-            .allow_mass_delete_if(inner.allow_mass_delete)
+            .allow_mass_delete_if(inner.settings.allow_mass_delete)
             .dry_run_if(inner.dry_run.is_some());
         let report = http.sync_commands(application, &sync, commands).await;
         report.map(|report| report.commands)

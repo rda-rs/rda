@@ -287,7 +287,7 @@ async fn collect(inner: &Inner) {
         }),
     );
     #[cfg(feature = "record")]
-    if let Some(recorder) = &inner.recorder {
+    if let Some(recorder) = &inner.settings.recorder {
         collect_recording(
             registry,
             recorder.is_active(),

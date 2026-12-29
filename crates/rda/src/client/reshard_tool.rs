@@ -80,10 +80,10 @@ pub(crate) async fn answer_if_requested(client: &Client) -> Option<Result> {
             (Some(store), Some(initial)) if store.is_shared() => {
                 let generations = GenerationStore::new(std::sync::Arc::clone(store.kv()));
                 let starts = (request.get("force").map(String::as_str) != Some("1")
-                    && !client.inner.allow_mass_identify)
+                    && !client.inner.settings.allow_mass_identify)
                     .then(|| StartCheck {
                         ledger: SessionStartLedger::new(std::sync::Arc::clone(store.kv())),
-                        reserve: client.inner.session_start_reserve,
+                        reserve: client.inner.settings.session_start_reserve,
                     });
                 answer(
                     &generations,

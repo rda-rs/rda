@@ -6,6 +6,7 @@ use super::*;
 use crate::event::Handlers;
 use crate::interaction::command::Command;
 use crate::interaction::component::Component;
+use rda_http::proxy::RestProxy;
 
 fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
     move |name| {
@@ -388,8 +389,12 @@ fn flag_setters_with_a_condition_match_the_plain_ones() {
         .strict_accessibility_if(true)
         .metrics_public_if(true)
         .allow_mass_identify_if(true);
-    assert!(on.include_own_messages && on.allow_mass_delete && on.strict_accessibility);
-    assert!(on.metrics_public && on.allow_mass_identify);
+    assert!(
+        on.include_own_messages
+            && on.settings.allow_mass_delete
+            && on.settings.strict_accessibility
+    );
+    assert!(on.metrics_public && on.settings.allow_mass_identify);
     let off = builder()
         .include_own_messages()
         .allow_command_mass_delete()
@@ -401,15 +406,19 @@ fn flag_setters_with_a_condition_match_the_plain_ones() {
         .strict_accessibility_if(false)
         .metrics_public_if(false)
         .allow_mass_identify_if(false);
-    assert!(!off.include_own_messages && !off.allow_mass_delete && !off.strict_accessibility);
-    assert!(!off.metrics_public && !off.allow_mass_identify);
+    assert!(
+        !off.include_own_messages
+            && !off.settings.allow_mass_delete
+            && !off.settings.strict_accessibility
+    );
+    assert!(!off.metrics_public && !off.settings.allow_mass_identify);
     #[cfg(feature = "cache")]
     {
         assert!(builder().preflight, "on by default");
         assert!(!builder().preflight(false).preflight);
         assert!(builder().preflight(false).preflight(true).preflight);
-        assert!(builder().cache_refresh);
-        assert!(!builder().cache_refresh(false).cache_refresh);
+        assert!(builder().settings.cache_refresh);
+        assert!(!builder().cache_refresh(false).settings.cache_refresh);
     }
 }
 

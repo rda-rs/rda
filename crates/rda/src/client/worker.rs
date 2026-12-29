@@ -87,11 +87,11 @@ impl ClientBuilder {
     pub fn source<S: crate::broker::Source>(mut self, source: S) -> Self {
         #[cfg(feature = "redis-broker")]
         {
-            self.claim_link = (&source as &dyn std::any::Any)
+            self.settings.claim_link = (&source as &dyn std::any::Any)
                 .downcast_ref::<crate::broker::RedisSource>()
                 .map(crate::broker::RedisSource::claim_link);
         }
-        self.source = Some(Arc::new(move || {
+        self.settings.source = Some(Arc::new(move || {
             crate::broker::sealed::Sealed::event_source(&source)
         }));
         self

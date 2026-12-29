@@ -23,7 +23,6 @@
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,14 +34,11 @@ use rda_gateway::pipeline::process::Stages;
 use rda_gateway::shard::control::ShardHandle;
 use rda_http::client::Http;
 use rda_http::dry_run::DryRun;
-use rda_http::proxy::RestProxy;
-use rda_http::transport::NetworkProxy;
 use rda_model::command::CommandSpec;
 use rda_model::gateway::Intents;
 use rda_model::id::GuildId;
 use rda_model::secret::Token;
 use rda_rt::tokio::{Cancellation, RealClock, TaskTracker, TokioRuntime};
-use rda_store::identify::IdentifyQueue;
 
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Result};
@@ -75,6 +71,7 @@ mod reshard;
 mod reshard_tool;
 mod rest_settings;
 mod serve;
+mod settings;
 mod start_up;
 mod tooling;
 mod upkeep;
@@ -91,6 +88,7 @@ pub use self::guild_requests::GatewayRequestError;
 pub use self::leader::CommandSyncPolicy;
 pub use self::metrics::METRICS_COLLECT_INTERVAL;
 pub use self::rest_settings::RestSettings;
+use self::settings::Settings;
 use self::upkeep::run_purges;
 #[cfg(feature = "cache")]
 use self::upkeep::run_sweepers;
@@ -112,6 +110,8 @@ pub struct ClientBuilder {
     token: Token,
     /// What the bot consists of; its plugins add to the same.
     setup: Registration,
+    /// The settings the client takes as they are.
+    settings: Settings,
     /// The default clock, whose jump detector the client starts; `None`
     /// after [`clock`](Self::clock) replaced it.
     real_clock: Option<RealClock>,
@@ -119,23 +119,10 @@ pub struct ClientBuilder {
     /// Intents that are not asked for, whoever needs them.
     left_out: Intents,
     dev_guild: Option<GuildId>,
-    allow_mass_delete: bool,
-    clear_commands_if_none: bool,
-    /// Which process syncs the commands.
-    command_sync: CommandSyncPolicy,
-    /// What a dev guild sync does with the global commands.
-    dev_mode: DevMode,
-    strict_accessibility: bool,
-    message_nonces: bool,
-    event_handler_timeout: Duration,
-    interaction_timeout: Duration,
-    max_concurrent_handlers: NonZeroUsize,
-    max_concurrent_interactions: NonZeroUsize,
     /// The methods that replaced a handler set before, for the warnings of
     /// `build`.
     replaced: Vec<&'static str>,
     include_own_messages: bool,
-    health_address: Option<SocketAddr>,
     /// Whether `/metrics` is served on a non-loopback health server.
     metrics_public: bool,
     /// Where the metrics registry forwards its values, if anywhere.
@@ -148,57 +135,17 @@ pub struct ClientBuilder {
     /// Whether mutating helpers check permissions against the cache first.
     #[cfg(feature = "cache")]
     preflight: bool,
-    /// Whether suspect guilds are fetched again over REST.
-    #[cfg(feature = "cache")]
-    cache_refresh: bool,
     /// Translations for the commands and for `Ctx::t`.
     #[cfg(feature = "i18n")]
     locales: Option<crate::i18n::Locales>,
-    /// The presence every shard identifies with.
-    presence: Option<BotPresence>,
-    /// Whether guilds with missing members are requested automatically.
-    chunk_guilds: bool,
-    /// How long shutdown waits for running handlers, when it was set.
-    shutdown_grace: Option<std::time::Duration>,
     /// How messages invoke prefix commands.
     prefix: Option<crate::interaction::prefix::PrefixConfig>,
     /// The process configuration, re-read on reload.
     config: Option<crate::config::Config>,
-    /// Whether and how sessions are saved for the next process.
-    #[cfg(feature = "persist")]
-    persistence: Option<crate::persist::Persistence>,
-    /// The voice backend the bot's voice events go to.
-    voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
     /// The shards this process runs, set in code (wins over `config`).
     shards: Option<crate::config::ShardRange>,
-    /// The shard number of large bot sharding the total must be a
-    /// multiple of.
-    shard_multiple: Option<u32>,
-    /// Whether close code 4011 starts a new generation of shards.
-    auto_reshard: bool,
-    /// Whether a mass identify may use the session start reserve.
-    allow_mass_identify: bool,
-    /// The session start reserve, when set instead of the default.
-    session_start_reserve: Option<u32>,
-    /// How long a start repeats requests Discord does not answer.
-    start_retry_limit: Duration,
-    /// Makes the identify queue, set in code (wins over the store's).
-    identify_queue: Option<Arc<dyn IdentifyQueue>>,
-    /// Where a worker takes its events from, instead of shards.
-    source: Option<SourceFactory>,
-    /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "redis-broker")]
-    claim_link: Option<crate::broker::ClaimLink>,
-    /// Records the gateway dispatches and REST exchanges.
-    #[cfg(feature = "record")]
-    recorder: Option<crate::record::Recorder>,
     /// Refuses changing REST calls, when asked for in code.
     dry_run: Option<DryRun>,
-    /// The REST proxy the client's own REST client sends through.
-    rest_proxy: Option<RestProxy>,
-    rest: RestSettings,
-    /// The machine's way to the internet, when set in code.
-    network_proxy: Option<NetworkProxy>,
     /// The custom ID signing key read by `views_secret_from_env`, or why
     /// it could not be read; made into a signer with the final clock.
     #[cfg(any(feature = "gateway", feature = "flows"))]
@@ -243,6 +190,8 @@ type SourceFactory = std::convert::Infallible;
 
 struct Inner {
     token: Token,
+    /// The settings of the builder that need nothing worked out.
+    settings: Settings,
     clock: Arc<dyn Clock>,
     /// The default clock, when the builder kept it (see `serve`).
     real_clock: Option<RealClock>,
@@ -255,22 +204,10 @@ struct Inner {
     on_stopped: Vec<StoppedHandler>,
     /// The event handlers, without the REST client yet.
     events: Arc<Dispatcher>,
-    event_handler_timeout: Duration,
-    interaction_timeout: Duration,
-    max_concurrent_handlers: NonZeroUsize,
-    max_concurrent_interactions: NonZeroUsize,
     intents: Intents,
     /// Who asked for the privileged ones of `intents`.
     intent_sources: intent_sources::IntentSources,
     dev_guild: Option<GuildId>,
-    allow_mass_delete: bool,
-    clear_commands_if_none: bool,
-    /// Which process syncs the commands.
-    command_sync: CommandSyncPolicy,
-    /// What a dev guild sync does with the global commands.
-    dev_mode: DevMode,
-    strict_accessibility: bool,
-    message_nonces: bool,
     shutdown: Cancellation,
     /// Wakes the running client to send [`Reload`](crate::event::Reload).
     /// Counts reload requests; each running client watches it.
@@ -280,35 +217,9 @@ struct Inner {
     /// The shards to run, when set (else all of Discord's recommended
     /// count).
     shard_range: Option<crate::config::ShardRange>,
-    /// The large bot sharding multiple the total must be a multiple of.
-    shard_multiple: Option<u32>,
-    /// Whether close code 4011 starts a new generation of shards.
-    auto_reshard: bool,
-    /// Whether a mass identify may use the session start reserve.
-    allow_mass_identify: bool,
-    /// The session start reserve, when set instead of the default.
-    session_start_reserve: Option<u32>,
-    /// How long a start repeats requests Discord does not answer.
-    start_retry_limit: Duration,
-    /// Makes the identify queue, when set in the builder.
-    identify_queue: Option<Arc<dyn IdentifyQueue>>,
-    /// Where a worker takes its events from, instead of shards.
-    source: Option<SourceFactory>,
-    /// The interaction claims of a worker on the Redis broker.
-    #[cfg(feature = "redis-broker")]
-    claim_link: Option<crate::broker::ClaimLink>,
-    /// Records the gateway dispatches and REST exchanges.
-    #[cfg(feature = "record")]
-    recorder: Option<crate::record::Recorder>,
     /// Refuses changing REST calls, in a dry run.
     dry_run: Option<DryRun>,
-    /// The REST proxy of the REST client `run` builds.
-    rest_proxy: Option<RestProxy>,
-    rest: RestSettings,
-    /// The network's HTTP proxy, when set in code.
-    network_proxy: Option<NetworkProxy>,
     health: Arc<HealthMonitor>,
-    health_address: Option<SocketAddr>,
     /// The registry the subsystems report to, and the `/metrics` settings.
     metrics: metrics::ClientMetrics,
     /// The owners for `owners_only` commands, filled at start-up.
@@ -330,24 +241,10 @@ struct Inner {
     shards: Arc<std::sync::Mutex<Vec<ShardHandle>>>,
     /// Told about the interactions that are over; set by tests.
     pub(crate) watch: std::sync::OnceLock<crate::interaction::worker::Watch>,
-    /// The presence the shards identify with until another one is set.
-    presence: Option<BotPresence>,
     /// Sets the presence, and knows the ones set so far.
     presences: presence::Presences,
-    /// Whether guilds with missing members are requested automatically.
-    chunk_guilds: bool,
-    /// How long shutdown waits for running handlers, when it was set.
-    shutdown_grace: Option<std::time::Duration>,
-    /// Whether and how sessions are saved for the next process.
-    #[cfg(feature = "persist")]
-    persistence: Option<crate::persist::Persistence>,
-    /// The voice backend the bot's voice events go to.
-    voice: Option<Arc<dyn crate::voice::VoiceConnector>>,
     #[cfg(feature = "cache")]
     cache: Option<Arc<rda_cache::Cache>>,
-    /// Whether this run's suspect guilds are fetched again over REST.
-    #[cfg(feature = "cache")]
-    cache_refresh: bool,
 }
 
 impl Inner {
@@ -906,16 +803,16 @@ impl Client {
     fn http_builder(&self) -> Result<rda_http::client::HttpBuilder> {
         let inner = &self.inner;
         let mut builder = self.http_checks();
-        if let Some(proxy) = &inner.rest_proxy {
+        if let Some(proxy) = &inner.settings.rest_proxy {
             builder = builder.rest_proxy(proxy.clone());
         }
-        if let Some(proxy) = &inner.network_proxy {
+        if let Some(proxy) = &inner.settings.network_proxy {
             builder = builder.network_proxy(proxy.clone());
         }
         #[cfg(feature = "record")]
-        if let Some(recorder) = &inner.recorder {
+        if let Some(recorder) = &inner.settings.recorder {
             let mut config = rda_http::transport::TransportConfig::default();
-            if let Some(proxy) = &inner.network_proxy {
+            if let Some(proxy) = &inner.settings.network_proxy {
                 config.network_proxy = proxy.clone();
             }
             let transport = rda_http::transport::ReqwestTransport::new(&config)
@@ -929,14 +826,15 @@ impl Client {
     /// which connection. The test kit has a connection of its own.
     pub(crate) fn http_checks(&self) -> rda_http::client::HttpBuilder {
         let inner = &self.inner;
-        let mut builder = Http::builder(inner.token.clone()).message_nonces(inner.message_nonces);
-        if inner.strict_accessibility {
+        let mut builder =
+            Http::builder(inner.token.clone()).message_nonces(inner.settings.message_nonces);
+        if inner.settings.strict_accessibility {
             builder = builder.strict_accessibility();
         }
         if let Some(dry_run) = inner.dry_run {
             builder = builder.dry_run(dry_run);
         }
-        inner.rest.apply(builder)
+        inner.settings.rest.apply(builder)
     }
 
     /// The clock the client was built with.
@@ -987,13 +885,13 @@ impl Client {
     /// [`ClientBuilder::rest_proxy`] or has settings from
     /// [`ClientBuilder::rest`]: they belong on `http` then.
     pub async fn run_with_http(&self, http: Http, signal: impl Future<Output = ()>) -> Result {
-        if self.inner.rest_proxy.is_some() {
+        if self.inner.settings.rest_proxy.is_some() {
             return Err(Error::setup(
                 "the client has `rest_proxy(..)`, but `run_with_http` uses the REST client it is \
                  given: set the proxy with `HttpBuilder::rest_proxy` on that client instead",
             ));
         }
-        if !self.inner.rest.is_default() {
+        if !self.inner.settings.rest.is_default() {
             return Err(Error::setup(
                 "the client has settings from `rest(..)`, but `run_with_http` uses the REST \
                  client it is given: call the `HttpBuilder` methods of the same names on that \
@@ -1106,7 +1004,7 @@ impl Client {
         self.inner.metrics.start(&http);
         // Per run, unlike the sweepers: it needs this run's REST client.
         #[cfg(feature = "cache")]
-        if self.inner.cache_refresh
+        if self.inner.settings.cache_refresh
             && let Some(cache) = &self.inner.cache
         {
             let repair = refresh::run(
@@ -1336,7 +1234,7 @@ impl Client {
     /// Binds and starts the health server, if one is configured.
     async fn start_health_server(&self, tracker: &TaskTracker, stop: &Cancellation) -> Result {
         let inner = &self.inner;
-        let Some(address) = inner.health_address else {
+        let Some(address) = inner.settings.health_address else {
             return Ok(());
         };
         let listener = crate::health::server::bind(address)

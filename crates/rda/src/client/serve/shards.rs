@@ -445,7 +445,7 @@ impl Shards {
             coordinator.ask(
                 Arc::new(ClientRest(self.http.clone())),
                 Arc::clone(&inner.clock),
-                inner.shard_multiple,
+                inner.settings.shard_multiple,
                 self.launcher.starts.clone(),
             )
         });

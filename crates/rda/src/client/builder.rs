@@ -20,9 +20,10 @@ use rda_store::identify::IdentifyQueue;
 
 use super::leader::CommandSyncPolicy;
 use super::rest_settings::RestSettings;
+use super::settings::Settings;
 #[cfg(any(feature = "gateway", feature = "flows"))]
 use super::views_key_from;
-use super::{Client, ClientBuilder, DevMode, Stopped, start_up};
+use super::{Client, ClientBuilder, DevMode, Stopped};
 use crate::error::Result;
 use crate::event::{Event, EventFn};
 use crate::interaction::router::ErrorHandler;
@@ -36,24 +37,13 @@ impl Client {
         ClientBuilder {
             token,
             setup: Registration::new(clock),
+            settings: Settings::default(),
             real_clock: Some(real_clock),
             intents: Intents::GUILDS,
             left_out: Intents::empty(),
             dev_guild: None,
-            allow_mass_delete: false,
-            clear_commands_if_none: false,
-            command_sync: CommandSyncPolicy::every_start(),
-            dev_mode: DevMode::GuildOnly,
-            strict_accessibility: false,
-            message_nonces: true,
-            event_handler_timeout: crate::executor::DEFAULT_HANDLER_TIMEOUT,
-            interaction_timeout: crate::interaction::worker::DEFAULT_INTERACTION_TIMEOUT,
-            max_concurrent_handlers: crate::executor::DEFAULT_MAX_CONCURRENT_HANDLERS,
-            max_concurrent_interactions:
-                crate::interaction::worker::DEFAULT_MAX_CONCURRENT_INTERACTIONS,
             replaced: Vec::new(),
             include_own_messages: false,
-            health_address: None,
             metrics_public: false,
             metrics_sink: None,
             owners: crate::interaction::command::Owners::default(),
@@ -61,34 +51,12 @@ impl Client {
             cache: Some(rda_cache::CachePolicy::default()),
             #[cfg(feature = "cache")]
             preflight: true,
-            #[cfg(feature = "cache")]
-            cache_refresh: true,
             #[cfg(feature = "i18n")]
             locales: None,
-            presence: None,
-            chunk_guilds: false,
-            shutdown_grace: None,
             prefix: None,
             config: None,
-            #[cfg(feature = "persist")]
-            persistence: None,
-            voice: None,
             shards: None,
-            shard_multiple: None,
-            auto_reshard: true,
-            allow_mass_identify: false,
-            session_start_reserve: None,
-            start_retry_limit: start_up::DEFAULT_START_RETRY_LIMIT,
-            identify_queue: None,
-            source: None,
-            #[cfg(feature = "redis-broker")]
-            claim_link: None,
-            #[cfg(feature = "record")]
-            recorder: None,
             dry_run: None,
-            rest_proxy: None,
-            rest: RestSettings::default(),
-            network_proxy: None,
             #[cfg(any(feature = "gateway", feature = "flows"))]
             views_secret: None,
         }
@@ -634,7 +602,7 @@ impl ClientBuilder {
     /// Without the cache it does nothing.
     #[cfg(feature = "cache")]
     pub fn cache_refresh(mut self, enabled: bool) -> Self {
-        self.cache_refresh = enabled;
+        self.settings.cache_refresh = enabled;
         self
     }
 
@@ -893,7 +861,7 @@ impl ClientBuilder {
     /// [`wait_for`]: crate::event::EventCtx::wait_for
     /// [`collect`]: crate::event::EventCtx::collect
     pub fn event_handler_timeout(mut self, limit: Duration) -> Self {
-        self.event_handler_timeout = limit;
+        self.settings.event_handler_timeout = limit;
         self
     }
 
@@ -927,7 +895,7 @@ impl ClientBuilder {
     /// [`DEFAULT_INTERACTION_TIMEOUT`]: crate::interaction::DEFAULT_INTERACTION_TIMEOUT
     /// [`AUTOCOMPLETE_TIMEOUT`]: crate::interaction::AUTOCOMPLETE_TIMEOUT
     pub fn interaction_timeout(mut self, limit: Duration) -> Self {
-        self.interaction_timeout = limit;
+        self.settings.interaction_timeout = limit;
         self
     }
 
@@ -941,7 +909,7 @@ impl ClientBuilder {
     ///
     /// [`DEFAULT_MAX_CONCURRENT_HANDLERS`]: crate::client::DEFAULT_MAX_CONCURRENT_HANDLERS
     pub fn max_concurrent_handlers(mut self, limit: NonZeroUsize) -> Self {
-        self.max_concurrent_handlers = limit;
+        self.settings.max_concurrent_handlers = limit;
         self
     }
 
@@ -955,7 +923,7 @@ impl ClientBuilder {
     ///
     /// [`DEFAULT_MAX_CONCURRENT_INTERACTIONS`]: crate::interaction::DEFAULT_MAX_CONCURRENT_INTERACTIONS
     pub fn max_concurrent_interactions(mut self, limit: NonZeroUsize) -> Self {
-        self.max_concurrent_interactions = limit;
+        self.settings.max_concurrent_interactions = limit;
         self
     }
 
@@ -1263,7 +1231,7 @@ impl ClientBuilder {
     /// [`DevMode`]. The default is [`DevMode::GuildOnly`]. Release builds
     /// sync globally and ignore it.
     pub fn dev_mode(mut self, mode: DevMode) -> Self {
-        self.dev_mode = mode;
+        self.settings.dev_mode = mode;
         self
     }
 
@@ -1285,7 +1253,7 @@ impl ClientBuilder {
     /// the deployment decides, for example through an environment
     /// variable set for the one release that removes commands.
     pub fn allow_command_mass_delete_if(mut self, condition: bool) -> Self {
-        self.allow_mass_delete = condition;
+        self.settings.allow_mass_delete = condition;
         self
     }
 
@@ -1319,7 +1287,7 @@ impl ClientBuilder {
     /// # let _ = builder;
     /// ```
     pub fn strict_accessibility_if(mut self, condition: bool) -> Self {
-        self.strict_accessibility = condition;
+        self.settings.strict_accessibility = condition;
         self
     }
 
@@ -1333,7 +1301,7 @@ impl ClientBuilder {
     /// [`HttpBuilder::message_nonces`](rda_http::client::HttpBuilder::message_nonces)
     /// on your client instead.
     pub fn message_nonces(mut self, enabled: bool) -> Self {
-        self.message_nonces = enabled;
+        self.settings.message_nonces = enabled;
         self
     }
 
@@ -1353,7 +1321,7 @@ impl ClientBuilder {
     /// To remove commands once without a client, use
     /// [`Http::clear_commands`](rda_http::client::Http::clear_commands).
     pub fn clear_commands_if_none(mut self) -> Self {
-        self.clear_commands_if_none = true;
+        self.settings.clear_commands_if_none = true;
         self
     }
 
@@ -1362,7 +1330,7 @@ impl ClientBuilder {
     /// the [leader](CommandSyncPolicy::leader) among the processes that
     /// share a store, which the others follow without syncing.
     pub fn command_sync(mut self, policy: CommandSyncPolicy) -> Self {
-        self.command_sync = policy;
+        self.settings.command_sync = policy;
         self
     }
 
@@ -1407,7 +1375,7 @@ impl ClientBuilder {
     /// # let _ = client;
     /// ```
     pub fn health_server(mut self, address: impl Into<SocketAddr>) -> Self {
-        self.health_address = Some(address.into());
+        self.settings.health_address = Some(address.into());
         self
     }
 
@@ -1489,7 +1457,7 @@ impl ClientBuilder {
     ///     .presence(BotPresence::online().activity(BotActivity::listening("/help")));
     /// ```
     pub fn presence(mut self, presence: BotPresence) -> Self {
-        self.presence = Some(presence);
+        self.settings.presence = Some(presence);
         self
     }
 
@@ -1562,7 +1530,7 @@ impl ClientBuilder {
     /// [`chunk_guilds`](Self::chunk_guilds) if `condition` is true, such as a
     /// setting of the bot; off if it is false.
     pub fn chunk_guilds_if(mut self, condition: bool) -> Self {
-        self.chunk_guilds = condition;
+        self.settings.chunk_guilds = condition;
         self
     }
 
@@ -1590,7 +1558,7 @@ impl ClientBuilder {
     /// let builder = Client::builder(Token::new("token").unwrap()).shutdown_grace(secs(30));
     /// ```
     pub fn shutdown_grace(mut self, grace: std::time::Duration) -> Self {
-        self.shutdown_grace = Some(grace);
+        self.settings.shutdown_grace = Some(grace);
         self
     }
 
@@ -1603,7 +1571,7 @@ impl ClientBuilder {
     /// [`build`](Self::build) fails if no store was given.
     #[cfg(feature = "persist")]
     pub fn persist_sessions(mut self, persistence: crate::persist::Persistence) -> Self {
-        self.persistence = Some(persistence);
+        self.settings.persistence = Some(persistence);
         self
     }
 
@@ -1662,7 +1630,7 @@ impl ClientBuilder {
     /// instead (`run_with_http` refuses a client that has this setting, so
     /// the proxy is never silently skipped).
     pub fn rest_proxy(mut self, proxy: RestProxy) -> Self {
-        self.rest_proxy = Some(proxy);
+        self.settings.rest_proxy = Some(proxy);
         self
     }
 
@@ -1687,7 +1655,7 @@ impl ClientBuilder {
     /// # let _ = builder;
     /// ```
     pub fn rest(mut self, change: impl FnOnce(RestSettings) -> RestSettings) -> Self {
-        self.rest = change(self.rest);
+        self.settings.rest = change(self.settings.rest);
         self
     }
 
@@ -1718,7 +1686,7 @@ impl ClientBuilder {
     /// # }
     /// ```
     pub fn network_proxy(mut self, proxy: NetworkProxy) -> Self {
-        self.network_proxy = Some(proxy);
+        self.settings.network_proxy = Some(proxy);
         self
     }
 
@@ -1735,7 +1703,7 @@ impl ClientBuilder {
     /// The `rda_recording_active` gauge is `1` while it records.
     #[cfg(feature = "record")]
     pub fn record(mut self, recorder: crate::record::Recorder) -> Self {
-        self.recorder = Some(recorder);
+        self.settings.recorder = Some(recorder);
         self
     }
 
@@ -1745,7 +1713,7 @@ impl ClientBuilder {
     /// the `GUILD_VOICE_STATES` intent, which delivers the bot's voice
     /// states. A later call replaces the backend.
     pub fn voice_connector(mut self, connector: Arc<dyn crate::voice::VoiceConnector>) -> Self {
-        self.voice = Some(connector);
+        self.settings.voice = Some(connector);
         self.setup.add_intents(Intents::GUILD_VOICE_STATES, "voice");
         self
     }
@@ -1917,7 +1885,7 @@ impl ClientBuilder {
     /// # }
     /// ```
     pub fn shard_multiple(mut self, multiple: u32) -> Self {
-        self.shard_multiple = Some(multiple);
+        self.settings.shard_multiple = Some(multiple);
         self
     }
 
@@ -1971,7 +1939,7 @@ impl ClientBuilder {
     /// restart, which reads the count again, so `#[rda::main]` exits with
     /// code 75 (try again) instead of 78.
     pub fn auto_reshard(mut self, enabled: bool) -> Self {
-        self.auto_reshard = enabled;
+        self.settings.auto_reshard = enabled;
         self
     }
 
@@ -1998,7 +1966,7 @@ impl ClientBuilder {
     /// when an operator decides for one deployment, for example through
     /// an environment variable.
     pub fn allow_mass_identify_if(mut self, condition: bool) -> Self {
-        self.allow_mass_identify = condition;
+        self.settings.allow_mass_identify = condition;
         self
     }
 
@@ -2016,7 +1984,7 @@ impl ClientBuilder {
     /// [`allow_mass_identify`](Self::allow_mass_identify). The value stays
     /// when the client reshards.
     pub fn session_start_reserve(mut self, reserve: u32) -> Self {
-        self.session_start_reserve = Some(reserve);
+        self.settings.session_start_reserve = Some(reserve);
         self
     }
 
@@ -2053,7 +2021,7 @@ impl ClientBuilder {
     /// # }
     /// ```
     pub fn start_retry_limit(mut self, limit: Duration) -> Self {
-        self.start_retry_limit = limit;
+        self.settings.start_retry_limit = limit;
         self
     }
 
@@ -2084,7 +2052,7 @@ impl ClientBuilder {
     /// # }
     /// ```
     pub fn identify_queue(mut self, queue: Arc<dyn IdentifyQueue>) -> Self {
-        self.identify_queue = Some(queue);
+        self.settings.identify_queue = Some(queue);
         self
     }
 
