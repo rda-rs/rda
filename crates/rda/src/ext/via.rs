@@ -6,12 +6,11 @@ use rda_http::builders::Reply;
 use rda_http::client::Http;
 
 use crate::error::Result;
-#[cfg(feature = "gateway")]
-use crate::event::EventCtx;
 use crate::interaction::autocomplete::AutocompleteCtx;
 use crate::interaction::component::ComponentCtx;
 use crate::interaction::ctx::Ctx;
 use crate::interaction::modal::ModalCtx;
+use crate::interaction::router::ErrorCtx;
 use crate::middleware::{Chain, OutgoingKind, point};
 
 /// Something that can reach Discord: a handler context or the [`Http`]
@@ -92,125 +91,39 @@ impl<T: AsHttp + ?Sized> AsHttp for Arc<T> {
     }
 }
 
-impl AsHttp for Ctx {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
+/// Makes a context with an inherent `http` reach Discord as the
+/// [`ContextHttp`](crate::context::ContextHttp) it returns does.
+macro_rules! through_its_http {
+    ($($type:ty),+ $(,)?) => {$(
+        impl AsHttp for $type {
+            fn as_http(&self) -> &Http {
+                <$type>::http(self).client()
+            }
 
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.outgoing_chain()
-    }
+            fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
+                <$type>::http(self).outgoing()
+            }
 
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(self.states())
-    }
+            #[cfg(feature = "cache")]
+            fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
+                <$type>::http(self).preflighter()
+            }
+        }
+    )+};
 }
 
-impl AsHttp for ComponentCtx {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.interaction().responder.outgoing_chain()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(&self.interaction().states)
-    }
-}
-
-impl AsHttp for ModalCtx {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.interaction().responder.outgoing_chain()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(&self.interaction().states)
-    }
-}
-
-impl AsHttp for AutocompleteCtx {
-    fn as_http(&self) -> &Http {
-        self.interaction().responder.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.interaction().responder.outgoing_chain()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(&self.interaction().states)
-    }
-}
-
-impl AsHttp for crate::interaction::router::ErrorCtx {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.outgoing_chain()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        self.state::<crate::helpers::preflight::Preflighter>()
-            .ok()
-            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
-    }
-}
-
+through_its_http!(Ctx, ComponentCtx, ModalCtx, AutocompleteCtx, ErrorCtx);
 #[cfg(all(feature = "flows", not(target_arch = "wasm32")))]
-impl AsHttp for crate::flow::Flow {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.interaction().responder.outgoing_chain()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(&self.interaction().states)
-    }
-}
-
+through_its_http!(crate::flow::Flow);
 #[cfg(feature = "gateway")]
-impl AsHttp for EventCtx {
-    fn as_http(&self) -> &Http {
-        self.http()
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.outgoing()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        preflighter_in(self.states())
-    }
-}
-
-/// The preflighter the client stored in `states`, if preflight is on.
-#[cfg(feature = "cache")]
-fn preflighter_in(
-    states: &crate::interaction::ctx::States,
-) -> Option<crate::helpers::preflight::Preflighter> {
-    states
-        .get::<crate::helpers::preflight::Preflighter>()
-        .ok()
-        .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
-}
+through_its_http!(crate::event::EventCtx);
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+through_its_http!(crate::tasks::TaskCtx);
+#[cfg(any(
+    all(feature = "gateway", not(target_arch = "wasm32")),
+    all(feature = "worker-09", target_arch = "wasm32")
+))]
+through_its_http!(crate::jobs::JobCtx);
 
 /// The outgoing middleware of `via`, owned, for a helper's future.
 pub(crate) fn outgoing_of(via: &impl AsHttp) -> Option<Chain<point::Outgoing>> {

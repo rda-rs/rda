@@ -12,10 +12,11 @@
 //! task or job the client runs, pass the client's
 //! [outgoing middleware](crate::middleware::point::Outgoing) first, like
 //! interaction replies: a middleware can change them or stop them, and
-//! the helper then fails with the middleware's error. Through the [`Http`]
+//! the helper then fails with the middleware's error. Through an [`Http`]
 //! client they do not: `Http` is the transport layer, usable without a
-//! client, so it knows no client's middleware. Pass the context, not
-//! `ctx.http()`, to keep the middleware in the path.
+//! client, so it knows no client's middleware. Pass the context, or the
+//! `&ctx.http()` it lends ([`ContextHttp`](crate::context::ContextHttp)), to
+//! keep the middleware in the path; a clone of `ctx.http()` loses it.
 //!
 //! # Permission preflight
 //!

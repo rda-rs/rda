@@ -33,7 +33,7 @@ async fn dead_jobs(jobs: &Jobs) -> Vec<rda::jobs::DeadJob> {
 /// Sends a message, like a reminder.
 #[rda::job(max_attempts = 5)]
 async fn remind(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
-    channel.send(ctx.http(), "Reminder!").await?;
+    channel.send(&ctx, "Reminder!").await?;
     Ok(())
 }
 
@@ -204,7 +204,7 @@ async fn an_unreadable_answer_is_reported_by_a_cluster_task() {
     let tasks = Tasks::new()
         .add("announce", options, |ctx: TaskCtx| async move {
             let channel = ChannelId::new(5).unwrap();
-            channel.send(ctx.http(), "Hello!").await?;
+            channel.send(&ctx, "Hello!").await?;
             Ok(())
         })
         .on_error(move |failed: TaskErrorCtx| {
@@ -246,7 +246,7 @@ async fn a_rate_limit_is_waited_out_without_an_attempt() {
 /// Like [`remind`], but gives an outage up sooner.
 #[rda::job(max_attempts = 5, outage_limit = mins(30))]
 async fn notify(ctx: JobCtx, Job(channel): Job<ChannelId>) -> Result {
-    channel.send(ctx.http(), "Soon!").await?;
+    channel.send(&ctx, "Soon!").await?;
     Ok(())
 }
 

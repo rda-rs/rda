@@ -73,7 +73,7 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
     // One member's command only, also when two start the music at once.
     if joined.is_new {
         call.queue().set_crossfade(secs(3));
-        let (mut events, text, http) = (call.events(), ctx.channel_id(), ctx.http().clone());
+        let (mut events, started) = (call.events(), ctx.clone());
         let _ = ctx.spawn(async move {
             // Ends with the call.
             while let Some(event) = events.next().await {
@@ -84,7 +84,7 @@ async fn join(ctx: &Ctx, voice: &Voice) -> Result<Call> {
                     }
                     _ => continue,
                 };
-                let _ = text.send(&http, message).await;
+                let _ = started.channel_id().send(&started, message).await;
             }
         });
     }

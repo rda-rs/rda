@@ -675,6 +675,16 @@ need none of it.
 - `action_type` of the `GuildAuditLogEntryCreate` event is an `Option`, as in
   the audit log itself, so an entry without one no longer costs the event.
 - **Contexts are the same in every handler:**
+  - `ctx.http()` returns a `rda::context::ContextHttp` instead of a `&Http`. It
+    has the methods of `Http`, and a helper it is given to does what it does
+    with the context: the message passes the outgoing middleware and gets the default
+    mentions, and the permission preflight runs. Before, all three were
+    skipped without a word. Write `&ctx.http()` (or just `&ctx`) where you
+    passed `ctx.http()`. `ctx.http().clone()` is still an `Http`, and
+    `ctx.http().client()` is the `&Http` that knows nothing of the bot.
+    `Context::http` in generic code changes the same way.
+  - `PersistentViews::edit_message` takes the context (or an `Http`) and edits
+    through the outgoing middleware, like the other message helpers.
   - `ctx.spawn(..)` returns the task's handle in a task, in a job and in code
     generic over `Context` too: remove the `?`. A `Runner`, a job `Worker` or
     a `Drain` that you started by hand now looks after such work itself.

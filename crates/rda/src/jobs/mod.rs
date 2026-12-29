@@ -17,7 +17,7 @@
 //! /// Sends a reminder.
 //! #[rda::job(max_attempts = 5, timeout = secs(30))]
 //! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-//!     reminder.channel.send(ctx.http(), reminder.text).await?;
+//!     reminder.channel.send(&ctx, reminder.text).await?;
 //!     Ok(())
 //! }
 //! # let _ = remind;
@@ -146,7 +146,7 @@
 //! /// Sends a reminder.
 //! #[rda::job(version = 2, migrate_from = ReminderV1)]
 //! async fn remind(ctx: JobCtx, Job(reminder): Job<Reminder>) -> Result {
-//!     reminder.channel.send(ctx.http(), reminder.text).await?;
+//!     reminder.channel.send(&ctx, reminder.text).await?;
 //!     Ok(())
 //! }
 //! # let _ = remind;

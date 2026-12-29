@@ -964,7 +964,7 @@ impl ReplyHandle {
     /// The REST client the message is edited with.
     pub(crate) fn http(&self) -> &rda_http::client::Http {
         match &self.inner.origin {
-            Origin::Prefix(ctx) => ctx.http(),
+            Origin::Prefix(ctx) => ctx.client(),
             Origin::Interaction(responder) => responder.http(),
         }
     }
@@ -996,7 +996,7 @@ impl ReplyHandle {
                         "a prefix answer is always a channel message",
                     ));
                 };
-                return Ok(Route::Bot(ctx.http(), channel, id));
+                return Ok(Route::Bot(ctx.client(), channel, id));
             }
             Origin::Interaction(responder) => responder,
         };

@@ -3,7 +3,7 @@
 
 #![cfg(feature = "gateway")]
 
-use rda_model::interaction::InteractionCallbackType;
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,11 +15,13 @@ use rda::interaction::ctx::Ctx;
 use rda::interaction::persistent::PersistentView;
 use rda::interaction::router::Router;
 use rda::interaction::view::{Ui, View};
+use rda::middleware::OutgoingKind;
 use rda::store::Store;
 use rda_base::time::{JumpKind, Wall};
 use rda_http::builders::component::Component;
 use rda_http::route::Method;
 use rda_model::id::{ChannelId, MessageId};
+use rda_model::interaction::InteractionCallbackType;
 use rda_model::secret::Token;
 use rda_rt::crypto::{CustomIdSigner, SigningKey};
 use rda_rt::test::TestClock;
@@ -147,7 +149,7 @@ async fn note_list(ctx: Ctx) -> rda::Result {
 async fn bump(ctx: Ctx) -> rda::Result {
     ctx.persistent_views()?
         .edit_message(
-            ctx.http(),
+            &ctx,
             ChannelId::new(10).unwrap(),
             MessageId::new(MESSAGE).unwrap(),
             &Counter { count: 99 },
@@ -194,6 +196,12 @@ async fn panel(ctx: Ctx) -> rda::Result {
     Ok(())
 }
 
+thread_local! {
+    /// How many edits passed the outgoing middleware; each test has a
+    /// thread of its own.
+    static EDITS: Cell<usize> = const { Cell::new(0) };
+}
+
 struct Setup {
     clock: TestClock,
     store: Store,
@@ -226,6 +234,14 @@ impl Setup {
                 .register(counter)
                 .register(note_list)
                 .register(bump)
+                .middleware(rda::middleware::outgoing(
+                    async |reply: rda::builders::Reply, next| {
+                        if next.kind() == OutgoingKind::MessageEdit {
+                            EDITS.with(|count| count.set(count.get() + 1));
+                        }
+                        next.run(reply).await
+                    },
+                ))
         })
     }
 }
@@ -378,6 +394,7 @@ async fn a_view_message_is_rendered_again_by_its_id() {
     bot.discord()
         .respond_always(Method::Patch, EDIT, MockResponse::json(200, EDITED));
     bot.slash("bump").send().await;
+    assert_eq!(EDITS.with(Cell::get), 1, "the edit passes the middleware");
 
     let edits = bot.discord().calls_to(Method::Patch, EDIT);
     assert_eq!(edits.len(), 1);

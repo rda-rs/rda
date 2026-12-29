@@ -29,7 +29,7 @@ use super::queues::DEFAULT_QUEUE;
 ///     } else {
 ///         text
 ///     };
-///     channel.send(ctx.http(), text).await?;
+///     channel.send(&ctx, text).await?;
 ///     Ok(())
 /// }
 /// # let _ = remind;

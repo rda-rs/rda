@@ -166,7 +166,7 @@ use rda::http::webhook::WebhookCredentials;
 let created = channel.create_webhook(&ctx, "Relay").await?;
 // Save the credentials: a channel can have 15 webhooks, so make one once.
 let credentials = WebhookCredentials::try_from(&created)?;
-let relay = WebhookHttp::with_http(ctx.http(), credentials);
+let relay = WebhookHttp::with_http(&ctx.http(), credentials);
 relay.send(text).username("ada").await?;
 ```
 

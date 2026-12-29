@@ -107,22 +107,23 @@ the bot sends a message, for a reply that takes a few seconds to compute.
 
 ### The context or the bare client
 
-**Pass the context (`&ctx`), not `ctx.http()`, whenever you have one.**
-The two reach the same Discord endpoint, but only the context brings
-the client's settings along:
+Pass the context (`&ctx`) to these helpers. It brings the client's settings
+along, and so does `&ctx.http()`:
 
 | Sent through | Outgoing middleware | Client `allowed_mentions` default | Permission preflight |
 |---|---|---|---|
-| `&ctx` (any handler, task or job context) | yes | yes | yes, when on |
-| `ctx.http()`, an `Http` value | no | no: pings nobody unless the message allows it | no |
+| `&ctx` or `&ctx.http()`, in any handler, task or job | yes | yes | yes, when on |
+| an `Http` value, such as `ctx.http().clone()` | no | no: pings nobody unless the message allows it | no |
 | `ctx.http().api()...` (the raw endpoints) | no | no | no |
 
 `Http` is the transport layer and works without a client, so it knows
 nothing of the client's middleware, mention policy or cache. That makes
 it the right tool for code that must run exactly as written
-([a script](rest-only.md), a test, an endpoint RDA has no helper for)
-and the wrong one for everyday messages. A `Reply` with no `.mentions(..)` or `.ping(..)`
-pings nobody wherever it is sent, bare client included. A request body
-you build yourself for `ctx.http().api()` is sent exactly as written:
-leave out its `allowed_mentions` and Discord's own default applies,
-which in a channel message pings everyone written in the text.
+([a script](rest-only.md), a test, an endpoint RDA has no helper for).
+In a task of your own, move `ctx.clone()` in, not `ctx.http().clone()`.
+
+A `Reply` with no `.mentions(..)` or `.ping(..)` pings nobody wherever it is
+sent, bare client included. A request body you build yourself for
+`ctx.http().api()` is sent exactly as written: leave out its
+`allowed_mentions` and Discord's own default applies, which in a channel
+message pings everyone written in the text.

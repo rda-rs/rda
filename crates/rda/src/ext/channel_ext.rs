@@ -714,7 +714,7 @@ pub trait ChannelIdExt: crate::sealed::Sealed {
     ///
     /// let created = alerts.create_webhook(&ctx, "Alerts").reason("Monitoring").await?;
     /// let credentials = WebhookCredentials::try_from(&created)?;
-    /// let webhook = WebhookHttp::with_http(ctx.http(), credentials);
+    /// let webhook = WebhookHttp::with_http(&ctx.http(), credentials);
     /// webhook.send("The disk is full.").username("Monitoring").await?;
     /// # Ok(()) }
     /// ```

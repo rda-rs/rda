@@ -521,17 +521,21 @@ impl Ctx {
         }
     }
 
-    /// The REST client, for Discord calls the context has no helper for.
+    /// The REST client, for Discord calls the context has no helper for:
+    /// `ctx.http().api()` has every endpoint, sent as you write it.
     ///
-    /// The client is the raw transport layer: it knows nothing of the
-    /// client that runs this handler. Messages sent with it directly
-    /// (`channel.send(ctx.http(), ..)` or `ctx.http().api()`) skip the
-    /// client's outgoing middleware and with it the client-wide
-    /// `allowed_mentions` default, so they ping nobody unless the message
-    /// itself allows it; and the helpers called with it skip the
-    /// permission preflight. Pass the context to the helpers instead
-    /// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)) to keep both.
-    pub fn http(&self) -> &rda_http::client::Http {
+    /// Passed to a helper (`channel.send(&ctx.http(), ..)`) it does what the
+    /// context does: the message passes the client's outgoing middleware
+    /// and gets its `allowed_mentions` default, and the permission
+    /// preflight runs. `ctx.http().clone()` is a plain
+    /// [`Http`](rda_http::client::Http) to keep; see
+    /// [`ContextHttp`](crate::context::ContextHttp).
+    pub fn http(&self) -> crate::context::ContextHttp<'_> {
+        crate::context::ContextHttp::new(self.client(), self.outgoing_chain(), self.states())
+    }
+
+    /// The REST client itself.
+    pub(crate) fn client(&self) -> &rda_http::client::Http {
         match &self.source {
             Source::Interaction(interaction) => interaction.responder.http(),
             Source::Message(source) => &source.http,

@@ -98,7 +98,7 @@ use rda::voice::CallEvent;
 let joined = voice.join_or_start(ctx.guild_id()?, channel).await?;
 if joined.is_new {
     let mut events = joined.call.events();
-    let (text_channel, http) = (ctx.channel_id(), ctx.http().clone());
+    let started = ctx.clone();
     ctx.spawn(async move {
         while let Some(event) = events.next().await {
             let text = match event {
@@ -107,7 +107,7 @@ if joined.is_new {
                 CallEvent::QueueEnd => "The queue is empty.".to_owned(),
                 _ => continue,
             };
-            let _ = text_channel.send(&http, text).await;
+            let _ = started.channel_id().send(&started, text).await;
         }
     });
 }

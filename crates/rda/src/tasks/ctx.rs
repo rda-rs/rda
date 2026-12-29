@@ -173,12 +173,15 @@ impl TaskCtx {
         Ok(())
     }
 
-    /// The REST client.
+    /// The REST client of the bot: `ctx.http().api()` has every endpoint,
+    /// sent as you write it.
     ///
-    /// Messages sent with it directly skip the client's outgoing
-    /// middleware (and its `allowed_mentions` default), and the helpers
-    /// called with it skip the permission preflight; pass the context
-    /// itself to the helpers (`channel.send(&ctx, ..)`) to keep both.
+    /// Passed to a helper (`channel.send(&ctx.http(), ..)`) it does what the
+    /// context does: the message passes the client's outgoing middleware
+    /// and gets its `allowed_mentions` default, and the permission
+    /// preflight runs. With a runner started by hand there
+    /// is neither. `ctx.http().clone()` is a plain [`Http`] to keep; see
+    /// [`ContextHttp`].
     ///
     /// A task runs at [`Priority::Background`]: its requests yield to
     /// event handlers when they compete for the global rate limit, unless
@@ -186,9 +189,11 @@ impl TaskCtx {
     /// [`priority`](rda_http::request::Request::priority). Tasks it spawns
     /// with `spawn` keep that default.
     ///
+    /// [`ContextHttp`]: crate::context::ContextHttp
     /// [`Priority::Background`]: rda_http::client::Priority::Background
-    pub fn http(&self) -> &Http {
-        &self.inner.http
+    pub fn http(&self) -> crate::context::ContextHttp<'_> {
+        let inner = &self.inner;
+        crate::context::ContextHttp::new(&inner.http, inner.outgoing.as_ref(), &inner.states)
     }
 
     /// The shared value of type `T` given to the client with
@@ -479,31 +484,6 @@ impl TaskCtx {
     /// The signal that stops the run.
     pub(crate) fn stop(&self) -> &Cancellation {
         &self.inner.stop
-    }
-}
-
-/// Lets a task reach Discord through the message helpers
-/// (`channel.send(&ctx, ..)`, see [`ext`](crate::ext)), as handler contexts
-/// do. Messages sent or edited this way pass the client's
-/// [outgoing middleware](crate::middleware::point::Outgoing) first, and
-/// the helpers run the client's permission preflight when it is on. A
-/// runner started by hand has neither.
-impl crate::ext::AsHttp for TaskCtx {
-    fn as_http(&self) -> &Http {
-        &self.inner.http
-    }
-
-    fn outgoing_middleware(&self) -> Option<&Chain<point::Outgoing>> {
-        self.inner.outgoing.as_ref()
-    }
-
-    #[cfg(feature = "cache")]
-    fn preflighter(&self) -> Option<crate::helpers::preflight::Preflighter> {
-        self.inner
-            .states
-            .get::<crate::helpers::preflight::Preflighter>()
-            .ok()
-            .map(|state| crate::helpers::preflight::Preflighter::clone(&state.0))
     }
 }
 

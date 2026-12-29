@@ -179,7 +179,7 @@ impl AutocompleteCtx {
 
     /// The REST client, for Discord calls the context has no helper for
     /// (see [`Ctx::http`]).
-    pub fn http(&self) -> &rda_http::client::Http {
+    pub fn http(&self) -> crate::context::ContextHttp<'_> {
         self.ctx.http()
     }
 

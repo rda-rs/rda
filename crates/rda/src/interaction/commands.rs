@@ -287,7 +287,7 @@ impl Ctx {
     pub async fn guild_commands(&self) -> Result<GuildCommands<'_>> {
         let guild = self.guild_id()?;
         let application = self.application_id().await?;
-        let commands = self.http().guild_commands(application, guild);
+        let commands = self.client().guild_commands(application, guild);
         Ok(match self.states().peek::<Catalog>() {
             Some(catalog) => commands.refusing(catalog.own()),
             None => commands,

@@ -121,6 +121,10 @@ use crate::interaction::reply::ReplyBuilder;
 use crate::interaction::resolved::Member;
 use crate::interaction::router::ErrorCtx;
 
+mod http;
+
+pub use http::ContextHttp;
+
 mod sealed {
     /// Keeps the context traits to RDA's own contexts.
     pub trait Sealed {}
@@ -129,17 +133,15 @@ mod sealed {
 /// What every handler context has: the REST client and the bot's shared
 /// state. See the [module](self) for the types that implement it.
 pub trait Context: sealed::Sealed + AsHttp + MaybeSend + MaybeSync + 'static {
-    /// The REST client.
+    /// The REST client: the client's, or for a task runner or job worker
+    /// started by hand, the one it was given.
     ///
-    /// It is raw: messages sent with it directly skip the client's
-    /// outgoing middleware (and its `allowed_mentions` default), and the
-    /// message helpers called with it skip the permission preflight. Pass
-    /// the context itself to the helpers (`channel.send(&ctx, ..)`) to
-    /// keep both.
-    ///
-    /// Every context has one: the client's, or for a task runner or job
-    /// worker started by hand, the one it was given.
-    fn http(&self) -> &Http;
+    /// Passed to a helper (`channel.send(&ctx.http(), ..)`) it does what the
+    /// context does: the message passes the client's outgoing middleware
+    /// and gets its `allowed_mentions` default, and the permission
+    /// preflight runs. `ctx.http().clone()` is a plain [`Http`] to keep; see
+    /// [`ContextHttp`].
+    fn http(&self) -> ContextHttp<'_>;
 
     /// The shared value of type `T`, given to the client with
     /// [`state`](crate::interaction::router::Router::state) (on the client
@@ -578,7 +580,7 @@ impl<T: MaybeSend + MaybeSync + 'static> FromContext for State<T> {
 /// The REST client, as from [`Context::http`].
 impl FromContext for Http {
     fn from_context(ctx: &impl Context) -> Result<Self> {
-        Ok(ctx.http().clone())
+        Ok(ctx.http().client().clone())
     }
 }
 
@@ -612,7 +614,7 @@ macro_rules! context {
         impl sealed::Sealed for $type {}
 
         impl Context for $type {
-            fn http(&self) -> &Http {
+            fn http(&self) -> ContextHttp<'_> {
                 <$type>::http(self)
             }
 

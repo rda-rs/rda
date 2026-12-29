@@ -131,7 +131,6 @@ use std::time::Duration;
 
 use rda_base::rt::{BoxFuture, MaybeSend};
 use rda_http::builders::Reply;
-use rda_http::client::Http;
 use rda_model::id::{ApplicationId, ChannelId, GuildId, MessageId, UserId};
 use rda_model::json::{DeserializeOwned, Serialize};
 use rda_model::message::Message;
@@ -147,6 +146,7 @@ use super::view::{Ui, View, ViewAction};
 use super::view_click::{Clicked, OpenForm, Turn, Turns, ViewClick};
 use crate::base64url::{decode, encode};
 use crate::error::{Error, Result};
+use crate::ext::{AsHttp, edit_message, outgoing_of};
 use crate::jobs::{JobCtx, JobHandler, JobOptions, Jobs};
 use crate::setup::Prefix;
 use crate::store::Store;
@@ -388,27 +388,26 @@ impl PersistentViews {
     /// A state kept in the store gets a new record; the old one expires
     /// with its custom IDs.
     ///
+    /// Pass the context as `via`: the edit then passes the client's
+    /// [outgoing middleware](crate::middleware::point::Outgoing), as every
+    /// message helper does.
+    ///
     /// # Errors
     ///
-    /// As for [`render`](Self::render), and the request's error (an
+    /// As for [`render`](Self::render), the error of an outgoing middleware
+    /// that stopped the edit, and the request's error (an
     /// ephemeral message cannot be edited this way).
     pub async fn edit_message<T: PersistentView>(
         &self,
-        http: &Http,
+        via: &impl AsHttp,
         channel: ChannelId,
         message: MessageId,
         view: &T,
         owner: Option<UserId>,
     ) -> Result<Message> {
-        let mut reply = self.render(view, owner).await?;
-        reply.validate_edit_for(http)?;
-        let files = reply.take_files();
-        let edited = http
-            .api()
-            .update_message(channel, message, reply.into())
-            .idempotent()
-            .files(&files)
-            .await?;
+        let (http, outgoing) = (via.as_http().clone(), outgoing_of(via));
+        let reply = self.render(view, owner).await?;
+        let edited = edit_message(http, outgoing, channel, message, reply).await?;
         self.expire_later(view, channel, message).await;
         Ok(edited)
     }

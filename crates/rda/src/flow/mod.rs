@@ -142,7 +142,6 @@ use std::time::Duration;
 
 use rda_base::rt::BoxFuture;
 use rda_http::builders::Reply;
-use rda_http::client::Http;
 use rda_model::id::{ChannelId, GuildId, UserId};
 use rda_model::interaction::{InteractionData, InteractionType};
 use rda_model::json::{DeserializeOwned, Serialize};
@@ -503,9 +502,15 @@ impl Flow {
         self.turn.interaction.details().guild_locale.as_ref()
     }
 
-    /// The REST client.
-    pub fn http(&self) -> &Http {
-        self.turn.interaction.responder.http()
+    /// The REST client, for Discord calls the flow has no helper for
+    /// (see [`Ctx::http`](crate::interaction::ctx::Ctx::http)).
+    pub fn http(&self) -> crate::context::ContextHttp<'_> {
+        let turn = &self.turn.interaction;
+        crate::context::ContextHttp::new(
+            turn.responder.http(),
+            turn.responder.outgoing_chain(),
+            &turn.states,
+        )
     }
 
     /// A shared value of the client, as a handler's `State<T>`.

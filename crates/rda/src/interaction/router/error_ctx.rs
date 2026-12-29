@@ -144,12 +144,17 @@ impl ErrorCtx {
         }
     }
 
-    /// The REST client, for Discord calls the context has no helper for.
-    /// Raw like [`Ctx::http`]: messages sent with it skip the client's
-    /// outgoing middleware and its `allowed_mentions` default.
-    pub fn http(&self) -> &rda_http::client::Http {
+    /// The REST client, for Discord calls the context has no helper for
+    /// (see [`Ctx::http`]).
+    pub fn http(&self) -> crate::context::ContextHttp<'_> {
         match &self.source {
-            ErrorSource::Interaction { responder, .. } => responder.http(),
+            ErrorSource::Interaction {
+                responder, states, ..
+            } => crate::context::ContextHttp::new(
+                responder.http(),
+                responder.outgoing_chain(),
+                states,
+            ),
             ErrorSource::Message(ctx) => ctx.http(),
         }
     }
@@ -175,16 +180,6 @@ impl ErrorCtx {
         match &self.source {
             ErrorSource::Interaction { responder, .. } => responder.tracker().clone(),
             ErrorSource::Message(ctx) => ctx.tracker(),
-        }
-    }
-
-    /// The client's outgoing middleware; `None` when there are none.
-    pub(crate) fn outgoing_chain(
-        &self,
-    ) -> Option<&crate::middleware::Chain<crate::middleware::point::Outgoing>> {
-        match &self.source {
-            ErrorSource::Interaction { responder, .. } => responder.outgoing_chain(),
-            ErrorSource::Message(ctx) => ctx.outgoing_chain(),
         }
     }
 

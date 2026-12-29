@@ -181,10 +181,30 @@ async fn an_outgoing_middleware_can_stop_a_channel_send() {
     );
 }
 
+/// Posts a secret through the context's client
+#[rda::command]
+async fn relay(ctx: Ctx) -> Result {
+    channel().send(&ctx.http(), "secret").await?;
+    ctx.reply("Leaked").await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_client_of_a_context_keeps_the_outgoing_middleware() {
+    let bot = TestBot::new(|router| router.middleware(no_secrets()).register(relay));
+    accept_messages(bot.discord());
+    let out = bot.slash("relay").send().await;
+    assert_eq!(
+        out.reply().unwrap().content(),
+        Some("❌ That message can't be sent.")
+    );
+    assert!(bot.discord().calls_to(Method::Post, MESSAGES).is_empty());
+}
+
 /// Posts a secret without the middleware
 #[rda::command]
 async fn raw(ctx: Ctx) -> Result {
-    channel().send(ctx.http(), "secret").await?;
+    channel().send(ctx.http().client(), "secret").await?;
     ctx.http()
         .api()
         .create_message(channel(), CreateMessageRequest::new().content("secret"))

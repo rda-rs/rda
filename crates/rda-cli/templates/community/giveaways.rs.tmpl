@@ -169,14 +169,7 @@ async fn end(
     #[option(desc = "The link to the giveaway's message")] giveaway: MessageLink,
 ) -> Result {
     ctx.defer_ephemeral().await?;
-    finish(
-        ctx.http(),
-        giveaways,
-        ctx.guild_id()?,
-        giveaway.message_id(),
-        ctx.now(),
-    )
-    .await?;
+    finish(&ctx, giveaways, ctx.guild_id()?, giveaway.message_id()).await?;
     ctx.reply("The giveaway is over.").await?;
     Ok(())
 }
@@ -209,7 +202,7 @@ async fn reroll(
         "This giveaway still runs; `/giveaway end` ends it."
     );
     ensure!(!winner.is_empty(), "Everyone who entered has already won.");
-    announce(ctx.http(), ctx.guild_id()?, &giveaway, &winner).await?;
+    announce(&ctx, ctx.guild_id()?, &giveaway, &winner).await?;
     ctx.reply("A new winner was drawn.").await?;
     Ok(())
 }
@@ -218,18 +211,18 @@ async fn reroll(
 #[job(name = "giveaway-end", max_attempts = 5, timeout = secs(60))]
 async fn end_later(ctx: JobCtx, Job((guild, message)): Job<(GuildId, MessageId)>) -> Result {
     let giveaways = GuildConfig::<Giveaways>::load(ctx.jobs().store(), guild).await?;
-    finish(ctx.http(), giveaways, guild, message, ctx.now()).await
+    finish(&ctx, giveaways, guild, message).await
 }
 
 /// Draws the winners and names them; both only once, however often it runs
 /// and wherever an earlier run was cut off.
 async fn finish(
-    http: &Http,
+    ctx: &impl Context,
     mut giveaways: GuildConfig<Giveaways>,
     guild: GuildId,
     message: MessageId,
-    now: Timestamp,
 ) -> Result {
+    let now = ctx.now();
     let (giveaway, tried) = giveaways
         .update(|giveaways| {
             let giveaway = giveaways.get(message)?;
@@ -256,14 +249,14 @@ async fn finish(
         ));
     // Someone may have deleted the message: the winners are named all the same.
     let _ = MessageRef::new(giveaway.channel, message)
-        .edit(http, Reply::new().embed(embed).clear_components())
+        .edit(ctx, Reply::new().embed(embed).clear_components())
         .await;
     let named = match tried {
-        Some(since) => was_named(http, guild, &giveaway, since).await?,
+        Some(since) => was_named(ctx, guild, &giveaway, since).await?,
         None => false,
     };
     if !named {
-        announce(http, guild, &giveaway, &giveaway.drawn).await?;
+        announce(ctx, guild, &giveaway, &giveaway.drawn).await?;
     }
     giveaways
         .update(|giveaways| {
@@ -277,13 +270,18 @@ async fn finish(
 /// Whether an earlier run, at `since` or later, named the winners and was cut
 /// off before it could save that. It finds nothing where the bot lacks the Read
 /// Message History permission.
-async fn was_named(http: &Http, guild: GuildId, giveaway: &Giveaway, since: i64) -> Result<bool> {
+async fn was_named(
+    ctx: &impl Context,
+    guild: GuildId,
+    giveaway: &Giveaway,
+    since: i64,
+) -> Result<bool> {
     let link = message_link(Some(guild), giveaway.channel, giveaway.message);
     // A minute earlier, since the clocks here and at Discord may differ.
     let from = Timestamp::from_unix_millis(since - 60_000)
         .and_then(|time| MessageId::from_created_at(time.to_wall()))
         .unwrap_or(giveaway.message);
-    let messages = giveaway.channel.messages(http).oldest_first();
+    let messages = giveaway.channel.messages(ctx).oldest_first();
     let mut messages = messages.after(from).limit(500);
     while let Some(message) = messages.next().await {
         let message = message?;
@@ -302,7 +300,12 @@ fn nonce(giveaway: &Giveaway) -> Nonce {
 }
 
 /// Names `winners` in the giveaway's channel.
-async fn announce(http: &Http, guild: GuildId, giveaway: &Giveaway, winners: &[UserId]) -> Result {
+async fn announce(
+    ctx: &impl Context,
+    guild: GuildId,
+    giveaway: &Giveaway,
+    winners: &[UserId],
+) -> Result {
     let link = message_link(Some(guild), giveaway.channel, giveaway.message);
     let text = if winners.is_empty() {
         format!("The giveaway is over, but nobody entered: {link}")
@@ -320,7 +323,10 @@ async fn announce(http: &Http, guild: GuildId, giveaway: &Giveaway, winners: &[U
         .into_message(None, false)
         .nonce(nonce(giveaway))
         .enforce_nonce(true);
-    http.api().create_message(giveaway.channel, body).await?;
+    ctx.http()
+        .api()
+        .create_message(giveaway.channel, body)
+        .await?;
     Ok(())
 }
 
