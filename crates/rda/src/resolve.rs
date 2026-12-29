@@ -55,7 +55,7 @@ use rda_model::user::User;
 use rda_model::voice::VoiceState;
 
 use crate::error::{Error, Result};
-#[cfg(feature = "framework")]
+#[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
 use crate::interaction::ctx::State;
 
 mod any;

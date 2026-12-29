@@ -1942,6 +1942,8 @@ need none of it.
   of from the latest call of `next()`: in a `select!` loop with a shorter
   timer it never ran out. The time a handler takes between two calls counts
   now; what arrived meanwhile is still delivered.
+- Workers: `JobCtx::t` returns the translation instead of calling itself until
+  the stack was used up.
 - Workers: replacing a job through `rda::workers::job_store` is one step in
   the Durable Object, so a Worker that is cut off no longer loses both jobs;
   cancelling a job by its key takes one request instead of reading the whole

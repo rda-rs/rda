@@ -969,7 +969,13 @@ translations!(
     "in the default locale: a task has no user language.",
     |ctx| crate::texts::Translator::without_locale(ctx.states())
 );
-#[cfg(all(feature = "i18n", feature = "gateway", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "i18n",
+    any(
+        all(feature = "gateway", not(target_arch = "wasm32")),
+        all(feature = "worker-09", target_arch = "wasm32")
+    )
+))]
 translations!(
     crate::jobs::JobCtx,
     "in the default locale: a job has no user language.",

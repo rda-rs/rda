@@ -80,7 +80,7 @@ pub struct Locales {
     bundles: BTreeMap<Locale, FluentBundle<FluentResource>>,
     isolating: bool,
     /// Other sets to look a key up in when the bundles lack it, in order.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[cfg(feature = "framework")]
     more: Vec<std::sync::Arc<Locales>>,
 }
 
@@ -97,14 +97,14 @@ impl Locales {
             default: supported(default.into())?,
             bundles: BTreeMap::new(),
             isolating: false,
-            #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+            #[cfg(feature = "framework")]
             more: Vec::new(),
         })
     }
 
     /// One set of several: a key comes from the first that has it, and the
     /// fallback locale is that of the first. `None` for no set.
-    #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+    #[cfg(feature = "framework")]
     pub(crate) fn joined(sets: Vec<std::sync::Arc<Self>>) -> Option<Self> {
         let first = sets.first()?;
         Some(Self {
@@ -117,9 +117,9 @@ impl Locales {
 
     /// The sets a key is looked up in, in order.
     fn sets(&self) -> impl Iterator<Item = &Self> {
-        #[cfg(all(feature = "gateway", not(target_arch = "wasm32")))]
+        #[cfg(feature = "framework")]
         let more = self.more.iter().map(|set| &**set);
-        #[cfg(not(all(feature = "gateway", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "framework"))]
         let more = std::iter::empty();
         std::iter::once(self).chain(more)
     }

@@ -564,11 +564,11 @@ fn persistent_views_need_a_signer_at_build() {
     bot().custom_id_signer(signer).build().unwrap();
 
     let error = bot()
-        .views_secret_from_env("RDA_TEST_NO_SUCH_SECRET")
+        .views_secret_from_env("RDA_TEST_VIEW_SECRET_NOT_SET")
         .build()
         .unwrap_err();
     assert!(
-        error.to_string().contains("RDA_TEST_NO_SUCH_SECRET"),
+        error.to_string().contains("RDA_TEST_VIEW_SECRET_NOT_SET"),
         "{error}"
     );
 }
