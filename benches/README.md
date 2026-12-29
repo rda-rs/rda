@@ -175,7 +175,7 @@ cache.
 ```sh
 # Linux only (WSL works): Valgrind and the runner matching the gungraun crate
 sudo apt-get install valgrind
-cargo install gungraun-runner --version 0.20.1 --locked
+cargo install gungraun-runner --version 0.20.2 --locked
 
 cargo xtask bench-gate            # measure and compare with the baseline
 cargo xtask bench-gate --update   # measure and rewrite the baseline

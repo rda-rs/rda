@@ -447,7 +447,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The runner must match the version of the gungraun crate in Cargo.lock.
-      - run: cargo install gungraun-runner --version 0.20.1 --locked
+      - run: cargo install gungraun-runner --version 0.20.2 --locked
       - run: cargo xtask bench-gate
       # The measured counts in the baseline's format, to inspect a failure
       # or to take over as the new baseline.

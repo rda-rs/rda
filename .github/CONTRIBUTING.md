@@ -46,7 +46,7 @@ yourself you need Linux (WSL works) with Valgrind and the gungraun runner:
 
 ```sh
 sudo apt-get install valgrind
-cargo install gungraun-runner --version 0.20.1 --locked
+cargo install gungraun-runner --version 0.20.2 --locked
 cargo xtask bench-gate
 ```
 
